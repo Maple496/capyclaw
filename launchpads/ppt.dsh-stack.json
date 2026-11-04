@@ -1,0 +1,14 @@
+{
+  "kind": "domain",
+  "name": "ppt",
+  "stateDir": "<LOCAL_PATH>",
+  "domain": {
+    "source": "<LOCAL_PATH>"
+  },
+  "ports": {
+    "broker": "auto",
+    "proxy": "auto",
+    "upstream": "auto",
+    "content": "auto"
+  }
+}
