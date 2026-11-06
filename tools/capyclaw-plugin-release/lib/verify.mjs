@@ -1,5 +1,5 @@
 /**
- * 源校验器：按 PLUGIN_SOURCE_STANDARD.md（plugin-source/1）逐条核验任意源。
+ * 源校验器：按 docs/reference/plugin-source-standard.md（plugin-source/1）逐条核验任意源。
  *
  * 这是「切换源」前的守门人：不管源是谁产的，跑一遍就知道能不能用。
  *   - 只读，不写任何东西；本地目录与 http(s) 两种形态走同一套断言。

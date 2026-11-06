@@ -1,16 +1,20 @@
 #!/usr/bin/env node
-/** 并行构建三个 bridge；各 bridge 输出目录互不相交。用法：node scripts/build-all.mjs [--check] */
+/**
+ * 并行构建三个项目；各项目产物目录（projects/<id>/artifacts）互不相交。
+ * 用法：node scripts/build-all.mjs [--check]
+ */
 import { spawn } from 'node:child_process'
 import { join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 
+import { BRIDGES, bridgeDir } from '../build/bridges.mjs'
+
 const ROOT = fileURLToPath(new URL('../', import.meta.url))
-const BRIDGES = ['ppt', 'canvas', 'browser']
 const checkOnly = process.argv.includes('--check')
 
-function runBridge(name) {
-  const cwd = join(ROOT, 'extensions', 'bridges', `${name}-bridge`)
-  const script = join(cwd, 'scripts', 'build-plugin.mjs')
+function runBridge(bridge) {
+  const cwd = join(ROOT, 'projects', bridge.dir)
+  const script = join(ROOT, bridgeDir(bridge.id), 'build', 'build-plugin.mjs')
   const args = [script, ...(checkOnly ? ['--check'] : [])]
 
   return new Promise((resolve) => {
@@ -19,8 +23,8 @@ function runBridge(name) {
     let stderr = ''
     child.stdout.setEncoding('utf8').on('data', (chunk) => { stdout += chunk })
     child.stderr.setEncoding('utf8').on('data', (chunk) => { stderr += chunk })
-    child.on('error', (error) => resolve({ name, code: 1, stdout, stderr: stderr + error.message + '\n' }))
-    child.on('close', (code, signal) => resolve({ name, code: code ?? 1, signal, stdout, stderr }))
+    child.on('error', (error) => resolve({ name: bridge.id, code: 1, stdout, stderr: stderr + error.message + '\n' }))
+    child.on('close', (code, signal) => resolve({ name: bridge.id, code: code ?? 1, signal, stdout, stderr }))
   })
 }
 

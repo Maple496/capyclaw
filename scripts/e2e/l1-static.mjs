@@ -1,7 +1,7 @@
 /**
  * L1 静态清单层（离线，秒级）：结构校验、构建产物漂移（src ↔ plugin/ 字节级
  * 等价）、套件/领域清单、组合预览、registry 与 dist 索引对齐、launchpad 扫描、
- * 28 包名按名解析。
+ * 全部可发布包名按名解析。
  *
  * 构建漂移项尤其重要：L3/L4 拉起的是 plugin/ 下的已提交产物，若源码改动后
  * 忘了 npm run build，e2e 会在旧产物上跑出全绿——此检查是唯一能拦住这条
@@ -12,13 +12,13 @@ import path from 'node:path'
 import { pathToFileURL } from 'node:url'
 
 import { ROOT, Recorder, run, tempDir } from './harness.mjs'
+import { BRIDGES } from '../../build/bridges.mjs'
 
 const SUITE_KIT = path.join(ROOT, 'packages/capyclaw-suite-kit/bin/dsh-suite.mjs')
-const SUITES = [
-  ['ppt', path.join(ROOT, 'extensions/bridges/ppt-bridge/plugin/capyclaw-ppt-suite')],
-  ['canvas', path.join(ROOT, 'extensions/bridges/canvas-bridge/plugin/capyclaw-canvas-suite')],
-  ['browser', path.join(ROOT, 'extensions/bridges/browser-bridge/plugin/capyclaw-browser-suite')],
-]
+const SUITES = BRIDGES.map((bridge) => [
+  bridge.id,
+  path.join(ROOT, 'projects', bridge.dir, 'artifacts', 'plugin', bridge.suite),
+])
 
 export async function runLayer() {
   const rec = new Recorder('L1 静态清单层')
@@ -28,10 +28,10 @@ export async function runLayer() {
   rec.check('validate-all（全部插件规范校验）', run('node', ['scripts/validate-all-plugins.mjs']).status === 0)
 
   rec.section('构建产物漂移（src ↔ plugin/）')
-  for (const [id, dir] of [['ppt', 'ppt-bridge'], ['canvas', 'canvas-bridge'], ['browser', 'browser-bridge']]) {
-    const c = run('npm', ['--prefix', `extensions/bridges/${dir}`, 'run', 'check:plugin'])
+  for (const bridge of BRIDGES) {
+    const c = run('npm', ['--prefix', `projects/${bridge.dir}`, 'run', 'check:plugin'])
     const drift = (c.stdout + c.stderr).split(/\r?\n/).filter((l) => l.includes('不是最新') || l.includes('Error')).slice(0, 3).join(' | ')
-    rec.check(`${id} bridge build --check（源码与 plugin/ 产物零漂移）`, c.status === 0, drift)
+    rec.check(`${bridge.id} bridge build --check（源码与 plugin/ 产物零漂移）`, c.status === 0, drift)
   }
 
   rec.section('套件清单（validate + compose 路径可解析）')
@@ -58,7 +58,7 @@ export async function runLayer() {
   }
 
   rec.section('领域包（canvas domains）')
-  const domainDir = path.join(ROOT, 'extensions/bridges/canvas-bridge/domains/canvas')
+  const domainDir = path.join(ROOT, 'projects/canvas/domains/canvas')
   for (const sub of ['validate', 'resolve', 'registry']) {
     const r = run('node', [path.join(ROOT, 'packages/capyclaw-suite-kit/bin/dsh-domain.mjs'), sub, domainDir])
     rec.check(`dsh-domain ${sub} canvas`, r.status === 0, r.stderr)
@@ -81,7 +81,7 @@ export async function runLayer() {
   const exportsCheck = run('node', ['scripts/check-package-exports.mjs'])
   rec.check('package exports/bin 目标全部存在', exportsCheck.status === 0, exportsCheck.stderr || exportsCheck.stdout)
   rec.check('plugin-kit 测试（服务启动/健康契约）', run('npm', ['--prefix', 'packages/capyclaw-plugin-kit', 'test']).status === 0)
-  rec.check('check-suite-drift（公共插件元数据 × ppt/canvas/browser suite）', run('node', ['scripts/check-suite-drift.mjs']).status === 0)
+  rec.check('check-suite-drift（公共插件元数据 × ppt/canvas/browser suite）', run('node', ['build/check-suite-drift.mjs']).status === 0)
   const checkReg = run('node', ['scripts/gen-registry.mjs', '--check'])
   rec.check('check-registry（registry 与仓库一致）', checkReg.status === 0, checkReg.stderr)
 

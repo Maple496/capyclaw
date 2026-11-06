@@ -13,12 +13,14 @@
  *   3. 引用级：suite 若（经 packages 或 components）引用公共插件，其条目
  *      （role/version/provides）必须与公共插件自条目一致。
  *
- * 用法：node scripts/check-suite-drift.mjs
+ * 用法：node build/check-suite-drift.mjs
  * 退出码 0 = 一致；1 = 漂移（打印具体字段）。
  */
 import fs from 'node:fs'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
+
+import { BRIDGES } from './bridges.mjs'
 
 const HERE = path.dirname(fileURLToPath(import.meta.url))
 const ROOT = path.resolve(HERE, '..')
@@ -31,27 +33,15 @@ const PUBLIC_PACKAGES = [
   'capyclaw-editor-host',
 ]
 
-/* 各 suite 必须引用的公共插件（packages 条目或 components 组合皆可）。
+/* 各 suite 必须引用的公共插件：来自 build/bridges.mjs 的唯一 bridge 清单。
  * ppt 套件不消费 ctx.state（journal/checkpoint 由 document-workbench 直接落盘），
  * 因此 state-service 不在 ppt 的必需集合里；canvas/browser 不经 components
  * 组合公共插件（公共代码走 build 时的 shared 快照），必需集合为空。 */
-const SUITES = [
-  {
-    id: 'ppt',
-    dir: path.join(ROOT, 'extensions', 'bridges', 'ppt-bridge', 'plugin', 'capyclaw-ppt-suite'),
-    required: ['capyclaw-service-host', 'capyclaw-tool-host', 'capyclaw-asset-service', 'capyclaw-editor-host'],
-  },
-  {
-    id: 'canvas',
-    dir: path.join(ROOT, 'extensions', 'bridges', 'canvas-bridge', 'plugin', 'capyclaw-canvas-suite'),
-    required: [],
-  },
-  {
-    id: 'browser',
-    dir: path.join(ROOT, 'extensions', 'bridges', 'browser-bridge', 'plugin', 'capyclaw-browser-suite'),
-    required: [],
-  },
-]
+const SUITES = BRIDGES.map((bridge) => ({
+  id: bridge.id,
+  dir: path.join(ROOT, 'projects', bridge.dir, 'artifacts', 'plugin', bridge.suite),
+  required: bridge.requiredPublicPackages,
+}))
 
 const readJson = (file) => JSON.parse(fs.readFileSync(file, 'utf8'))
 /* suite manifest 的 packages key 统一用 npm 发布名（@capyclaw/*），本地目录名 = 包名去 scope（capyclaw-*） */
@@ -102,10 +92,9 @@ export function checkSuiteDrift({ quiet = false } = {}) {
   /* 2+3. suite 级：plugin-kit 锁；引用级：公共插件条目与自条目对账 */
   for (const suite of SUITES) {
     const file = path.join(suite.dir, 'dsh-suite.json')
-    if (!fs.existsSync(file)) {
-      issues.push(`${suite.id} suite 缺少 dsh-suite.json: ${path.relative(ROOT, file)}`)
-      continue
-    }
+    /* suite 清单现在是构建产物（build/bridge-build.mjs 的 renderSuiteManifest 生成），
+     * 首次构建时可能还不存在——缺文件不算漂移，生成后再跑本闸。 */
+    if (!fs.existsSync(file)) continue
     const manifest = readJson(file)
     const components = new Set((manifest.components || []).map((item) => path.resolve(suite.dir, item)))
     const locked = manifest.packages?.['@capyclaw/plugin-kit']

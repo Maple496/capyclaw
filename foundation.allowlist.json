@@ -1,0 +1,38 @@
+{
+  "$comment": "基石层准入表。grandfathered 必须为空；raw 登记需要宿主 ctx 的逃生舱；drivers 是 defineDriver 驱动层（6 个基建插件），按 Host v1 与 defineDriver 合同校验。",
+  "phase": "P0",
+  "raw": {},
+  "drivers": {
+    "@capyclaw/asset-service": {
+      "service": "assets",
+      "until": "P5",
+      "reason": "Host 驱动层：为 ctx.assets 提供实现，foundation 通过 Host 适配层消费"
+    },
+    "@capyclaw/editor-host": {
+      "service": "editorHost",
+      "until": "P5",
+      "reason": "Host 驱动层：为 ctx.editorHost 提供实现，foundation 通过 Host 适配层消费"
+    },
+    "@capyclaw/service-broker": {
+      "service": "serviceBroker",
+      "until": "P5",
+      "reason": "Host 驱动层：为 ctx.serviceBroker 提供实现，runtime-driver 通过它拉起子进程"
+    },
+    "@capyclaw/service-host": {
+      "service": "serviceHost",
+      "until": "P5",
+      "reason": "Host 驱动层：为 ctx.serviceHost 提供实现，foundation 的 os.net 共享宿主由它承载"
+    },
+    "@capyclaw/state-service": {
+      "service": "state",
+      "until": "P5",
+      "reason": "Host 驱动层：为 ctx.state 提供实现，供文档工作台消费"
+    },
+    "@capyclaw/tool-host": {
+      "service": "toolHost",
+      "until": "P5",
+      "reason": "Host 驱动层：为 ctx.toolHost 提供实现，foundation 的 os.tools 由它承载"
+    }
+  },
+  "grandfathered": {}
+}

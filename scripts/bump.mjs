@@ -60,23 +60,28 @@ function nextVersion(current, level, explicit) {
 function planBump(dir, next) {
   const pkg = pkgOf(dir)
   const edits = []
+  const isGeneratedArtifact = /[\\/]artifacts[\\/]plugin[\\/]/.test(dir)
 
-  /* 1. package.json */
-  edits.push({
-    file: path.join(dir, 'package.json'),
-    apply() {
-      const json = JSON.parse(readText(this.file))
-      json.version = next
-      writeText(this.file, JSON.stringify(json, null, 2) + '\n')
-    },
-    note: `version ${pkg.version} -> ${next}`,
-  })
+  /* 1. package.json —— 只是「普通包」的版本源。
+   *    artifacts/plugin 下的包是构建产物，版本有自己的源文件（见 2/3/4），
+   *    直接改产物既会被下一次 build 覆盖，也违反「B 段无手写」的约定。 */
+  if (!isGeneratedArtifact) {
+    edits.push({
+      file: path.join(dir, 'package.json'),
+      apply() {
+        const json = JSON.parse(readText(this.file))
+        json.version = next
+        writeText(this.file, JSON.stringify(json, null, 2) + '\n')
+      },
+      note: `version ${pkg.version} -> ${next}`,
+    })
+  }
 
-  const bridge = /bridges[\\/]([a-z]+)-bridge/.exec(dir)?.[1]
+  const bridge = /projects[\\/]([a-z]+)[\\/]/.exec(dir)?.[1]
 
   /* 2. skill 包：build-plugin.mjs 的 SKILL_PACKAGES 表行 */
   if (/-skill-/.test(pkg.name) && bridge) {
-    const buildScript = path.join(ROOT, 'extensions', 'bridges', `${bridge}-bridge`, 'scripts', 'build-plugin.mjs')
+    const buildScript = path.join(ROOT, 'projects', bridge, 'build', 'build-plugin.mjs')
     edits.push({
       file: buildScript,
       apply() {
@@ -105,18 +110,21 @@ function planBump(dir, next) {
     }
   }
 
-  /* 4. suite：dsh-suite.json 顶层 version（与 package.json 保持镜像） */
-  const suiteManifest = path.join(dir, 'dsh-suite.json')
-  if (pkg.dsh?.suite && fs.existsSync(suiteManifest)) {
-    edits.push({
-      file: suiteManifest,
-      apply() {
-        const json = JSON.parse(readText(this.file))
-        json.version = next
-        writeText(this.file, JSON.stringify(json, null, 2) + '\n')
-      },
-      note: `dsh-suite.json version -> ${next}`,
-    })
+  /* 4. suite：build-plugin.mjs 的 suiteVersion（包外壳与 dsh-suite.json 都由它派生） */
+  if (pkg.dsh?.suite && isGeneratedArtifact && bridge) {
+    const buildScript = path.join(ROOT, 'projects', bridge, 'build', 'build-plugin.mjs')
+    if (fs.existsSync(buildScript)) {
+      edits.push({
+        file: buildScript,
+        apply() {
+          const text = readText(this.file)
+          const nextText = text.replace(/(\bsuiteVersion:\s*')[^']+(')/, `$1${next}$2`)
+          if (nextText === text) throw new Error(`${rel(buildScript)} 中未找到 suiteVersion 声明`)
+          writeText(this.file, nextText)
+        },
+        note: `suiteVersion ${pkg.version} -> ${next}`,
+      })
+    }
   }
 
   return edits
@@ -137,10 +145,10 @@ function planSyncRefs() {
       const full = path.join(base, entry.name)
       if (entry.isDirectory()) walk(full)
       else if (entry.name === 'dsh-suite.json' || entry.name === 'services.json') manifests.push(full)
-      /* 注意：不能跳过 plugin/ ——三个 suite 的 dsh-suite.json（引用的主要消费方）就在其中 */
+      /* 注意：不能跳过 artifacts/plugin ——三个 suite 的 dsh-suite.json（引用的主要消费方）就在其中 */
     }
   }
-  for (const base of ['packages', 'extensions', 'tools']) walk(path.join(ROOT, base))
+  for (const base of ['packages', 'projects', 'extensions', 'tools']) walk(path.join(ROOT, base))
 
   const edits = []
   for (const file of manifests) {

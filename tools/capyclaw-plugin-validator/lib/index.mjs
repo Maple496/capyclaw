@@ -31,6 +31,7 @@ const RULES = {
   
   // 基础设施包的锁定版本范围（统一走 @capyclaw/* scope 名）
   INFRASTRUCTURE_VERSIONS: {
+    '@capyclaw/foundation': '^0.1.1',
     '@capyclaw/plugin-kit': '^0.2.0',
     '@capyclaw/service-host': '^0.1.0',
     '@capyclaw/tool-host': '^0.1.0',
@@ -105,9 +106,11 @@ export async function validatePlugin(pluginPath) {
  */
 function checkRequiredFiles(pluginPath, pkg, errors) {
   const suiteOnly = pkg?.dsh?.suite && !pkg?.main
+  /* 入口有两种合法形态：legacy 的 lib/ 目录，或 foundation ABI 的 plugin.mjs
+   * （由 package.json main 指向）。只要 main 可达即可，不再强制 lib/。 */
+  const hasEntry = Boolean(pkg?.main) && existsSync(join(pluginPath, pkg.main))
   for (const file of RULES.REQUIRED_FILES) {
-    // suite 组合包（dsh.suite 且无代码入口）没有 lib/ 目录
-    if (file === 'lib' && suiteOnly) continue
+    if (file === 'lib' && (suiteOnly || hasEntry)) continue
     const filePath = join(pluginPath, file)
     if (!existsSync(filePath)) {
       errors.push({
@@ -254,13 +257,18 @@ function checkDirectoryStructure(pluginPath, pkg, errors, warnings) {
 function checkDependencies(pkg, errors, warnings) {
   const deps = pkg.dependencies || {}
   
-  // 强制：必须依赖 @capyclaw/plugin-kit（除非是 suite）
+  // 强制：必须依赖 @capyclaw/foundation（新 ABI）或 @capyclaw/plugin-kit（legacy），suite 除外
   if (pkg.dsh?.category !== 'suite') {
-    if (!deps['@capyclaw/plugin-kit']) {
+    if (deps['@capyclaw/foundation']) {
+      const expectedVersion = RULES.INFRASTRUCTURE_VERSIONS['@capyclaw/foundation']
+      if (expectedVersion && !semver.satisfies(semver.coerce(deps['@capyclaw/foundation']), expectedVersion)) {
+        warnings.push(`@capyclaw/foundation 版本建议使用 ${expectedVersion}，当前: ${deps['@capyclaw/foundation']}`)
+      }
+    } else if (!deps['@capyclaw/plugin-kit']) {
       errors.push({
         rule: 'PLUGIN_KIT_REQUIRED',
-        message: '必须依赖 @capyclaw/plugin-kit',
-        hint: '在 dependencies 中添加 "@capyclaw/plugin-kit": "^0.2.0"'
+        message: '必须依赖 @capyclaw/foundation 或 @capyclaw/plugin-kit',
+        hint: '在 dependencies 中添加 "@capyclaw/foundation": "^0.1.0"（新插件）'
       })
     } else {
       // 检查版本范围

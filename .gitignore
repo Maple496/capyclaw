@@ -49,5 +49,14 @@ __pycache__/
 # Internal ops docs (not for publish)
 SECURITY_AUDIT_REPORT.md
 
-# bridge 插件包运行时状态（各 bridge .gitignore 亦有同规则）
-extensions/bridges/*/plugin/*/data/
+# 项目插件包运行时状态（各项目 .gitignore 亦有同规则）
+projects/*/artifacts/plugin/*/data/
+
+# 运行时宿主目录 / 临时抓图（不是源码，也不是产物）
+.canvas-host/
+_ink_tmp/
+
+# 未完成项目：ink 尚未进 build/bridges.mjs 清单、未进 registry。
+# 允许在本地开发，但不进版本库；完成准入时整体删掉这一段。
+projects/ink/
+extensions/official/capyclaw-ink-capture/

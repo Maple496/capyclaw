@@ -5,8 +5,8 @@
  * 目标插件的 server/shared/。
  *
  * 用法：
- *   node scripts/sync-shared.mjs --out <plugin>/server/shared --force
- *   node scripts/sync-shared.mjs --out <plugin>/server/shared --check
+ *   node build/sync-shared.mjs --out <plugin>/server/shared --force
+ *   node build/sync-shared.mjs --out <plugin>/server/shared --check
  */
 import crypto from 'node:crypto'
 import fs from 'node:fs'
@@ -16,30 +16,30 @@ import { fileURLToPath } from 'node:url'
 const HERE = path.dirname(fileURLToPath(import.meta.url))
 const ROOT = path.resolve(HERE, '..')
 
-/** [快照文件名, packages/ 下的源目录名]。目录名 = 包名去 scope（capyclaw-<base>）。 */
-export const PUBLIC_SHARED = [
-  ['service-host', 'capyclaw-service-host'],
-  ['tool-host', 'capyclaw-tool-host'],
-  ['state-service', 'capyclaw-state-service'],
-  ['asset-service', 'capyclaw-asset-service'],
-  ['editor-host', 'capyclaw-editor-host'],
-]
+/** 供应表唯一来源：build/supply.manifest.json（与 bridge-build 共用）。 */
+const SUPPLY = JSON.parse(fs.readFileSync(path.join(HERE, 'supply.manifest.json'), 'utf8'))
 
-export const SHARED_KIT_FILES = [
-  'tuning.mjs',
-  'service/api.mjs',
-  'service/http.mjs',
-  'service/mcp-http.mjs',
-  'tools/validate.mjs',
-  'editor/lease.mjs',
-  'util/fs-lock.mjs',
-]
+/** [快照文件名, packages/ 下的源目录名]。目录名 = 包名去 scope（capyclaw-<base>）。 */
+export const PUBLIC_SHARED = SUPPLY.publicShared
+
+export const SHARED_KIT_FILES = SUPPLY.sharedKitFiles
 
 /* 公共插件自带的包根级调优文件（src/tuning.mjs → shared 根），供其 src/index.mjs 的
  * `./tuning.mjs` 相对引用解析。kit 文件的 '../tuning.mjs' 解析到 kit/tuning.mjs，互不冲突。 */
-export const PUBLIC_PKG_ROOT_FILES = [
-  ['capyclaw-service-host', 'tuning.mjs'],
-]
+export const PUBLIC_PKG_ROOT_FILES = SUPPLY.publicPkgRootFiles
+
+/** 快照清单文件名（写入与校验共用，避免字符串各写一份）。 */
+export const SHARED_MANIFEST_FILE = 'SHARED_MANIFEST.json'
+
+/** 由供应表派生的「包内必须存在的快照文件」清单。
+ *  新增公共插件只改 supply.manifest.json 的 publicShared，各项目的 required 自动跟随，
+ *  不需要手抄 server/shared/*.mjs。 */
+export function sharedRequiredFiles(prefix = 'server/shared/') {
+  return [
+    ...PUBLIC_SHARED.map(([short]) => `${prefix}${short}.mjs`),
+    `${prefix}${SHARED_MANIFEST_FILE}`,
+  ]
+}
 
 /* 快照原样保留源码里的 `@capyclaw/plugin-kit/...` 包名导入：快照落在 workbench 包内，
  * 由 workbench 的 node_modules 解析（workbench 依赖 plugin-kit）。历史上有过把包名导入
@@ -110,10 +110,10 @@ export function syncSharedDir(outDir, { force = false, check = false, root = ROO
       return [`${pkg}/${rel}`, sha256(text)]
     })),
   }
-  write('SHARED_MANIFEST.json', JSON.stringify(manifest, null, 2) + '\n')
+  write(SHARED_MANIFEST_FILE, JSON.stringify(manifest, null, 2) + '\n')
 
   if (check && changed.length) {
-    throw new Error(`server/shared 不是最新，请运行 node scripts/sync-shared.mjs --out ${outDir} --force\n` + changed.join('\n'))
+    throw new Error(`server/shared 不是最新，请运行 node build/sync-shared.mjs --out ${outDir} --force\n` + changed.join('\n'))
   }
   for (const [short] of PUBLIC_SHARED) files.push(`${short}.mjs`)
   for (const rel of SHARED_KIT_FILES) files.push(path.join('kit', rel))
@@ -130,7 +130,7 @@ if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.me
   }
   const out = arg('--out')
   if (!out) {
-    console.error('用法: node scripts/sync-shared.mjs --out <plugin>/server/shared [--force|--check]')
+    console.error('用法: node build/sync-shared.mjs --out <plugin>/server/shared [--force|--check]')
     process.exit(1)
   }
   try {

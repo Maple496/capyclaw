@@ -8,7 +8,7 @@
  * 三步：
  *   releasePlugin(plugin)  → dist/plugins/<name>-<version>.zip
  *   buildIndex(dist)       → dist/index.json
- *   packSource(dist)       → dsh-plugin-source-<stamp>.zip（单一文件）
+ *   packSource(dist)       → dist/source/dsh-plugin-source-<stamp>.zip（单一文件）
  *
  * 发布闸 = 插件验证器（tools/capyclaw-plugin-validator）+ 分发必需项：
  *   - engines.dsh 声明兼容运行时（消费方据此判断能不能装）
@@ -21,7 +21,7 @@ import crypto from 'node:crypto'
 import { fileURLToPath } from 'node:url'
 
 import { validatePlugin } from '../../capyclaw-plugin-validator/lib/index.mjs'
-import { stagePlugin, setManifestValidators } from '@capyclaw/plugin-kit/packaging/pack'
+import { packPlugin, setManifestValidators } from '@capyclaw/plugin-kit/packaging/pack'
 import { writeZipFromDir } from '@capyclaw/plugin-kit/packaging/zip'
 import { validateSuiteManifest } from '../../../packages/capyclaw-suite-kit/src/manifest.mjs'
 import { validateDomainManifest } from '../../../packages/capyclaw-suite-kit/src/domain.mjs'
@@ -68,8 +68,8 @@ export function publishGateErrors(pkg, srcDir) {
 /** 插件扫码根目录（仓库内真实存在的插件位置）。
  *  packages/ 里只有基建级插件能过发布闸（纯库无 dsh.bundle/suite/client，private 的被闸拦下），
  *  所以整个目录加进来不会误收 @capyclaw/plugin-kit / @capyclaw/suite-kit 这类库。
- *  bridges 的生成包（workbench/suite/skill）落位在 extensions/bridges/<bridge>/plugin 下。 */
-const PLUGIN_BASES = ['packages', 'extensions/official', 'extensions/bridges', 'extensions/bridges/*/plugin']
+ *  项目的生成包（workbench/suite/skill）落位在 projects/<项目>/artifacts/plugin 下。 */
+const PLUGIN_BASES = ['packages', 'extensions/official', 'projects', 'projects/*/artifacts/plugin']
 
 /** 可发布的包名形态：dsh-<name> / @org/dsh-<name> / 已发布作用域 @capyclaw/<name>。 */
 const PUBLISHABLE_NAME = /^((@[\w.-]+\/)?dsh-[\w.-]+|@capyclaw\/[\w.-]+)$/
@@ -84,7 +84,7 @@ function dirNameCandidates(name) {
   return [...out]
 }
 
-/** 展开查找 base 里的 `*` 段（一层通配，如 extensions/bridges/<bridge>/plugin）。 */
+/** 展开查找 base 里的 `*` 段（一层通配，如 projects/<项目>/artifacts/plugin）。 */
 function expandBase(base, root) {
   if (!base.includes('*')) return [path.join(root, base)]
   const parts = base.split('/')
@@ -235,7 +235,10 @@ function copyVendor(srcDir, destDir) {
   copy(srcDir, destDir)
 }
 
-/** 发布单个插件 → { outFile, pkg }。先过规范闸，再过发布闸。 */
+/** 发布单个插件 → { outFile, pkg }。先过规范闸，再过发布闸。
+ *
+ *  拼装产物（C 段输出，带 assemble.json）已经自包含：成员与依赖都在包内
+ *  node_modules，打包时整目录带走、不再二次 vendor。 */
 export async function releasePlugin(nameOrPath, { out = DEFAULT_OUT, root = REPO_ROOT, vendor = true } = {}) {
   const srcDir = resolvePluginDir(nameOrPath, { root })
   const validation = await validatePlugin(srcDir)
@@ -249,23 +252,37 @@ export async function releasePlugin(nameOrPath, { out = DEFAULT_OUT, root = REPO
     throw new Error(`${pkg.name}@${pkg.version} 未通过发布闸:\n${gateErrors.map((e) => `- ${e}`).join('\n')}`)
   }
 
-  const outDir = path.join(out, 'plugins')
-  fs.mkdirSync(outDir, { recursive: true })
-  // @scope/name 里的 / 不能在文件名里出现，否则会落到子目录、索引扫不到
-  const flatName = pkg.name.startsWith('@')
-    ? pkg.name.slice(1).replace('/', '-')
-    : pkg.name
-  const target = path.join(outDir, `${flatName}-${pkg.version}.zip`)
-  const staging = path.join(out, `.stage-${flatName}-${process.pid}`)
-  try {
-    const staged = stagePlugin({ srcDir, destDir: staging })
-    const vendors = collectVendors(pkg, { root, vendor })
-    for (const item of vendors) copyVendor(item.dir, path.join(staging, 'node_modules', item.name))
-    writeZipFromDir(staging, target)
-    return { outFile: target, pkg, files: staged.files, vendored: vendors.map((v) => v.name) }
-  } finally {
-    fs.rmSync(staging, { recursive: true, force: true })
+  const assembled = fs.existsSync(path.join(srcDir, 'assemble.json'))
+  const vendors = collectVendors(pkg, { root, vendor: vendor && !assembled })
+  // 打包实现唯一：命名、staging、自检、写 ZIP 都在 plugin-kit 的 packPlugin 里。
+  // 发布侧只追加两件事——vendor 依赖内置 与 index 重建（见 CLI）。
+  const result = packPlugin({
+    srcDir,
+    outDir: path.join(out, 'plugins'),
+    name: pkg.name,
+    version: pkg.version,
+    keepNodeModules: assembled,
+    beforeZip: (staging) => {
+      for (const item of vendors) copyVendor(item.dir, path.join(staging, 'node_modules', item.name))
+    },
+  })
+  return { outFile: result.outFile, pkg, files: result.files, vendored: vendors.map((v) => v.name), assembled }
+}
+
+/** 找某个 suite 的 C 段拼装产物（dist/suites/<bridge>/package）。 */
+export function findAssembledSuite(name, { out = DEFAULT_OUT } = {}) {
+  const suitesDir = path.join(out, 'suites')
+  if (!fs.existsSync(suitesDir)) return null
+  for (const entry of fs.readdirSync(suitesDir, { withFileTypes: true })) {
+    if (!entry.isDirectory()) continue
+    const pkgFile = path.join(suitesDir, entry.name, 'package', 'package.json')
+    if (!fs.existsSync(pkgFile)) continue
+    try {
+      const pkg = JSON.parse(fs.readFileSync(pkgFile, 'utf8'))
+      if (pkg.name === name) return path.join(suitesDir, entry.name, 'package')
+    } catch { /* 坏包跳过 */ }
   }
+  return null
 }
 
 // ---------------------------------------------------------------------------
@@ -362,15 +379,41 @@ export function buildIndex(distDir = DEFAULT_OUT, { channel = 'stable' } = {}) {
   return index
 }
 
-/** 把整个源目录打成一个可传播的单一文件（zip 落在源目录之外，避免自包含）。 */
-export function packSource(distDir = DEFAULT_OUT, { outFile } = {}) {
+/** 整源包保留策略：按文件名里的时间戳保留最新 keep 份，其余删除（keep<=0 表示全留）。 */
+export function pruneSourceZips(sourceDir, keep) {
+  if (!Number.isInteger(keep) || keep <= 0) return []
+  let entries = []
+  try { entries = fs.readdirSync(sourceDir) } catch { return [] }
+  const stale = entries
+    .filter((name) => /^dsh-plugin-source-.*\.zip$/.test(name))
+    .sort()
+    .reverse()
+    .slice(keep)
+  for (const name of stale) fs.rmSync(path.join(sourceDir, name), { force: true })
+  return stale
+}
+
+/** 把源根（index.json + plugins/）打成一个可传播的单一文件，落在 <源>/source/。
+ *  只打包源根内容：dist/ 下还有 verification/、suites/、runtime/ 等非源产物，
+ *  整目录打包会把它们（以及旧整源包自己）卷进去。
+ *  每份整源包约等于全部插件之和，默认只保留最新 3 份，避免 dist/ 无界增长。 */
+export function packSource(distDir = DEFAULT_OUT, { outFile, keep = 3 } = {}) {
   if (!fs.existsSync(path.join(distDir, 'index.json'))) buildIndex(distDir)
   const stamp = new Date().toISOString().replace(/[-:]/g, '').replace(/\..+$/, '').replace('T', '-')
-  // 默认落在 <源上一层>/release/，不污染仓根、也不会被下次 buildIndex 扫到
-  const target = outFile || path.join(path.dirname(distDir), 'release', `dsh-plugin-source-${stamp}.zip`)
-  fs.mkdirSync(path.dirname(target), { recursive: true })
-  const files = writeZipFromDir(distDir, target)
-  return { outFile: target, files: files.length }
+  const target = outFile || path.join(distDir, 'source', `dsh-plugin-source-${stamp}.zip`)
+  const staging = path.join(distDir, `.stage-source-${process.pid}`)
+  try {
+    fs.rmSync(staging, { recursive: true, force: true })
+    fs.mkdirSync(staging, { recursive: true })
+    fs.copyFileSync(path.join(distDir, 'index.json'), path.join(staging, 'index.json'))
+    const pluginsDir = path.join(distDir, 'plugins')
+    if (fs.existsSync(pluginsDir)) fs.cpSync(pluginsDir, path.join(staging, 'plugins'), { recursive: true })
+    const files = writeZipFromDir(staging, target)
+    const pruned = outFile ? [] : pruneSourceZips(path.dirname(target), keep)
+    return { outFile: target, files: files.length, pruned }
+  } finally {
+    fs.rmSync(staging, { recursive: true, force: true })
+  }
 }
 
 // ---------------------------------------------------------------------------

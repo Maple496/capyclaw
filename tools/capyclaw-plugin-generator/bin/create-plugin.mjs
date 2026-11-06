@@ -14,7 +14,7 @@ import path from 'node:path'
 import readline from 'node:readline'
 import { fileURLToPath } from 'node:url'
 import { renderCordisPatch } from '@capyclaw/suite-kit/compose'
-import { syncSharedDir } from '../../../scripts/lib/shared-sync.mjs'
+import { syncSharedDir } from '../../build/shared-sync.mjs'
 
 const HERE = path.dirname(fileURLToPath(import.meta.url))
 const TEMPLATES = path.join(HERE, '..', 'templates')

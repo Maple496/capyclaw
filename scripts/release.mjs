@@ -2,9 +2,12 @@
 /**
  * 发布流水线编排（原 package.json 里 12 段 && 一行流的脚本化收口）。
  *
- * 步骤与原链完全一致，只做两处收敛：
- *   - 去掉末尾紧跟 gen-registry 的第二次 --check（写完立即查必过，属冗余；
+ * 三种交付物一次生成：dist/plugins/*.zip、dist/index.json、dist/source/*.zip。
+ * 只做三处收敛：
+ *   - 尾随 gen-registry 的第二次 --check 去掉（写完立即查必过，属冗余；
  *     registry 一致性由 check-registry / e2e L1 常态把关）；
+ *   - 整源包（bundle）与源标准校验（verify）并入本链——此前要手工分两步跑，
+ *     dist/source 因此可能长期停在旧快照；
  *   - 分阶段计时与汇总，失败即停并指明卡在哪一步。
  *
  * 用法：
@@ -21,9 +24,15 @@ const STEPS = [
   ['build', '构建全部插件产物', ['npm', ['run', 'build']]],
   ['lint', 'skill lint', ['npm', ['run', 'lint']]],
   ['validate-all', '全部插件结构校验', ['npm', ['run', 'validate-all']]],
-  ['release-all', '打包 dist/plugins/*.zip', ['node', ['tools/capyclaw-plugin-release/bin/cli.mjs', 'release', '--all']]],
+  ['assemble', 'C 段拼装：suite 包内联成员与依赖（dist/suites/<bridge>/package）', ['npm', ['run', 'assemble']]],
+  ['release-all', '打包 dist/plugins/*.zip（suite 从拼装产物打包）', ['node', ['tools/capyclaw-plugin-release/bin/cli.mjs', 'release', '--all']]],
   ['release-index', '生成 dist/index.json', ['node', ['tools/capyclaw-plugin-release/bin/cli.mjs', 'index']]],
+  ['release-source', '生成 dist/source 整源包（保留最新 3 份）', ['node', ['tools/capyclaw-plugin-release/bin/cli.mjs', 'bundle']]],
+  ['verify-source', '按 plugin-source/1 校验 dist 源', ['node', ['tools/capyclaw-plugin-release/bin/cli.mjs', 'verify']]],
+  ['verify-standalone', 'D 段运行闸：每个 zip 解压后可独立校验/加载/启动', ['node', ['scripts/verify-standalone.mjs']]],
+  ['check-outputs', '校验产物位置与新鲜度（index/整源包不早于最新 zip）', ['node', ['scripts/check-output-locations.mjs']]],
   ['gen-registry', '生成 capyclaw-registry.json', ['node', ['scripts/gen-registry.mjs']]],
+  ['gen-npm-table', '生成 npm 包清单（npm-table.md + README 块）', ['node', ['scripts/gen-npm-table.mjs']]],
 ]
 
 const args = process.argv.slice(2)

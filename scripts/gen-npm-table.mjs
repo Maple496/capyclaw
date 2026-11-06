@@ -1,87 +1,95 @@
+#!/usr/bin/env node
+/**
+ * 生成 npm 包清单：npm-table.md + README 内嵌表格块。
+ *
+ * 行集合不再手写，唯一来源是仓库事实：
+ *   - 构建库：scripts/lib/publish-set.mjs 的 SUPPORT_LIBS
+ *   - 可发布插件/基建：tools/capyclaw-plugin-release 的 discoverPlugins()
+ *   - 工具链里不声明 dsh.bundle 的两个包（生成器 / 验证器）显式列出
+ *
+ * 用法：
+ *   node scripts/gen-npm-table.mjs           # 写回 npm-table.md 与 README 内嵌块
+ *   node scripts/gen-npm-table.mjs --check   # 只比对，不一致 exit 1
+ */
 import fs from 'node:fs'
+import path from 'node:path'
+import { fileURLToPath } from 'node:url'
 
-const rows = []
-const fixed = {
-  'packages/capyclaw-plugin-kit': 'libs',
-  'packages/capyclaw-document-workbench': 'libs',
-  'packages/capyclaw-host-shell': 'libs',
-  'extensions/bridges/ppt-bridge/capyclaw-skills-service': 'libs',
-  'packages/capyclaw-service-host': 'infra',
-  'packages/capyclaw-tool-host': 'infra',
-  'packages/capyclaw-asset-service': 'infra',
-  'packages/capyclaw-editor-host': 'infra',
-  'packages/capyclaw-service-broker': 'infra',
-  'tools/capyclaw-plugin-generator': 'tools',
-  'tools/capyclaw-plugin-validator': 'tools',
-  'extensions/official/capyclaw-launchpad': 'official',
-  'extensions/official/capyclaw-launch-engine': 'official',
-  'extensions/official/capyclaw-plugin-sync': 'official',
-  'extensions/official/capyclaw-llm-tempkey': 'official',
-  'extensions/official/capyclaw-port-sidebar': 'official',
-  'extensions/official/capyclaw-scrapling': 'official',
-  'extensions/official/capyclaw-ddr0-client': 'official',
-  'extensions/official/capyclaw-publisher': 'official',
-  'extensions/bridges/ppt-bridge/plugin/capyclaw-ppt-workbench': 'ppt',
-  'extensions/bridges/ppt-bridge/plugin/capyclaw-ppt-suite': 'ppt',
-  'extensions/bridges/canvas-bridge/plugin/capyclaw-canvas-workbench': 'canvas',
-  'extensions/bridges/canvas-bridge/plugin/capyclaw-canvas-suite': 'canvas',
-  'extensions/bridges/browser-bridge/plugin/capyclaw-browser-workbench': 'browser',
-  'extensions/bridges/browser-bridge/plugin/capyclaw-browser-suite': 'browser',
-}
+import { discoverPlugins } from '../tools/capyclaw-plugin-release/lib/index.mjs'
+import { SUPPORT_LIBS } from './lib/publish-set.mjs'
 
-for (const [d, g] of Object.entries(fixed)) {
-  const p = JSON.parse(fs.readFileSync(d + '/package.json', 'utf8'))
-  rows.push({ g, name: p.name, ver: p.version, desc: (p.description || '').split(/[。;；\n]/)[0].slice(0, 40) })
-}
+const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..')
+const TABLE_FILE = path.join(ROOT, 'npm-table.md')
+const README_FILE = path.join(ROOT, 'README.md')
+const checkOnly = process.argv.includes('--check')
 
-const bridges = [
-  ['extensions/bridges/ppt-bridge/plugin', 'ppt'],
-  ['extensions/bridges/canvas-bridge/plugin', 'canvas'],
-  ['extensions/bridges/browser-bridge/plugin', 'browser'],
-]
-for (const [dir, g] of bridges) {
-  if (!fs.existsSync(dir)) continue
-  for (const sub of fs.readdirSync(dir)) {
-    const f = `${dir}/${sub}/package.json`
-    if (!fs.existsSync(f)) continue
-    const p = JSON.parse(fs.readFileSync(f, 'utf8'))
-    if (!p.name.includes('skill-') || p.private) continue
-    rows.push({ g, name: p.name, ver: p.version, desc: (p.description || '').split(/[。;；\n]/)[0].slice(0, 40) })
-  }
-}
+/** 不声明 dsh.bundle/suite/client 的工具链包（discoverPlugins 不收）。 */
+const TOOLCHAIN_PACKAGES = ['tools/capyclaw-plugin-generator', 'tools/capyclaw-plugin-validator']
 
 const titles = {
   libs: '### 构建库(packages/ · registry 外单独发布)',
   infra: '### 基建插件(packages/)',
   tools: '### 工具链(tools/)',
   official: '### 官方扩展(extensions/official/)',
-  ppt: '### PPT 桥(extensions/bridges/ppt-bridge/)',
-  canvas: '### Canvas 桥(extensions/bridges/canvas-bridge/)',
-  browser: '### Browser 桥(extensions/bridges/browser-bridge/)',
+  ppt: '### PPT 桥(projects/ppt/)',
+  canvas: '### Canvas 桥(projects/canvas/)',
+  browser: '### Browser 桥(projects/browser/)',
 }
 const order = ['libs', 'infra', 'tools', 'official', 'ppt', 'canvas', 'browser']
 
+function groupOf(rel) {
+  if (SUPPORT_LIBS.includes(rel)) return 'libs'
+  if (rel.startsWith('packages/')) return 'infra'
+  if (rel.startsWith('tools/')) return 'tools'
+  if (rel.startsWith('extensions/official/')) return 'official'
+  const bridge = /^projects\/(ppt|canvas|browser)\//.exec(rel)
+  return bridge ? bridge[1] : null
+}
+
+const dirs = new Set([
+  ...SUPPORT_LIBS.map((rel) => path.join(ROOT, rel)),
+  ...discoverPlugins(),
+  ...TOOLCHAIN_PACKAGES.map((rel) => path.join(ROOT, rel)),
+])
+
+const rows = []
+for (const dir of dirs) {
+  const rel = path.relative(ROOT, dir).split(path.sep).join('/')
+  const group = groupOf(rel)
+  if (!group) throw new Error(`无法归档的包目录: ${rel}（请在 groupOf 补规则）`)
+  const pkg = JSON.parse(fs.readFileSync(path.join(dir, 'package.json'), 'utf8'))
+  rows.push({ g: group, name: pkg.name, ver: pkg.version, desc: (pkg.description || '').split(/[。;；\n]/)[0].slice(0, 40) })
+}
+
 let out = ''
 for (const g of order) {
-  const rs = rows.filter((r) => r.g === g).sort((a, b) => a.name.localeCompare(b.name))
-  if (!rs.length) continue
+  const groupRows = rows.filter((row) => row.g === g).sort((a, b) => a.name.localeCompare(b.name))
+  if (!groupRows.length) continue
   out += `\n${titles[g]}\n\n| 包 | 版本 | 说明 |\n|---|---|---|\n`
-  for (const r of rs) out += `| [\`${r.name}\`](https://www.npmjs.com/package/${r.name}) | ${r.ver} | ${r.desc || '—'} |\n`
+  for (const row of groupRows) out += `| [\`${row.name}\`](https://www.npmjs.com/package/${row.name}) | ${row.ver} | ${row.desc || '—'} |\n`
 }
-
 const table = out.trimEnd() + '\n'
-fs.writeFileSync('npm-table.md', table)
 
-/* README 内嵌同款表格块（npm-table-start/end 标记）一并刷新，不再双份手工同步 */
-{
-  const file = 'README.md'
-  const readme = fs.readFileSync(file, 'utf8')
-  const start = readme.indexOf('<!-- npm-table-start')
-  const end = readme.indexOf('<!-- npm-table-end -->')
-  if (start < 0 || end < 0 || end < start) throw new Error(`${file} 缺少 npm-table 标记块`)
-  const startLineEnd = readme.indexOf('\n', start) + 1
-  const next = readme.slice(0, startLineEnd) + '\n\n' + table.trim() + '\n' + readme.slice(end)
-  if (next !== readme) fs.writeFileSync(file, next)
+const readme = fs.readFileSync(README_FILE, 'utf8')
+const start = readme.indexOf('<!-- npm-table-start')
+const end = readme.indexOf('<!-- npm-table-end -->')
+if (start < 0 || end < 0 || end < start) throw new Error('README.md 缺少 npm-table 标记块')
+const startLineEnd = readme.indexOf('\n', start) + 1
+const nextReadme = readme.slice(0, startLineEnd) + '\n\n' + table.trim() + '\n' + readme.slice(end)
+
+if (checkOnly) {
+  const current = fs.existsSync(TABLE_FILE) ? fs.readFileSync(TABLE_FILE, 'utf8') : ''
+  const drifted = []
+  if (current !== table) drifted.push('npm-table.md')
+  if (readme !== nextReadme) drifted.push('README.md 的 npm-table 块')
+  if (drifted.length) {
+    console.error(`✗ npm 包清单与仓库事实不一致：${drifted.join(' / ')}——请运行 npm run gen-npm-table`)
+    process.exitCode = 1
+  } else {
+    console.log(`npm 包清单一致（${rows.length} 个包）`)
+  }
+} else {
+  fs.writeFileSync(TABLE_FILE, table, 'utf8')
+  if (readme !== nextReadme) fs.writeFileSync(README_FILE, nextReadme, 'utf8')
+  console.log(`已生成 npm 包清单（${rows.length} 个包 → npm-table.md + README 内嵌块）`)
 }
-
-console.log(`rows: ${rows.length}`)

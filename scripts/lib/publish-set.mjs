@@ -18,7 +18,7 @@ export const SUPPORT_LIBS = [
   'packages/capyclaw-plugin-kit',
   'packages/capyclaw-document-workbench',
   'packages/capyclaw-host-shell',
-  'extensions/bridges/ppt-bridge/capyclaw-skills-service',
+  'packages/capyclaw-skills-service',
 ]
 
 /** 全部可发布包目录（支撑库在前：发布顺序「先库后插件」的依赖要求）。 */

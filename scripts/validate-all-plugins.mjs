@@ -16,8 +16,8 @@ const rootDir = resolve(__dirname, '..')
 
 const PLUGIN_DIRS = [
   { path: 'extensions/official', required: true },
-  { path: 'extensions/suites', required: false },  // suite 目录按需创建，当前不存在
-  { path: 'extensions/bridges', required: false } // bridges 可选验证（递归含 plugin/ 深层的 suite 与 skill 包）
+  { path: 'extensions/suites', required: true },    // suite 包（组合入口，private，不发 npm）
+  { path: 'projects', required: false } // bridges 可选验证（递归含 plugin/ 深层的 suite 与 skill 包）
 ]
 
 // 与 test-all 同口径：递归找带 package.json 的目录，跳过产物/依赖/夹具
@@ -37,7 +37,7 @@ function findPluginDirs(root, out = [], depth = 0) {
 }
 
 /** 只把「dsh 插件形态」的包纳入验证：声明了 dsh.bundle / dsh.suite / dsh.client 才算。
- *  bridges 根（如 @capyclaw/ppt-bridge 构建工场）与纯独立包（如 canvas-plugin）不是 dsh 插件，跳过。 */
+ *  项目根（如 @capyclaw/ppt-bridge 构建工场）与纯独立包（如 canvas-plugin）不是 dsh 插件，跳过。 */
 function isDshPluginDir(pluginPath) {
   try {
     const pkg = JSON.parse(readFileSync(join(pluginPath, 'package.json'), 'utf8'))
@@ -92,7 +92,7 @@ for (const dirConfig of PLUGIN_DIRS) {
             failures.push({ path: `${dir}/${entry}`, errors: result.errors })
           } else {
             optionalInvalidPlugins++
-            console.log('  ⚠️  不符合标准（bridges 可选）')
+            console.log('  ⚠️  不符合标准（项目产物可选）')
             result.errors.slice(0, 2).forEach(err => {
               console.log(`     [${err.rule}] ${err.message}`)
             })
@@ -129,7 +129,7 @@ if (failures.length > 0) {
   console.log('')
   process.exit(1)
 } else if (optionalInvalidPlugins > 0) {
-  console.log(`\n✅ 必需插件全部通过；${optionalInvalidPlugins} 个可选 bridges 未达标（不影响退出码）。\n`)
+  console.log(`\n✅ 必需插件全部通过；${optionalInvalidPlugins} 个可选项目产物未达标（不影响退出码）。\n`)
   process.exit(0)
 } else {
   console.log('\n🎉 所有插件验证通过！\n')

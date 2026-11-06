@@ -5,19 +5,22 @@
  *   dsh-release release <name|path>   发布单个插件（规范闸 + 发布闸 + 打 zip）
  *   dsh-release release --all         发布本仓所有可发布插件
  *   dsh-release index                 只重建 index.json（扫 dist/plugins/*.zip）
- *   dsh-release bundle                把整个源打成单一 zip（dist 之外）
+ *   dsh-release bundle                把源根打成单一 zip（dist/source/）
  *   dsh-release list                  列出源里有什么
- *   dsh-release verify <源目录|URL>    按 PLUGIN_SOURCE_STANDARD.md 校验任意源
+ *   dsh-release verify <源目录|URL>    按 docs/reference/plugin-source-standard.md 校验任意源
  *
  * 选项：--out <dir>（默认 <repo>/dist）、--root <dir>、--channel <name>、--json
  */
+import fs from 'node:fs'
 import path from 'node:path'
 
 import {
-  DEFAULT_OUT, REPO_ROOT, buildIndex, discoverPlugins, packSource,
-  releasePlugin, readIndex,
+  DEFAULT_OUT, REPO_ROOT, buildIndex, discoverPlugins, findAssembledSuite, packSource,
+  releasePlugin, resolvePluginDir, readIndex,
 } from '../lib/index.mjs'
 import { verifySource } from '../lib/verify.mjs'
+import { checkSuiteFresh } from '../../../build/assemble-suite.mjs'
+import { BRIDGES } from '../../../build/bridges.mjs'
 
 function usage(code = 0) {
   const text = `DSH 插件发布 CLI
@@ -70,16 +73,48 @@ try {
       }
       console.log('')
     }
+    /* suite 必须从 C 段拼装产物打包：源码目录里的 dsh-suite.json 用的是仓库相对路径，
+     * 直接打 zip 会得到一个解压即断的包（成员不在包里）。
+     * 拼装产物还必须比 B 段新——否则打出来的是「上一代成员」，装得上但内容是旧的。 */
+    const resolveTarget = (item) => {
+      if (typeof item !== 'string') return item
+      try {
+        const dir = resolvePluginDir(item, { root: args.root })
+        const pkg = JSON.parse(fs.readFileSync(path.join(dir, 'package.json'), 'utf8'))
+        if (!pkg.dsh?.suite) return dir
+        /* 只有项目套件（projects/<id>/artifacts/plugin 下、带 rows 的组合包）才需要拼装产物；
+         * 公共插件的 dsh-suite.json 是「自条目」，本来就该从源码目录打包。 */
+        const bridge = BRIDGES.find((entry) => dir.split(path.sep).join('/').endsWith(`/${entry.dir}/artifacts/plugin/${entry.suite}`))
+        if (!bridge) return dir
+        const assembled = findAssembledSuite(pkg.name, { out: args.out })
+        if (!assembled) {
+          throw new Error(`${pkg.name} 是项目套件，必须先从 C 段拼装产物打包——先跑 npm run assemble`)
+        }
+        const fresh = checkSuiteFresh(bridge, { out: args.out })
+        if (fresh.status !== 'fresh') {
+          throw new Error(`${pkg.name} 的拼装产物已过期（B 段产物已更新）——先跑 npm run assemble`)
+        }
+        return assembled
+      } catch (error) {
+        if (!args.json) console.log(`  ! ${error.message}`)
+        return { __error: error.message }
+      }
+    }
+    const resolved = list.map(resolveTarget)
     const released = []
     const failed = []
-    for (const item of list) {
+    for (const [index, item] of resolved.entries()) {
+      if (item && typeof item === 'object' && item.__error) {
+        failed.push({ item: String(list[index]), error: item.__error })
+        continue
+      }
       try {
         const result = await releasePlugin(item, { out: args.out, root: args.root })
-        released.push({ name: result.pkg.name, version: result.pkg.version, file: result.outFile })
-        if (!args.json) console.log(`  ✓ ${result.pkg.name}@${result.pkg.version} → ${path.relative(process.cwd(), result.outFile)}`)
+        released.push({ name: result.pkg.name, version: result.pkg.version, file: result.outFile, assembled: !!result.assembled })
+        if (!args.json) console.log(`  ✓ ${result.pkg.name}@${result.pkg.version} → ${path.relative(process.cwd(), result.outFile)}${result.assembled ? '（拼装包）' : ''}`)
       } catch (error) {
-        failed.push({ item: String(item), error: error.message })
-        if (!args.json) console.error(`  ✗ ${item}\n${String(error.message).split('\n').map((l) => `    ${l}`).join('\n')}`)
+        failed.push({ item: String(list[index]), error: error.message })
+        if (!args.json) console.error(`  ✗ ${list[index]}\n${String(error.message).split('\n').map((l) => `    ${l}`).join('\n')}`)
       }
     }
     const index = buildIndex(args.out, { channel: args.channel })

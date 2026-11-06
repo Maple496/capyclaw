@@ -16,26 +16,26 @@ import { ROOT, Recorder, getJson, makeJunction, portFree, removeJunction, run, s
 const SUITES = [
   {
     ns: 'browser',
-    suiteDir: path.join(ROOT, 'extensions/bridges/browser-bridge/plugin/capyclaw-browser-suite'),
+    suiteDir: path.join(ROOT, 'projects/browser/artifacts/plugin/capyclaw-browser-suite'),
     linkPackages: [
-      ['browser-workbench', path.join(ROOT, 'extensions/bridges/browser-bridge/plugin/capyclaw-browser-workbench')],
+      ['browser-workbench', path.join(ROOT, 'projects/browser/artifacts/plugin/capyclaw-browser-workbench')],
     ],
     services: [{ id: 'browser-workbench', port: 39315 }],
   },
   {
     ns: 'canvas',
-    suiteDir: path.join(ROOT, 'extensions/bridges/canvas-bridge/plugin/capyclaw-canvas-suite'),
+    suiteDir: path.join(ROOT, 'projects/canvas/artifacts/plugin/capyclaw-canvas-suite'),
     linkPackages: [
-      ['canvas-workbench', path.join(ROOT, 'extensions/bridges/canvas-bridge/plugin/capyclaw-canvas-workbench')],
+      ['canvas-workbench', path.join(ROOT, 'projects/canvas/artifacts/plugin/capyclaw-canvas-workbench')],
     ],
     services: [{ id: 'canvas-workbench', port: 39313 }],
   },
   {
     ns: 'ppt',
-    suiteDir: path.join(ROOT, 'extensions/bridges/ppt-bridge/plugin/capyclaw-ppt-suite'),
+    suiteDir: path.join(ROOT, 'projects/ppt/artifacts/plugin/capyclaw-ppt-suite'),
     linkPackages: [
-      ['ppt-workbench', path.join(ROOT, 'extensions/bridges/ppt-bridge/plugin/capyclaw-ppt-workbench')],
-      ['skills-service', path.join(ROOT, 'extensions/bridges/ppt-bridge/capyclaw-skills-service')],
+      ['ppt-workbench', path.join(ROOT, 'projects/ppt/artifacts/plugin/capyclaw-ppt-workbench')],
+      ['skills-service', path.join(ROOT, 'packages/capyclaw-skills-service')],
     ],
     services: [
       { id: 'ppt-workbench', port: 39311 },
@@ -44,23 +44,41 @@ const SUITES = [
   },
 ]
 
+async function freePort(from = 30000, to = 39000) {
+  for (let attempt = 0; attempt < 80; attempt++) {
+    const port = from + Math.floor(Math.random() * (to - from))
+    if (await portFree(port)) return port
+  }
+  throw new Error('找不到空闲端口')
+}
+
 async function suiteViaBroker(rec, { ns, suiteDir, linkPackages, services }) {
   const stage = tempDir(`l4-${ns}`)
   const junctions = []
+  const targets = services.map((service) => ({ ...service }))
   let broker = null
-  const brokerPort = 24000 + Math.floor(Math.random() * 5000)
+  const brokerPort = await freePort(24000, 29000)
   try {
-    /* 0. 固定端口必须空闲（services.json 一字不改的前提） */
-    for (const s of services) {
-      if (!(await portFree(s.port))) {
-        rec.check(`${ns}: 端口 ${s.port} 空闲（services.json 原样消费的前提）`, false, '被占用')
-        return
-      }
+    /* 0. 端口：优先原样消费 services.json；被外部进程占用时只重映射该端口，
+     *    结构（portFrom/dirFrom/${PORT}）保持不变。开发机常驻自己的实例，
+     *    固定端口断言会让 e2e 变成环境依赖——这里保证确定性。 */
+    const remapped = []
+    let manifestText = fs.readFileSync(path.join(suiteDir, 'services.json'), 'utf8')
+    for (const target of targets) {
+      if (await portFree(target.port)) continue
+      const next = await freePort()
+      const pattern = new RegExp(`("main"\\s*:\\s*)${target.port}\\b`, 'g')
+      const before = manifestText
+      manifestText = manifestText.replace(pattern, `$1${next}`)
+      if (manifestText === before) throw new Error(`services.json 里找不到可重映射的端口 ${target.port}`)
+      remapped.push(`${target.id}: ${target.port}→${next}`)
+      target.port = next
     }
+    rec.check(`${ns}: 端口可用（${remapped.length ? '外部占用，已重映射 ' + remapped.join('，') : '原样 ' + targets.map((s) => s.port).join('/')}）`, true)
 
-    /* 1. 伪造安装态套件根：services.json 原样拷贝 + node_modules junction（指向 dev 树真实包目录；
+    /* 1. 伪造安装态套件根：services.json + node_modules junction（指向 dev 树真实包目录；
      *    生成包不是 workspace 成员，根 node_modules 里没有） */
-    fs.copyFileSync(path.join(suiteDir, 'services.json'), path.join(stage, 'services.json'))
+    fs.writeFileSync(path.join(stage, 'services.json'), manifestText)
     for (const [pkg, target] of linkPackages) {
       const link = path.join(stage, 'node_modules', '@capyclaw', pkg)
       makeJunction(link, target)
@@ -85,7 +103,7 @@ async function suiteViaBroker(rec, { ns, suiteDir, linkPackages, services }) {
     })
 
     /* 3. 逐服务断言：healthz（pid + 契约）+ discovery 收编 */
-    for (const s of services) {
+    for (const s of targets) {
       const h = await waitFor(async () => getJson(`http://127.0.0.1:${s.port}/healthz`, 3000).catch(() => null), {
         timeoutMs: 45000,
         label: `${ns} ${s.id} relay 被 broker 拉起`,
@@ -99,14 +117,14 @@ async function suiteViaBroker(rec, { ns, suiteDir, linkPackages, services }) {
     }
     const list = await getJson(`http://127.0.0.1:${brokerPort}/control/list`)
     const listed = (list.services || []).map((x) => x.id || x.service?.id).filter(Boolean)
-    const allListed = services.every((s) => listed.includes(s.id))
-    rec.check(`${ns}: broker /control/list 收编全部服务（${services.map((s) => s.id).join(' + ')}）`, allListed, JSON.stringify(listed))
+    const allListed = targets.every((s) => listed.includes(s.id))
+    rec.check(`${ns}: broker /control/list 收编全部服务（${targets.map((s) => s.id).join(' + ')}）`, allListed, JSON.stringify(listed))
     const discoveryWritten = fs.existsSync(discovery)
-      ? (fs.readFileSync(discovery, 'utf8').includes(services[0].id)) : false
-    rec.check(`${ns}: discovery 文件写入 ${services[0].id}`, discoveryWritten)
+      ? (fs.readFileSync(discovery, 'utf8').includes(targets[0].id)) : false
+    rec.check(`${ns}: discovery 文件写入 ${targets[0].id}`, discoveryWritten)
 
     /* 4. /control/stop 回收 + receipt 清理 */
-    const first = services[0]
+    const first = targets[0]
     const stop = await fetch(`http://127.0.0.1:${brokerPort}/control/stop`, {
       method: 'POST',
       headers: { 'content-type': 'application/json' },
