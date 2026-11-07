@@ -75,8 +75,8 @@ export async function apply(ctx, config) {
     editorHost,
   })
   const line = relay.reused
-    ? '[ppt-workbench] 复用已运行的桥: ${relay.url}'
-    : '[ppt-workbench] 桥已就绪: ${relay.url}'
+    ? `[ppt-workbench] 复用已运行的桥: ${relay.url}`
+    : `[ppt-workbench] 桥已就绪: ${relay.url}`
   console.log(line)
   console.log(`[ppt-workbench] 编辑器: ${relay.editorUrl} （浏览器打开即用）`)
   if (runtime) console.log(`[ppt-workbench] runtime=${runtime.runtimeId} work=${workId} namespace=${runtime.store?.namespace || ''}`)
