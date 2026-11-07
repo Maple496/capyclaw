@@ -17,7 +17,13 @@ import fs from 'node:fs'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
 
+import { createVisibility } from './lib/visibility.mjs'
+
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..')
+
+/* 与 git 索引对齐：磁盘上被忽略、未准入的插件目录不应参与准入统计，
+ * 否则本机显示 16 个插件而 CI 显示 15 个，无法判断是否全绿。 */
+const visibility = createVisibility(ROOT)
 const PHASES = ['P0', 'P1', 'P2', 'P3', 'P4', 'P5']
 const CURRENT_PHASE = 'P0'
 const ALLOWLIST = path.join(ROOT, 'foundation.allowlist.json')
@@ -71,7 +77,10 @@ function collectPlugins() {
     for (const entry of entries) {
       if (!entry.isDirectory()) continue
       if (['node_modules', '.git', 'dist', 'archive'].includes(entry.name)) continue
-      visit(path.join(dir, entry.name), depth + 1)
+      const child = path.join(dir, entry.name)
+      /* 未准入（未被 git 跟踪）的插件目录不参与统计 */
+      if (!visibility.isVisible(child)) continue
+      visit(child, depth + 1)
     }
   }
   for (const base of ['packages', 'extensions']) {

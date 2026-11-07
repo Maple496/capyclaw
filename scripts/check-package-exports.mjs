@@ -4,10 +4,16 @@ import fs from 'node:fs'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
 
+import { createVisibility } from './lib/visibility.mjs'
+
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..')
 const SKIP = new Set(['node_modules', '.git', 'dist', '.dsh', '.zcode'])
 const errors = []
 const manifests = []
+
+/* 与 git 索引对齐：被忽略的未准入目录（projects/ink、capyclaw-ink-capture）
+ * 仍在磁盘上，但不应参与计数与校验，否则本机与 CI 结果不一致。 */
+const visibility = createVisibility(ROOT)
 
 function walk(dir) {
   let entries
@@ -17,7 +23,9 @@ function walk(dir) {
   }
   for (const entry of entries) {
     if (!entry.isDirectory() || SKIP.has(entry.name)) continue
-    walk(path.join(dir, entry.name))
+    const child = path.join(dir, entry.name)
+    if (!visibility.isVisible(child)) continue
+    walk(child)
   }
 }
 

@@ -51,7 +51,7 @@
     "gen-npm-table": "node scripts/gen-npm-table.mjs",
     "test:migration": "node --test scripts/test/migration.test.mjs",
     "test:build": "node --test scripts/test/bridge-build.test.mjs scripts/test/dual-entry.test.mjs",
-    "test:scripts": "node --test scripts/test/verification.test.mjs scripts/test/pipeline.test.mjs scripts/test/bridge-build.test.mjs scripts/test/dual-entry.test.mjs"
+    "test:scripts": "node --test scripts/test/verification.test.mjs scripts/test/pipeline.test.mjs scripts/test/bridge-build.test.mjs scripts/test/dual-entry.test.mjs scripts/test/visibility.test.mjs"
   },
   "workspaces": [
     "packages/*",
