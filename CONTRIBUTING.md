@@ -15,13 +15,28 @@
 
 ### 目录职责
 
-**遵循目录职责，不跨层放置代码**：
+**遵循目录职责，不跨层放置代码**（完整说明见 [ARCHITECTURE.md](ARCHITECTURE.md)）：
 
-- `packages/` - 构建库与基建插件
-- `extensions/` - 插件本体
-- `tools/` - 插件工具链
-- `scripts/` - 流水线脚本
-- `docs/` - 文档
+- `projects/` - 产品项目本体（`ppt/` `canvas/` `browser/`），每项目固定
+  `src/`（唯一手写处）· `build/`（本项目构建声明）· `artifacts/`（纯生成物）· `assets/`
+- `build/` - 构建期基建（三项目共用的唯一流水线 `bridge-build.mjs`）
+- `packages/` - 运行时基建（plugin-kit / suite-kit / foundation 与公共插件）
+- `extensions/` - 官方插件本体（`official/`，含 publisher 发布器）
+- `tools/` - 插件工具链（脚手架 / 校验 / 打包）
+- `scripts/` - 仓库运维入口（build-all、assemble、verify、发布闸）
+- `docs/` - 工程文档（guides / reference / spec / reports）
+
+### 生成物不要手改
+
+`projects/*/artifacts/**` 是 **B 段构建产物**，全部由 `build/bridge-build.mjs`
+的 `render*` 生成；`capyclaw-registry.json` 与 `npm-table.md` 由 `gen-registry` /
+`gen-npm-table` 生成。它们都已在 `.gitattributes` 标记为 `linguist-generated`。
+
+- 要改包外壳 / 清单，改 **生成它的模板**（`build/` 或 `projects/<id>/build/`），
+  不要改产物；否则下一次构建会覆盖，且 `npm run check` 会报漂移。
+- 产物目录里出现构建不产出的文件，构建会直接失败（白名单闸）。
+- **review PR 时请优先看 `projects/<id>/src/` 与 `build/`**：artifacts 的 diff
+  只是生成结果，随源码改动一起被机械重写。
 
 ### 新增目录
 
@@ -60,6 +75,9 @@ git checkout -b fix/bug-description
 ```bash
 # 构建漂移 + 导出面 + 基石层准入（所有插件的统一闸）
 npm run check
+
+# 渲染层 golden 测试 + 双启动路径一致性测试（改 build/ 模板后必跑）
+npm run test:build
 
 # 内核单测（ABI / loader / 适配器）
 npm run test:foundation
