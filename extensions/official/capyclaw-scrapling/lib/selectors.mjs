@@ -1,7 +1,7 @@
 /**
  * CSS 选择器引擎（Scrapy/parsel 语义子集，纯 Node 实现）。
  *
- * 与 ctx.scrapling.parse(html).css(selector) 配套：
+ * 与 scrapling.parse(html).css(selector) 配套：
  *   - 复合选择器：tag / * / .class / #id / [attr] / [attr=v] / [attr^=v] /
  *     [attr$=v] / [attr*=v] / [attr~=v] / [attr|=v]
  *   - 结构伪类：:first-child / :last-child / :nth-child(k)（k 从 1 计）

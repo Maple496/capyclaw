@@ -1,7 +1,7 @@
 /**
  * 容错 HTML 解析器（纯 Node 内置实现，零外部依赖）。
  *
- * 目的：为 ctx.scrapling.parse() / 选择器引擎提供文档树。
+ * 目的：为 scrapling.parse() / 选择器引擎提供文档树。
  * 仓库约定不引入 cheerio/jsdom 等依赖，因此这里实现一个
  * 「HTML5 子集 + 常见畸形容错」的单遍解析器：
  *

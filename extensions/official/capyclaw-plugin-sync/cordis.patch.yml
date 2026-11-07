@@ -10,6 +10,10 @@
 #   enableHttp  是否挂 HTTP 路由         DSH_SYNC_HTTP     默认 true
 #   syncToken   写操作 token             DSH_SYNC_TOKEN    空=仅校验回环
 - insert:
+    - id: service-host
+      name: "@capyclaw/service-host"
+    - id: capyclaw-foundation
+      name: "@capyclaw/foundation"
     - id: plugin-sync-host
       name: "@capyclaw/plugin-sync"
       config:

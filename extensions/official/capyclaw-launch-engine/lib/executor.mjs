@@ -1,7 +1,7 @@
 /**
  * 执行器：把计划落成动作——全部转发，不自己实现任何开关。
  *
- *   bundle / entry 开关 → ctx.pluginSync.apply（内部转发 dsh 原生 pluginManager）
+ *   bundle / entry 开关 → pluginSync 服务（内部转发 dsh 原生 pluginManager）
  *   服务进程           → 激活 serviceBroker.start / 停用 serviceBroker.stop
  *                        （broker 统一编排；本栈没有 broker 宿主插件时
  *                        诚实报 unavailable，不假装成功）
@@ -29,7 +29,7 @@ async function readActual(manager) {
  * @param {object} params
  * @param {object} params.plan planner 产出的计划（waves / expect / intent）
  * @param {{apply(changes:object):Promise<object>}} params.pluginSync plugin-sync ctx 服务
- * @param {() => object|null} params.getBroker 惰性取 ctx.serviceBroker（可能不存在）
+ * @param {() => object|null} params.getBroker 惰性取 serviceBroker（可能不存在）
  * @param {{listPlugins():Promise<Array>,listBundles():Promise<Array>}} params.manager
  * @param {object} [params.options] verify / verifyTimeoutMs / pollMs / force
  */

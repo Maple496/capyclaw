@@ -18,6 +18,10 @@
 # domain 型 profile 用 registryKind: profile——注册表由 suite-kit
 # installSuites/installDomain 从 dsh-suite.json 组合结果自动生成，不手写。
 - insert:
+    - id: service-host
+      name: "@capyclaw/service-host"
+    - id: capyclaw-foundation
+      name: "@capyclaw/foundation"
     - id: launch-engine-host
       name: "@capyclaw/launch-engine"
       config:

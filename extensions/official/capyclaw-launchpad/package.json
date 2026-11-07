@@ -3,9 +3,9 @@
   "version": "1.1.2",
   "description": "启动清单管理器 / 启动器：DSL 描述启动模式，管理界面点击启动、编辑、校验，经 dshd 拉起对应 dsh 模式。",
   "type": "module",
-  "main": "./lib/host.mjs",
+  "main": "./plugin.mjs",
   "exports": {
-    ".": "./lib/host.mjs",
+    ".": "./plugin.mjs",
     "./api": "./lib/index.mjs",
     "./client": "./client/client.js",
     "./server": "./server.mjs",
@@ -15,7 +15,8 @@
     "launchpad": "./bin/launchpad.mjs"
   },
   "dependencies": {
-    "@capyclaw/plugin-kit": "^0.2.0"
+    "@capyclaw/plugin-kit": "^0.2.0",
+    "@capyclaw/foundation": "^0.1.1"
   },
   "dsh": {
     "bundle": {
@@ -33,6 +34,7 @@
     "description": "用 dsh-stack DSL 管理启动模式：管理界面点击启动/停止、编辑校验 DSL、经 dshd 拉起 broker + dsh + 服务，并在 DSH 侧边栏提供入口。"
   },
   "files": [
+    "plugin.mjs",
     "lib/",
     "bin/",
     "client/",

@@ -1,11 +1,11 @@
 {
   "name": "@capyclaw/publisher",
   "version": "0.1.0",
-  "description": "npm 发布执行器：在 dsh 内以 MCP 工具完成 capyclaw 插件工程的发布预演与真发布（闸门、顺序、漂移、发布后复核），插件工程仓库本身不再持有发布脚本",
+  "description": "npm 发布执行器：在 dsh 内以原生工具完成 capyclaw 插件工程的发布预演与真发布（闸门、顺序、漂移、发布后复核），插件工程仓库本身不再持有发布脚本",
   "type": "module",
-  "main": "./lib/host.mjs",
+  "main": "./plugin.mjs",
   "exports": {
-    ".": "./lib/host.mjs",
+    ".": "./plugin.mjs",
     "./package.json": "./package.json"
   },
   "dsh": {
@@ -13,14 +13,19 @@
       "patch": "./cordis.patch.yml"
     },
     "category": "tool",
-    "platform": "both"
+    "platform": "both",
+    "requires": {
+      "capabilities": {
+        "os.tools": "^1.0.0"
+      }
+    }
   },
   "meta": {
     "title": "npm 发布器",
-    "description": "在 dsh 内发布 capyclaw 插件工程的可发布集：publisher_preview 全量预演（发现集/发布闸/同版本漂移/依赖顺序），publisher_execute 真发布（需显式 confirm）。发布逻辑与原仓库脚本逐条对齐。"
+    "description": "在 dsh 内发布 capyclaw 插件工程的可发布集：publisher_preview 全量预演（发现集/发布闸/同版本漂移/依赖顺序），publisher_execute 真发布（需显式 confirm）。"
   },
   "files": [
-    "lib/",
+    "plugin.mjs",
     "server/",
     "cordis.patch.yml",
     "README.md"
@@ -32,7 +37,8 @@
     "@capyclaw/plugin-kit": "^0.2.0",
     "@capyclaw/plugin-validator": "^1.0.0",
     "@capyclaw/service-host": "^0.1.0",
-    "@capyclaw/tool-host": "^0.1.0"
+    "@capyclaw/tool-host": "^0.1.0",
+    "@capyclaw/foundation": "^0.1.1"
   },
   "engines": {
     "node": ">=18",

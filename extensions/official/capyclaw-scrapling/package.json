@@ -3,16 +3,17 @@
   "version": "1.1.5",
   "description": "Scrapling 网页抓取集成：HTTP 抓取 + 纯 Node CSS 选择器提取 + 可视化爬虫工作台（浏览器打开即用）",
   "type": "module",
-  "main": "./lib/host.mjs",
+  "main": "./plugin.mjs",
   "exports": {
-    ".": "./lib/host.mjs",
+    ".": "./plugin.mjs",
     "./api": "./lib/index.mjs",
     "./client": "./client/client.js",
     "./package.json": "./package.json"
   },
   "dependencies": {
     "@capyclaw/plugin-kit": "^0.2.2",
-    "@capyclaw/service-broker": "^0.2.2"
+    "@capyclaw/service-broker": "^0.2.2",
+    "@capyclaw/foundation": "^0.1.1"
   },
   "dsh": {
     "bundle": {
@@ -23,13 +24,19 @@
       "immediately": true
     },
     "category": "tool",
-    "platform": "both"
+    "platform": "both",
+    "requires": {
+      "capabilities": {
+        "os.proc": "^1.0.0"
+      }
+    }
   },
   "meta": {
     "title": "Scrapling 网页抓取",
     "description": "网页数据爬取工具：HTTP 抓取、CSS 选择器提取（::text/::attr，纯 Node 实现）、可视化爬虫工作台（http://127.0.0.1:39640/，步骤回放 + 选择器试玩 + JSON/CSV 导出，内置离线演示页）。浏览器渲染与 XPath 依赖外部 Python scrapling，未实现并如实标注。"
   },
   "files": [
+    "plugin.mjs",
     "lib/",
     "client/",
     "server/",

@@ -31,7 +31,12 @@
                 input: [text]
 
     # 插件宿主默认关闭：当前部署直接用 DeepSeek API，不经过本地中转。
-    # 需要「签发 → 续期 → 本地中转」时取消下面两行注释，
+    # 需要「签发 → 续期 → 本地中转」时取消下面四行注释，
     # 并把上面路由的 baseURL 改到本地中转地址。
+    # foundation 是宿主插件的 ctx.os 来源，必须和宿主行一起启用。
+    # - id: service-host
+    #   name: "@capyclaw/service-host"
+    # - id: capyclaw-foundation
+    #   name: "@capyclaw/foundation"
     # - id: llm-tempkey-host
     #   name: "@capyclaw/llm-tempkey"

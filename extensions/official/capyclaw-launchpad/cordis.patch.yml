@@ -8,6 +8,8 @@
 # service = discovery 里的服务 id，用于把管理界面 URL 注入页面；
 # 也可以直接写 url 覆盖。
 - insert:
+    - id: capyclaw-foundation
+      name: "@capyclaw/foundation"
     - id: launchpad-host
       name: "@capyclaw/launchpad"
       config:

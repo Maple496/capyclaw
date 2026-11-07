@@ -26,7 +26,7 @@ export const DEFAULT_SUPPORT_LIBS = [
   'packages/capyclaw-plugin-kit',
   'packages/capyclaw-document-workbench',
   'packages/capyclaw-host-shell',
-  'extensions/bridges/ppt-bridge/capyclaw-skills-service',
+  'packages/capyclaw-skills-service',
 ]
 
 /** 与原脚本一致的失败状态集（其余视为通过或跳过）。 */
@@ -91,7 +91,7 @@ export function libraryGateErrors(pkg) {
 }
 
 /** 插件扫码根目录 + 包名形态。（移植自 plugin-release；发布闸用不到 suite 校验器注入） */
-const PLUGIN_BASES = ['packages', 'extensions/official', 'extensions/bridges', 'extensions/bridges/*/plugin']
+const PLUGIN_BASES = ['packages', 'extensions/official', 'projects', 'projects/*/plugin']
 const PUBLISHABLE_NAME = /^((@[\w.-]+\/)?dsh-[\w.-]+|@capyclaw\/[\w.-]+)$/
 
 /** 找出 root 下所有**可发布**的插件目录（过得了发布闸的才算）。未就绪的落 lastSkipped。 */

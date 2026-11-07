@@ -1,6 +1,6 @@
 # dsh-port-sidebar bundle patch：把宿主半挂进 Harness。
 #
-# 宿主半（lib/host.mjs）不做 HTTP 服务，只做一件事：订阅 webserver/index-inject，
+# 宿主半（plugin.mjs）不做 HTTP 服务，只做一件事：订阅 webserver/index-inject，
 # 把目标地址作为 global 行（__DSH_PORT_SIDEBAR__）注入 web 页面开机数据，
 # 浏览器半（client/client.js）读取它并负责侧边栏 tab。
 #
@@ -12,6 +12,8 @@
 #
 # 这里用「按服务 id 查 discovery」，因此不写死端口：workbench 端口变了也不用改。
 - insert:
+    - id: capyclaw-foundation
+      name: "@capyclaw/foundation"
     - id: port-sidebar-host
       name: "@capyclaw/port-sidebar"
       config:

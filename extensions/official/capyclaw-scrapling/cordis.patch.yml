@@ -10,6 +10,8 @@
 #   workbench    是否拉起工作台      DSH_SCRAPLING_WORKBENCH   true
 
 - insert:
+    - id: capyclaw-foundation
+      name: "@capyclaw/foundation"
     - id: service-broker
       name: "@capyclaw/service-broker"
     - id: scrapling-host

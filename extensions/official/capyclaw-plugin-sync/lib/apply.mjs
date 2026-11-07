@@ -2,8 +2,8 @@
  * 把变更翻译成 dsh 原生调用。
  *
  * 这里**不自己实现开关**：
- *   bundle 级 → ctx.pluginManager.setBundleEnabled(name, enabled)
- *   entry  级 → ctx.pluginManager.setPluginEnabled(entryId, enabled)
+ *   bundle 级 → pluginManager.setBundleEnabled(name, enabled)
+ *   entry  级 → pluginManager.setPluginEnabled(entryId, enabled)
  *
  * dsh 返回的 application 字段原样透传：
  *   applied            已热应用

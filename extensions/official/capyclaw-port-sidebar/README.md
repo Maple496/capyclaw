@@ -8,11 +8,17 @@
 dsh-port-sidebar/
 ├── package.json        # dsh.client（浏览器半声明）+ exports["./client"] + bundle patch
 ├── cordis.patch.yml    # 挂载宿主半；config 里改端口
-├── lib/host.mjs        # 宿主半：向 webserver/index-inject 推送 __DSH_PORT_SIDEBAR__ 全局行
+├── plugin.mjs          # 宿主半入口：foundation host-event + lifecycleHook
 ├── lib/url.mjs         # 地址解析（config / 环境变量 / 默认值，纯函数）
 ├── client/client.js    # 浏览器半：每个会话确保 Browser tab（手写 __ModuleLoader__ 工厂协议）
 └── test/plugin.test.mjs
 ```
+
+## foundation ABI
+
+宿主半入口是 `plugin.mjs`：`createPlugin` + `lifecycleHook` + `hostEvent`。
+启动时解析目标并做 bridge 健康守卫，随后订阅 `webserver/index-inject` 注入
+`__DSH_PORT_SIDEBAR__`；浏览器半仍是 `client/client.js`。patch 会同时插入 foundation。
 
 ## 安装
 

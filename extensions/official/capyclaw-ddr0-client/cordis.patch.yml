@@ -1,14 +1,16 @@
-# dsh-ddr0-client bundle patch：集成 ddr0.com 前端
+# ddr0-client bundle patch：把 ddr0.com 前端挂到共享宿主的 /ddr0。
 #
-# 这里只保留「不设也能跑」的最小声明；所有可调项在插件内按
-#   ctx config → 环境变量 → 代码默认值
-# 解析（见 lib/host.mjs 的 resolveConfig）：
+# foundation ABI 迁移后不再自己 createServer/listen：
+# - service-host 提供 os.net 共享宿主；
+# - foundation 提供 ctx.os；
+# - 本插件用 http-router 挂静态页面 + /api 代理，用 host-event 注入
+#   __DDR0_API_OVERRIDE=/ddr0，让前端把相对接口请求前缀到 /ddr0。
 #
-#   字段         环境变量                默认值
-#   port         DSH_DDR0_PORT           39620
-#   backendUrl   DSH_DDR0_BACKEND_URL    https://ddr0.com
-#
-# 需要不同值时，优先由启动器（stack.plugins.configs）注入，而不是改这个文件。
+# 可选配置：backendUrl（DSH_DDR0_BACKEND_URL，默认 https://ddr0.com）。
 - insert:
+    - id: service-host
+      name: "@capyclaw/service-host"
+    - id: capyclaw-foundation
+      name: "@capyclaw/foundation"
     - id: ddr0-client
       name: "@capyclaw/ddr0-client"
