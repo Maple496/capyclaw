@@ -58,15 +58,26 @@ git checkout -b fix/bug-description
 ### 2. 开发和测试
 
 ```bash
-# 校验插件结构
-npm run validate-all
+# 构建漂移 + 导出面 + 基石层准入（所有插件的统一闸）
+npm run check
 
-# 构建插件包（PPT 线）
-npm run build:plugin
+# 内核单测（ABI / loader / 适配器）
+npm run test:foundation
 
-# 打包产物
-npm run release-all
+# 稳定交付闸：以上全部 + e2e L1–L5（离线、确定性）
+npm run verify:delivery
+
+# 安装当前本地源码 tarball，检查精确版本和模块导入（不代表 dsh 激活）
+npm run verify:delivery -- --with-install
+
+# foundation/Host 改动需追加真实 dsh 激活与 L6 浏览器验证
+npm run verify:delivery -- --with-install --with-browser --with-dsh
 ```
+
+基础交付闸与真实宿主认证分开：普通改动跑基础闸，foundation/Host 改动必须追加 `--with-dsh`。
+没有 dsh 的机器应明确显示该层未验证；显式请求但找不到 CLI 必须失败，可通过 `DSH_CLI` 指定。
+每次完整日志与 JSON 证据保存在 `dist/verification/`，CI 即使失败也上传证据。
+L4 会重映射占用端口；自动选端口仍有操作系统分配竞态，不声称任意开发机状态绝对确定。
 
 ### 3. 提交代码
 
@@ -165,8 +176,9 @@ npm run validate-plugin -- path/to/plugin
 ## 提交检查清单
 
 - [ ] 代码遵循项目规范
+- [ ] 新插件基于 `@capyclaw/foundation` 接口开发（`npm run check:foundation`）
 - [ ] 添加了必要的测试
-- [ ] 测试全部通过
+- [ ] `npm run verify:delivery` 全绿
 - [ ] 更新了相关文档
 - [ ] 提交信息清晰准确
 - [ ] 没有提交构建产物（`out/`）

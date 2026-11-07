@@ -27,8 +27,25 @@ jobs:
       - name: 环境重建（bootstrap）
         run: npm run bootstrap -- --skip-smoke
 
+      - name: 交付证据闸（构建 / Host 契约 / 验证器回归 / L1–L5）
+        run: npm run verify:delivery
+
+      - name: 拼装新鲜度闸（dist/suites 不得落后于 B 段产物）
+        run: npm run check:assemble
+
+      - name: 独立运行闸（每个二次打包的 zip 解压后可校验/加载/起服务）
+        run: npm run verify:standalone
+
       - name: 六层 e2e（含网络层：dry-run + 可安装性抽检）
         run: npm run test:e2e
 
-      - name: 沙箱安装形态验证（dsh 用户视角）
+      - name: 当前源码安装与模块导入验证（不等同 dsh 激活）
         run: npm run verify:install
+
+      - name: 保留交付检查证据
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: verification-${{ matrix.os }}
+          path: dist/verification/
+          if-no-files-found: warn
