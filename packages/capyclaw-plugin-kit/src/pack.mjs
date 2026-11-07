@@ -81,18 +81,21 @@ function expandEntry(srcDir, entry) {
   return [rel]
 }
 
-export function collectPluginFiles(srcDir, pkg) {
+export function collectPluginFiles(srcDir, pkg, { keepNodeModules = false } = {}) {
   const includes = []
-  const excludes = [...DEFAULT_EXCLUDES, ...(pkg.files || []).filter((item) => String(item).startsWith('!')).map((item) => normalize(String(item).slice(1)))]
+  const excludes = [
+    ...DEFAULT_EXCLUDES.filter((item) => !(keepNodeModules && item === 'node_modules')),
+    ...(pkg.files || []).filter((item) => String(item).startsWith('!')).map((item) => normalize(String(item).slice(1))),
+  ]
   const declared = (pkg.files || []).filter((item) => !String(item).startsWith('!')).map(String)
 
   for (const item of ALWAYS_INCLUDE) if (exists(srcDir, item) && !includes.includes(item)) includes.push(item)
-  if (!declared.length) {
+  if (!declared.length || keepNodeModules) {
+    /* keepNodeModules：整目录收集（拼装产物 node_modules 里的成员必须随包走）。 */
     for (const item of fs.readdirSync(srcDir)) {
       const rel = normalize(item)
       if (excludes.some((ex) => matches(rel, ex))) continue
-      if (includes.includes(rel)) continue
-      includes.push(rel)
+      for (const file of expandEntry(srcDir, rel)) if (!includes.includes(file)) includes.push(file)
     }
   } else {
     for (const item of declared) {
@@ -170,11 +173,15 @@ export function validateManifests(stagedDir, pkg) {
 
 /**
  * 把插件复制到 staging 目录。
- * @param {{srcDir:string,destDir:string}} options
+ *
+ * keepNodeModules：拼装产物（dist/suites/<bridge>/package）的成员就装在包内
+ * node_modules 里，打包时必须整目录带走，否则 zip 解压后成员全丢。
+ *
+ * @param {{srcDir:string,destDir:string,keepNodeModules?:boolean}} options
  */
-export function stagePlugin({ srcDir, destDir }) {
+export function stagePlugin({ srcDir, destDir, keepNodeModules = false }) {
   const pkg = JSON.parse(fs.readFileSync(path.join(srcDir, 'package.json'), 'utf8'))
-  const files = collectPluginFiles(srcDir, pkg)
+  const files = collectPluginFiles(srcDir, pkg, { keepNodeModules })
   fs.rmSync(destDir, { recursive: true, force: true })
   for (const file of files) copyFile(srcDir, destDir, file)
   validateStaged(destDir, pkg)
@@ -183,14 +190,25 @@ export function stagePlugin({ srcDir, destDir }) {
   return { pkg, files, warnings }
 }
 
-/** 生成插件 ZIP，返回输出路径和条目。 */
-export function packPlugin({ srcDir, outDir, name }) {
+/**
+ * 生成插件 ZIP —— 本仓唯一的「插件 → zip」实现。
+ *
+ * 命名约定与源索引一致：`<包名去 scope>-<version>.zip`（如
+ * `@capyclaw/ppt-suite@2.5.0` → `capyclaw-ppt-suite-2.5.0.zip`）。
+ * `releasePlugin`（发布闸 + vendor）与 `pack-plugin` CLI 都走这里，不再各写一份。
+ *
+ * @param {{srcDir:string,outDir:string,name?:string,version?:string,keepNodeModules?:boolean,
+ *          beforeZip?:(stagingDir:string)=>void}} options
+ */
+export function packPlugin({ srcDir, outDir, name, version, keepNodeModules = false, beforeZip }) {
   const pkg = JSON.parse(fs.readFileSync(path.join(srcDir, 'package.json'), 'utf8'))
   const safeName = String(name || pkg.name).replace(/^@/, '').replace(/[\\/]/g, '-')
-  const outFile = path.join(outDir, `${safeName}-v${pkg.version}.zip`)
+  const outFile = path.join(outDir, `${safeName}-${version || pkg.version}.zip`)
   const staging = path.join(outDir, `.stage-${safeName}-${process.pid}`)
+  fs.mkdirSync(outDir, { recursive: true })
   try {
-    const staged = stagePlugin({ srcDir, destDir: staging })
+    const staged = stagePlugin({ srcDir, destDir: staging, keepNodeModules })
+    if (beforeZip) beforeZip(staging)
     writeZipFromDir(staging, outFile)
     return { outFile, files: staged.files, entries: listZipEntries(outFile), pkg: staged.pkg, warnings: staged.warnings }
   } finally {

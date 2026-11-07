@@ -1,0 +1,30 @@
+{
+  "name": "@capyclaw/skills-service",
+  "version": "0.2.0",
+  "description": "DSH 独立技能服务：聚合 @capyclaw/ppt-skill-* 的 SKILL.md 内容，HTTP 面暴露（GET /healthz、/skills、/skills/:name）。服务解耦标准形态：技能内容不再进程内注册，dsh 侧经 broker 的 skills 瘦客户端访问。",
+  "type": "module",
+  "main": "./server.mjs",
+  "engines": {
+    "node": ">=18"
+  },
+  "publishConfig": {
+    "access": "public"
+  },
+  "files": [
+    "server.mjs",
+    "README.md"
+  ],
+  "license": "MIT",
+  "dependencies": {
+    "@capyclaw/foundation": "^0.1.1"
+  },
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/Maple496/capyclaw.git",
+    "directory": "projects/ppt/capyclaw-skills-service"
+  },
+  "bugs": {
+    "url": "https://github.com/Maple496/capyclaw/issues"
+  },
+  "homepage": "https://github.com/Maple496/capyclaw/tree/main/projects/ppt/capyclaw-skills-service#readme"
+}

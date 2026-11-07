@@ -7,5 +7,5 @@
 - `dsh-desktop.runtime-manifest.json` —— 便携 Node.js 运行时清单（版本/SHA256）
 
 ⚠️ 两份清单引用的 `packages/dsh-*`、`extensions/official/dsh-launchpad` 等均为
-**本仓改名前路径**（现已为 `capyclaw-*` / `extensions/bridges/...`），且
+**本仓改名前路径**（现已为 `capyclaw-*` / `projects/...`），且
 product-packager 工具已随 dsh-runtime 退役——此处仅存装配思路，不可直接复用。

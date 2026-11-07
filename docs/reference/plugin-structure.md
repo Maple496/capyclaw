@@ -4,14 +4,22 @@
 
 ```
 <workspace>/
-├── extensions/                          # 插件根目录
-│   ├── official/                        # 官方维护插件（独立可发布包）
-│   │   ├── capyclaw-launchpad/
-│   │   ├── capyclaw-plugin-sync/
-│   │   └── ...
-│   └── bridges/                         # 外部工具桥（构建工场，private）
-│       ├── ppt-bridge/                  # src/* → plugin/ 下 10 个生成包
-│       └── canvas-bridge/               # src/* → plugin/ 下 6 个生成包
+├── projects/                            # 产品项目（一个项目一个文件夹）
+│   ├── ppt/                             # src/ + build/ → artifacts/plugin/ 下 10 个生成包
+│   ├── canvas/                          # src/ + build/ → artifacts/plugin/ 下 6 个生成包
+│   └── browser/                         # src/ + build/ → artifacts/plugin/ 下 5 个生成包
+│
+├── build/                               # 构建期基建（三项目共用，唯一实现）
+│   ├── bridge-build.mjs                 #   流水线 runBridgeBuild（A→B：含包外壳生成）
+│   ├── assemble-suite.mjs               #   C 段拼装（B→C：成员+依赖入包）
+│   ├── bridges.mjs                      #   项目清单
+│   └── supply.manifest.json             #   基建供应表
+│
+├── extensions/                          # 官方扩展插件根目录
+│   └── official/                        # 官方维护插件（独立可发布包）
+│       ├── capyclaw-launchpad/
+│       ├── capyclaw-plugin-sync/
+│       └── ...
 │
 ├── packages/                            # 基础设施包
 │   ├── capyclaw-plugin-kit/             # 插件开发 SDK（@capyclaw/plugin-kit）
@@ -24,12 +32,27 @@
 │   ├── capyclaw-plugin-validator/       # 插件验证工具
 │   └── capyclaw-plugin-release/         # 发布、源索引与校验（private）
 │
-└── scripts/                             # 流水线脚本（validate-all / publish / registry 等）
+└── scripts/                             # 仓库运维入口（validate-all / registry / release / e2e）
 ```
 
+**产物零手写**：`projects/<id>/artifacts/plugin/` 下的 package.json / plugin.mjs /
+cordis.patch.yml / dsh-suite.json / services.json 全部由 `build/bridge-build.mjs`
+的 `render*` 函数生成，版本源是 `src/mcp/contract.mjs`（workbench）与 `build-plugin.mjs`
+的 `suiteVersion`（suite）。构建末尾的白名单闸会拦下任何「构建不产出」的文件。
+
+**框架由 B 提供**：`build/framework/workbench-framework.mjs` 在构建时拷进每个包的
+`server/workbench-framework.mjs`，负责 HTTP/MCP/锁/发现/独立入口；A 段的
+`src/server/relay.mjs` 只剩 `createWorkbench({...})` 的业务钩子。
+
+**测试夹具不在 artifacts**：能力发掘快照（如 canvas 的 `test/fixtures/canvas-api.json`）
+属于测试夹具，由 `build/discover-api.mjs` 手工刷新，不进 `artifacts/`。
+
+**四段流水线**：A（`src/` 业务代码）→ B（`artifacts/plugin/` 打包）→ C（`dist/suites/<bridge>/package/`
+拼装：成员与依赖入包）→ D（`dist/plugins/*.zip` 二次打包，每个包解压可独立运行）。
+
 **命名约定（统一）**：发布包名 `@capyclaw/<base>`，目录名 = 包名去 scope（`capyclaw-<base>`）；
-私有构建工场（bridges、plugin-release）用 `@capyclaw/ppt-bridge`、`@capyclaw/canvas-bridge`
-等短目录名。已发布包的包名不改（保 npm 连续性）。
+私有构建工场（`projects/`、`plugin-release`）用 `ppt`、`canvas`、`browser` 等短目录名，
+其 npm 包名仍是 `@capyclaw/ppt-bridge` / `@capyclaw/canvas-bridge`。已发布包的包名不改（保 npm 连续性）。
 
 ---
 
@@ -121,7 +144,7 @@ my-plugin/
 
 ### 验证时机
 - 开发时：`npm run validate-plugin <路径>` / `npm run validate-all`
-- 发布前：`npm run release`（构建 → lint → 校验 → 打包 → registry 一致性，
+- 发布前：`npm run release`（构建 → lint → 校验 → zip → 索引 → 整源包 → 源标准校验 → registry，
   详见 [PUBLISHING.md](../PUBLISHING.md)）
 - 本仓库不设 pre-commit hook 与 CI——发布闸即验证闸
 

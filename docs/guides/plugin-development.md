@@ -131,7 +131,7 @@ suite 的 `checks` 用 `contract` 类型调用这个工具并校验 major 版本
 新插件不要重复实现 HTTP/MCP/锁/校验/状态/资产/编辑器。脚手架会自动把公共插件源码快照到 `server/shared/`：
 
 ```bash
-node scripts/sync-shared.mjs \
+node build/sync-shared.mjs \
   --out ./my-plugins/my-plugin/server/shared --force
 ```
 
@@ -147,7 +147,7 @@ import { createEditorHost } from './shared/editor-host.mjs'
 
 同进程插件也可以直接 `inject: ['serviceHost', 'toolHost', 'state', 'assets', 'editorHost']`，由 DSH 加载公共插件，不需要快照。
 
-公共插件版本升级后，重跑 `scripts/sync-shared.mjs`，并把 `server/shared/SHARED_MANIFEST.json` 一起提交，保证插件可独立分发。
+公共插件版本升级后，重跑 `build/sync-shared.mjs`，并把 `server/shared/SHARED_MANIFEST.json` 一起提交，保证插件可独立分发。
 
 ## 7. suite 与 domain
 
@@ -218,18 +218,19 @@ node packages/capyclaw-suite-kit/bin/dsh-suite.mjs install /path/to/suite --prof
 ## 10. 打包
 
 ```bash
-cd plugin-development
-node pack-plugin.mjs ./my-plugins/my-service/plugin/my-service
+node tools/capyclaw-plugin-generator/bin/pack-plugin.mjs ./my-plugins/my-service/plugin/my-service
 ```
 
-产物在 `plugin-development/dist/`。打包器会：
+产物在仓根 `dist/plugins/capyclaw-my-service-<version>.zip`。打包器与
+`dsh-release release` 是同一实现，会：
 
+- 过插件规范验证与发布闸（`engines.dsh`、`dsh.bundle.patch`、`publishConfig.access` 等）；
 - 始终包含 `package.json`、README、LICENSE/THIRD_PARTY_NOTICES；
 - 支持 `files` 中的目录、文件和 `!` 排除项；
-- 打包后自检 `main`、`dsh.bundle.patch`、`dsh.suite`；
+- 打包后自检 `main`、`dsh.bundle.patch`、`dsh.suite`，并重建 `dist/index.json`；
 - 生成跨平台 ZIP。
 
-分发 bundle 见 [PLUGIN_PACKAGING_GUIDE.md](./PLUGIN_PACKAGING_GUIDE.md)。
+分发与回收流程见 [plugin-packaging.md](./plugin-packaging.md)。
 
 ## 11. 常见问题
 

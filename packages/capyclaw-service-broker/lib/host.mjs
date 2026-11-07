@@ -11,14 +11,16 @@
  * 生命周期：keepAlive 服务（默认）不随插件卸载停止——服务独立于 dsh；
  * config.stopOnUnload === true 时才随卸载全停。
  */
+import { defineDriver } from '@capyclaw/foundation/abi'
 import { ServiceEngine } from './engine.mjs'
 import { createControlServer } from './control.mjs'
 import { createSkillsClient } from './skills-client.mjs'
 import { loadManifest } from './manifest.mjs'
 
-export const name = 'service-broker'
-
-export function apply(ctx, config = {}) {
+export const { name, inject, apply } = defineDriver({
+  name: 'service-broker',
+  service: 'serviceBroker',
+  apply(ctx, config = {}) {
   const engine = new ServiceEngine({
     discoveryPath: config.discoveryPath,
     logDir: config.logDir,
@@ -90,4 +92,5 @@ export function apply(ctx, config = {}) {
     if (typeof disposeSkills === 'function') await disposeSkills()
     await engine.shutdown({ stopAll: config.stopOnUnload === true })
   }
-}
+  },
+})

@@ -3,7 +3,7 @@
  *
  * 技能内容（SKILL.md 正文）不再通过 ctx.skills.registerProvider 进程内注册，
  * 而是从独立技能服务拉取——dsh 进程里只剩这一个瘦适配层。
- * 服务端形状见 bridges/ppt-bridge/capyclaw-skills-service（GET /skills、GET /skills/:name）。
+ * 服务端形状见 packages/capyclaw-skills-service（GET /skills、GET /skills/:name）。
  */
 export function createSkillsClient(baseUrl) {
   const root = String(baseUrl || '').replace(/\/$/, '')

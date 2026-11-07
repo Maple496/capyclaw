@@ -203,7 +203,7 @@ zip 根 = 包根
 npm run release-plugin -- dsh-port-sidebar   # 发单个（规范闸 + 发布闸 + 打包）
 npm run release-all                          # 发全部"已就绪"的插件
 npm run release-index                        # 只重建 index.json（扫已有 zip）
-npm run release-source                       # 源 → 单一 zip（release/）
+npm run release-source                       # 源 → 单一 zip（dist/source/）
 npm run verify-source -- <源目录或URL>        # 按本标准校验任意源
 ```
 

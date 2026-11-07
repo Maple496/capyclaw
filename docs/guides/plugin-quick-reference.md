@@ -136,7 +136,7 @@ export const callTool = (name, args) => registry.TOOL_IMPL[name]?.(args)
 cd my-plugins/my-service/plugin/my-service && npm run validate-plugin -- .
 
 # 同步公共插件到 server/shared
-node scripts/sync-shared.mjs \
+node build/sync-shared.mjs \
   --out my-plugins/my-service/plugin/my-service/server/shared --force
 
 # 校验 suite / domain
@@ -147,12 +147,21 @@ node packages/capyclaw-suite-kit/bin/dsh-domain.mjs validate my-plugins/my-servi
 dsh plugin --profile web add /abs/path/to/plugin
 node packages/capyclaw-suite-kit/bin/dsh-suite.mjs install /abs/path/to/suite --profile web
 
-# 打包
-node pack-plugin.mjs my-plugins/my-service/plugin/my-service
+# 打包（与 dsh-release 同一实现，产物落仓根 dist/plugins/）
+node tools/capyclaw-plugin-generator/bin/pack-plugin.mjs my-plugins/my-service/plugin/my-service
 
-# 构建 bundle
-node scripts/build-bundle.mjs --domain bridges/ppt-bridge/domains/ppt --out builds/ppt --target portable
+# 一键发布（build→lint→校验→拼装→zip→index→整源包→独立运行闸→registry）
+npm run release
+
+# 本仓三项目：A→B→C→D 四段
+npm run build          # B：产物零手写（白名单闸）
+npm run assemble       # C：suite 成员与依赖入包 → dist/suites/<bridge>/package/
+npm run verify:standalone   # D：逐个 zip 解压 校验/加载/起服务
 ```
+
+> **发布 suite 必须走拼装产物**：源码目录里的 `dsh-suite.json` 用仓库相对路径引用兄弟包，
+> 直接打 zip 会得到一个「解压即断」的包。`npm run release-all` 会自动改用
+> `dist/suites/<bridge>/package/`，`npm run verify:standalone` 会拦住任何漏网的坏包。
 
 ## 调试
 

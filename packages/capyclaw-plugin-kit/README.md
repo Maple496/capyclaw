@@ -1,7 +1,7 @@
 # @capyclaw/plugin-kit（插件底层协议库）
 
 > 运行时公共服务已经拆到 `dsh-service-host`、`dsh-tool-host`、`@capyclaw/state-service`、`dsh-asset-service`、`dsh-editor-host`。
-> 新插件优先使用这些公共插件（`ctx.*`）或 `scripts/sync-shared.mjs` 生成的 `server/shared/` 快照；
+> 新插件优先使用这些公共插件（`ctx.*`）或 `build/sync-shared.mjs` 生成的 `server/shared/` 快照；
 > 本包只保留纯函数/传输/存储算法，供公共插件和旧插件使用。
 
 后续插件不要各自重复实现这些机制。按本包的接口接入，PPT 只是第一个消费者，新的 `plugin-development` 脚手架是第二个消费者。

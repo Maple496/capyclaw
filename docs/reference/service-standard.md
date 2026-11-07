@@ -112,4 +112,4 @@ relay standalone 入口从 `DSH_RUNTIME_FILE` 接上当前 runtime 的 workspace
 - 服务标准件：`packages/capyclaw-service-host`（`createServiceApp`：路由/静态/
   healthz/metrics/单实例锁/优雅关闭）
 - 合规样板：`extensions/official/dsh-port-sidebar`（只注入 URL，不拉服务）
-- 已迁移服务：`bridges/ppt-bridge/plugin/capyclaw-ppt-workbench`（relay standalone）
+- 已迁移服务：`projects/ppt/artifacts/plugin/capyclaw-ppt-workbench`（relay standalone）

@@ -1,32 +1,65 @@
 # DSH 插件打包与分发指南
 
-## 1. 两种分发物
+## 1. 分发物一览
 
-| 分发物 | 用途 | 工具 |
+| 分发物 | 生成方式 | 落点 |
 |---|---|---|
-| 单插件 ZIP | 把某个插件给已有 Harness 的用户 | `plugin-development/pack-plugin.mjs` |
-| Domain bundle | 把 Harness + 插件 + Node 运行时打包成开箱即用目录 | `scripts/build-bundle.mjs` |
+| npm 包（主渠道） | dsh 内 `@capyclaw/publisher`（见 [PUBLISHING.md](../PUBLISHING.md)） | npm registry |
+| 单插件 ZIP | `pack-plugin` CLI / `dsh-release release` | `dist/plugins/<name>-<version>.zip` |
+| 源索引 | `npm run release-index`（打包时自动重建） | `dist/index.json` |
+| 整源包 | `npm run release-source`（`npm run release` 已含） | `dist/source/dsh-plugin-source-*.zip` |
+| registry 清单 | `npm run gen-registry` | `capyclaw-registry.json` |
+| suite 拼装包 | `npm run assemble`（`npm run release` 已含） | `dist/suites/<bridge>/package/`（自包含） |
 
-推荐先发 suite，再发 bundle；不要让用户手工拷插件到 `workspace/plugins`（DSH 0.2.x 不会扫描该目录）。
+所有对外产物只落仓根 `dist/`，约定见 [PLUGIN_DISTRIBUTION.md](../PLUGIN_DISTRIBUTION.md)；
+`npm run check:outputs` 同时校验位置与新鲜度（索引/整源包不得早于最新插件 zip）。
+
+## 1.5 四段流水线与「独立可运行」的含义
+
+```
+A 业务代码 → B 打包（产物零手写） → C 拼装（成员 + 依赖入包） → D 二次打包（zip）
+```
+
+- **B**：`npm run build` 生成 `projects/<id>/artifacts/plugin/`。包外壳（package.json /
+  plugin.mjs / cordis.patch.yml / dsh-suite.json / services.json）全部由 `build/bridge-build.mjs`
+  生成；产物目录里出现任何构建不产出的文件，构建即失败（白名单闸）。
+- **C**：`npm run assemble` 生成 `dist/suites/<bridge>/package/`。它把 suite 的成员包与依赖
+  装进包内 `node_modules/`，并把 `dsh-suite.json` 的 `packages[].path` 改写为
+  `./node_modules/<包名>`。没有这一步，suite 包只是仓库内的相对路径引用，解压即断。
+  拼装时会记录源指纹（`assemble.json.sourceHash`），`npm run check:assemble` 用它判断
+  bundle 是否落后于 B 段产物；`release-all` 拒绝打包过期 bundle（避免「装得上但内容是上一代」）。
+- **D**：`npm run release-all` 对 suite 一律从拼装产物打包（zip 内自带成员与依赖）；
+  其它插件从源码目录打包并内置 workspace 依赖。
+
+**每个 zip 都必须能独立运行**：`npm run verify:standalone` 逐个解压最新版本并验证——
+suite 走 `dsh-suite validate` + 成员在包内 + `services.json` 路径可解析；
+普通包 `import(main)` 校验 `name/apply` 导出；服务型包真起进程探 `/healthz`。
+
+**两个闸在 CI 里常态跑**（`.github/workflows/ci.yml`）：
+`npm run check:assemble`（拼装产物不得落后于 B 段）与 `npm run verify:standalone`
+（每个 zip 解压后可校验/加载/起服务）。
 
 ## 2. 打包单个插件
 
 ```bash
-cd plugin-development
-node pack-plugin.mjs ./my-plugins/my-service/plugin/my-service
+node tools/capyclaw-plugin-generator/bin/pack-plugin.mjs ./my-plugins/my-service/plugin/my-service
 ```
 
 产物：
 
 ```text
-plugin-development/dist/dsh-my-service-v1.0.0.zip
+dist/plugins/capyclaw-my-service-1.0.0.zip
 ```
 
-打包器行为：
+打包器行为（与 `dsh-release release` **同一实现**，不存在第二条打包路径）：
 
+- 先过插件规范验证，再过发布闸（`private` / `publishConfig.access` / `engines.dsh` /
+  `dsh.bundle.patch` 真实存在 / 依赖里不许 `link:` `file:`）；
 - 始终包含 `package.json`、`README.md`、`LICENSE*`、`THIRD_PARTY_NOTICES.md`（存在时）；
 - 按 `package.json.files` 收集，支持目录、文件和 `!` 排除项；
 - 打包前对 staged 产物自检：`package.json`、`main`、`dsh.bundle.patch`、`dsh.suite`；
+- 把工作区内的运行时依赖（plugin-kit / foundation）内置进 `node_modules/`；
+- 打包后自动重建 `<out>/index.json`，索引不会落后于 zip；
 - 使用内置 ZIP 写入器，不依赖 PowerShell，Windows/macOS/Linux 结果一致。
 
 安装：
@@ -38,10 +71,10 @@ dsh plugin --profile web add /path/to/unzipped-plugin
 
 ## 3. 打包 suite / domain
 
-suite 本身也是 npm 包，可以直接用 `pack-plugin.mjs` 打包：
+suite 本身也是 npm 包，用同一条命令打包：
 
 ```bash
-node pack-plugin.mjs ./my-plugins/my-service/plugin/dsh-my-service-suite
+node tools/capyclaw-plugin-generator/bin/pack-plugin.mjs ./my-plugins/my-service/plugin/capyclaw-my-service-suite
 ```
 
 domain 包用 `dsh-domain stage`：
@@ -52,60 +85,36 @@ node packages/capyclaw-suite-kit/bin/dsh-domain.mjs stage \
   --out ./dist/domain-my-service
 ```
 
-stage 产物包含 `components/`、`kit/`、`domain.json`、`install.mjs`，可整体拷贝到另一台机器再执行：
+## 4. 一键发布（zip + index + 整源包 + 校验）
 
 ```bash
-cd dist/domain-my-service
-DSH_PROFILE=domain-my-service node install.mjs
+npm run release
 ```
 
-## 4. 构建完整 bundle
+链路：build → lint → validate-all → release-all（`dist/plugins/`）→ release-index →
+release-source（整源包，保留最新 3 份）→ verify-source（按 `plugin-source/1` 校验）→
+check:outputs（位置 + 新鲜度）→ gen-registry。
+
+只跑其中几步：`node scripts/release.mjs --only build,release-all`。
+整源包也可单独生成：`npm run release-source`。
+
+## 5. 本地产物回收
+
+`dist/` 里的验证证据与运行时状态只对本地有意义，按需回收（默认 dry-run）：
 
 ```bash
-# 便携版（目标机器需安装 Node.js）
-node scripts/build-bundle.mjs \
-  --domain bridges/ppt-bridge/domains/ppt \
-  --out builds/ppt-portable \
-  --target portable
-
-# Windows 完全版（内置 node，默认复用现有 bundles/dsh-ppt-windows-bundle/node）
-node scripts/build-bundle.mjs \
-  --domain bridges/ppt-bridge/domains/ppt \
-  --out builds/ppt-windows \
-  --target windows
+npm run clean                                  # 打印计划：verification 保留 10 次 + runtime 状态
+npm run clean:apply                            # 真删：verification / runtime / source / plugins 全量
+node scripts/clean.mjs --verification --keep 3 --yes   # 只清验证证据，保留 3 次
+node scripts/clean.mjs --plugins --yes                 # 每个插件只留最新 1 个版本并重建索引
 ```
-
-构建器做什么：
-
-1. 通过 `@capyclaw/suite-kit` 解析 domain → suite → packages；
-2. `stageDomain` 生成 `domain/`（组件 + kit + domain.json）；
-3. 复制 Harness shell（`auth-proxy.mjs`、`package.json`、`package-lock.json`、`process-manager.mjs`、`single-instance.mjs`、`node_modules`）；
-4. 生成 `setup.mjs`：调用 `installDomain({ runPnpm: false })`，在 `<bundle>/.dsh/profiles/<profile>` 建链接和 profile；
-5. 生成 `start.bat` / `start.sh` / `start-silent.vbs`（Windows）；
-6. 写 `bundle.manifest.json` 和 README。
-
-启动：
-
-```bash
-# Windows
-start.bat
-
-# macOS / Linux
-bash start.sh
-```
-
-## 5. 旧发布包
-
-- `bundles/dsh-ppt-bundle/` 和 `bundles/dsh-ppt-windows-bundle/` 是旧版手工构建产物，仍可运行，但不再推荐作为新发布流程。
-- 新发布统一走 `scripts/build-bundle.mjs`，默认输出到 `bundles/build/`，不会覆盖旧包。
-- `scripts/pack-for-deployment.mjs` 和 `scripts/pack-windows-complete.mjs` 现在只是 `build-bundle` 的薄包装。
 
 ## 6. 发布前检查
 
-- [ ] 插件 `npm run validate-plugin -- <目录>` 通过
+- [ ] `npm run check` 通过（构建零漂移 / exports / patches / foundation / 产物位置与新鲜度 / publisher 等价性）
+- [ ] `node tools/capyclaw-plugin-validator/bin/cli.mjs <目录>` 通过
 - [ ] `dsh-suite validate` / `dsh-domain validate` 通过
 - [ ] 打包产物解压后有 `package.json`
 - [ ] 安装到干净 profile 后 `/healthz` 返回 200
 - [ ] MCP `initialize` / `tools/list` / `tools/call` 正常
-- [ ] bundle `setup.mjs` 可在空 `DSH_HOME` 下重复执行
-- [ ] 不把 `node_modules`、`.git`、锁文件、日志打进单插件 ZIP
+- [ ] 不把 `node_modules`（除内置依赖）、`.git`、日志打进单插件 ZIP

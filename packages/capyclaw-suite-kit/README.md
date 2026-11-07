@@ -223,7 +223,7 @@ dsh-runtime declare <runtimeId> main --files "state.json,journal.jsonl,checkpoin
 
 ```bash
 node scripts/build-bundle.mjs \
-  --domain bridges/ppt-bridge/domains/ppt \
+  --domain projects/canvas/domains/canvas \
   --out builds/ppt --target portable
 ```
 

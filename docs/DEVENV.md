@@ -33,12 +33,13 @@ npm run bootstrap -- --full
 ## 日常命令速查
 
 ```bash
-npm run build            # 构建全部插件包产物（ppt + canvas + browser → plugin/）
-npm run check            # 构建漂移检查（不改文件）
+npm run build            # 构建全部项目产物（ppt + canvas + browser → projects/<id>/artifacts/plugin/）
+npm run check            # 构建漂移 + exports/patches/foundation + 产物位置与新鲜度 + publisher 等价性 + npm 清单
 npm run validate-all     # 全部插件结构校验
 npm run test:e2e         # 六层验证（静态/构建漂移/单元/服务/MCP/broker/发布/浏览器）
 npm run verify:install   # 沙箱安装形态验证（见下）
-npm run release          # zip + index + registry 全链（不发布）
+npm run release          # zip + index + 整源包 + 源校验 + registry/npm 清单（不发布）
+npm run clean            # dist 回收计划（dry-run）；clean:apply 执行
 ```
 
 > npm 发布不在本仓：由 dsh 内的 `@capyclaw/publisher` 插件执行（`publisher_preview`
@@ -99,7 +100,31 @@ dsh plugin --profile <name> add @capyclaw/canvas-suite
 # 或本地联调：编辑 ~/.dsh/profiles/<name>/package.json 用 link: 指向本仓包目录
 ```
 
-联调端口约定：canvas 39313 / ppt 39311 / browser 39315 / skills 39321（services.json 固定端口，本地被占用时 e2e 会跳过对应项）。
+联调端口约定：canvas 39313 / ppt 39311 / browser 39315 / skills 39321。
+L4 在固定端口被本机实例占用时会自动把临时清单的端口重映射到空闲端口，不再跳过。
+
+### 发布前真实 dsh 复验（建议每次迁移/发布都跑）
+
+本地 harness 用 fake ctx，测不出 Cordis Proxy、patch YAML、插件面板这些问题。
+用应用自带 CLI 建隔离 profile 复验（不要改 desktop / web）：
+
+```bash
+# 1. 未发布包先 pack（等价发布后形态）
+npm pack --pack-destination /tmp/tb projects/browser/artifacts/plugin/capyclaw-browser-skill-api
+
+# 2. 建隔离 profile
+cp -r ~/.dsh/profiles/web ~/.dsh/profiles/realtest
+# package.json：dsh.profile.bundles 加 foundation + 目标插件；dependencies 指向 tarball
+dsh plugin --profile realtest add <tarball>
+
+# 3. 先验配置组合，再启动
+dsh --profile realtest --dump-config     # 必须无 "skipping profile bundle"
+dsh --profile realtest --port 0 --no-open
+```
+
+验收点：`[foundation] ready`、无 `did not activate`、插件面板显示"运行中"、
+模型能列出并加载技能。完整记录见
+[reports/real-dsh-verification.md](reports/real-dsh-verification.md)。
 
 ## 故障排除
 

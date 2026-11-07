@@ -23,7 +23,10 @@
     "suite": "./dsh-suite.json",
     "category": "service",
     "platform": "both",
-    "apiVersion": "1.0.0"
+    "apiVersion": "1.0.0",
+    "driver": {
+      "service": "serviceHost"
+    }
   },
   "meta": {
     "title": "公共服务宿主",
@@ -38,7 +41,8 @@
   ],
   "license": "MIT",
   "dependencies": {
-    "@capyclaw/plugin-kit": "^0.2.0"
+    "@capyclaw/plugin-kit": "^0.2.0",
+    "@capyclaw/foundation": "^0.1.1"
   },
   "repository": {
     "type": "git",

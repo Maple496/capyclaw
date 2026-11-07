@@ -1,0 +1,235 @@
+{
+  "generatedAt": "2026-11-06T06:44:23.299Z",
+  "node": "v25.2.1",
+  "platform": "win32",
+  "runs": 5,
+  "modes": {
+    "old": {
+      "samples": [
+        {
+          "importMs": 13.137500000000003,
+          "registerMs": 11.148900000000005,
+          "readMs": 3.856499999999997,
+          "totalMs": 28.142900000000004,
+          "providers": 15,
+          "skills": 15,
+          "mode": "old",
+          "packages": 15,
+          "heapMB": 6.28
+        },
+        {
+          "importMs": 13.060299999999998,
+          "registerMs": 11.332300000000004,
+          "readMs": 3.9029000000000025,
+          "totalMs": 28.295500000000004,
+          "providers": 15,
+          "skills": 15,
+          "mode": "old",
+          "packages": 15,
+          "heapMB": 6.26
+        },
+        {
+          "importMs": 12.9906,
+          "registerMs": 10.144300000000001,
+          "readMs": 3.8770999999999987,
+          "totalMs": 27.012,
+          "providers": 15,
+          "skills": 15,
+          "mode": "old",
+          "packages": 15,
+          "heapMB": 6.28
+        },
+        {
+          "importMs": 13.445900000000002,
+          "registerMs": 10.193300000000008,
+          "readMs": 4.6417,
+          "totalMs": 28.28090000000001,
+          "providers": 15,
+          "skills": 15,
+          "mode": "old",
+          "packages": 15,
+          "heapMB": 6.28
+        },
+        {
+          "importMs": 13.361699999999999,
+          "registerMs": 10.620000000000005,
+          "readMs": 4.070399999999992,
+          "totalMs": 28.052099999999996,
+          "providers": 15,
+          "skills": 15,
+          "mode": "old",
+          "packages": 15,
+          "heapMB": 6.28
+        }
+      ],
+      "stats": {
+        "importMs": {
+          "min": 12.991,
+          "median": 13.138,
+          "max": 13.446
+        },
+        "registerMs": {
+          "min": 10.144,
+          "median": 10.62,
+          "max": 11.332
+        },
+        "readMs": {
+          "min": 3.856,
+          "median": 3.903,
+          "max": 4.642
+        },
+        "totalMs": {
+          "min": 27.012,
+          "median": 28.143,
+          "max": 28.296
+        },
+        "heapMB": {
+          "min": 6.26,
+          "median": 6.28,
+          "max": 6.28
+        }
+      },
+      "providers": 15,
+      "skills": 15,
+      "packages": 15
+    },
+    "new": {
+      "samples": [
+        {
+          "importMs": 10.144299999999998,
+          "registerMs": 9.235000000000007,
+          "readMs": 4.518899999999995,
+          "totalMs": 23.8982,
+          "providers": 15,
+          "skills": 15,
+          "mode": "new",
+          "packages": 15,
+          "heapMB": 6.06
+        },
+        {
+          "importMs": 10.3799,
+          "registerMs": 8.505699999999997,
+          "readMs": 3.3922999999999988,
+          "totalMs": 22.277899999999995,
+          "providers": 15,
+          "skills": 15,
+          "mode": "new",
+          "packages": 15,
+          "heapMB": 6.04
+        },
+        {
+          "importMs": 9.797700000000003,
+          "registerMs": 9.248199999999997,
+          "readMs": 3.447099999999999,
+          "totalMs": 22.493,
+          "providers": 15,
+          "skills": 15,
+          "mode": "new",
+          "packages": 15,
+          "heapMB": 6.05
+        },
+        {
+          "importMs": 9.991999999999997,
+          "registerMs": 8.399000000000001,
+          "readMs": 4.497,
+          "totalMs": 22.887999999999998,
+          "providers": 15,
+          "skills": 15,
+          "mode": "new",
+          "packages": 15,
+          "heapMB": 6.04
+        },
+        {
+          "importMs": 10.434899999999999,
+          "registerMs": 8.658500000000004,
+          "readMs": 3.6948000000000008,
+          "totalMs": 22.788200000000003,
+          "providers": 15,
+          "skills": 15,
+          "mode": "new",
+          "packages": 15,
+          "heapMB": 6.04
+        }
+      ],
+      "stats": {
+        "importMs": {
+          "min": 9.798,
+          "median": 10.144,
+          "max": 10.435
+        },
+        "registerMs": {
+          "min": 8.399,
+          "median": 8.659,
+          "max": 9.248
+        },
+        "readMs": {
+          "min": 3.392,
+          "median": 3.695,
+          "max": 4.519
+        },
+        "totalMs": {
+          "min": 22.278,
+          "median": 22.788,
+          "max": 23.898
+        },
+        "heapMB": {
+          "min": 6.04,
+          "median": 6.04,
+          "max": 6.06
+        }
+      },
+      "providers": 15,
+      "skills": 15,
+      "packages": 15
+    }
+  },
+  "fault": {
+    "old": {
+      "corruptContract": {
+        "surfaced": false,
+        "mounted": true,
+        "silent": true,
+        "code": null
+      },
+      "missingSkill": {
+        "surfaced": true,
+        "mounted": false,
+        "code": "ENOENT",
+        "errorName": "Error"
+      },
+      "mode": "fault-old",
+      "packages": 15,
+      "heapMB": 4.56
+    },
+    "new": {
+      "corruptContract": {
+        "surfaced": true,
+        "mounted": false,
+        "silent": false,
+        "code": "E_ADAPTER_THREW"
+      },
+      "missingSkill": {
+        "surfaced": true,
+        "mounted": false,
+        "code": "E_ADAPTER_THREW",
+        "errorName": "AbiError"
+      },
+      "mode": "fault-new",
+      "packages": 15,
+      "heapMB": 4.83
+    }
+  },
+  "footprint": {
+    "packages": 15,
+    "oldBytes": 62940,
+    "oldLines": 1650,
+    "newBytes": 11308,
+    "newLines": 240
+  },
+  "delta": {
+    "totalMs": -5.355,
+    "heapMB": -0.24,
+    "sourceBytes": -51632,
+    "sourceLines": -1410
+  }
+}

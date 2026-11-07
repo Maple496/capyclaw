@@ -6,7 +6,7 @@
 
 1. **Tool Host** - 工具调度系统
    - `packages/dsh-tool-host/src/index.mjs`
-   - `extensions/bridges/ppt-bridge/src/mcp/shared/tool-host.mjs`
+   - `projects/ppt/src/mcp/shared/tool-host.mjs`
    
 2. **MCP Client** - 连接管理
    - `@modelcontextprotocol/client@2.0.0`
@@ -855,7 +855,7 @@ console.log(executor.getStats());
 ### 在 tool-host.mjs 中集成
 
 ```javascript
-// extensions/bridges/ppt-bridge/src/mcp/shared/tool-host.mjs
+// projects/ppt/src/mcp/shared/tool-host.mjs
 import { createOptimizedExecutor } from '@deepseek-ai/dsh-tool-host/optimized-executor';
 
 export function createMcpHandler(options = {}) {

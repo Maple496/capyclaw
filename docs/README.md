@@ -22,7 +22,14 @@
 
 ### 顶层文档
 - [../README.md](../README.md) - 流水线总览
-- [../ARCHITECTURE.md](../ARCHITECTURE.md) - 架构与依赖方向
+- [../ARCHITECTURE.md](../ARCHITECTURE.md) - 架构与依赖方向（现状）
+- [POLICY.md](POLICY.md) - **强制规则：所有插件基于 foundation 接口开发**
+- [HOST-ADAPTER.md](HOST-ADAPTER.md) - 宿主适配层规范（dsh 是硬件，foundation 是操作系统）
+- [FOUNDATION.md](FOUNDATION.md) - 基石层：目标态、ABI 与迁移路线
+- [spec/plugin-abi.md](spec/plugin-abi.md) - 插件 ABI 规范 v1（规范性文档）
+- [reports/foundation-benchmark.md](reports/foundation-benchmark.md) - 新旧规则量化对比报告
+- [reports/real-dsh-verification.md](reports/real-dsh-verification.md) - 前期真实 dsh 环境验证（浏览器操控）
+- [reports/foundation-hardening.md](reports/foundation-hardening.md) - 生命周期/Host 加固、当前源码真实 dsh 验证及交付审计
 - [PUBLISHING.md](PUBLISHING.md) - 发布到 npm
 - [PLUGIN_DISTRIBUTION.md](PLUGIN_DISTRIBUTION.md) - 插件分发机制
 

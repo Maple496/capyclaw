@@ -26,7 +26,10 @@
     "suite": "./dsh-suite.json",
     "apiVersion": "1.0.0",
     "category": "service",
-    "platform": "both"
+    "platform": "both",
+    "driver": {
+      "service": "serviceBroker"
+    }
   },
   "meta": {
     "title": "服务中间件",
@@ -44,7 +47,8 @@
   "license": "MIT",
   "scripts": {},
   "dependencies": {
-    "@capyclaw/plugin-kit": "^0.2.0"
+    "@capyclaw/plugin-kit": "^0.2.0",
+    "@capyclaw/foundation": "^0.1.1"
   },
   "repository": {
     "type": "git",

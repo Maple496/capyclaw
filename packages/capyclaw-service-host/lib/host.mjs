@@ -7,13 +7,16 @@
  *   app.use(myRoutes)
  *   await app.listen({ port, hostDir })
  */
+import { defineDriver } from '@capyclaw/foundation/abi'
 import { createServiceHost } from '../src/index.mjs'
 
-export const name = 'service-host'
-
-export function apply(ctx, config = {}) {
-  const service = createServiceHost(config)
-  const dispose = ctx.provide('serviceHost', service)
-  console.log('[service-host] ready')
-  return () => { if (typeof dispose === 'function') dispose() }
-}
+export const { name, inject, apply } = defineDriver({
+  name: 'service-host',
+  service: 'serviceHost',
+  apply(ctx, config = {}) {
+    const service = createServiceHost(config)
+    const dispose = ctx.provide('serviceHost', service)
+    console.log('[service-host] ready')
+    return () => { if (typeof dispose === 'function') dispose() }
+  },
+})

@@ -46,7 +46,7 @@
       "title": "PPT 工作台",
       "version": "0.1.0",
       "description": "PPTist 编辑器 + ppt_* MCP 工具 + 8 个 PPT skill；独立 runtime，不占 base 进程。",
-      "domain": "extensions/bridges/ppt-bridge/domains/ppt",
+      "domain": "projects/ppt/domains/ppt",
       "runtimeId": "rt-ppt",
       "ports": {
         "proxy": "auto",

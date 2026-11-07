@@ -1,0 +1,172 @@
+/**
+ * 内核装配：把 ABI 加载器、适配器与 os 子系统接到一起。
+ *
+ * 分层：应用插件 → ABI → 内核 → **Host 适配器** → agent 运行时（dsh）。
+ * 内核不认识 dsh：它只调用 Host 接口（skills/tools/http/proc/ui/log/capabilities）。
+ * 换宿主 = 写一个新的 lib/host/<runtime>.mjs，ABI 与应用插件零改动。
+ *
+ * 能力表是**每次 mount 时现查**的：宿主服务晚于 foundation 激活也能被看到。
+ * 惰性：os.net 只在第一次挂路由时创建共享宿主并 listen。
+ */
+import { ABI_MAJOR } from '../abi/kinds.mjs'
+import { AbiError, ERROR_CODES } from '../abi/errors.mjs'
+import { createLoader } from '../abi/loader.mjs'
+import { BASE_CAPABILITIES, detectDshCapabilities } from './host/caps.mjs'
+import { createDshHost } from './host/dsh.mjs'
+import { assertHostContract } from './host/contract.mjs'
+import { createSkillAdapter } from './adapters/skill-provider.mjs'
+import { createToolProviderAdapter } from './adapters/tool-provider.mjs'
+import { createRuntimeDriverAdapter } from './adapters/runtime-driver.mjs'
+import { createHttpRouterAdapter } from './adapters/http-router.mjs'
+import { createUiPanelAdapter } from './adapters/ui-panel.mjs'
+import { createHookRegistry, createLifecycleAdapter } from './adapters/lifecycle-hook.mjs'
+import { createHostEventAdapter } from './adapters/host-event.mjs'
+import { createClientPanelAdapter } from './adapters/client-panel.mjs'
+import { createOwnServerAdapter } from './adapters/own-server.mjs'
+import { createServiceProviderAdapter } from './adapters/service-provider.mjs'
+import { createRawAdapter } from './adapters/raw.mjs'
+import { createEvents } from './subsystems/events.mjs'
+import { createLogger } from './subsystems/log.mjs'
+import { createNet } from './subsystems/net.mjs'
+
+export { BASE_CAPABILITIES }
+
+/** 兼容导出：测试与旧调用方按 ctx 探测 dsh 能力。 */
+export function detectCapabilities(ctx) {
+  return detectDshCapabilities(ctx)
+}
+
+export const KERNEL_VERSION = '0.1.0'
+export const ABI_VERSION = ABI_MAJOR
+
+/**
+ * @param {object} ctx dsh Cordis ctx（自定义宿主时可为 null）
+ * @param {object} config 内核配置
+ * @param {{ host?: object }} [options] 显式传入 Host 适配器（测试/其他运行时）
+ */
+export function createKernel(ctx, config = {}, options = {}) {
+  const host = assertHostContract(options.host ?? createDshHost(ctx))
+  let closed = false
+  let disposal
+  const log = createLogger(host, config)
+  const events = createEvents({
+    onError: (error, topic) => log.error(`事件订阅者抛错 (${topic}): ${error.message}`),
+  })
+  const hooks = createHookRegistry()
+  const net = createNet(host, config)
+
+  const adapters = {
+    'skill-provider@1': createSkillAdapter({ host, log }),
+    'tool-provider@1': createToolProviderAdapter({ host, log }),
+    'runtime-driver@1': createRuntimeDriverAdapter({ host, config, log }),
+    'http-router@1': createHttpRouterAdapter({ host, net, log }),
+    'ui-panel@1': createUiPanelAdapter({ host, net, log }),
+    'lifecycle-hook@1': createLifecycleAdapter({ hooks, log }),
+    'host-event@1': createHostEventAdapter({ log }),
+    'client-panel@1': createClientPanelAdapter({ host, net, log }),
+    'own-server@1': createOwnServerAdapter({ host, log }),
+    'service-provider@1': createServiceProviderAdapter({ log }),
+    'raw@1': createRawAdapter({ log }),
+  }
+
+  /* 能力表按需现查：宿主服务可能晚于 foundation 激活。 */
+  const loader = createLoader({
+    adapters,
+    capabilities: () => assertHostContract(host).capabilities(),
+    log,
+  })
+  const startedAt = Date.now()
+
+  function hostService(accessor, capability) {
+    const service = typeof host[accessor] === 'function' ? host[accessor]() : null
+    if (!service || typeof service.then === 'function') {
+      throw new AbiError(ERROR_CODES.E_CAP_MISSING,
+        `${capability} 不可用：宿主没有提供 ${accessor} 服务`, { capability })
+    }
+    return service
+  }
+
+  function pluginManager() {
+    const service = hostService('plugins', 'os.plugins')
+    for (const method of ['listBundles', 'listPlugins', 'setBundleEnabled', 'setPluginEnabled']) {
+      if (typeof service[method] !== 'function') {
+        throw new AbiError(ERROR_CODES.E_CAP_MISSING,
+          `os.plugins 不可用：pluginManager 缺少 ${method}`, { capability: 'os.plugins', method })
+      }
+    }
+    return service
+  }
+
+  const os = {
+    version: KERNEL_VERSION,
+    abi: ABI_VERSION,
+    host: host.kind,
+    hostVersion: host.version || '1.0.0',
+    mount: (spec, mountConfig = {}, meta = {}) => {
+      if (closed) throw new AbiError(ERROR_CODES.E_KERNEL_CLOSED, 'kernel is shutting down')
+      return loader.mount(spec, mountConfig, { ...meta, os })
+    },
+    report: () => ({
+      kernel: {
+        version: KERNEL_VERSION,
+        abi: ABI_VERSION,
+        host: host.kind,
+        hostVersion: host.version || '1.0.0',
+        uptimeMs: Date.now() - startedAt,
+      },
+      ...loader.report(),
+    }),
+    events,
+    log,
+    hooks,
+    net,
+
+    /** 进程门面：长驻服务由宿主 broker 持有。 */
+    proc: {
+      start: (spec, options) => hostService('proc', 'os.proc').start(spec, options),
+      stop: (id) => hostService('proc', 'os.proc').stop(id),
+      list: () => {
+        const service = hostService('proc', 'os.proc')
+        return typeof service.list === 'function' ? service.list() : []
+      },
+    },
+
+    /** 宿主插件控制面：开关只有宿主自己实现，内核只做门面。 */
+    plugins: {
+      listBundles: () => pluginManager().listBundles(),
+      listPlugins: () => pluginManager().listPlugins(),
+      setBundleEnabled: (name, enabled) => pluginManager().setBundleEnabled(name, enabled),
+      setPluginEnabled: (entryId, enabled) => pluginManager().setPluginEnabled(entryId, enabled),
+    },
+
+    /** 资产仓库门面：put/get 走宿主 assets 服务，url 是统一引用格式。 */
+    assets: {
+      put: (value, contentType) => hostService('assets', 'os.assets').put(value, contentType),
+      get: (id) => hostService('assets', 'os.assets').get(id),
+      url: (id) => `/assets/${encodeURIComponent(String(id))}`,
+    },
+
+    /** 能力检查与自报。 */
+    caps: {
+      list: () => Object.keys(loader.report().capabilities),
+      has: (name) => loader.capability(name) !== null,
+      version: (name) => loader.capability(name),
+      report: () => loader.report(),
+    },
+  }
+
+  return {
+    os,
+    dispose() {
+      if (disposal) return disposal
+      closed = true
+      const cleanup = loader.disposeAll()
+      events.clear()
+      disposal = Promise.resolve(cleanup).then(async (result) => {
+        await net.dispose()
+        return result
+      })
+      return disposal
+    },
+  }
+}
