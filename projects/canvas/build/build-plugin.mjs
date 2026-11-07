@@ -1,0 +1,124 @@
+/**
+ * 构建：源码 + 资产 → plugin/ 下的 6 个可安装包。
+ *
+ *   artifacts/plugin/capyclaw-canvas-workbench/   运行时（relay + editor + canvas_* MCP 工具）
+ *   artifacts/plugin/capyclaw-canvas-skill-NAME/  4 个单 skill provider 包
+ *   artifacts/plugin/capyclaw-canvas-suite/       组合入口（workbench + 4 个 skill 包）
+ *
+ * 用法：node build/build-plugin.mjs [--check]
+ *
+ * 流水线实现在 build/bridge-build.mjs 的 runBridgeBuild（三 bridge 共用）；
+ * 本文件只保留 Canvas 侧差异声明。产物目录里不允许手写文件（白名单闸）。
+ *
+ * 包内手写文件（server/{relay,store,contract-snapshots}.mjs、server/routes/*、
+ * editor/index.html、skills 源）不在拷贝范围；lib/host.mjs 由公共模板生成。
+ */
+import { resolve } from 'node:path'
+import { fileURLToPath } from 'node:url'
+
+import { runBridgeBuild } from '../../../build/bridge-build.mjs'
+import { sharedRequiredFiles } from '../../../build/sync-shared.mjs'
+
+const HERE = fileURLToPath(new URL('.', import.meta.url))
+const ROOT = resolve(HERE, '..')
+const WORKBENCH = resolve(ROOT, 'artifacts', 'plugin', 'capyclaw-canvas-workbench')
+const SUITE_PKG = resolve(ROOT, 'artifacts', 'plugin', 'capyclaw-canvas-suite')
+const ASSET = resolve(process.env.CANVAS_ASSET || resolve(ROOT, 'assets', 'canvas-full-app.js'))
+
+/* skill 包：npm 发布名 @capyclaw/canvas-skill-*（与 dsh-suite.json rows 一致），
+ * 磁盘目录名 = 包名去 scope（capyclaw-canvas-skill-*）。 */
+const SKILL_PACKAGES = [
+  { slug: 'canvas', skill: 'canvas', name: '@capyclaw/canvas-skill-canvas', dir: 'capyclaw-canvas-skill-canvas', version: '0.3.0', title: 'Canvas 路由', description: 'Canvas 总入口：按意图路由到成稿、执行、API 手册技能。' },
+  { slug: 'api', skill: 'canvasist-api', name: '@capyclaw/canvas-skill-api', dir: 'capyclaw-canvas-skill-api', version: '0.3.0', title: 'Canvas 工具手册', description: 'canvas_* 工具契约、参数、命令白名单、撤销与页面命令。' },
+  { slug: 'authoring', skill: 'canvasist-authoring', name: '@capyclaw/canvas-skill-authoring', dir: 'capyclaw-canvas-skill-authoring', version: '0.3.0', title: 'Canvas 成稿', description: '结构设计 → 块级写作 → 一次成稿 → 精修。' },
+  { slug: 'editing', skill: 'canvasist-editing', name: '@capyclaw/canvas-skill-editing', dir: 'capyclaw-canvas-skill-editing', version: '0.3.0', title: 'Canvas 纯执行', description: '指哪打哪的修改执行器：每步落盘、不审美、不审计、不回头验证。' },
+]
+
+const COPIES = [
+  ['src/mcp/tools.mjs', 'server/tools.mjs'],
+  ['src/mcp/bridge-client.mjs', 'server/bridge-client.mjs'],
+  ['src/mcp/contract.mjs', 'server/contract.mjs'],
+  ['src/mcp/tuning.mjs', 'server/tuning.mjs'],
+  ['src/editor/index.html', 'editor/index.html'],
+]
+
+const required = [
+  [WORKBENCH, ['package.json', 'cordis.patch.yml', 'README.md', 'capabilities.json', 'plugin.mjs', 'server/embedded-host.mjs', 'server/workbench-framework.mjs', 'lib/host.mjs',
+    'server/relay.mjs', 'server/constants.mjs', 'server/http-utils.mjs', 'server/tuning.mjs', 'server/store.mjs',
+    'server/contract.mjs', 'server/contract-snapshots.mjs', 'server/infra/http.mjs', 'server/infra/tuning.mjs', 'server/infra/util/fs-lock.mjs', 'server/infra/store/blob-store.mjs', 'server/infra/workspace/manager.mjs', 'server/infra/runtime/context.mjs',
+    /* shared 快照由 build/supply.manifest.json 的 publicShared 派生，勿手抄。 */
+    ...sharedRequiredFiles(),
+    'server/routes/assets.mjs', 'server/routes/bridge.mjs', 'server/routes/editor.mjs', 'server/routes/mcp.mjs', 'server/routes/export.mjs', 'server/routes/view.mjs',
+    'server/store/index.mjs', 'server/store/doc.mjs', 'server/store/sanitize.mjs', 'server/store/backends/file-backend.mjs',
+    'server/mcp/handler.mjs', 'server/mcp/instructions.mjs',
+    'server/tools/index.mjs', 'server/tools/kernel/define.mjs', 'server/tools/kernel/registry.mjs', 'server/tools/kernel/ports.mjs', 'server/tools/capabilities/index.mjs', 'server/tools/domains/mirror.mjs',
+    'core/blocks.js', 'core/doc.js', 'core/commands.js', 'core/audit.js', 'core/html.js',
+    'editor/index.html', 'contract/canvas-contract.json']],
+  [SUITE_PKG, ['package.json', 'README.md', 'dsh-suite.json', 'services.json', 'composition.lock.json', 'cordis.patch.yml', 'lib/index.mjs', 'contract/canvas-contract.json']],
+]
+
+await runBridgeBuild({
+  root: ROOT,
+  config: {
+    ns: 'canvas',
+    nsLabel: 'Canvas',
+    port: 39313,
+    /* suite 包的版本源（bump 只改这一处；包外壳与清单都由它派生）。 */
+    suiteVersion: '0.3.0',
+    contractFile: 'canvas-contract.json',
+    contractTitle: 'Canvas Workbench',
+    contractCapabilitiesSource: 'raw',
+    providerPrefix: 'dsh-canvas',
+    noteSkipExpr: "skillName === 'canvas'",
+    noteExpr: "'契约：Canvas Workbench ' + version + '。动作前先调用 canvas_capabilities；工具缺失或 major 不一致时停止，并提示用户安装/升级 @capyclaw/canvas-suite。'",
+    workbenchDir: 'capyclaw-canvas-workbench',
+    suiteDir: 'capyclaw-canvas-suite',
+    mcp: { id: 'mcp-canvas', serverName: 'canvas' },
+    host: {
+      pkgName: '@capyclaw/canvas-workbench',
+      ns: 'canvas',
+      journalFile: 'canvas-journal.jsonl',
+      envHome: 'CANVAS_BRIDGE_HOME',
+      homeDefault: '.dsh-canvas-bridge',
+    },
+    workbench: {
+      pkgName: '@capyclaw/canvas-workbench',
+      envHome: 'CANVAS_BRIDGE_HOME',
+      description: 'Canvas 文档工作台运行时：22 个 canvas_* MCP 工具（块级写作/表格/样式/页面/检查点/命令透传/审计/导出）+ 本机实时 Canvas 编辑器（编辑器权威桥）。',
+      license: 'MIT',
+      meta: {
+        title: 'Canvas 文档工作台运行时',
+        description: 'AI 生成/编辑长文档：22 个 canvas_* 工具 + 浏览器实时编辑器（http://127.0.0.1:39313/）',
+      },
+      files: ['plugin.mjs', 'lib/', 'server/', 'core/', '!server/.relay-instance.lock', 'editor/', 'contract/', 'cordis.patch.yml', 'README.md'],
+      workspaceDeps: ['@capyclaw/plugin-kit', '@capyclaw/document-workbench', '@capyclaw/foundation'],
+      requires: { capabilities: { 'os.proc': '^1.0.0' } },
+      editorHost: true,
+    },
+    suite: {
+      name: 'capyclaw-canvas-suite',
+      title: 'Canvas 文档工作台套件',
+      description: 'Canvas 编辑器运行时（独立端口服务，编辑器权威桥）+ 4 个独立 skill 包 + 4 个公共基建插件 + 文档工作台框架 + 底层 kit + 服务中间件（broker）；relay 不 insert 进 dsh 进程，由中间件按清单以独立进程拉起。',
+      license: 'MIT',
+      components: ['capyclaw-service-host', 'capyclaw-tool-host', 'capyclaw-asset-service', 'capyclaw-editor-host'],
+      support: [
+        { name: '@capyclaw/plugin-kit', role: 'support' },
+        { name: '@capyclaw/foundation', role: 'runtime' },
+        { name: '@capyclaw/document-workbench', role: 'support' },
+        { name: '@capyclaw/service-broker', role: 'runtime' },
+      ],
+      services: ['workbench'],
+    },
+    skillPackages: SKILL_PACKAGES,
+    copies: COPIES,
+    kitInfra: ['http', 'tuning', 'fsLock', 'blobStore', 'workspace', 'runtimeContext', 'heartbeatWorker'],
+    syncCoreDir: true,
+    editor: {
+      assetPath: ASSET,
+      dest: 'editor/canvas-full-app.js',
+      missingLabel: '缺少 canvas 内核资产',
+    },
+    toolContractSkills: ['canvasist-api'],
+    required,
+  },
+})

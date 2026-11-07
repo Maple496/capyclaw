@@ -1,0 +1,49 @@
+{
+  "name": "@capyclaw/canvas-skill-canvas",
+  "version": "0.3.0",
+  "description": "Canvas skill：Canvas 总入口：按意图路由到成稿、执行、API 手册技能。",
+  "type": "module",
+  "main": "./plugin.mjs",
+  "exports": {
+    ".": "./plugin.mjs",
+    "./package.json": "./package.json"
+  },
+  "engines": {
+    "node": ">=18",
+    "dsh": "^0.2.0-rc.2"
+  },
+  "publishConfig": {
+    "access": "public"
+  },
+  "dsh": {
+    "bundle": {
+      "patch": "./cordis.patch.yml"
+    },
+    "category": "skills",
+    "platform": "both"
+  },
+  "meta": {
+    "title": "Canvas Skill · Canvas 路由",
+    "description": "Canvas 总入口：按意图路由到成稿、执行、API 手册技能。"
+  },
+  "files": [
+    "plugin.mjs",
+    "skills/",
+    "contract/",
+    "cordis.patch.yml",
+    "README.md"
+  ],
+  "license": "MIT",
+  "dependencies": {
+    "@capyclaw/foundation": "^0.1.1"
+  },
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/Maple496/capyclaw.git",
+    "directory": "projects/canvas/artifacts/plugin/capyclaw-canvas-skill-canvas"
+  },
+  "bugs": {
+    "url": "https://github.com/Maple496/capyclaw/issues"
+  },
+  "homepage": "https://github.com/Maple496/capyclaw/tree/main/projects/canvas/artifacts/plugin/capyclaw-canvas-skill-canvas#readme"
+}

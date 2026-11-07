@@ -1,0 +1,163 @@
+/**
+ * PPT 桥 relay：**业务装配**（HTTP/MCP/锁/发现/独立入口由 server/workbench-framework.mjs 提供）。
+ *
+ * 本文件只回答「PPT 工作台对外提供什么」：
+ *   - 存储：BridgeStore（文件或 workspace backend）
+ *   - 路由：MCP / 资产 / 编辑器静态页 / 导入 / 桥端点
+ *   - 工具：tools.mjs 的 CAPABILITIES → registry
+ *   - 健康与指标：deck / slide / seq 等 PPT 语义字段
+ *   - 崩溃恢复：state.json 里 seq > applied_seq 的指令重放
+ *
+ * 也可脱离 dsh 独立运行：node server/relay.mjs [--port 39311] [--dir <hostDir>]
+ */
+import path from 'node:path'
+import { BridgeStore } from './store.mjs'
+import { applyOp } from '../core/ops.js'
+import { createJsonPptApp } from './ppt-shim.mjs'
+import { CONTRACT_VERSION, PACKAGE_VERSION } from './contract.mjs'
+import { BASE_PATH, DEFAULT_PORT } from './constants.mjs'
+import { createAssetRoutes } from './routes/assets.mjs'
+import { createFileAssetStore } from './shared/asset-service.mjs'
+import { createEditorRoutes } from './routes/editor.mjs'
+import { createMcpRoutes } from './routes/mcp.mjs'
+import { createImportRoutes } from './routes/import.mjs'
+import { createBridgeRoutes } from './routes/bridge.mjs'
+import { replayPending } from './runtime/recovery.mjs'
+import { serverInstructions } from './mcp/instructions.mjs'
+import { inspectContractSnapshots, describeMismatch } from './contract-snapshots.mjs'
+import { getTuning } from './tuning.mjs'
+import { createRuntimeStoreClient, loadRuntimeContext } from './infra/runtime/context.mjs'
+import { WorkspaceBackend } from './infra/workspace/manager.mjs'
+import { createWorkbench, runIfMain } from './workbench-framework.mjs'
+
+export { DEFAULT_PORT, BASE_PATH }
+
+const liveOwner = (doc) => !!(doc.owner && doc.owner.id && (Date.now() / 1000 - (doc.owner.ts || 0) <= 10))
+
+export const startRelay = createWorkbench({
+  id: 'ppt-workbench',
+  title: 'PPT Workbench',
+  packageVersion: PACKAGE_VERSION,
+  contractVersion: CONTRACT_VERSION,
+  port: DEFAULT_PORT,
+  basePath: BASE_PATH,
+  homeEnv: 'PPT_BRIDGE_HOME',
+  defaultHome: '.dsh-ppt-bridge',
+  getTuning,
+  contract: { version: CONTRACT_VERSION, inspect: inspectContractSnapshots, describe: describeMismatch },
+
+  createStore: ({ hostDir, backend }) => (backend
+    ? new BridgeStore({ backend })
+    : new BridgeStore(path.join(hostDir, 'state.json'))),
+
+  createAssetStore: ({ hostDir }) => {
+    const store = createFileAssetStore({ dir: path.join(hostDir, 'assets') })
+    process.env.PPT_ASSET_STORE = '1'
+    return store
+  },
+
+  routes: (ctx) => {
+    const jsonP = createJsonPptApp(ctx.store)
+    ctx.jsonP = jsonP
+    const editorDir = path.join(ctx.packageDir, 'editor')
+    /* 路由工厂有的返回数组、有的返回单条——统一拍平，顺序即挂载顺序。 */
+    const many = (value) => (Array.isArray(value) ? value : [value])
+    return [
+      ...many(createMcpRoutes({ getMcpHandler: () => ctx.getMcpHandler?.() })),
+      ...many(ctx.assetService?.mount
+        ? ctx.assetService.mount(ctx.app, { store: ctx.assetStore, basePath: BASE_PATH })
+        : createAssetRoutes({ assetStore: ctx.assetStore, basePath: BASE_PATH })),
+      ...many(createEditorRoutes({ editorDir, editorHost: ctx.editorHost })),
+      /* 必须先于 bridge 路由：bridge 的主端点会把任意 POST 当 JSON 读取，
+       * 原始 pptx 字节不能被它先消费。 */
+      ...many(createImportRoutes({ basePath: BASE_PATH, importDir: path.join(ctx.hostDir, 'imports'), store: ctx.store })),
+      ...many(createBridgeRoutes({ store: ctx.store, jsonP, applyOp })),
+    ]
+  },
+
+  tools: async (ctx) => {
+    try {
+      const tools = await import('./tools.mjs')
+      const registry = tools.createRegistry(tools.CAPABILITIES, { enabled: ctx.capabilities, toolHost: ctx.toolHost })
+      ctx.capabilitiesList = registry.CAPABILITIES || []
+      return registry
+    } catch (e) {
+      console.error('[ppt-workbench] 工具未装载（构建产物缺失，先跑 npm run build）:', e.message)
+      return {}
+    }
+  },
+
+  instructions: (ctx) => serverInstructions(`http://127.0.0.1:${ctx.port}/`, {
+    tools: ctx.tools || [],
+    capabilities: ctx.capabilitiesList || [],
+  }),
+
+  health: (ctx) => {
+    const doc = ctx.store.get()
+    const slides = doc.deck && Array.isArray(doc.deck.slides) ? doc.deck.slides.length : 0
+    return {
+      bridge: 'ppt-workbench',
+      editor: `http://127.0.0.1:${ctx.port}/`,
+      editorConnected: liveOwner(doc),
+      hasDeck: slides > 0,
+      slides,
+      seq: doc.seq | 0,
+      appliedSeq: doc.applied_seq | 0,
+      stateSeq: doc.state_seq | 0,
+      uiSeq: doc.ui_seq | 0,
+      lastError: doc.error || '',
+      injected: {
+        serviceHost: !!ctx.serviceHost,
+        toolHost: !!ctx.toolHost,
+        editorHost: !!ctx.editorHost,
+        assets: !!ctx.assetStore,
+      },
+    }
+  },
+
+  metrics: (ctx) => {
+    const doc = ctx.store.get()
+    const slides = doc.deck && Array.isArray(doc.deck.slides) ? doc.deck.slides.length : 0
+    return [
+      ['ppt_workbench_slides', slides],
+      ['ppt_workbench_seq', doc.seq | 0],
+      ['ppt_workbench_applied_seq', doc.applied_seq | 0],
+      ['ppt_workbench_state_seq', doc.state_seq | 0],
+      ['ppt_workbench_editor_connected', liveOwner(doc) ? 1 : 0],
+      ['ppt_workbench_shot_req', doc.shot_req | 0],
+      ['ppt_workbench_memory_rss_bytes', process.memoryUsage().rss],
+    ]
+  },
+
+  /* bridge-client 在 import 时读 PPT_BRIDGE_URL，必须先设 env 再装工具。 */
+  onListening: async (ctx, info, url) => {
+    process.env.PPT_BRIDGE_URL = url
+    /* 崩溃恢复：seq > applied_seq 说明上一批指令未完整落盘。
+     * 用 store 的串行队列占住写锁，恢复完成前的 push 会排队而不是交叉执行。 */
+    await ctx.store.enqueue(() => replayPending({ store: ctx.store, jsonP: ctx.jsonP, applyOp }))
+  },
+})
+
+/* ---- 独立运行入口（无 dsh 也可手动拉起，供调试/演示）---- */
+runIfMain(import.meta.url, async ({ port, dir }) => {
+  /* 独立服务形态也要接上 runtime 的 workspace：broker 拉起时继承了
+   * DSH_RUNTIME_FILE / DSH_STORE_*，relay 据此使用当前 runtime 的 store。 */
+  const runtime = loadRuntimeContext()
+  const workId = runtime?.workId || 'main'
+  const client = runtime ? createRuntimeStoreClient(runtime, { workId }) : null
+  const backend = client
+    ? new WorkspaceBackend({
+        client,
+        workId,
+        journalPath: runtime.paths?.logs ? path.join(runtime.paths.logs, 'ppt-journal.jsonl') : null,
+      })
+    : null
+  const relay = await startRelay({
+    port: port || DEFAULT_PORT,
+    hostDir: dir || process.env.PPT_BRIDGE_HOME || runtime?.paths?.contentState || undefined,
+    backend,
+  })
+  console.log('[ppt-workbench] 桥:', relay.url)
+  console.log('[ppt-workbench] 编辑器:', relay.editorUrl, '(浏览器打开即用)')
+  console.log('[ppt-workbench] MCP 端点:', relay.url.replace(BASE_PATH, '/mcp'))
+})
