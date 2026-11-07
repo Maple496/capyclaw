@@ -8,8 +8,9 @@ artifacts/plugin/*/server/.relay-instance.lock
 # 构建输出（独立模式兜底目录）
 dist/
 
-# 本仓自持的 PPTist bundle（可选；运行真源在桌面仓 assets/）
-assets/
+# 注意：assets/ppt-full-app.js 是 A 段源（B 段 writeRuntimeAsset 直接写进 workbench）。
+# 它曾被当作「可选」忽略，导致全新 clone 上 build 直接失败——不要重新加回忽略。
+# 若需换用外部真源，用 PPT_ASSET 环境变量覆盖，而不是取消入库。
 
 # bench 基准产物（脚本保留）
 bench/*.json
