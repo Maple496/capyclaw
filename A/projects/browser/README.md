@@ -39,23 +39,25 @@ npm run build:plugin      # 构建 5 个包
 npm run check:plugin      # 构建产物漂移检查
 npm run lint:skills       # 技能 lint
 npm test                  # 33 项单测
-npm run start:workbench   # 直接拉起 relay（http://127.0.0.1:39315/）
+npm run start:workbench   # 仅开发：起独立 relay（http://127.0.0.1:39315/）
 ```
 
 ## 设计口径
 
 - **snapshot + ref**：动作只引用快照里 `ref=eN` 的元素，不猜 CSS 选择器；
   ref 过期报 `STALE_SNAPSHOT`（可恢复错误，提示重新快照）。
-- **服务解耦**：relay 以独立进程运行（broker 按 `services.json` 拉起），
-  浏览器生命周期与 dsh 进程隔离；`lib/host.mjs` 仅作兼容入口。
+- **嵌在宿主里**：`plugin.mjs` 只转出 `server/embedded-host.mjs`，它把桥与可视化工作台挂到
+  `ctx.webServer` 的前缀下（缺省 `/capyclaw/browser`），17 个工具用 `ctx.tools.register`
+  直接注册进 dsh——不监听端口、不拉 relay 子进程，生命周期随 dsh。
 - **安全默认**：仅 http(s)、拒绝带凭据 URL、`browser_evaluate` 默认关闭、
   页面内容视为不可信数据（写进 MCP instructions 与技能）。
 - **诚实边界**：不做反爬/风控绕过；快照只覆盖主框架；无浏览器时结构化报错。
 
-## 端口
+## 地址
 
-- workbench：**39315**（固定端口，套件 `services.json` 消费）
-- MCP：`http://127.0.0.1:39315/mcp`，dsh 侧工具名 `mcp__browser__browser_*`
+- 生产：`http://127.0.0.1:<dsh 端口>/capyclaw/browser/`（宿主路由，无独立端口）
+- 工具：dsh 原生工具名 `browser_*`（17 个）
+- 仅开发：`npm run start:workbench` → 独立端口 39315，自带 `/mcp`
 
 ## 测试接入
 

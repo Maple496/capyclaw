@@ -10,7 +10,7 @@ import { createCapabilityReport } from './shared/tool-host.mjs'
 export const CONTRACT_VERSION = '1.2.0'
 
 /** 工作台包版本。 */
-export const PACKAGE_VERSION = '0.1.9'
+export const PACKAGE_VERSION = '0.1.10'
 
 /** 生成模型可读的能力报告。 */
 export function capabilityReport(args, workbenchUrl = '', runtime = {}) {

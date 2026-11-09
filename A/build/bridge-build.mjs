@@ -457,23 +457,29 @@ export function renderWorkbenchHost(cfg) {
   /* 配置缺字段会让模板插出 undefined-* 的非法代码，构建期先拦。 */
   assertFields(cfg, ['pkgName', 'ns', 'journalFile', 'envHome', 'homeDefault'], 'workbench host 配置')
   const tag = `[${cfg.ns}-workbench]`
+  const mountDefault = `/capyclaw/${cfg.ns}`
   return `/**
  * ${cfg.pkgName} 宿主插件（cordis 入口，loader 经包名加载本模块）。
  *
- * 服务解耦标准：relay 是独立端口服务（server/relay.mjs 即 standalone 入口），
- * 由 dsh-service-broker 按清单以独立进程拉起；本模块只在被 insert 时
- * 以同样装配拉起 relay 并返回 disposer（兼容入口，生产路径走 broker）。
- * 零 @deepseek-ai 依赖：只用 node 内置模块，最小化跨版本耦合。
+ * 承载形态由**基建**决定，业务插件不选端口：
+ *   - 有 ctx.webServer（生产）：应用挂到宿主 HTTP 路由前缀下，不监听任何端口，
+ *     生命周期随 DSH 启停；前缀由基建给（默认 ${mountDefault}）。
+ *   - 没有 webServer（开发/测试）：才退回独立 loopback 端口。
+ * 工具面也在这里注册：relay 的工具注册表直接进 ctx.tools，不再经过 MCP 桥。
  */
 import os from 'node:os'
 import path from 'node:path'
-import { fileURLToPath } from 'node:url'
+import fs from 'node:fs'
+import { fileURLToPath, pathToFileURL } from 'node:url'
 import { runtimeContextFromConfig, createRuntimeStoreClient } from './infra/runtime/context.mjs'
 import { WorkspaceBackend } from './infra/workspace/manager.mjs'
 import { createWorkspaceAssetStore } from './shared/asset-service.mjs'
 import { assertServiceApi } from './shared/kit/service/api.mjs'
 
 export const name = '${cfg.ns}-workbench-host'
+/* 依赖倒置：业务等的是「宿主给的 HTTP 路由」，不是端口。宿主没有 webServer
+ * 时不加载本插件（standalone 只在脚本里直接调 relay，不经过 cordis）。 */
+export const inject = ['webServer']
 
 function safeGet(ctx, serviceName) {
   try { return ctx?.get ? ctx.get(serviceName) : null } catch { return null }
@@ -482,6 +488,28 @@ function safeGet(ctx, serviceName) {
 function requireApi(service, name) {
   if (service) assertServiceApi(service, { name, major: 1 })
   return service
+}
+
+/** 基建依赖（@capyclaw/portal）不保证在工作台包的依赖树里，按约定位置兜底解析。 */
+async function loadPortal() {
+  try {
+    return await import('@capyclaw/portal')
+  } catch { /* 落到 profile 扫描 */ }
+  const home = process.env.DSH_HOME || path.join(os.homedir(), '.dsh')
+  const roots = []
+  try {
+    for (const name of fs.readdirSync(path.join(home, 'profiles'))) roots.push(path.join(home, 'profiles', name, 'node_modules'))
+  } catch { /* 没有 profiles 目录 */ }
+  for (const root of roots) {
+    for (const scope of ['core', 'ppt-suite', 'canvas-suite', 'browser-suite']) {
+      const file = path.join(root, '@capyclaw', scope, 'node_modules', '@capyclaw', 'portal', 'lib', 'index.mjs')
+      if (!fs.existsSync(file)) continue
+      try {
+        return await import(pathToFileURL(file).href)
+      } catch { /* 试下一个 */ }
+    }
+  }
+  return null
 }
 
 export async function apply(ctx, config) {
@@ -514,33 +542,73 @@ export async function apply(ctx, config) {
     : (assetService?.createFileStore
         ? assetService.createFileStore({ dir: path.join(hostDir, 'assets') })
         : null)
-  const port = (config && Number(config.port))
-    || runtime?.ports?.content
-    || DEFAULT_PORT
-  const relay = await startRelay({
+
+  /* 承载形态：宿主给路由就挂路由（无端口），否则才退回独立端口。 */
+  const webServer = safeGet(ctx, 'webServer')
+  const mountPath = (config && config.mountPath) || '${mountDefault}'
+  const relayOptions = {
     packageDir,
-    port,
     hostDir,
-    strictPort: config?.strictPort != null ? !!config.strictPort : !!runtime,
-    allowReuse: config?.allowReuse != null ? !!config.allowReuse : !runtime,
-    lockFile: (config && config.lockFile) || path.join(hostDir, '.relay-instance.lock'),
     backend,
     assetStore,
     assetService,
     workId,
-    capabilities: config?.capabilities || null,
+    capabilities: (config && config.capabilities) || null,
     serviceHost,
     toolHost,
     editorHost,
-  })
-  const line = relay.reused
-    ? \`${tag} 复用已运行的桥: \${relay.url}\`
-    : \`${tag} 桥已就绪: \${relay.url}\`
-  console.log(line)
-  console.log(\`${tag} 编辑器: \${relay.editorUrl} （浏览器打开即用）\`)
-  if (runtime) console.log(\`${tag} runtime=\${runtime.runtimeId} work=\${workId} namespace=\${runtime.store?.namespace || ''}\`)
-  if (relay.reused) console.log('${tag} 注意：实际端口可能不是配置端口，/mcp 以当前 runtime 的 profile 注入为准')
+    strictPort: config?.strictPort != null ? !!config.strictPort : !!runtime,
+    allowReuse: config?.allowReuse != null ? !!config.allowReuse : !runtime,
+    lockFile: (config && config.lockFile) || path.join(hostDir, '.relay-instance.lock'),
+  }
+  if (webServer) {
+    relayOptions.webServer = webServer
+    relayOptions.mountPrefix = mountPath
+  } else {
+    /* 仅开发/测试：没有宿主路由时才自己听一个 loopback 端口。 */
+    relayOptions.port = (config && Number(config.port)) || runtime?.ports?.content || DEFAULT_PORT
+  }
+  const relay = await startRelay(relayOptions)
+
+  /* 工具面：直接注册进宿主，名字保持 ${cfg.ns}_*（不再有 mcp__${cfg.ns}__ 前缀）。 */
+  const disposers = []
+  const registry = relay.tools
+  const tools = safeGet(ctx, 'tools')
+  if (registry && Array.isArray(registry.TOOLS) && tools && typeof tools.register === 'function') {
+    for (const tool of registry.TOOLS) {
+      const dispose = tools.register({
+        name: tool.name,
+        description: tool.description,
+        parameters: tool.inputSchema,
+        execute: (args) => registry.TOOL_IMPL[tool.name](args),
+      })
+      if (typeof dispose === 'function') disposers.push(dispose)
+    }
+  } else if (registry) {
+    console.log('${tag} 提示：宿主没有 tools 服务，工具面未注册（只提供编辑器页面）')
+  }
+
+  /* 端口台账（浮标）：embedded 形态没有端口，记 url 即可，浮标点开还是这扇窗。 */
+  try {
+    const portal = await loadPortal()
+    if (portal && typeof portal.recordActivity === 'function') {
+      portal.recordActivity({
+        id: '${cfg.ns}-workbench',
+        url: relay.editorUrl,
+        title: (config && config.title) || '${cfg.ns} 工作台',
+        kind: 'service',
+      })
+    }
+  } catch { /* 台账失败不影响服务 */ }
+
+  console.log(\`${tag} \${relay.reused ? '复用已运行的桥' : '桥已就绪'}: \${relay.url}\`)
+  console.log(\`${tag} 编辑器: \${relay.editorUrl}（\${relay.mode === 'embedded' ? '挂在宿主路由，无端口' : '独立端口'}）\`)
+  if (runtime) console.log(\`${tag} runtime=\${runtime.runtimeId} work=\${workId}\`)
+
   return async () => {
+    for (const dispose of disposers) {
+      try { dispose() } catch { /* 忽略 */ }
+    }
     await relay.stop()
     console.log('${tag} 桥已停止')
   }
@@ -632,30 +700,14 @@ export function renderWorkbenchPackage({ cfg, pkgDir, version }) {
   })
 }
 
-/** workbench 的 foundation ABI 入口（plugin.mjs）：包名、端口、home 环境变量全部来自配置。 */
-export function renderWorkbenchEntry({ cfg }) {
-  const id = `${cfg.ns}-workbench`
-  return `/**
- * ${cfg.pkgName}：foundation ABI 入口。
+/**
+ * workbench 的 cordis 入口（package.json 的 main）。
  *
- * 生产套件仍由 services.json 经 broker 拉起 relay；本入口供“作为普通插件插入”的
- * 场景使用，统一走 runtime-driver。
+ * 只转出 `server/embedded-host.mjs`：挂宿主路由还是开独立端口由**基建模板**
+ * （renderWorkbenchHost）决定，业务包不选端口、也不写这层装配。
  */
-import { createPlugin, runtimeDriver } from '@capyclaw/foundation/abi'
-
-export const { name, inject, apply } = createPlugin({
-  name: '${id}',
-  requires: ['os.proc@^1'],
-  implements: [runtimeDriver({
-    id: '${id}',
-    entry: './server/relay.mjs',
-    port: ({ config }) => Number(config?.port) || ${cfg.port},
-    health: { path: '/healthz' },
-    env: ({ config }) => ({
-      ${cfg.envHome}: config?.hostDir || process.env.${cfg.envHome} || '',
-    }),
-  })],
-}, import.meta.url)
+export function renderWorkbenchEntry() {
+  return `export { name, inject, apply } from './server/embedded-host.mjs'
 `
 }
 
@@ -689,22 +741,12 @@ export function mcpReconnectCoverageMs(policy = MCP_RECONNECT_POLICY) {
   return total
 }
 
-/**
- * stdio 代理：patch 里只内联一段极小的引导（约 3KB），真正干活的代理源码作为
- * `bridge/mcp-stdio-bridge.mjs` 打进套件包，运行时由引导按已安装清单找到并 import。
+/* MCP stdio 代理已退场（2026-11-09）。
  *
- * 为什么不用 streamable-http + 固定端口：URL 在 patch 里是静态的，端口一旦被别的
- * 软件占用、或服务重启后换了端口，客户端就永远连不上。stdio 传输不占端口——
- * DSH 拉起这个代理，代理从注册表读"当前真实端口"，端口变了会自己重新解析。
- *
- * 为什么不把整份代理内联：它有 19KB，而 Windows 给整条命令行只有 32767 字符，
- * 内联等于把余量一点点烧掉（曾用到 57%）。拆成「引导 + 套件包内文件」后，
- * patch 只占 3KB，代理源码还能被单测/复查直接读到。
+ * 工作台现在是宿主进程内的插件：编辑器路由挂 `ctx.webServer` 的前缀，工具直接
+ * `ctx.tools.register`。没有 sidecar 进程，就没有「端口被别人占用 / 重启换端口 /
+ * 客户端还指着旧端口」这一整个问题域，也就不需要代理、引导和套件包里的 bridge/ 载荷。
  */
-const MCP_BRIDGE_SOURCE = readFileSync(join(REPO_ROOT, 'A/build/mcp-stdio-bridge.mjs'), 'utf8')
-const MCP_BRIDGE_STUB = readFileSync(join(REPO_ROOT, 'A/build/mcp-stdio-stub.mjs'), 'utf8')
-/** 代理源码在套件包里的位置（引导按这个相对路径找）。 */
-const MCP_BRIDGE_REL = 'bridge/mcp-stdio-bridge.mjs'
 
 /* workbench 不再生成 cordis.patch.yml（2026-11-08）。
  *
@@ -758,8 +800,8 @@ export function renderSuiteManifest({
     },
     provides: {
       tools: [`${ns}_*`],
-      services: [`${ns}-workbench`],
-      ports: [cfg.port],
+      /* 没有 services / ports：工作台不再以独立端口进程存在，路由由宿主给。
+       * 套件 rows 里它的那一行就是承载它的 cordis 行。 */
       capabilities: {
         /* 标准声明：桥协议 + 文档模型（来自 foundation/abi/bridge.mjs）。 */
         ...bridgeCapabilities(declareBridge({
@@ -789,28 +831,21 @@ export function renderSuiteManifest({
     }
   }
 
-  /* 公共基建行（foundation / service-broker 等）由 @capyclaw/core 唯一声明，
-   * 套件这里只列自己的功能行：重复声明同一行会让 dsh 的卸载守卫误判
-   * "其他配置仍在使用这个组合包的组件"（bundle-in-use），装了就卸不掉。 */
+  /* 行 = 工作台宿主插件 + 各 skill 包。
+   *
+   * 工作台那一行不再挂在 @deepseek-ai/dsh-mcp-client 上：工具由宿主插件在进程内
+   * `ctx.tools.register` 注册，编辑器挂 `ctx.webServer` 前缀，两边都不需要端口，
+   * 也就不需要 stdio 桥把「独立端口进程」接回来了。挂载前缀是基建的决定
+   * （config.mountPath 可覆盖），业务包含零行相关代码。 */
   const rows = [
     {
-      id: cfg.mcp?.id || `mcp-${ns}`,
-      name: '@deepseek-ai/dsh-mcp-client',
-      config: {
-        serverName: cfg.mcp?.serverName || ns,
-        /* stdio：不占端口，代理从注册表解析真实端口（端口动态分配后仍可用）。
-         * args 里内联的是引导片段；代理本体在套件包 bridge/mcp-stdio-bridge.mjs。 */
-        transport: 'stdio',
-        command: 'node',
-        args: ['-e', MCP_BRIDGE_STUB.replace(/\r\n/g, '\n'), `${ns}-workbench`],
-        failOnStartupError: false,
-        toolCallTimeoutMs: 120000,
-      },
+      id: `${ns}-workbench`,
+      name: manifest.workbench.pkgName,
+      config: { mountPath: cfg.mountPath || `/capyclaw/${ns}` },
     },
     ...skillPackages.map((entry) => ({ id: entry.dir.replace(/^capyclaw-/, ''), name: entry.name })),
   ]
 
-  const major = Number(String(contractVersion).split('.')[0])
   return {
     $schema: posix(relative(suitePkgDir, join(REPO_ROOT, 'C/packages', 'capyclaw-suite-kit', 'suite.schema.json'))),
     name: manifest.name,
@@ -820,28 +855,10 @@ export function renderSuiteManifest({
     components,
     packages: sortedObject(packages),
     rows,
-    checks: [
-      {
-        id: `${ns}-health`,
-        type: 'http',
-        /* 服务 id 是唯一稳定的锚：实际端口由 broker/桥动态分配并登记在
-         * $DSH_HOME/services.json，check.url 只是没有注册表时的兜底。 */
-        service: `${ns}-workbench`,
-        url: `http://127.0.0.1:${cfg.port}/healthz`,
-        expectStatus: 200,
-        expectBody: { ok: true, contractsOk: true },
-        timeoutMs: 3000,
-      },
-      {
-        id: `${ns}-contract`,
-        type: 'contract',
-        service: `${ns}-workbench`,
-        url: `http://127.0.0.1:${cfg.port}/mcp`,
-        tool: `${ns}_capabilities`,
-        major,
-        timeoutMs: 5000,
-      },
-    ],
+    /* checks 只留不需要端口的：工作台是宿主进程内的路由，健康与契约由
+     * `npm run test:all` / l3 e2e 覆盖；套件检查表里写死端口就等于把
+     * 「基建给的端点」又抄了一份，正是要消掉的那种重复。 */
+    checks: [],
   }
 }
 
@@ -865,7 +882,7 @@ export function renderSuitePackage({ manifest, cfg, suitePkgDir, dependencies })
       platform: 'both',
     },
     meta: { title: manifest.title, description: manifest.description },
-    files: ['lib/', 'bridge/', 'contract/', 'dsh-suite.json', 'composition.lock.json', 'cordis.patch.yml', 'README.md', 'services.json'],
+    files: ['lib/', 'contract/', 'dsh-suite.json', 'composition.lock.json', 'cordis.patch.yml', 'README.md', 'services.json'],
     license: manifest.license,
     scripts: {},
     author: REPO_AUTHOR,
@@ -875,33 +892,15 @@ export function renderSuitePackage({ manifest, cfg, suitePkgDir, dependencies })
   })
 }
 
-/** suite 的 services.json：broker 用「包内 node_modules」相对寻址拉成员（zip 与非 zip 都成立）。 */
-export function renderSuiteServices({ cfg, manifest, packageVersion }) {
-  /* 弹窗是声明式的：业务项目在这里写 window，broker/桥在服务就绪那一刻负责开窗
-   * （实现见 @capyclaw/portal）。workbench 自身不含任何窗口代码。 */
-  const windowDecl = cfg.window || cfg.suite?.window || null
-  const services = [{
-    id: `${cfg.ns}-workbench`,
-    portFrom: 'content',
-    dirFrom: 'contentState',
-    cmd: [
-      'node',
-      `\${PACKAGE_DIR}/node_modules/${manifest.workbench.pkgName}/server/relay.mjs`,
-      '--port',
-      '${PORT}',
-      '--dir',
-      '${PACKAGE_DIR}/.host',
-    ],
-    ports: { main: 'auto' },
-    url: 'http://127.0.0.1:${PORT}',
-    healthPath: '/healthz',
-    keepAlive: true,
-    ...(windowDecl ? { window: windowDecl } : {}),
-    healthPath: '/healthz',
-    /* 期望的运行时版本：套件升级后，端口上若还挂着旧版本的 keepAlive 实例，
-     * broker 必须能识别并替换，而不是把它当“已经就绪”收编（假启动）。 */
-    ...(packageVersion ? { expect: { version: packageVersion } } : {}),
-  }]
+/**
+ * suite 的 services.json（broker 侧的进程清单）。
+ *
+ * 工作台**不在**这里：它是宿主进程内的 cordis 行（挂 `ctx.webServer` 前缀 +
+ * `ctx.tools.register`），没有端口、没有子进程，broker 不该再去拉起它。
+ * 这里只留仍然真的是独立进程的东西（如 skills-service）。
+ */
+export function renderSuiteServices({ manifest }) {
+  const services = []
   if (manifest.services.includes('skills')) {
     services.push({
       id: 'dsh-skills',
@@ -999,9 +998,6 @@ export function renderSuiteShells({ ctx, cfg, suitePkg, skillPackages, packageVe
   ctx.writeChecked(join(suitePkg, 'package.json'), renderSuitePackage({ manifest, cfg, suitePkgDir: suitePkg, dependencies }), `${suite.name}/package.json`)
   ctx.writeChecked(join(suitePkg, 'services.json'), renderSuiteServices({ cfg, manifest, packageVersion }), `${suite.name}/services.json`)
   ctx.writeChecked(join(suitePkg, 'lib', 'index.mjs'), renderSuiteEntry({ manifest }), `${suite.name}/lib/index.mjs`)
-  /* stdio 代理本体：patch 里只有引导片段，真正的代理代码跟着套件走，
-   * 安装后由引导按 services.json 找到这个包再 import。 */
-  ctx.writeChecked(join(suitePkg, MCP_BRIDGE_REL), MCP_BRIDGE_SOURCE.replace(/\r\n/g, '\n'), `${suite.name}/${MCP_BRIDGE_REL}`)
   if (manifest.license === 'MIT') {
     ctx.writeChecked(join(suitePkg, 'LICENSE'), MIT_LICENSE, `${suite.name}/LICENSE`)
   }

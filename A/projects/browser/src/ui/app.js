@@ -35,6 +35,11 @@
 
   /* ---------- 基础请求 ---------- */
 
+  /* 端点跟着页面走：embedded 在 /capyclaw/browser/，standalone 在 /，
+   * 同一份 UI 不用知道基建把服务放在哪。 */
+  var API_ROOT = new URL('.', document.baseURI).pathname
+  function apiPath(path) { return API_ROOT + String(path).replace(/^\//, '') }
+
   function post(path, body) {
     return fetch(path, {
       method: 'POST',
@@ -51,7 +56,7 @@
 
   /** 输入是高频通道：失败静默（画面照常，下一次事件会补上）。 */
   function sendInput(payload) {
-    return fetch('/api/input', {
+    return fetch(apiPath('/api/input'), {
       method: 'POST',
       headers: { 'content-type': 'application/json' },
       body: JSON.stringify(payload),
@@ -94,7 +99,7 @@
     if (live) return
     if (typeof EventSource !== 'function') { startFallback(); return }
     try {
-      live = new EventSource('/api/live')
+      live = new EventSource(apiPath('/api/live'))
     } catch (e) {
       live = null
       startFallback()
@@ -113,7 +118,7 @@
     if (state.fallbackTimer !== null) return
     state.fallbackTimer = setInterval(function () {
       if (!state.running) return
-      fetch('/api/screenshot').then(function (r) {
+      fetch(apiPath('/api/screenshot')).then(function (r) {
         if (!r.ok) throw new Error('shot ' + r.status)
         return r.blob()
       }).then(function (blob) {
@@ -315,7 +320,7 @@
         el.className = 'tab' + (tab.active ? ' active' : '')
         el.textContent = (tab.id || '?') + ' ' + fmtUrl(tab.url)
         el.title = tab.url
-        el.onclick = function () { post('/api/tabs', { action: 'select', tab: tab.id }).then(pollStatus) }
+        el.onclick = function () { post(apiPath('/api/tabs'), { action: 'select', tab: tab.id }).then(pollStatus) }
         els.tabs.appendChild(el)
       })
     }
@@ -349,7 +354,7 @@
   function pollStatus() {
     if (state.statusBusy) return Promise.resolve()
     state.statusBusy = true
-    return fetch('/api/status').then(function (r) { return r.json() }).then(function (data) {
+    return fetch(apiPath('/api/status')).then(function (r) { return r.json() }).then(function (data) {
       renderStatus(data)
     }).catch(function () { /* 服务重启间隙 */ }).finally(function () { state.statusBusy = false })
   }
@@ -360,7 +365,7 @@
     if (!url) return
     if (!/^https?:\/\//i.test(url)) url = 'https://' + url
     els.btnOpen.disabled = true
-    post('/api/navigate', { url: url }).then(function (data) {
+    post(apiPath('/api/navigate'), { url: url }).then(function (data) {
       if (data && data.ok !== false) connectLive()
     }).finally(function () {
       els.btnOpen.disabled = false
@@ -379,7 +384,7 @@
 
   /* 后退/前进/刷新在工作台要有按钮，走一条与 browser_history 同引擎的最小接口。 */
   function historyAction(action) {
-    fetch('/api/history', {
+    fetch(apiPath('/api/history'), {
       method: 'POST',
       headers: { 'content-type': 'application/json' },
       body: JSON.stringify({ action: action }),
@@ -392,7 +397,7 @@
   els.btnDemo.onclick = function () { openUrl(location.origin + '/demo/form.html') }
 
   els.btnSnapshot.onclick = function () {
-    fetch('/api/snapshot').then(function (r) { return r.json() }).then(function (data) {
+    fetch(apiPath('/api/snapshot')).then(function (r) { return r.json() }).then(function (data) {
       if (data.ok === false) {
         els.snapshot.textContent = (data.error ? data.error.message : '快照失败')
         return
@@ -405,7 +410,7 @@
 
   els.btnClose.onclick = function () {
     if (!confirm('关闭浏览器？登录态会持久化，下次打开网址自动重启。')) return
-    post('/api/control', { action: 'close' }).then(function () {
+    post(apiPath('/api/control'), { action: 'close' }).then(function () {
       hideFrame()
       stopFallback()
       pollStatus()
@@ -416,7 +421,7 @@
     var next = !state.headless
     if (!next && !confirm('切回有头会弹出浏览器窗口。继续？')) return
     els.btnHeadless.disabled = true
-    post('/api/control', { action: 'headless', value: next }).then(function (data) {
+    post(apiPath('/api/control'), { action: 'headless', value: next }).then(function (data) {
       if (data && data.ok) {
         if (data.restarted) hideFrame()
         pollStatus()

@@ -42,7 +42,7 @@ export const startRelay = createWorkbench({
   contractVersion: CONTRACT_VERSION,
   /* 标准声明：编辑器权威桥 + 文档模型（deck adapter 见 server/tools/model/deck-schema.mjs）。 */
   bridge: declareBridge({ id: 'ppt-workbench', model: DOC_MODEL_VERSION }),
-  port: DEFAULT_PORT,
+  /* 端口不再由业务决定：embedded 形态挂宿主路由，standalone（仅开发）才用 options.port。 */
   basePath: BASE_PATH,
   homeEnv: 'PPT_BRIDGE_HOME',
   defaultHome: '.dsh-ppt-bridge',
@@ -93,7 +93,7 @@ export const startRelay = createWorkbench({
     }
   },
 
-  instructions: (ctx) => serverInstructions(`http://127.0.0.1:${ctx.port}/`, {
+  instructions: (ctx) => serverInstructions(ctx.editorUrl, {
     tools: ctx.tools || [],
     capabilities: ctx.capabilitiesList || [],
   }),
@@ -103,7 +103,7 @@ export const startRelay = createWorkbench({
     const slides = doc.deck && Array.isArray(doc.deck.slides) ? doc.deck.slides.length : 0
     return {
       bridge: 'ppt-workbench',
-      editor: `http://127.0.0.1:${ctx.port}/`,
+      editor: ctx.editorUrl,
       editorConnected: liveOwner(doc),
       hasDeck: slides > 0,
       slides,

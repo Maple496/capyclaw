@@ -82,9 +82,11 @@ test('suite 包：dsh-suite.json + 组合锁 + patch + 依赖完备', () => {
     assert.ok(pkg.dependencies[dep], `suite 缺依赖 ${dep}`)
   }
   const suite = JSON.parse(readFileSync(join(SUITE, 'dsh-suite.json'), 'utf8'))
-  assert.equal(suite.rows.filter((r) => r.id === 'mcp-canvas').length, 1)
+  /* 工作台是宿主插件行（挂 /capyclaw/canvas），没有 mcp 行、没有端口检查项。 */
+  assert.equal(suite.rows.filter((r) => r.id === 'canvas-workbench').length, 1)
+  assert.equal(suite.rows.filter((r) => r.id.startsWith('mcp-')).length, 0)
   assert.equal(suite.rows.filter((r) => r.name.includes('canvas-skill-')).length, 4)
-  assert.ok(suite.checks.some((c) => c.id === 'canvas-health'))
+  assert.deepEqual(suite.checks, [])
   assert.ok(existsSync(join(SUITE, 'composition.lock.json')))
   assert.ok(existsSync(join(SUITE, 'cordis.patch.yml')))
   const lock = JSON.parse(readFileSync(join(SUITE, 'composition.lock.json'), 'utf8'))

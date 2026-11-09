@@ -42,7 +42,7 @@ export const startRelay = createWorkbench({
   /* 标准声明：这个工作台提供编辑器权威桥 + 文档模型（见 foundation/abi/bridge.mjs）。
    * suite 清单的 provides.capabilities 与 healthz 的 bridgeInfo 都从这里派生。 */
   bridge: declareBridge({ id: 'canvas-workbench', model: DOC_MODEL_VERSION }),
-  port: DEFAULT_PORT,
+  /* 端口不再由业务决定：embedded 形态挂宿主路由，standalone（仅开发）才用 options.port。 */
   basePath: BASE_PATH,
   homeEnv: 'CANVAS_BRIDGE_HOME',
   defaultHome: '.dsh-canvas-bridge',
@@ -85,7 +85,7 @@ export const startRelay = createWorkbench({
     }
   },
 
-  instructions: (ctx) => serverInstructions(`http://127.0.0.1:${ctx.port}/`, {
+  instructions: (ctx) => serverInstructions(ctx.editorUrl, {
     tools: ctx.tools || [],
     capabilities: ctx.capabilitiesList || [],
   }),
@@ -97,7 +97,7 @@ export const startRelay = createWorkbench({
     const owner = ownerStatus(doc)
     return {
       bridge: 'canvas-workbench',
-      editor: `http://127.0.0.1:${ctx.port}/`,
+      editor: ctx.editorUrl,
       editorConnected: isOwnerLive(doc),
       /* 标准状态机：unclaimed / live / stale。调用方不必再数 applied_seq 猜桥是否断。 */
       editorState: ownerState(doc),

@@ -1,6 +1,6 @@
 {
   "name": "@capyclaw/ppt-bridge",
-  "version": "2.4.14",
+  "version": "2.4.15",
   "private": true,
   "type": "module",
   "description": "Keynote/PPTist 工作台中间件：桥契约、studio 核心逻辑、MCP 工具服务、插件包构建与 skill 源",

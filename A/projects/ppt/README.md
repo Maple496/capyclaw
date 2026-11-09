@@ -13,7 +13,7 @@ npm run check:plugin        # 校验产物是否最新（漂移检查）
 npm run lint:skills         # skill frontmatter / 工具名 / 路由对账
 npm run suite:validate      # 用 @capyclaw/suite-kit 校验套件 manifest
 npm run suite:compose       # 组合预览 → <repo>/A/artifacts/suites/ppt
-npm run start:workbench     # 起开发 relay :39311（编辑器 http://127.0.0.1:39311/）
+npm run start:workbench     # 起开发 relay :39311（生产挂在 dsh 的 /capyclaw/ppt，无端口）
 ```
 
 根仓库 `npm run build` / `npm run check` 会并行覆盖 PPT、Canvas、Browser 三个 bridge；
@@ -44,28 +44,30 @@ artifacts/             # 构建产物（纯生成，勿手改）
 
 独立 HTTP 技能服务 `@capyclaw/skills-service` 已按基建归位：`C/packages/capyclaw-skills-service/`。
 
-## 启动形态（两种，同一真源）
+## 承载形态（一种，基建决定）
 
-| 形态 | 入口 | 说明 |
+workbench 是**宿主进程内的插件**：`plugin.mjs` 只转出 `server/embedded-host.mjs`，由它
+把编辑器与桥挂到 `ctx.webServer` 的前缀下（默认 `/capyclaw/ppt`），把工具直接
+`ctx.tools.register` 进宿主。**业务不选端口、不拉进程、不写 MCP 行**——端口与生命周期
+都是基建的事，DSH 重启即随宿主一起起停。
+
+| 形态 | 何时 | 说明 |
 |---|---|---|
-| 开发调试 | `npm run start:workbench` → `artifacts/plugin/capyclaw-ppt-workbench/server/relay.mjs --port 39311` | relay 独立进程：编辑器 + `/mcp` + `/healthz` |
-| dsh 生产 | 套件 `services.json` → dsh-service-broker 拉起（`portFrom: content`，安装态 `node_modules/@capyclaw/ppt-workbench` 路径） | broker 是唯一合法拉起者（见 `docs/reference/service-standard.md`） |
-
-进程内兼容入口仍由 workbench 包 `lib/host.mjs` 提供（被 insert 时以同样装配拉起 relay）。
-旧的 `src/mcp/index.mjs`（自带 stdio JSON-RPC 的桌面遗留形态）已删除 —— 它和 relay 的 `/mcp`
-是同一件事的两条通道，MCP 只走 relay。
+| embedded（生产） | 宿主给了 `ctx.webServer` | 不监听端口；编辑器 `http://127.0.0.1:<dshPort>/capyclaw/ppt/`，工具名 `ppt_*`，路由与插件同生命周期 |
+| standalone（仅开发） | 直接跑 `npm run start:workbench` | `server/relay.mjs --port 39311`，自带 `/mcp` + `/healthz`，用来离线调工具/编辑器 |
 
 ## 边界与约定
 
-- **端口窗口是基建能力**：workbench 只在产物 `services.json` 里声明
-  `window: { title, width, height, anchor }`（源在 `build/build-plugin.mjs` 顶层）。
-  默认**不弹窗**：MCP stdio 桥 / `@capyclaw/service-broker` 每次操作只往
-  `$DSH_HOME/portal-ledger.json` 记一笔，DSH 右下角的浮动图标（`@capyclaw/portal-hud`）
-  显示端口与次数（99+ 封顶），**用户点端口**才在 dsh 界面里开一扇窗口
-  （注册在整帧浮层 `shell.overlay`、`createPortal` 到 `document.body`，方案同
-  `dsh-univer-office` 浮窗，坐标按视口算、不会被插槽容器拽到屏幕底部；最大化让出
-  `--dsh-frame-top-clearance`，不会盖住 dsh 自己的标题条）。系统宿主窗口只在显式调
-  `POST /__portal_hud__/open` 时用，按 URL 去重。`DSH_PORTAL=0` 可彻底关掉系统窗口。
+- **窗口与地址是基建能力，业务只声明**：workbench 在产物 `services.json` 里声明
+  `window: { title, width, height, anchor }`（源在 `build/build-plugin.mjs` 顶层），
+  只影响浮标里的标题/端点文案，**不参与窗口行为**。插件就绪时把「当前编辑地址」
+  记进 `$DSH_HOME/portal-ledger.json`（`@capyclaw/portal` 的 `recordActivity`），DSH
+  右下角的浮动图标（`@capyclaw/portal-hud`）显示地址与次数（99+ 封顶），**用户点条目**
+  才在 dsh 界面里开一扇窗口（注册在整帧浮层 `shell.overlay`、`createPortal` 到
+  `document.body`，方案同 `dsh-univer-office` 浮窗，坐标按视口算、不会被插槽容器拽到
+  屏幕底部；最大化让出 `--dsh-frame-top-clearance`，不会盖住 dsh 自己的标题条）。
+  系统宿主窗口只在显式调 `POST /__portal_hud__/open` 时用，按地址去重。
+  `DSH_PORTAL=0` 可彻底关掉系统窗口。
 - **op 按域实现**：`src/core/ops/<domain>.js` 一处注册；新增 op 必须同步
   `contract/ops.json` 与 `src/core/ops/index.js` 的 `OP_MODULES`。
 - **MCP 能力一个模块一个关注点**：`src/mcp/tools/capabilities/*.mjs`；新增能力只在
@@ -93,5 +95,6 @@ op 全表见 `contract/ops.json`；MCP 工具清单见生成的 `contract/ppt-co
 
 ## 运行时依赖（外部，不在本仓库）
 
-- dsh 运行时（`@deepseek-ai/dsh`）与 `@deepseek-ai/dsh-mcp-client` row
+- dsh 运行时（`@deepseek-ai/dsh`）：工作台行由套件 `dsh-suite.json` 声明、插件在宿主进程内
+  挂 `ctx.webServer` 前缀并 `ctx.tools.register` 工具（不再需要 `dsh-mcp-client` 行）
 - PPTist bundle 运行真源在桌面仓；本仓 `assets/ppt-full-app.js` 独立持有同源副本

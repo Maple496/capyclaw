@@ -5,7 +5,9 @@
 import { createEditorClient } from '@capyclaw/document-workbench/client'
 import { parseQuick } from '../core/quick.js'
 
-const API_BASE = '/api/desktop/works/ppt-bridge'
+/* 端点跟着页面自身位置走（embedded 在 /capyclaw/<ns>/，standalone 在 /），
+ * 业务代码不写死端口，也不知道基建把它挂在哪。 */
+const API_BASE = new URL('api/desktop/works/ppt-bridge', document.baseURI).pathname.replace(/\/$/, '')
 
 export function createEditorSession({
   api,

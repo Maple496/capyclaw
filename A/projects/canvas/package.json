@@ -1,6 +1,6 @@
 {
   "name": "@capyclaw/canvas-bridge",
-  "version": "0.2.11",
+  "version": "0.2.12",
   "private": true,
   "type": "module",
   "description": "Canvas 文档工作台中间件：桥契约、块级写作核心、MCP 工具服务、插件包构建与 skill 源",

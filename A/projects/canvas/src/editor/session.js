@@ -8,7 +8,9 @@
 import { createEditorClient } from '@capyclaw/document-workbench/client'
 import { renderSheet } from './screenshot.js'
 
-const API_BASE = '/api/desktop/works/canvas-bridge'
+/* 端点跟着页面自身位置走（embedded 在 /capyclaw/<ns>/，standalone 在 /），
+ * 业务代码不写死端口，也不知道基建把它挂在哪。 */
+const API_BASE = new URL('api/desktop/works/canvas-bridge', document.baseURI).pathname.replace(/\/$/, '')
 
 /** 桥层合成命令：不透传 exec，在 adapter 里解释。 */
 const BRIDGE_HANDLERS = {

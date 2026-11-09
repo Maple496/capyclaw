@@ -3,12 +3,12 @@
 DeepSeek Harness 插件：PPTist 运行时 + 工具面。**普通用户请装 `dsh-ppt-suite`**；
 本包是套件里的运行时子包，也可单独安装用于调试。
 
-- **27 个 `mcp__ppt__*` 工具**：导入 PPTX（`ppt_import_pptx`，编辑器原生转换）/ 导出 PPTX（`ppt_export_pptx`，pptxgenjs）/ 图表（`ppt_chart`）/ 表格（`ppt_table`）/ 数学公式（`ppt_formula`）/ 形状库（`ppt_shape`）/ 线条（`ppt_line`）/ 演讲备注（`ppt_notes`）/ 契约探测（`ppt_capabilities`）/ 读 deck / **确定性审计（`ppt_audit`）** / 改文字样式 /
+- **27 个 `ppt_*` 工具**：导入 PPTX（`ppt_import_pptx`，编辑器原生转换）/ 导出 PPTX（`ppt_export_pptx`，pptxgenjs）/ 图表（`ppt_chart`）/ 表格（`ppt_table`）/ 数学公式（`ppt_formula`）/ 形状库（`ppt_shape`）/ 线条（`ppt_line`）/ 演讲备注（`ppt_notes`）/ 契约探测（`ppt_capabilities`）/ 读 deck / **确定性审计（`ppt_audit`）** / 改文字样式 /
   一键换色 / 元素页管理 / 插图（自动压缩+自校验）/ 简洁版式成稿（`ppt_deck`）/ 放映 / 撤销重做 / 截图。
-- **浏览器实时编辑器**：`http://127.0.0.1:39311/`（本机 relay 托管，装完即有）。
+- **浏览器实时编辑器**：挂在 dsh 自己的端口下（`http://127.0.0.1:<dsh 端口>/capyclaw/ppt/`）。
   agent 的每一步修改实时出现在页面里；可本地快捷指令、导出 PPTX、放映。
-- **本机桥**（127.0.0.1:39311）：agent（MCP）与编辑器之间的指令/回执/镜像/
-  截图通道。**不依赖任何桌面系统**，一条 dsh 会话 + 一个浏览器标签页即可工作。
+- **同进程桥**：编辑器与工具都在 dsh 宿主进程里，路由前缀 `/capyclaw/ppt`，
+  没有独立端口、没有子进程 —— dsh 起它就起，dsh 关它就关。
 
 ## 安装
 
@@ -27,13 +27,14 @@ dsh plugin --profile <你的profile> install /path/to/capyclaw-ppt-workbench
 # 也可以走 Web 界面：侧边栏「插件」页 → 安装 → 填本地路径 / git 地址
 ```
 
-装好后（无 HMR 的 profile 需重启会话），工具组 `mcp__ppt__*` 出现在 agent
-工具清单里；同时本机 39311 端口的桥随之就绪（由插件内置宿主在进程内拉起，
-dsh 关闭时自动停止）。
+装好后（无 HMR 的 profile 需重启会话），工具组 `ppt_*` 出现在 agent
+工具清单里；编辑器地址是 `http://127.0.0.1:<dsh 端口>/capyclaw/ppt/`（与 dsh 同生命周期，
+关闭 dsh 即消失）。需要离线调试时再跑 `npm run start:workbench`，那才会监听 39311。
 
 ## 使用
 
-1. 浏览器打开 **http://127.0.0.1:39311/** —— 页面显示即可用（打开即连接，无需任何操作）。
+1. 浏览器打开 **`http://127.0.0.1:<dsh 端口>/capyclaw/ppt/`**（右下角浮标点「PPT 工作台」也会开这一扇）
+   —— 页面显示即可用（打开即连接，无需任何操作）。
 2. 在 dsh 会话里直接说需求，例如：
    - 「用都市蓝调做一套 Q4 销售规划的 PPT，封面写 XXX」
    - 「把背景改成天蓝色」「第 2 页标题换成 X」「加一页介绍 Y」「整体换成深色系」
@@ -87,26 +88,26 @@ dsh 关闭时自动停止）。
 - 编辑器顶栏：状态点、临时提示、本地快捷指令、导出 PPTX / 保存 JSON / 放映。
 - 服务只绑定 `127.0.0.1`，并带 `nosniff` / `no-referrer` / `no-store` 响应头。
 
-## 桌面窗口与端口浮标（基础设施能力）
+## 桌面窗口与地址浮标（基础设施能力）
 
 **默认不再弹窗。** 基建在 DSH 界面右下角放了一枚浮动图标（`@capyclaw/portal-hud`）：
-每次工具调用（读或写）都会在「端口活动台账」里给当前端口 **+1**，徽标显示总次数
-（99+ 封顶）；点开图标能看到最近被操作过的端口、每个端口的次数和最后一次操作时间，
-**点某个端口**才真的把那一扇窗开出来。
+插件每次就绪（嵌入式：随 dsh 启动）都会在「活动台账」里给当前**编辑地址**记一笔，
+徽标显示总次数（99+ 封顶）；点开图标能看到最近被操作过的地址、每个地址的次数和最后
+一次操作时间，**点某个地址**才真的把那一扇窗开出来。
 
 - 台账：`@capyclaw/portal` 的 `lib/ledger.mjs`，落盘 `$DSH_HOME/portal-ledger.json`
   （与 `services.json` 同级，跨进程共享）。`recordActivity()` 只写一个小 JSON，失败静默。
-- 记账：MCP stdio 桥每次转发前记一笔（冷启动就绪也记一笔）；`@capyclaw/service-broker`
-  在它自己拉起的实例就绪后记一笔。**两者都不开窗。**
-- 看内容：点浮动图标里的端口 → **在 DSH 界面里开一扇窗口**（内容是该端口的 iframe）。
+- 记账：工作台宿主（`server/embedded-host.mjs`）就绪后调 `recordActivity({ id, url: relay.editorUrl, … })`。
+  它只记账、**不开窗**。（独立端口形态下的 broker 也走同一入口。）
+- 看内容：点浮动图标里的地址 → **在 DSH 界面里开一扇窗口**（内容是该地址的 iframe）。
   窗口层注册在整帧浮层 `shell.overlay`，再用 `createPortal` 画到 `document.body` 上——
   坐标必须按视口算，否则插槽容器带 `transform` 时 `position:fixed` 会被拽到屏幕底部、
   拖也拖不上去。窗口方案照搬 `dsh-univer-office` 的浮窗
   （同尺寸/同手柄/同层叠），业务侧一个参数都不用给：默认 560×420（最小 360×260）、从右下层叠
   落位（错开 24px）、`top` 让出 `--dsh-frame-top-clearance`、整条标题栏拖动（交互期间盖透明遮罩，
   iframe 不抢指针）、四边四角八个方向改尺寸、`□`/双击标题栏最大化、`—` 收成 48px 标题条
-  （卸掉 iframe）、`✕` 关闭、`Esc` 关最上面那扇、点谁谁到最前、几何与开关按端口记在
-  `localStorage`（`capyclaw.portalHud.v4`）、视口变化自动夹回。同一端口只有一扇，再点只是提到最前。
+  （卸掉 iframe）、`✕` 关闭、`Esc` 关最上面那扇、点谁谁到最前、几何与开关按地址记在
+  `localStorage`（`capyclaw.portalHud.v4`）、视口变化自动夹回。同一地址只有一扇，再点只是提到最前。
 - **最大化永远让出 dsh 自己的标题条**：`top = 12 + frameTopClearance()`，后者三级兜底
   （`--dsh-frame-top-clearance` / `--dsh-windows-titlebar-height` / `--dsh-frame-chrome-top` →
   `html[data-windows-titlebar]` 32px / `data-platform=darwin` 48px → `outerHeight - innerHeight`），
@@ -114,9 +115,9 @@ dsh 关闭时自动停止）。
 - 生命周期：窗口是页面的一部分，**dsh 窗口最小化/切走/关闭时它一起走**，不占任务栏、不抢焦点，
   不需要窗口代理，也不存在跨进程收养窗口的问题。
 - 系统宿主窗口：**默认完全不拉**。`@capyclaw/portal` 的窗口代理只在**显式调用**时用
-  （宿主接口 `POST /__portal_hud__/open` 或脚本），按 URL 去重——同一端口永远只有一扇，
+  （宿主接口 `POST /__portal_hud__/open` 或脚本），按地址去重——同一地址永远只有一扇，
   已在就复用（补置顶位、还原最小化），不抢输入焦点；它记住你最后放的位置和大小
-  （`<portal profile>/portal-layout.json`，按 URL 最多 16 条），仅 Windows 生效。
+  （`<portal profile>/portal-layout.json`，按地址最多 16 条），仅 Windows 生效。
 - 实现：`@capyclaw/portal`（`lib/index.mjs` + `lib/portal-agent.ps1` 常驻 PowerShell 助手）
   负责系统窗口；页面内卡片由 `@capyclaw/portal-hud` 的浏览器半实现，跨平台。
 - 声明：产物 `services.json` 里的 `window: { title, width, height, anchor, topmost }` 只是**可选提示**
@@ -126,32 +127,37 @@ dsh 关闭时自动停止）。
 
 ## 持久化与恢复
 
-- `~/.dsh-ppt-bridge/state.json`：deck 权威状态，原子落盘。
-- `~/.dsh-ppt-bridge/journal.jsonl`：每次 push/applied/checkpoint 的追加日志，2MB 自动轮转。
-- `~/.dsh-ppt-bridge/checkpoints/`：`ppt_task checkpoint` 保存的 deck 快照。
+- embedded 形态的家目录是 `~/.dsh/workbenches/ppt-workbench/`（可用 `hostDir` 覆写）；
+  standalone 开发形态默认 `~/.dsh-ppt-bridge/`（可用 `PPT_BRIDGE_HOME` 覆写）。
+- `state.json`：deck 权威状态，原子落盘。
+- `journal.jsonl`：每次 push/applied/checkpoint 的追加日志，2MB 自动轮转。
+- `checkpoints/`：`ppt_task checkpoint` 保存的 deck 快照。
 - 启动时若 `seq > applied_seq`，自动重放未完成批次。
 
-## 端口与发现
+## 承载与地址
 
-- 首选端口 **39311**（patch 里的 MCP URL 是静态常量）。被占时：若占用者
-  是本桥旧实例则直接复用；否则向后扫描最多 50 个端口，实际地址写入
-  `~/.dsh-ppt-bridge/bridge.json`（编辑器同源无感；此时 MCP 需重启会话后
-  由新 relay 占用 39311）。
-- 想换端口/目录：在 profile patch 里覆写 `ppt-workbench-host` 行的
-  `config: { port, hostDir }`。
+- **生产（embedded）**：插件在 dsh 宿主进程里，编辑器地址
+  `http://127.0.0.1:<dsh 端口>/capyclaw/ppt/`，桥在同一前缀下
+  （`/capyclaw/ppt/api/desktop/works/ppt-bridge`），工具由 `ctx.tools.register` 直接进宿主。
+  **没有端口可选、没有 relay 子进程**；dsh 重启即用新代码。
+- 想换前缀/目录：在 profile patch 里覆写 `ppt-workbench` 行的
+  `config: { mountPath, hostDir }`（`mountPath` 缺省 `/capyclaw/ppt`，`hostDir` 缺省
+  `~/.dsh/workbenches/ppt-workbench`）。
 - 想按 profile 选择能力：加 `config: { capabilities: ['text', 'image', ...] }`；
   `dependsOn` 会自动带上依赖能力，缺省为全部 24 个。
+- **仅开发**的独立端口形态：`server/relay.mjs --port 39311`，自扫描/复用/`bridge.json`
+  发现逻辑都还在，但宿主不会走这条路。
 
 ## 也可脱离 dsh 独立运行（调试/演示）
 
 ```bash
-node server/relay.mjs [--port 39311]   # 桥 + 编辑器 + MCP 一并拉起
+node server/relay.mjs [--port 39311]   # 桥 + 编辑器 + /mcp 一并拉起（仅开发）
 ```
 
 ## 已知约束
 
-- MCP 固定连 `http://127.0.0.1:39311/mcp`；39311 被外部应用长期抢占时工具
-  不可用（工具结果会提示），属可接受降级。
+- embedded 形态下工具是宿主原生工具（`ppt_*`）；只有 standalone 调试形态才有
+  `http://127.0.0.1:39311/mcp`。
 - `ppt_image` 的聊天附件按 `$DSH_HOME/attachments/v1/objects` 解析；跨机器
   贴图请重新粘贴。
 - 默认走内置 clean 简洁版式，不依赖外部样式；更换新版 PPTist 后重跑

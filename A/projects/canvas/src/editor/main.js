@@ -6,7 +6,9 @@ import { createEditorSession } from './session.js'
 import { createTransport } from './transport.js'
 import { createUi } from './ui.js'
 
-const API_BASE = '/api/desktop/works/canvas-bridge'
+/* 端点跟着页面自身位置走（embedded 在 /capyclaw/<ns>/，standalone 在 /），
+ * 业务代码不写死端口，也不知道基建把它挂在哪。 */
+const API_BASE = new URL('api/desktop/works/canvas-bridge', document.baseURI).pathname.replace(/\/$/, '')
 const $ = (sel) => document.querySelector(sel)
 
 const transport = createTransport(API_BASE)

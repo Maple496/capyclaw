@@ -1,7 +1,7 @@
 {
   "$schema": "../../../../../../C/packages/capyclaw-suite-kit/suite.schema.json",
   "name": "capyclaw-ppt-suite",
-  "version": "2.5.30",
+  "version": "2.5.31",
   "title": "PPT 工作台套件",
   "description": "PPT 工作台套件：workbench + 8 个独立 skill 包 + 文档工作台框架 + 底层 kit + 服务中间件（broker）与技能服务；公共基建（os / toolHost / serviceHost / assets / serviceBroker / editorHost）由 @capyclaw/core 统一提供，需同一 profile 启用它。",
   "components": [
@@ -31,7 +31,7 @@
       "version": "^2.3.1",
       "path": "../capyclaw-ppt-skill-api",
       "requires": {
-        "@capyclaw/ppt-workbench": "^2.4.14",
+        "@capyclaw/ppt-workbench": "^2.4.15",
         "capabilities": {
           "ppt.runtime": "^2.4.0"
         }
@@ -50,7 +50,7 @@
       "version": "^2.3.1",
       "path": "../capyclaw-ppt-skill-authoring",
       "requires": {
-        "@capyclaw/ppt-workbench": "^2.4.14",
+        "@capyclaw/ppt-workbench": "^2.4.15",
         "capabilities": {
           "ppt.runtime": "^2.4.0"
         }
@@ -69,7 +69,7 @@
       "version": "^2.3.1",
       "path": "../capyclaw-ppt-skill-design",
       "requires": {
-        "@capyclaw/ppt-workbench": "^2.4.14",
+        "@capyclaw/ppt-workbench": "^2.4.15",
         "capabilities": {
           "ppt.runtime": "^2.4.0"
         }
@@ -88,7 +88,7 @@
       "version": "^2.3.1",
       "path": "../capyclaw-ppt-skill-editing",
       "requires": {
-        "@capyclaw/ppt-workbench": "^2.4.14",
+        "@capyclaw/ppt-workbench": "^2.4.15",
         "capabilities": {
           "ppt.runtime": "^2.4.0"
         }
@@ -107,7 +107,7 @@
       "version": "^2.3.1",
       "path": "../capyclaw-ppt-skill-narrative",
       "requires": {
-        "@capyclaw/ppt-workbench": "^2.4.14",
+        "@capyclaw/ppt-workbench": "^2.4.15",
         "capabilities": {
           "ppt.runtime": "^2.4.0"
         }
@@ -126,7 +126,7 @@
       "version": "^2.3.1",
       "path": "../capyclaw-ppt-skill-ppt",
       "requires": {
-        "@capyclaw/ppt-workbench": "^2.4.14",
+        "@capyclaw/ppt-workbench": "^2.4.15",
         "capabilities": {
           "ppt.runtime": "^2.4.0"
         }
@@ -145,7 +145,7 @@
       "version": "^2.3.1",
       "path": "../capyclaw-ppt-skill-research",
       "requires": {
-        "@capyclaw/ppt-workbench": "^2.4.14",
+        "@capyclaw/ppt-workbench": "^2.4.15",
         "capabilities": {
           "ppt.runtime": "^2.4.0"
         }
@@ -164,7 +164,7 @@
       "version": "^2.3.1",
       "path": "../capyclaw-ppt-skill-visual-check",
       "requires": {
-        "@capyclaw/ppt-workbench": "^2.4.14",
+        "@capyclaw/ppt-workbench": "^2.4.15",
         "capabilities": {
           "ppt.runtime": "^2.4.0"
         }
@@ -180,7 +180,7 @@
     },
     "@capyclaw/ppt-workbench": {
       "role": "runtime",
-      "version": "^2.4.14",
+      "version": "^2.4.15",
       "path": "../capyclaw-ppt-workbench",
       "requires": {
         "capabilities": {
@@ -193,12 +193,6 @@
       "provides": {
         "tools": [
           "ppt_*"
-        ],
-        "services": [
-          "ppt-workbench"
-        ],
-        "ports": [
-          39311
         ],
         "capabilities": {
           "editor.bridge": "1.0.0",
@@ -241,19 +235,10 @@
   },
   "rows": [
     {
-      "id": "mcp-ppt",
-      "name": "@deepseek-ai/dsh-mcp-client",
+      "id": "ppt-workbench",
+      "name": "@capyclaw/ppt-workbench",
       "config": {
-        "serverName": "ppt",
-        "transport": "stdio",
-        "command": "node",
-        "args": [
-          "-e",
-          "/**\n * 引导片段：内联进 cordis.patch.yml 的 mcp 行，只做一件事——\n * 在已安装的 profile 里找到「声明了本服务的那份套件清单」，然后 import 套件包里的\n * bridge/mcp-stdio-bridge.mjs。\n *\n * 为什么不让真正的代理源码内联进 patch：\n *   它是 19KB 左右的 JS，而 Windows 给整条命令行只有 32767 字符。写进 `node -e`\n *   参数里等于把余量一点点烧掉（当时已用到 57%），加一句注释都要提心吊胆。\n *   真正干活的文件放在套件包里（bridge/mcp-stdio-bridge.mjs），这里只留最短的\n *   寻址逻辑，安装路径在运行时解析。\n *\n * 契约（两种形态都支持）：\n *   node -e <本文件源码> <serviceId>\n *   node mcp-stdio-stub.mjs <serviceId>\n *\n * 寻址顺序：$DSH_SUITE_DIR → 扫 $DSH_HOME/profiles/<p>/node_modules/@capyclaw/<pkg>\n * 里 services.json 声明了该服务的那一份（套件产物与 broker 注册表两种形状都认）。\n */\nimport fs from 'node:fs'\nimport os from 'node:os'\nimport path from 'node:path'\nimport { pathToFileURL } from 'node:url'\n\nconst serviceId = process.argv\n  .slice(1)\n  .find((arg) => arg && !arg.startsWith('-') && !arg.endsWith('.mjs'))\nif (!serviceId) {\n  process.stderr.write('mcp-stdio-stub: 缺少 serviceId\\n')\n  process.exit(2)\n}\n\nfunction readJson(file) {\n  try {\n    return JSON.parse(fs.readFileSync(file, 'utf8').replace(/^\\uFEFF/, ''))\n  } catch {\n    return null\n  }\n}\n\n/** 这个目录的 services.json 是否声明了本服务；是则返回 spec。 */\nfunction declaredSpec(dir) {\n  const manifest = readJson(path.join(dir, 'services.json'))\n  /* services 既可能是数组（套件产物），也可能是 {id: spec} 映射（broker 注册表）。 */\n  const list = Array.isArray(manifest?.services)\n    ? manifest.services\n    : Object.values(manifest?.services || {})\n  const spec = list.find((item) => item && item.id === serviceId)\n  return spec?.cmd?.length ? spec : null\n}\n\nfunction findSuiteDir() {\n  const override = process.env.DSH_SUITE_DIR\n  if (override && declaredSpec(override)) return override\n\n  const home = process.env.DSH_HOME || path.join(os.homedir(), '.dsh')\n  const profilesRoot = path.join(home, 'profiles')\n  let profiles = []\n  try {\n    profiles = fs.readdirSync(profilesRoot, { withFileTypes: true }).filter((entry) => entry.isDirectory())\n  } catch { /* 没有 profiles 目录 */ }\n\n  for (const profile of profiles) {\n    const modules = path.join(profilesRoot, profile.name, 'node_modules')\n    let scopes = []\n    try {\n      scopes = fs.readdirSync(modules, { withFileTypes: true })\n    } catch {\n      continue\n    }\n    for (const scope of scopes) {\n      const scopeDir = path.join(modules, scope.name)\n      const dirs = []\n      if (!scope.name.startsWith('@')) {\n        dirs.push(scopeDir)\n      } else {\n        try {\n          for (const pkg of fs.readdirSync(scopeDir, { withFileTypes: true })) dirs.push(path.join(scopeDir, pkg.name))\n        } catch { /* 空 scope */ }\n      }\n      for (const dir of dirs) {\n        if (declaredSpec(dir)) return dir\n      }\n    }\n  }\n  return null\n}\n\nconst suiteDir = findSuiteDir()\nif (!suiteDir) {\n  process.stderr.write(`mcp-stdio-stub: 找不到声明了 ${serviceId} 的套件清单（$DSH_HOME/profiles/*/node_modules）\\n`)\n  process.exit(1)\n}\n\nconst payload = path.join(suiteDir, 'bridge', 'mcp-stdio-bridge.mjs')\nif (!fs.existsSync(payload)) {\n  process.stderr.write(`mcp-stdio-stub: 套件包里缺少 ${path.relative(suiteDir, payload)}（${suiteDir}）\\n`)\n  process.exit(1)\n}\n\n/* 告诉代理清单位置，省掉它自己再扫一遍。 */\nprocess.env.DSH_SUITE_DIR = suiteDir\nawait import(pathToFileURL(payload).href)\n",
-          "ppt-workbench"
-        ],
-        "failOnStartupError": false,
-        "toolCallTimeoutMs": 120000
+        "mountPath": "/capyclaw/ppt"
       }
     },
     {
@@ -289,27 +274,5 @@
       "name": "@capyclaw/ppt-skill-research"
     }
   ],
-  "checks": [
-    {
-      "id": "ppt-health",
-      "type": "http",
-      "service": "ppt-workbench",
-      "url": "http://127.0.0.1:39311/healthz",
-      "expectStatus": 200,
-      "expectBody": {
-        "ok": true,
-        "contractsOk": true
-      },
-      "timeoutMs": 3000
-    },
-    {
-      "id": "ppt-contract",
-      "type": "contract",
-      "service": "ppt-workbench",
-      "url": "http://127.0.0.1:39311/mcp",
-      "tool": "ppt_capabilities",
-      "major": 2,
-      "timeoutMs": 5000
-    }
-  ]
+  "checks": []
 }

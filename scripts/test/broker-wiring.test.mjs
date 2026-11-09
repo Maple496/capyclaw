@@ -104,7 +104,9 @@ test('套件 patch 不再重复声明基建行（卸载守卫要求）', () => {
     for (const id of ['capyclaw-foundation', 'service-broker', 'service-host', 'asset-service', 'editor-host', 'tool-host']) {
       assert.equal(rows.find((row) => row.id === id), undefined, `${rel} 不得再声明基建行 ${id}`)
     }
-    assert.ok(rows.some((row) => row.id.startsWith('mcp-')), `${rel} 必须保留自己的 mcp 行`)
+    /* 工作台是宿主插件行（挂 /capyclaw/<ns>）；mcp 行已退场——工具在宿主里注册。 */
+    assert.ok(rows.some((row) => row.id.endsWith('-workbench')), `${rel} 必须保留工作台宿主行`)
+    assert.equal(rows.some((row) => row.id.startsWith('mcp-')), false, `${rel} 不得再有 mcp 行`)
   }
 })
 

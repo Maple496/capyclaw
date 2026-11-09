@@ -7,11 +7,13 @@
 ## 架构（编辑器权威桥）
 
 ```
-MCP client（dsh / 任意 streamable-http 客户端）
-   └── relay :39313 ──► /mcp（22 个 canvas_* 工具）
-        │   /api/desktop/works/canvas-bridge…（document-workbench 标准桥协议）
-        │   /（编辑器静态页：canvas-full-app 内核 + 会话壳）
+dsh 宿主（插件进程内，无独立端口）
+   └── /capyclaw/canvas ──► /mcp（22 个 canvas_* 工具，宿主原生注册）
+        │                   /api/desktop/works/canvas-bridge…（document-workbench 标准桥协议）
+        │                   /（编辑器静态页：canvas-full-app 内核 + 会话壳）
         └── 浏览器编辑器页面：claim 租约 → 长轮询 → CanvasApp 执行 → ack → 镜像回推
+
+开发调试时也可独立跑 relay（:39313），生产不走那条路。
 ```
 
 - **authority: 'editor'**：MCP 写指令由 relay 排队，编辑器页面应用后回执；
@@ -29,7 +31,7 @@ MCP client（dsh / 任意 streamable-http 客户端）
 ```bash
 npm run build:plugin        # 组装 6 个插件包（workbench + 4 skill + suite）
 npm test                    # 77 项单测（模型/契约/store/relay 集成/稳定性/包结构）
-npm run start:workbench     # 起 relay :39313（编辑器 http://127.0.0.1:39313/）
+npm run start:workbench     # 仅开发：起独立 relay :39313（生产中挂在 dsh 的 /capyclaw/canvas）
 node build/e2e-verify.mjs # 端到端：真浏览器 + MCP 全链路 + 性能预算（22 项检查）
 node build/bench.mjs      # 交互实时性基准（小/大文档/并发/管线，p50/p95/max）
 npm run suite:validate      # @capyclaw/suite-kit 校验套件清单
@@ -125,10 +127,15 @@ domains/canvas/    领域包（domain-canvas profile，只加载 Canvas 能力�
 test/              77 项：model / contract / store / relay（无浏览器集成）/ plugin 结构
 ```
 
-## 部署形态（只有一种）
+## 承载形态（一种：宿主进程内插件）
 
-relay 是独立端口服务（`server/relay.mjs`，可由套件托管，也可 `npm run start:workbench` 单独起），
-MCP 只有 relay `/mcp` 一套实现（streamable-http，22 个能力化工具）。
+`plugin.mjs` 只转出 `server/embedded-host.mjs`：它把桥与编辑器挂到 `ctx.webServer` 的前缀下
+（缺省 `/capyclaw/canvas`），把 22 个工具用 `ctx.tools.register` 直接注册进 dsh ——
+**不监听端口、不拉子进程**，dsh 起它就起、dsh 关它就关。端口与路由前缀由基建决定，
+业务侧一个都不声明（`services.json` 里也不再有自己的服务项）。
+
+`npm run start:workbench` 仍可用（`server/relay.mjs --port 39313`），那只是**离线调试**路径：
+独立进程自带 `/mcp`，与上面的宿主形态共用同一份 `startRelay` 装配。
 早期的 headless/standalone 形态（自带一份 stdio/HTTP JSON-RPC 与工具实现）已删除：
 同一件事只留一条通道，避免两份工具实现与两套协议处理漂移。
 

@@ -440,7 +440,7 @@
   }
 
   // A/projects/canvas/src/editor/session.js
-  var API_BASE = "/api/desktop/works/canvas-bridge";
+  var API_BASE = new URL("api/desktop/works/canvas-bridge", document.baseURI).pathname.replace(/\/$/, "");
   var BRIDGE_HANDLERS = {
     setValue(app, args) {
       app.load(args[0]);
@@ -599,7 +599,7 @@
   }
 
   // A/projects/canvas/src/editor/main.js
-  var API_BASE2 = "/api/desktop/works/canvas-bridge";
+  var API_BASE2 = new URL("api/desktop/works/canvas-bridge", document.baseURI).pathname.replace(/\/$/, "");
   var $ = (sel) => document.querySelector(sel);
   var transport = createTransport(API_BASE2);
   var ui = createUi();

@@ -10,7 +10,9 @@ import { createTransport } from './transport.js'
 import { renderSheet } from './screenshot.js'
 import { createUi } from './ui.js'
 
-const API_BASE = '/api/desktop/works/ppt-bridge'
+/* 端点跟着页面自身位置走（embedded 在 /capyclaw/<ns>/，standalone 在 /），
+ * 业务代码不写死端口，也不知道基建把它挂在哪。 */
+const API_BASE = new URL('api/desktop/works/ppt-bridge', document.baseURI).pathname.replace(/\/$/, '')
 const OPS_CTX = { apiBase: API_BASE, media: { prepareImage: shrinkImage } }
 const $ = (sel) => document.querySelector(sel)
 

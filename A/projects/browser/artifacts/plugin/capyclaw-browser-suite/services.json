@@ -1,32 +1,3 @@
 {
-  "services": [
-    {
-      "id": "browser-workbench",
-      "portFrom": "content",
-      "dirFrom": "contentState",
-      "cmd": [
-        "node",
-        "${PACKAGE_DIR}/node_modules/@capyclaw/browser-workbench/server/relay.mjs",
-        "--port",
-        "${PORT}",
-        "--dir",
-        "${PACKAGE_DIR}/.host"
-      ],
-      "ports": {
-        "main": "auto"
-      },
-      "url": "http://127.0.0.1:${PORT}",
-      "healthPath": "/healthz",
-      "keepAlive": true,
-      "window": {
-        "title": "浏览器工作台",
-        "width": 900,
-        "height": 940,
-        "anchor": "right"
-      },
-      "expect": {
-        "version": "0.1.9"
-      }
-    }
-  ]
+  "services": []
 }

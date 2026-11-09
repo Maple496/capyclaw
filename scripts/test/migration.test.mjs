@@ -170,6 +170,19 @@ test('迁移后的应用插件都声明 ABI v1 与 foundation 依赖', async () 
     '../../B/official/capyclaw-plugin-sync/plugin.mjs',
     '../../B/official/capyclaw-scrapling/plugin.mjs',
     '../../B/official/capyclaw-llm-tempkey/plugin.mjs',
+  ]
+  for (const file of files) {
+    const mod = await import(file)
+    assert.equal(typeof mod.apply, 'function', file)
+    assert.ok(mod.inject.includes('os'), file)
+    assert.ok(typeof mod.name === 'string' && mod.name.length > 0, file)
+  }
+})
+
+test('三个工作台是 cordis 原生宿主插件：注入 webServer，不要 os 适配层', async () => {
+  /* 工作台不再走 foundation ABI（那是「应用插件」的迁移路径）。它们是宿主进程内的
+   * 路由插件：依赖倒置——等宿主给 webServer，自己不开端口、不拉子进程。 */
+  const files = [
     '../../A/projects/browser/artifacts/plugin/capyclaw-browser-workbench/plugin.mjs',
     '../../A/projects/canvas/artifacts/plugin/capyclaw-canvas-workbench/plugin.mjs',
     '../../A/projects/ppt/artifacts/plugin/capyclaw-ppt-workbench/plugin.mjs',
@@ -177,7 +190,7 @@ test('迁移后的应用插件都声明 ABI v1 与 foundation 依赖', async () 
   for (const file of files) {
     const mod = await import(file)
     assert.equal(typeof mod.apply, 'function', file)
-    assert.ok(mod.inject.includes('os'), file)
+    assert.deepEqual(mod.inject, ['webServer'], file)
     assert.ok(typeof mod.name === 'string' && mod.name.length > 0, file)
   }
 })

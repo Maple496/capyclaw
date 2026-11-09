@@ -37,6 +37,7 @@ import {
   renderSuitePackage,
   renderSuiteServices,
   renderWorkbenchEntry,
+  renderWorkbenchHost,
   renderWorkbenchPackage,
   workspacePackageDir,
 } from '../../A/build/bridge-build.mjs'
@@ -71,6 +72,8 @@ const WORKBENCH_CFG = {
   nsLabel: 'PPT',
   port: 39311,
   envHome: 'PPT_BRIDGE_HOME',
+  homeDefault: '.dsh-ppt-bridge',
+  journalFile: 'ppt-state.json',
   workbenchDir: 'capyclaw-ppt-workbench',
   description: 'PPT 工作台运行时',
   license: 'AGPL-3.0-or-later',
@@ -123,23 +126,28 @@ test('renderSkillPlugin：不同 bridge 的 cfg 产出互不串味（ns 前缀�
 // renderWorkbenchEntry
 // ---------------------------------------------------------------------------
 
-test('renderWorkbenchEntry：端口与 home 环境变量来自 cfg，不写死在模板里', (t) => {
+test('renderWorkbenchEntry：只转出 embedded host，业务入口不碰端口/承载方式', (t) => {
   const src = renderWorkbenchEntry({ cfg: WORKBENCH_CFG })
 
-  assert.match(src, /implements: \[runtimeDriver\(\{/)
-  assert.match(src, /requires: \['os\.proc@\^1'\]/)
-  assert.ok(src.includes(`port: ({ config }) => Number(config?.port) || 39311`), '端口必须是 cfg 派生')
-  assert.ok(src.includes('PPT_BRIDGE_HOME: config?.hostDir || process.env.PPT_BRIDGE_HOME'), 'home env 必须可被 config 覆盖')
-  assert.ok(src.includes(`entry: './server/relay.mjs'`))
-  assert.doesNotMatch(src, /export function apply/, '入口由 createPlugin 生成')
-
-  /* 同一模板换端口必须真的换掉——防止端口被硬编码进别处 */
-  const other = renderWorkbenchEntry({ cfg: { ...WORKBENCH_CFG, port: 39315, envHome: 'BROWSER_BRIDGE_HOME' } })
-  assert.ok(other.includes('|| 39315'))
-  assert.ok(!other.includes('39311'), '换 cfg 后不得残留旧端口')
-  assert.ok(!other.includes('PPT_BRIDGE_HOME'))
-
+  /* 入口是薄壳：承载方式（挂宿主路由 or 独立端口）由基建模板 renderWorkbenchHost 决定。
+   * 这里一旦出现端口、home 环境变量或 runtimeDriver，就是把装配知识又写回了业务包。 */
+  assert.equal(src.trim(), "export { name, inject, apply } from './server/embedded-host.mjs'")
+  assert.doesNotMatch(src, /runtimeDriver|os\.proc|port:|envHome|PPT_BRIDGE_HOME/)
   assertParsesAsModule(t, src, 'workbench-entry')
+})
+
+test('renderWorkbenchHost：默认挂宿主路由（webServer + mountPath），端口只是开发兜底', (t) => {
+  const src = renderWorkbenchHost({ ...WORKBENCH_CFG, ns: 'ppt', mountPath: '/capyclaw/ppt' })
+
+  assert.match(src, /export const name = 'ppt-workbench-host'/)
+  assert.match(src, /export const inject = \['webServer'\]/, '依赖倒置：等宿主的路由，不等端口')
+  assert.match(src, /const webServer = safeGet\(ctx, 'webServer'\)/)
+  assert.match(src, /if \(webServer\) \{/, '有 webServer 时必须走 embedded 分支')
+  assert.match(src, /relayOptions\.webServer = webServer/)
+  assert.match(src, /relayOptions\.mountPrefix = mountPath/)
+  assert.match(src, /tools\.register\(\{/, '工具面必须在宿主里注册（不再经 MCP 桥）')
+  assert.doesNotMatch(src, /\bundefined\b/, '生成模板不得出现 undefined 字面量（assertRendered 禁止标记）')
+  assertParsesAsModule(t, src, 'workbench-host')
 })
 
 // ---------------------------------------------------------------------------
@@ -151,7 +159,7 @@ test('renderWorkbenchEntry：端口与 home 环境变量来自 cfg，不写死�
 // 由 suite-kit 渲染进套件 cordis.patch.yml；这里对**产物**做一次 golden 断言，
 // 防止渲染层悄悄改回固定 URL 或丢掉 stdio 代理。
 
-test('套件 cordis.patch.yml（产物）：MCP 行用 stdio 代理，不写死端口，只 insert', (t) => {
+test('套件 cordis.patch.yml（产物）：工作台是宿主路由行，只 insert、不带 URL/端口', (t) => {
   const patchFile = path.join(
     REPO_ROOT, 'A/projects', 'ppt', 'artifacts', 'plugin', 'capyclaw-ppt-suite', 'cordis.patch.yml',
   )
@@ -169,29 +177,24 @@ test('套件 cordis.patch.yml（产物）：MCP 行用 stdio 代理，不写死�
   }
 
   const rows = doc.flatMap((op) => op.insert)
-  const mcp = rows.find((r) => r.id === 'mcp-ppt')
-  assert.ok(mcp, '必须插入 mcp-ppt 行')
-  assert.equal(mcp.name, '@deepseek-ai/dsh-mcp-client')
-  /* 端口动态分配 → 不能再把 URL 写死在 patch 里：改用 stdio 代理，
-   * 由代理在运行时从注册表解析真实端口。 */
-  assert.equal(mcp.config.transport, 'stdio')
-  assert.equal(mcp.config.url, undefined, '不得再写死 URL（端口是动态的）')
-  assert.equal(mcp.config.command, 'node')
-  assert.equal(mcp.config.args[0], '-e')
-  assert.match(mcp.config.args[1], /services\.json/, '代理必须从注册表解析端口')
-  assert.equal(mcp.config.args[2], 'ppt-workbench', '必须告诉代理要连哪个服务')
-  assert.equal(mcp.config.failOnStartupError, false)
-  assert.match(mcp.config.args[1], /pickFreePort|mcp-stdio-bridge|stdio/i, '内联的必须是冷启动代理源码')
-  /* 内联的只是引导片段：代理本体在套件包里。Windows 给整条命令行只有 32767 字符，
-   * 19KB 源码内联会把余量烧穿，所以这里钉住"内联必须小、载荷必须随包走"。 */
-  assert.ok(
-    mcp.config.args[1].length < 6000,
-    `内联引导应远小于代理本体（占命令行），实际 ${mcp.config.args[1].length} 字符`,
+  const workbench = rows.find((r) => r.id === 'ppt-workbench')
+  assert.ok(workbench, '必须插入 ppt-workbench 行')
+  assert.equal(workbench.name, '@capyclaw/ppt-workbench')
+  /* 工作台是宿主进程内的路由插件：行配置只带挂载前缀，没有 URL、没有端口、
+   * 也不再经过 @deepseek-ai/dsh-mcp-client 的 stdio 代理。 */
+  assert.deepEqual(workbench.config, { mountPath: '/capyclaw/ppt' })
+  assert.equal(
+    rows.some((r) => /dsh-mcp-client/.test(String(r.name))),
+    false,
+    '不再声明 mcp-client 行（工具由插件在宿主里 register 注册）',
   )
-  assert.match(mcp.config.args[1], /mcp-stdio-bridge\.mjs/, '引导必须指向套件包里的代理文件')
-  const bridgePayload = path.join(path.dirname(patchFile), 'bridge', 'mcp-stdio-bridge.mjs')
-  assert.ok(fs.existsSync(bridgePayload), '套件包必须带 bridge/mcp-stdio-bridge.mjs')
-  assert.match(fs.readFileSync(bridgePayload, 'utf8'), /services\.json/, '代理本体要能从清单解析服务')
+  assert.equal(
+    rows.filter((r) => /^ppt-skill-/.test(String(r.id))).length,
+    8,
+    'skill 行仍逐个插入',
+  )
+  /* 端口/MCP 桥彻底退场：套件包里不该再有 bridge/ 载荷。 */
+  assert.equal(fs.existsSync(path.join(path.dirname(patchFile), 'bridge')), false, '套件包不再带 bridge/ 载荷')
 
   /* 只在"配置正文"里查占位符：内联的代理源码本身含 JS 模板字符串 ${...}，
    * 那是运行时代码，不属于未替换的构建占位符。 */
@@ -203,7 +206,7 @@ test('套件 cordis.patch.yml（产物）：MCP 行用 stdio 代理，不写死�
     .join('\n')
   assert.doesNotMatch(body, /!!js/, 'patch 正文不得含 yaml 类型标签')
   assert.doesNotMatch(body.replaceAll('${SUITE_DIR}', ''), /\$\{/, 'patch 正文不得留未替换的占位符')
-  assert.doesNotMatch(body, /url:\s*['"]?http:\/\/127\.0\.0\.1/, 'patch 正文不得再出现固定 URL')
+  assert.doesNotMatch(body, /url:\s*['"]?http:\/\/127\.0\.0\.1/, 'patch 正文不得出现固定 URL')
 })
 
 // ---------------------------------------------------------------------------
@@ -267,29 +270,26 @@ test('renderWorkbenchPackage：dependencies 按名字排序，workspaceDeps 自�
 // renderSuiteServices
 // ---------------------------------------------------------------------------
 
-test('renderSuiteServices：只对 PPT 起 skills-service；cmd 按 npm 语义寻址包内 node_modules', () => {
+test('renderSuiteServices：只剩技能服务；工作台在宿主进程内，不再由 broker 拉起', () => {
   const manifest = {
     workbench: { pkgName: '@capyclaw/ppt-workbench' },
     services: ['skills'],
   }
-  const json = renderSuiteServices({ cfg: { ns: 'ppt', port: 39311 }, manifest })
+  const json = renderSuiteServices({ manifest })
   const { services } = JSON.parse(json)
 
-  const workbench = services.find((s) => s.id === 'ppt-workbench')
-  assert.ok(workbench)
-  assert.equal(workbench.cmd[1], '${PACKAGE_DIR}/node_modules/@capyclaw/ppt-workbench/server/relay.mjs')
-  assert.equal(workbench.ports.main, 'auto', '端口必须动态分配（固定端口会被别的软件占用）')
-  assert.equal(workbench.healthPath, '/healthz')
-  assert.equal(workbench.keepAlive, true)
+  /* 工作台是宿主插件（挂 /capyclaw/<ns>），没有端口也没有进程：
+   * 一旦这里又出现 <ns>-workbench，说明有人把它改回了 sidecar 服务。 */
+  assert.equal(services.find((s) => /-workbench$/.test(String(s.id))), undefined, '工作台不得再进 services.json')
 
   const skills = services.find((s) => s.id === 'dsh-skills')
   assert.ok(skills, 'manifest.services 含 skills 时必须起技能服务')
   assert.equal(skills.ports.main, 39321)
+  assert.equal(skills.cmd[1], '${PACKAGE_DIR}/node_modules/@capyclaw/skills-service/server.mjs')
 
-  /* 反例：不含 skills 的 bridge（canvas/browser）不得凭空多起一个进程 */
-  const without = JSON.parse(renderSuiteServices({ cfg: { ns: 'canvas', port: 39312 }, manifest: { ...manifest, services: [] } }))
-  assert.equal(without.services.length, 1)
-  assert.equal(without.services[0].id, 'canvas-workbench')
+  /* 反例：不含 skills 的套件（canvas/browser）不得凭空多起一个进程 */
+  const without = JSON.parse(renderSuiteServices({ manifest: { ...manifest, services: [] } }))
+  assert.deepEqual(without.services, [])
 })
 
 // ---------------------------------------------------------------------------
@@ -336,7 +336,10 @@ test('renderSuiteManifest：suite 清单的 path 全部可解析，且能力/端
   const wb = out.packages['@capyclaw/ppt-workbench']
   assert.equal(wb.role, 'runtime')
   assert.equal(wb.version, '^2.4.5')
-  assert.deepEqual(wb.provides.ports, [39311])
+  /* 工作台在宿主进程内：不声明 services、不声明 ports，只声明工具与能力。 */
+  assert.equal(wb.provides.services, undefined, '工作台不再是 sidecar 服务')
+  assert.equal(wb.provides.ports, undefined, '业务不声明端口，路由由宿主给')
+  assert.deepEqual(wb.provides.tools, ['ppt_*'])
   assert.deepEqual(wb.provides.capabilities, {
     'editor.bridge': '1.0.0',
     'doc.model': '1.0.0',
@@ -360,24 +363,24 @@ test('renderSuiteManifest：suite 清单的 path 全部可解析，且能力/端
     assert.ok(fs.existsSync(path.join(abs, 'package.json')), `${name} 的 path 必须指向真实包: ${entry.path}`)
   }
 
-  /* 检查项：healthz + contract，major 从 contractVersion 派生 */
-  assert.equal(out.checks[0].type, 'http')
-  assert.equal(out.checks[0].expectBody.ok, true)
-  assert.equal(out.checks[1].tool, 'ppt_capabilities')
-  assert.equal(out.checks[1].major, 2, 'contract major 必须从 contractVersion 取首个数字')
+  /* 检查项：工作台没有端口，套件不再声明 http/contract 检查（那些都要写死 URL）。 */
+  assert.deepEqual(out.checks, [])
 
-  /* rows：mcp + 每个 skill 一行。
+  /* rows：工作台一行 + 每个 skill 一行。
    * 公共基建行（foundation / service-broker / service-host …）由 @capyclaw/core 唯一声明，
    * 套件不再重复 insert——同 id 行会让 dsh 的卸载守卫判定 bundle-in-use（装了就卸不掉）。 */
   assert.equal(out.rows.length, 1 + skillPackages.length)
   for (const id of ['capyclaw-foundation', 'service-broker', 'service-host']) {
     assert.equal(out.rows.find((row) => row.id === id), undefined, `套件 patch 不得再声明基建行 ${id}`)
   }
-  const mcpRow = out.rows.find((row) => row.id === 'mcp-ppt')
-  assert.ok(mcpRow, 'suite rows 必须插入 mcp-client')
-  assert.equal(mcpRow.config.transport, 'stdio')
-  assert.equal(mcpRow.config.args[2], 'ppt-workbench')
-  assert.equal(out.rows[0].id, 'mcp-ppt', 'mcp 行在前，skill 行在后')
+  assert.equal(out.rows[0].id, 'ppt-workbench', '工作台行在前，skill 行在后')
+  assert.equal(out.rows[0].name, '@capyclaw/ppt-workbench')
+  assert.deepEqual(out.rows[0].config, { mountPath: '/capyclaw/ppt' }, '工作台行只带挂载前缀')
+  assert.equal(
+    out.rows.some((row) => /dsh-mcp-client/.test(String(row.name))),
+    false,
+    '不再声明 mcp-client 行（工具在宿主里 register 注册）',
+  )
   assert.equal(out.rows[1].name, '@capyclaw/ppt-skill-api')
 
   /* 组件路径同样必须是可解析的相对路径 */
@@ -425,13 +428,14 @@ test('workspacePackageDir 能解析仓内包，未知包返回 null', () => {
 
 
 // ---------------------------------------------------------------------------
-// MCP 接入方式（动态端口的契约）
+// 承载方式（无端口的契约）
 // ---------------------------------------------------------------------------
 //
-// 固定端口的两个死结：被别的软件占用就起不来；服务换端口后客户端还指着旧端口。
-// 因此 MCP 接入改为 stdio 代理：代理在运行时从注册表解析真实端口。
+// 工作台不再是独立进程：它是宿主进程内的插件，路由挂在 ctx.webServer 的前缀下，
+// 工具直接 ctx.tools.register。历史上两侧（固定端口 / stdio 代理）的死结——
+// 端口被占用、服务换端口客户端还指着旧端口——在这里彻底消失。
 
-test('renderSuiteManifest：mcp 行同样是 stdio 代理', () => {
+test('renderSuiteManifest：不产生任何 mcp-client 行', () => {
   const manifest = {
     name: 'capyclaw-ppt-suite',
     version: '2.5.0',
@@ -444,24 +448,24 @@ test('renderSuiteManifest：mcp 行同样是 stdio 代理', () => {
     support: [{ name: '@capyclaw/foundation', role: 'runtime' }],
   }
   const suitePkgDir = path.join(REPO_ROOT, 'A/projects', 'ppt', 'artifacts', 'plugin', 'capyclaw-ppt-suite')
-  const cfg = { ns: 'ppt', port: 39311, workbenchDir: 'capyclaw-ppt-workbench', mcp: { id: 'mcp-ppt' } }
+  const cfg = { ns: 'ppt', workbenchDir: 'capyclaw-ppt-workbench' }
   const out = renderSuiteManifest({
     cfg, manifest, packageVersion: '2.4.5', contractVersion: '2.4.0', skillPackages: [], suitePkgDir,
   })
-  const row = out.rows.find((r) => r.id === 'mcp-ppt')
-  assert.ok(row, 'suite 清单必须包含 mcp 行')
-  assert.equal(row.config.transport, 'stdio')
-  assert.equal(row.config.url, undefined)
-  assert.equal(row.config.args[2], 'ppt-workbench')
+  assert.deepEqual(out.rows.map((row) => row.id), ['ppt-workbench'])
+  assert.equal(out.rows[0].config.url, undefined, '不得写死 URL')
+  assert.equal(out.rows[0].config.transport, undefined, '不得再走 stdio 代理')
 })
 
-test('制品与生成器一致：ppt 套件 patch 用 stdio、services.json 端口是 auto', () => {
+test('制品与生成器一致：ppt 套件 patch 是宿主行，services.json 不再起工作台', () => {
   const patchFile = path.join(REPO_ROOT, 'A/artifacts/suites/ppt/package/cordis.patch.yml')
   const patch = parseYaml(fs.readFileSync(patchFile, 'utf8'))
-  const mcp = patch.flatMap((op) => op.insert).find((r) => r.id === 'mcp-ppt')
-  assert.equal(mcp.config.transport, 'stdio', '制品 patch 未重新生成')
+  const rows = patch.flatMap((op) => op.insert)
+  const workbench = rows.find((r) => r.id === 'ppt-workbench')
+  assert.ok(workbench, '制品 patch 未重新生成（缺工作台行）')
+  assert.deepEqual(workbench.config, { mountPath: '/capyclaw/ppt' })
+  assert.equal(rows.some((r) => /dsh-mcp-client/.test(String(r.name))), false, '制品 patch 仍有 mcp 行')
 
   const services = JSON.parse(fs.readFileSync(path.join(REPO_ROOT, 'A/artifacts/suites/ppt/package/services.json'), 'utf8'))
-  const workbench = services.services.find((s) => s.id === 'ppt-workbench')
-  assert.equal(workbench.ports.main, 'auto', '端口必须动态分配')
+  assert.equal(services.services.some((s) => /-workbench$/.test(String(s.id))), false, '工作台不该出现在 services.json')
 })

@@ -23,24 +23,34 @@ const read = (rel) => fs.readFileSync(path.join(ROOT, rel), 'utf8')
 const exists = (rel) => fs.existsSync(path.join(ROOT, rel))
 
 for (const ns of PROJECTS) {
-  test(`${ns}: 端口只在 src/server/constants.mjs 手写`, async () => {
+  test(`${ns}: 端口只在 src/server/constants.mjs 手写，业务 relay 不选端口`, async () => {
     const constants = await import(
       pathToFileURL(path.join(ROOT, `A/projects/${ns}/src/server/constants.mjs`)).href
     )
     assert.equal(typeof constants.DEFAULT_PORT, 'number')
 
+    /* 构建配置仍需要这个值：包描述里的开发地址、以及没有宿主时的独立端口兜底。 */
     const build = read(`A/projects/${ns}/build/build-plugin.mjs`)
     assert.match(
       build,
       /import \{ DEFAULT_PORT \} from '\.\.\/src\/server\/constants\.mjs'/,
       `${ns} 的构建配置必须从常量模块取端口`,
     )
-    assert.match(build, /\bport: DEFAULT_PORT,/, `${ns} 的 port 必须写 port: DEFAULT_PORT`)
+    assert.match(build, /\bport: DEFAULT_PORT,/, `${ns} 的构建配置必须写 port: DEFAULT_PORT（开发兜底）`)
     assert.doesNotMatch(build, /\bport: \d{4,5},/, `${ns} 的构建配置里不许再出现字面量端口`)
     assert.doesNotMatch(
       build,
       /127\.0\.0\.1:\d{4,5}/,
       `${ns} 的包描述里的端口也要用 \${DEFAULT_PORT} 插值`,
+    )
+
+    /* 依赖倒置的核心：业务 relay 里不许出现 port —— 挂宿主路由还是开端口由
+     * workbench-framework 决定（有 ctx.webServer 就挂前缀，没有才用开发兜底）。 */
+    const relay = read(`A/projects/${ns}/src/server/relay.mjs`)
+    assert.doesNotMatch(
+      relay,
+      /\bport:\s*(?:DEFAULT_PORT|\d{4,5}|process\.env)/,
+      `${ns} 的 relay 不得自己声明端口（这是基建的决定）`,
     )
 
     /* bridge-client 会整份拷进 server/，跨目录 import 在产物里会断，所以它保留字面量；

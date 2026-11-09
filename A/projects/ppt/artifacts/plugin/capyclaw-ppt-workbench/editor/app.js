@@ -4951,7 +4951,7 @@ endobj
   }
 
   // A/projects/ppt/src/editor/session.js
-  var API_BASE = "/api/desktop/works/ppt-bridge";
+  var API_BASE = new URL("api/desktop/works/ppt-bridge", document.baseURI).pathname.replace(/\/$/, "");
   function createEditorSession({
     api,
     applyOp: applyOp2,
@@ -5258,7 +5258,7 @@ endobj
   }
 
   // A/projects/ppt/src/editor/main.js
-  var API_BASE2 = "/api/desktop/works/ppt-bridge";
+  var API_BASE2 = new URL("api/desktop/works/ppt-bridge", document.baseURI).pathname.replace(/\/$/, "");
   var OPS_CTX = { apiBase: API_BASE2, media: { prepareImage: shrinkImage } };
   var $ = (sel) => document.querySelector(sel);
   var transport = createTransport(API_BASE2);

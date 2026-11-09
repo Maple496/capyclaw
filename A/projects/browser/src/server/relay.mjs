@@ -31,7 +31,7 @@ export const startRelay = createWorkbench({
   contractVersion: CONTRACT_VERSION,
   /* 浏览器工作台是桥，但不提供文档模型（没有稳定元素寻址需求）。 */
   bridge: declareBridge({ id: 'browser-workbench', model: null }),
-  port: DEFAULT_PORT,
+  /* 端口不再由业务决定：embedded 形态挂宿主路由，standalone（仅开发）才用 options.port。 */
   basePath: '',
   homeEnv: 'BROWSER_BRIDGE_HOME',
   defaultHome: '.dsh-browser-bridge',
@@ -69,7 +69,7 @@ export const startRelay = createWorkbench({
       const registry = tools.createRegistry(tools.CAPABILITIES, {
         enabled: ctx.capabilities,
         toolHost: ctx.toolHost,
-        serverBaseUrl: `http://127.0.0.1:${ctx.port}/`,
+        serverBaseUrl: ctx.editorUrl,
       })
       ctx.capabilitiesList = registry.CAPABILITIES || []
       return { ...registry, exemptTool: (name) => name === 'browser_capabilities' }
@@ -80,7 +80,7 @@ export const startRelay = createWorkbench({
     }
   },
 
-  instructions: (ctx) => serverInstructions(`http://127.0.0.1:${ctx.port}/`, {
+  instructions: (ctx) => serverInstructions(ctx.editorUrl, {
     tools: ctx.tools || [],
     capabilities: ctx.capabilitiesList || [],
   }),
@@ -89,7 +89,7 @@ export const startRelay = createWorkbench({
     const status = ctx.engine.status()
     return {
       bridge: 'browser-workbench',
-      workbench: `http://127.0.0.1:${ctx.port}/`,
+      workbench: ctx.editorUrl,
       engine: {
         running: status.running,
         launching: status.launching,
@@ -127,8 +127,8 @@ export const startRelay = createWorkbench({
 
   /* 历史返回形状：工作台 URL / MCP URL / 引擎句柄。 */
   resultExtras: (ctx) => ({
-    workbenchUrl: ctx.url || `http://127.0.0.1:${ctx.port}/`,
-    mcpUrl: `${ctx.url || `http://127.0.0.1:${ctx.port}/`}mcp`,
+    workbenchUrl: ctx.editorUrl,
+    mcpUrl: `${ctx.url || ctx.editorUrl}mcp`,
     engine: ctx.engine,
   }),
 

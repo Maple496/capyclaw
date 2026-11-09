@@ -15,6 +15,11 @@
  * A 段职责（全部是业务决策）：
  *   prepare / createStore / routes / health / metrics / tools / instructions / getTuning
  *
+ * 两种承载形态，都由框架决定，A 段不选端口：
+ *   embedded（默认，DSH 宿主进程内）—— 传 `webServer`，应用挂到宿主 HTTP 路由的
+ *     前缀下（默认 `/capyclaw/<id>`），**不监听任何端口**，生命周期随 DSH。
+ *   standalone（仅开发/测试）—— 没传 `webServer` 时按 `port` 自己监听 loopback。
+ *
  * 窗口不在这里：桌面小窗是基建能力（@capyclaw/portal），由 broker / MCP 桥在
  * 服务就绪那一刻按 services.json 的 `window` 声明开窗，workbench 只提供页面。
  */
@@ -48,7 +53,10 @@ export function createWorkbench(spec) {
   return async function startRelay(options = {}) {
     const {
       port = spec.port,
-      hostDir = (spec.homeEnv && process.env[spec.homeEnv]) || path.join(os.homedir(), spec.defaultHome),
+      /* embedded 形态：宿主（DSH）把 HTTP 路由借给我们，不监听端口。 */
+      webServer = null,
+      mountPrefix = spec.mountPrefix || `/capyclaw/${spec.id}`,
+      hostDir: hostDirOption = null,
       packageDir = spec.packageDir || PKG_ROOT,
       scanLimit = 50,
       lockFile,
@@ -63,6 +71,14 @@ export function createWorkbench(spec) {
       editorHost = null,
       ...extra
     } = options
+
+    /* 承载形态决定状态目录：embedded 归 DSH 的 `~/.dsh/workbenches/<id>`，
+     * standalone（开发/测试）沿用历史 `~/.dsh-<id>-bridge` 之类的位置。 */
+    const hostDir = hostDirOption
+      || (spec.homeEnv && process.env[spec.homeEnv])
+      || (webServer
+        ? path.join(os.homedir(), '.dsh', 'workbenches', spec.id)
+        : path.join(os.homedir(), spec.defaultHome || `.dsh-${spec.id}`))
 
     const { createServiceApp } = await import('./shared/service-host.mjs')
     const { createMcpHandler } = await import('./shared/kit/service/mcp-http.mjs')
@@ -118,28 +134,45 @@ export function createWorkbench(spec) {
     for (const route of spec.routes(ctx) || []) app.use(route)
 
     const tuning = spec.getTuning ? spec.getTuning() : {}
-    const info = await app.listen({
-      port,
-      hostDir,
-      scanLimit,
-      lockFile: lockFile || path.join(hostDir, '.relay-instance.lock'),
-      strictPort,
-      allowReuse,
-      discoveryFile: '',
-      requestTimeoutMs: Number(tuning.httpRequestTimeoutMs) || 30000,
-      headersTimeoutMs: Number(tuning.httpHeadersTimeoutMs) || 10000,
-      keepAliveTimeoutMs: Number(tuning.httpKeepAliveTimeoutMs) || 5000,
-    })
+    const embeddable = webServer && typeof webServer.register === 'function'
+    const info = embeddable
+      ? await app.listen({
+          webServer,
+          basePath: mountPrefix,
+          requestTimeoutMs: Number(tuning.httpRequestTimeoutMs) || 30000,
+          headersTimeoutMs: Number(tuning.httpHeadersTimeoutMs) || 10000,
+          keepAliveTimeoutMs: Number(tuning.httpKeepAliveTimeoutMs) || 5000,
+        })
+      : await app.listen({
+          port,
+          hostDir,
+          scanLimit,
+          lockFile: lockFile || path.join(hostDir, '.relay-instance.lock'),
+          strictPort,
+          allowReuse,
+          discoveryFile: '',
+          requestTimeoutMs: Number(tuning.httpRequestTimeoutMs) || 30000,
+          headersTimeoutMs: Number(tuning.httpHeadersTimeoutMs) || 10000,
+          keepAliveTimeoutMs: Number(tuning.httpKeepAliveTimeoutMs) || 5000,
+        })
 
-    const url = `${info.url}${spec.basePath || ''}`
+    /* info.url 在 embedded 下已经是「origin + 挂载前缀」，standalone 下是 origin。
+     * 业务只认 ctx.editorUrl / ctx.url（接口基址），不需要知道端口或前缀。 */
+    const base = info.url
+    const url = `${base}${spec.basePath || ''}`
     ctx.port = info.port
+    ctx.embedded = info.mode === 'embedded'
+    ctx.origin = info.mode === 'embedded' ? `http://127.0.0.1:${info.port}` : info.url
+    ctx.mountPath = info.mode === 'embedded' ? new URL(base).pathname.replace(/\/$/, '') : ''
+    ctx.editorUrl = `${base}/`
     ctx.url = url
 
     if (info.reused) {
       return {
         url,
-        editorUrl: `${info.url}/`,
+        editorUrl: ctx.editorUrl,
         port: info.port,
+        mode: info.mode || 'standalone',
         reused: true,
         ...(spec.resultExtras ? spec.resultExtras(ctx) : {}),
         stop: async () => {},
@@ -154,6 +187,7 @@ export function createWorkbench(spec) {
         const registry = (await spec.tools(ctx)) || {}
         const TOOLS = registry.TOOLS || []
         ctx.tools = TOOLS
+        ctx.toolsRegistry = registry
         const mcpHandler = createMcpHandler({
           tools: TOOLS,
           callTool: (name, args) => {
@@ -176,21 +210,24 @@ export function createWorkbench(spec) {
       }
 
       spec.onStarted?.({ url, port: info.port, hostDir, store, ctx })
-      writeDiscovery(hostDir, spec.id, url, info.port)
+      /* 独立端口形态才写发现文件；embedded 的生命周期由宿主 ctx.effect 管。 */
+      if (!ctx.embedded) writeDiscovery(hostDir, spec.id, url, info.port)
       return {
         url,
-        editorUrl: `${info.url}/`,
+        editorUrl: ctx.editorUrl,
         port: info.port,
+        mode: info.mode || 'standalone',
         reused: false,
+        tools: ctx.toolsRegistry || null,
         ...(spec.resultExtras ? spec.resultExtras(ctx) : {}),
         stop: async () => {
-          removeDiscovery(hostDir)
+          if (!ctx.embedded) removeDiscovery(hostDir)
           if (spec.beforeStop) await spec.beforeStop(ctx)
           await info.stop()
         },
       }
     } catch (error) {
-      try { removeDiscovery(hostDir) } catch { /* 忽略 */ }
+      try { if (!ctx.embedded) removeDiscovery(hostDir) } catch { /* 忽略 */ }
       try { if (spec.beforeStop) await spec.beforeStop(ctx) } catch { /* 忽略 */ }
       try { await info.stop() } catch { /* 忽略 */ }
       throw error
