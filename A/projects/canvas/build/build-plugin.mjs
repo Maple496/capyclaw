@@ -18,6 +18,8 @@ import { fileURLToPath } from 'node:url'
 
 import { runBridgeBuild } from '../../../build/bridge-build.mjs'
 import { sharedRequiredFiles } from '../../../build/sync-shared.mjs'
+/* 端口只有一个真源：src/server/constants.mjs（relay、plugin.mjs、文档都从它派生）。 */
+import { DEFAULT_PORT } from '../src/server/constants.mjs'
 
 const HERE = fileURLToPath(new URL('.', import.meta.url))
 const ROOT = resolve(HERE, '..')
@@ -62,7 +64,7 @@ await runBridgeBuild({
   config: {
     ns: 'canvas',
     nsLabel: 'Canvas',
-    port: 39313,
+    port: DEFAULT_PORT,
     /* 声明式弹窗：服务就绪那一刻由基建开一扇置顶小窗（实现见 @capyclaw/portal）。
      * workbench 只负责提供页面，窗口归基建，业务侧零窗口代码。 */
     window: { title: 'Canvas 工作台', width: 880, height: 940, anchor: 'right' },
@@ -91,7 +93,7 @@ await runBridgeBuild({
       license: 'MIT',
       meta: {
         title: 'Canvas 文档工作台运行时',
-        description: 'AI 生成/编辑长文档：22 个 canvas_* 工具 + 浏览器实时编辑器（http://127.0.0.1:39313/）',
+        description: `AI 生成/编辑长文档：22 个 canvas_* 工具 + 浏览器实时编辑器（http://127.0.0.1:${DEFAULT_PORT}/）`,
       },
       files: ['plugin.mjs', 'lib/', 'server/', 'core/', '!server/.relay-instance.lock', 'editor/', 'contract/', 'README.md'],
       workspaceDeps: ['@capyclaw/plugin-kit', '@capyclaw/document-workbench', '@capyclaw/foundation', '@capyclaw/service-host', '@capyclaw/tool-host', '@capyclaw/asset-service', '@capyclaw/editor-host'],

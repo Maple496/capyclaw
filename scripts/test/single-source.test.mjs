@@ -1,0 +1,86 @@
+/**
+ * 单一真源守卫：同一个事实只允许有一处手写。
+ *
+ * 这里覆盖的是「已经统一过、但很容易被人手改回去」的四条：
+ *   1. 端口 —— `src/server/constants.mjs` 的 DEFAULT_PORT；构建配置与包描述都从它派生，
+ *      bridge-client 因为要整份拷进 `server/`（不能 import `../server/constants.mjs`），
+ *      保留字面量，但必须与常量逐字节一致。
+ *   2. 版本 —— workbench 的真源是 `src/mcp/contract.mjs` 的 PACKAGE_VERSION；
+ *      项目 `package.json` 的 version 只是 npm 包外壳，必须跟着走（bump 会同步）。
+ *   3. 死代码 —— `build/_head.mjs` 曾是 build-plugin.mjs 的手抄副本（已漂成 15/17 个工具），
+ *      已删除；`canvas/archive/` 是早期 relay 形态的遗骸。都不许回来。
+ */
+import assert from 'node:assert/strict'
+import fs from 'node:fs'
+import path from 'node:path'
+import test from 'node:test'
+import { pathToFileURL } from 'node:url'
+
+const ROOT = path.resolve(import.meta.dirname, '..', '..')
+const PROJECTS = ['ppt', 'canvas', 'browser']
+
+const read = (rel) => fs.readFileSync(path.join(ROOT, rel), 'utf8')
+const exists = (rel) => fs.existsSync(path.join(ROOT, rel))
+
+for (const ns of PROJECTS) {
+  test(`${ns}: 端口只在 src/server/constants.mjs 手写`, async () => {
+    const constants = await import(
+      pathToFileURL(path.join(ROOT, `A/projects/${ns}/src/server/constants.mjs`)).href
+    )
+    assert.equal(typeof constants.DEFAULT_PORT, 'number')
+
+    const build = read(`A/projects/${ns}/build/build-plugin.mjs`)
+    assert.match(
+      build,
+      /import \{ DEFAULT_PORT \} from '\.\.\/src\/server\/constants\.mjs'/,
+      `${ns} 的构建配置必须从常量模块取端口`,
+    )
+    assert.match(build, /\bport: DEFAULT_PORT,/, `${ns} 的 port 必须写 port: DEFAULT_PORT`)
+    assert.doesNotMatch(build, /\bport: \d{4,5},/, `${ns} 的构建配置里不许再出现字面量端口`)
+    assert.doesNotMatch(
+      build,
+      /127\.0\.0\.1:\d{4,5}/,
+      `${ns} 的包描述里的端口也要用 \${DEFAULT_PORT} 插值`,
+    )
+
+    /* bridge-client 会整份拷进 server/，跨目录 import 在产物里会断，所以它保留字面量；
+     * 但字面量必须与常量一致——漂了就在这里红。 */
+    const bridgeClient = `A/projects/${ns}/src/mcp/bridge-client.mjs`
+    if (exists(bridgeClient) && constants.BASE_PATH) {
+      const text = read(bridgeClient)
+      assert.ok(
+        text.includes(`http://127.0.0.1:${constants.DEFAULT_PORT}${constants.BASE_PATH}`),
+        `${ns} 的 bridge-client 默认地址必须与常量一致：http://127.0.0.1:${constants.DEFAULT_PORT}${constants.BASE_PATH}`,
+      )
+    }
+  })
+
+  test(`${ns}: package.json 版本跟随 PACKAGE_VERSION`, () => {
+    const pkg = JSON.parse(read(`A/projects/${ns}/package.json`))
+    const version = /export const PACKAGE_VERSION = '([^']+)'/.exec(
+      read(`A/projects/${ns}/src/mcp/contract.mjs`),
+    )?.[1]
+    assert.ok(version, `${ns} 的 contract.mjs 里应有 PACKAGE_VERSION`)
+    assert.equal(
+      pkg.version,
+      version,
+      `${ns}/package.json 的 version 过期：跑 node scripts/release/bump.mjs @capyclaw/${ns}-workbench patch --write`,
+    )
+  })
+}
+
+test('死代码不许回来：build/_head.mjs 与 canvas/archive', () => {
+  for (const ns of PROJECTS) {
+    assert.equal(exists(`A/projects/${ns}/build/_head.mjs`), false, `${ns} 不该再有 _head.mjs`)
+  }
+  assert.equal(exists('A/projects/canvas/archive'), false, 'canvas/archive 应已删除')
+})
+
+test('canvas 只保留 relay 一条 MCP 通道', () => {
+  /* standalone/ 自带一份 stdio/HTTP JSON-RPC 与 11KB 工具实现，是 relay /mcp 的第二份实现。
+   * 已删除：调试请用 npm run start:workbench（或套件托管的 relay）。 */
+  assert.equal(exists('A/projects/canvas/standalone'), false, 'canvas/standalone 应已删除')
+  assert.equal(exists('A/projects/canvas/lib/canvas-model.mjs'), false, 'standalone 兼容 shim 应已删除')
+  const pkg = JSON.parse(read('A/projects/canvas/package.json'))
+  assert.equal(pkg.scripts['start:standalone'], undefined, 'start:standalone 指向已删除的入口')
+})

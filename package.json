@@ -54,7 +54,7 @@
     "test:migration": "node --test scripts/test/migration.test.mjs",
     "test:all": "npm run test:scripts && npm run test:migration && npm run test:build && npm --prefix C/packages/capyclaw-portal test && npm --prefix C/packages/capyclaw-editor-host test && npm --prefix B/official/capyclaw-portal-hud test && npm --prefix A/projects/ppt test && npm --prefix A/projects/canvas test && npm --prefix A/projects/browser test",
     "test:build": "node --test scripts/test/bridge-build.test.mjs scripts/test/dual-entry.test.mjs",
-    "test:scripts": "node --test --test-concurrency=2 scripts/test/verification.test.mjs scripts/test/pipeline.test.mjs scripts/test/bridge-build.test.mjs scripts/test/dual-entry.test.mjs scripts/test/visibility.test.mjs scripts/test/broker-wiring.test.mjs",
+    "test:scripts": "node --test --test-concurrency=2 scripts/test/verification.test.mjs scripts/test/pipeline.test.mjs scripts/test/bridge-build.test.mjs scripts/test/dual-entry.test.mjs scripts/test/visibility.test.mjs scripts/test/broker-wiring.test.mjs scripts/test/bump.test.mjs scripts/test/single-source.test.mjs",
     "test:stability": "node --test --test-concurrency=2 scripts/test/stability.test.mjs scripts/test/broker-boot.test.mjs scripts/test/packaged-suite.test.mjs scripts/test/doctor.test.mjs",
     "doctor": "node C/packages/capyclaw-service-broker/bin/doctor.mjs",
     "doctor:json": "node C/packages/capyclaw-service-broker/bin/doctor.mjs --json",

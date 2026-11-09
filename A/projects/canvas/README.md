@@ -122,19 +122,15 @@ artifacts/         构建产物（纯生成，勿手改）
     capyclaw-canvas-skill-*/     4 个单 skill provider 包
     capyclaw-canvas-suite/       组合包：dsh-suite.json + composition.lock + 生成的 patch
 domains/canvas/    领域包（domain-canvas profile，只加载 Canvas 能力）
-test/              46 项：model / contract / store / relay（无浏览器集成）/ plugin 结构
-standalone/        旧 headless 形态（保留作调试路径；主路径是 artifacts/plugin 形态）
-lib/               兼容 shim：canvas-model → src/core/blocks
+test/              77 项：model / contract / store / relay（无浏览器集成）/ plugin 结构
 ```
 
-## 两种部署形态
+## 部署形态（只有一种）
 
-| | standalone（旧） | dsh 套件（artifacts/plugin，主路径） |
-|---|---|---|
-| 编辑器 | 本仓 headless Chromium（Playwright） | relay 托管的浏览器页（用户可见、可编辑） |
-| 指令执行 | headless 页内 | 同一 relay 桥协议，编辑器权威 |
-| MCP | stdio / HTTP 双模式 | streamable-http（relay `/mcp`） |
-| 工具 | 16 个（部分不支持） | 22 个（能力化 + 透传 + 审计 + 导出） |
+relay 是独立端口服务（`server/relay.mjs`，可由套件托管，也可 `npm run start:workbench` 单独起），
+MCP 只有 relay `/mcp` 一套实现（streamable-http，22 个能力化工具）。
+早期的 headless/standalone 形态（自带一份 stdio/HTTP JSON-RPC 与工具实现）已删除：
+同一件事只留一条通道，避免两份工具实现与两套协议处理漂移。
 
 ## 桥契约（编辑器权威）
 
@@ -154,11 +150,11 @@ POST  /api/export  {name,html}                    → 导出落盘 + /exports �
 
 | 变量 | 默认 | 说明 |
 |------|------|------|
-| `CANVAS_RUNTIME` | `assets/canvas-full-app.js` | （standalone）内核 bundle 路径 |
+| `CANVAS_RUNTIME` | `assets/canvas-full-app.js` | （discover）内核 bundle 路径 |
 | `CANVAS_ASSET` | 同上 | （build）内核 bundle 源 |
 | `CANVAS_BRIDGE_HOME` | `~/.dsh-canvas-bridge` | relay 状态目录 |
 | `CANVAS_TUNING_JSON` | - | 运行时调优覆盖 |
-| `CANVAS_WORKSPACE` | `$(cwd)/.canvas-docs` | （standalone）文档持久化目录 |
+| `CANVAS_WORKSPACE` | `$(cwd)/.canvas-docs` | relay 的文档持久化目录 |
 
 ## 与 PPT 工作台（`A/projects/ppt`）的对应
 

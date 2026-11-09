@@ -1,9 +1,9 @@
 {
   "name": "@capyclaw/canvas-bridge",
-  "version": "0.2.2",
+  "version": "0.2.10",
   "private": true,
   "type": "module",
-  "description": "Canvas 文档工作台中间件：桥契约、块级写作核心、MCP 工具服务、插件包构建与 skill 源；standalone 形态保留 headless 调试路径",
+  "description": "Canvas 文档工作台中间件：桥契约、块级写作核心、MCP 工具服务、插件包构建与 skill 源",
   "scripts": {
     "discover": "node build/discover-api.mjs --out artifacts/contract/canvas-api.json",
     "build:plugin": "node build/build-plugin.mjs",
@@ -13,8 +13,7 @@
     "suite:compose": "node ../../../packages/capyclaw-suite-kit/bin/dsh-suite.mjs compose artifacts/plugin/capyclaw-canvas-suite --out ../../../dist/suites/canvas",
     "start:workbench": "node artifacts/plugin/capyclaw-canvas-workbench/server/relay.mjs",
     "test": "node --test test/*.test.mjs",
-    "test:e2e": "node build/e2e-verify.mjs",
-    "start:standalone": "node standalone/server.mjs"
+    "test:e2e": "node build/e2e-verify.mjs"
   },
   "devDependencies": {
     "esbuild": "^0.21.5"

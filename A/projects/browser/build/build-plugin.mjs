@@ -16,6 +16,8 @@ import { fileURLToPath } from 'node:url'
 
 import { runBridgeBuild } from '../../../build/bridge-build.mjs'
 import { sharedRequiredFiles } from '../../../build/sync-shared.mjs'
+/* 端口只有一个真源：src/server/constants.mjs（relay、plugin.mjs、文档都从它派生）。 */
+import { DEFAULT_PORT } from '../src/server/constants.mjs'
 
 const HERE = fileURLToPath(new URL('.', import.meta.url))
 const ROOT = resolve(HERE, '..')
@@ -56,7 +58,7 @@ await runBridgeBuild({
   config: {
     ns: 'browser',
     nsLabel: 'Browser',
-    port: 39315,
+    port: DEFAULT_PORT,
     /* 声明式弹窗：服务就绪那一刻由基建开一扇置顶小窗（实现见 @capyclaw/portal）。
      * workbench 只负责提供页面，窗口归基建，业务侧零窗口代码。 */
     window: { title: '浏览器工作台', width: 900, height: 940, anchor: 'right' },
@@ -81,7 +83,7 @@ await runBridgeBuild({
       license: 'MIT',
       meta: {
         title: '浏览器操控工作台运行时',
-        description: 'AI 直接操控浏览器完成互联网上的点击/打字工作：17 个 browser_* 工具 + 可视化工作台（http://127.0.0.1:39315/）',
+        description: `AI 直接操控浏览器完成互联网上的点击/打字工作：17 个 browser_* 工具 + 可视化工作台（http://127.0.0.1:${DEFAULT_PORT}/）`,
       },
       files: ['plugin.mjs', 'lib/', 'server/', 'ui/', 'demo/', '!server/.relay-instance.lock', 'contract/', 'README.md'],
       dependencies: { playwright: '^1.64.0' },
