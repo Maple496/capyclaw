@@ -182,6 +182,16 @@ test('套件 cordis.patch.yml（产物）：MCP 行用 stdio 代理，不写死�
   assert.equal(mcp.config.args[2], 'ppt-workbench', '必须告诉代理要连哪个服务')
   assert.equal(mcp.config.failOnStartupError, false)
   assert.match(mcp.config.args[1], /pickFreePort|mcp-stdio-bridge|stdio/i, '内联的必须是冷启动代理源码')
+  /* 内联的只是引导片段：代理本体在套件包里。Windows 给整条命令行只有 32767 字符，
+   * 19KB 源码内联会把余量烧穿，所以这里钉住"内联必须小、载荷必须随包走"。 */
+  assert.ok(
+    mcp.config.args[1].length < 6000,
+    `内联引导应远小于代理本体（占命令行），实际 ${mcp.config.args[1].length} 字符`,
+  )
+  assert.match(mcp.config.args[1], /mcp-stdio-bridge\.mjs/, '引导必须指向套件包里的代理文件')
+  const bridgePayload = path.join(path.dirname(patchFile), 'bridge', 'mcp-stdio-bridge.mjs')
+  assert.ok(fs.existsSync(bridgePayload), '套件包必须带 bridge/mcp-stdio-bridge.mjs')
+  assert.match(fs.readFileSync(bridgePayload, 'utf8'), /services\.json/, '代理本体要能从清单解析服务')
 
   /* 只在"配置正文"里查占位符：内联的代理源码本身含 JS 模板字符串 ${...}，
    * 那是运行时代码，不属于未替换的构建占位符。 */

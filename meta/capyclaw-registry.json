@@ -68,7 +68,7 @@
     {
       "id": "browser-suite",
       "name": "@capyclaw/browser-suite",
-      "version": "0.2.25",
+      "version": "0.2.27",
       "title": "浏览器操控工作台套件",
       "description": "浏览器操控运行时（独立端口服务，Playwright 引擎、有头可见、登录态持久化）+ 3 个独立 skill 包 + 服务中间件（broker）；公共基建（os / toolHost / serviceHost / assets / serviceBroker）由 @capyclaw/core 统一提供，需同一 profile 启用它。",
       "category": "service",
@@ -164,7 +164,7 @@
     {
       "id": "canvas-suite",
       "name": "@capyclaw/canvas-suite",
-      "version": "0.3.28",
+      "version": "0.3.30",
       "title": "Canvas 文档工作台套件",
       "description": "Canvas 编辑器运行时（独立端口服务，编辑器权威桥）+ 4 个独立 skill 包 + 文档工作台框架 + 底层 kit + 服务中间件（broker）；公共基建（os / toolHost / serviceHost / assets / serviceBroker / editorHost）由 @capyclaw/core 统一提供，需同一 profile 启用它。",
       "category": "service",
@@ -516,7 +516,7 @@
     {
       "id": "ppt-suite",
       "name": "@capyclaw/ppt-suite",
-      "version": "2.5.27",
+      "version": "2.5.29",
       "title": "PPT 工作台套件",
       "description": "PPT 工作台套件：workbench + 8 个独立 skill 包 + 文档工作台框架 + 底层 kit + 服务中间件（broker）与技能服务；公共基建（os / toolHost / serviceHost / assets / serviceBroker / editorHost）由 @capyclaw/core 统一提供，需同一 profile 启用它。",
       "category": "service",
@@ -695,6 +695,6 @@
     "discord": "https://discord.gg/capyclaw",
     "email": "support@capyclaw.dev"
   },
-  "generatedAt": "2026-11-09T04:28:58.106Z",
+  "generatedAt": "2026-11-09T04:40:20.830Z",
   "generatedBy": "scripts/release/gen-registry.mjs"
 }

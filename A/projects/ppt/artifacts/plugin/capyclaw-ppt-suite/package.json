@@ -1,6 +1,6 @@
 {
   "name": "@capyclaw/ppt-suite",
-  "version": "2.5.27",
+  "version": "2.5.29",
   "description": "PPT 工作台套件：workbench + 8 个独立 skill 包 + 文档工作台框架 + 底层 kit + 服务中间件（broker）与技能服务；公共基建（os / toolHost / serviceHost / assets / serviceBroker / editorHost）由 @capyclaw/core 统一提供，需同一 profile 启用它。",
   "type": "module",
   "main": "./lib/index.mjs",
@@ -20,7 +20,7 @@
     "@capyclaw/document-workbench": "^0.2.1",
     "@capyclaw/editor-host": "^0.1.4",
     "@capyclaw/foundation": "^0.1.6",
-    "@capyclaw/plugin-kit": "^0.2.3",
+    "@capyclaw/plugin-kit": "^0.2.4",
     "@capyclaw/ppt-skill-api": "^2.3.1",
     "@capyclaw/ppt-skill-authoring": "^2.3.1",
     "@capyclaw/ppt-skill-design": "^2.3.1",
@@ -49,6 +49,7 @@
   },
   "files": [
     "lib/",
+    "bridge/",
     "contract/",
     "dsh-suite.json",
     "composition.lock.json",

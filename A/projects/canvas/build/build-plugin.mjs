@@ -67,7 +67,7 @@ await runBridgeBuild({
      * workbench 只负责提供页面，窗口归基建，业务侧零窗口代码。 */
     window: { title: 'Canvas 工作台', width: 880, height: 940, anchor: 'right' },
     /* suite 包的版本源（bump 只改这一处；包外壳与清单都由它派生）。 */
-    suiteVersion: '0.3.28',
+    suiteVersion: '0.3.30',
     contractFile: 'canvas-contract.json',
     contractTitle: 'Canvas Workbench',
     contractCapabilitiesSource: 'raw',

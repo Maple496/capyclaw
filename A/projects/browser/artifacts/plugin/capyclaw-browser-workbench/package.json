@@ -48,7 +48,7 @@
   "dependencies": {
     "@capyclaw/asset-service": "^0.1.3",
     "@capyclaw/foundation": "^0.1.6",
-    "@capyclaw/plugin-kit": "^0.2.3",
+    "@capyclaw/plugin-kit": "^0.2.4",
     "@capyclaw/service-host": "^0.1.4",
     "@capyclaw/tool-host": "^0.1.3",
     "playwright": "^1.64.0"

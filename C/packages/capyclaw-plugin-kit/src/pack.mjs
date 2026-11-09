@@ -26,7 +26,13 @@ export function getManifestValidators() {
 }
 
 const ALWAYS_INCLUDE = ['package.json', 'README.md', 'LICENSE', 'LICENSE.md', 'THIRD_PARTY_NOTICES.md']
-const DEFAULT_EXCLUDES = ['node_modules', '.git', '.DS_Store', 'dist', 'build', 'coverage', '.temp-pack']
+const DEFAULT_EXCLUDES = [
+  'node_modules', '.git', '.DS_Store', 'dist', 'build', 'coverage', '.temp-pack',
+  /* 运行时状态绝不可进发布包：`.host` 里是 discovery.json / .relay-instance.lock，
+   * 打进去等于把"上一台机器上跑过的实例"带走——新机器首次启动会以为端口被占、
+   * 单实例锁被持有，服务起不来。日志同理。 */
+  '.host', '*.log',
+]
 
 function normalize(value) {
   return value.replace(/\\/g, '/').replace(/^\.\//, '').replace(/\/+$/, '')

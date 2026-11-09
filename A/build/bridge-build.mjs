@@ -690,14 +690,21 @@ export function mcpReconnectCoverageMs(policy = MCP_RECONNECT_POLICY) {
 }
 
 /**
- * stdio 代理源码（内联进 patch）。
+ * stdio 代理：patch 里只内联一段极小的引导（约 3KB），真正干活的代理源码作为
+ * `bridge/mcp-stdio-bridge.mjs` 打进套件包，运行时由引导按已安装清单找到并 import。
  *
  * 为什么不用 streamable-http + 固定端口：URL 在 patch 里是静态的，端口一旦被别的
  * 软件占用、或服务重启后换了端口，客户端就永远连不上。stdio 传输不占端口——
  * DSH 拉起这个代理，代理从注册表读"当前真实端口"，端口变了会自己重新解析。
- * 代理源码保持单文件，构建时读进来内联，避免安装路径不可知的寻址问题。
+ *
+ * 为什么不把整份代理内联：它有 19KB，而 Windows 给整条命令行只有 32767 字符，
+ * 内联等于把余量一点点烧掉（曾用到 57%）。拆成「引导 + 套件包内文件」后，
+ * patch 只占 3KB，代理源码还能被单测/复查直接读到。
  */
 const MCP_BRIDGE_SOURCE = readFileSync(join(REPO_ROOT, 'A/build/mcp-stdio-bridge.mjs'), 'utf8')
+const MCP_BRIDGE_STUB = readFileSync(join(REPO_ROOT, 'A/build/mcp-stdio-stub.mjs'), 'utf8')
+/** 代理源码在套件包里的位置（引导按这个相对路径找）。 */
+const MCP_BRIDGE_REL = 'bridge/mcp-stdio-bridge.mjs'
 
 /* workbench 不再生成 cordis.patch.yml（2026-11-08）。
  *
@@ -791,10 +798,11 @@ export function renderSuiteManifest({
       name: '@deepseek-ai/dsh-mcp-client',
       config: {
         serverName: cfg.mcp?.serverName || ns,
-        /* stdio：不占端口，代理从注册表解析真实端口（端口动态分配后仍可用）。 */
+        /* stdio：不占端口，代理从注册表解析真实端口（端口动态分配后仍可用）。
+         * args 里内联的是引导片段；代理本体在套件包 bridge/mcp-stdio-bridge.mjs。 */
         transport: 'stdio',
         command: 'node',
-        args: ['-e', MCP_BRIDGE_SOURCE.replace(/\r\n/g, '\n'), `${ns}-workbench`],
+        args: ['-e', MCP_BRIDGE_STUB.replace(/\r\n/g, '\n'), `${ns}-workbench`],
         failOnStartupError: false,
         toolCallTimeoutMs: 120000,
       },
@@ -857,7 +865,7 @@ export function renderSuitePackage({ manifest, cfg, suitePkgDir, dependencies })
       platform: 'both',
     },
     meta: { title: manifest.title, description: manifest.description },
-    files: ['lib/', 'contract/', 'dsh-suite.json', 'composition.lock.json', 'cordis.patch.yml', 'README.md', 'services.json'],
+    files: ['lib/', 'bridge/', 'contract/', 'dsh-suite.json', 'composition.lock.json', 'cordis.patch.yml', 'README.md', 'services.json'],
     license: manifest.license,
     scripts: {},
     author: REPO_AUTHOR,
@@ -991,6 +999,9 @@ export function renderSuiteShells({ ctx, cfg, suitePkg, skillPackages, packageVe
   ctx.writeChecked(join(suitePkg, 'package.json'), renderSuitePackage({ manifest, cfg, suitePkgDir: suitePkg, dependencies }), `${suite.name}/package.json`)
   ctx.writeChecked(join(suitePkg, 'services.json'), renderSuiteServices({ cfg, manifest, packageVersion }), `${suite.name}/services.json`)
   ctx.writeChecked(join(suitePkg, 'lib', 'index.mjs'), renderSuiteEntry({ manifest }), `${suite.name}/lib/index.mjs`)
+  /* stdio 代理本体：patch 里只有引导片段，真正的代理代码跟着套件走，
+   * 安装后由引导按 services.json 找到这个包再 import。 */
+  ctx.writeChecked(join(suitePkg, MCP_BRIDGE_REL), MCP_BRIDGE_SOURCE.replace(/\r\n/g, '\n'), `${suite.name}/${MCP_BRIDGE_REL}`)
   if (manifest.license === 'MIT') {
     ctx.writeChecked(join(suitePkg, 'LICENSE'), MIT_LICENSE, `${suite.name}/LICENSE`)
   }

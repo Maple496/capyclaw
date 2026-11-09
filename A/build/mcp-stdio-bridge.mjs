@@ -136,8 +136,25 @@ function readJson(file) {
   }
 }
 
+/** 清单里挑出本服务；套件产物（数组）与 broker 注册表（映射）两种形状都认。 */
+function pickService(manifest) {
+  const list = Array.isArray(manifest?.services)
+    ? manifest.services
+    : Object.values(manifest?.services || {})
+  const spec = list.find((item) => item && item.id === serviceId)
+  return spec?.cmd?.length ? spec : null
+}
+
 /** 扫描已安装的套件，找声明了本服务的 services.json。 */
 function findServiceSpec() {
+  /* 引导片段已经把套件目录找到了（见 A/build/mcp-stdio-stub.mjs），不必再扫一遍。 */
+  const override = process.env.DSH_SUITE_DIR
+  if (override) {
+    const manifestFile = path.join(override, 'services.json')
+    const spec = pickService(readJson(manifestFile))
+    if (spec) return { spec, baseDir: override, manifestFile }
+  }
+
   const candidates = []
   const profilesRoot = path.join(DSH_HOME, 'profiles')
   let profiles = []
@@ -161,13 +178,8 @@ function findServiceSpec() {
   for (const dir of candidates) {
     const manifestFile = path.join(dir, 'services.json')
     if (!fs.existsSync(manifestFile)) continue
-    const manifest = readJson(manifestFile)
-    /* 清单里 services 既可能是数组（套件产物），也可能是 {id: spec} 映射（broker 注册表）。 */
-    const list = Array.isArray(manifest?.services)
-      ? manifest.services
-      : Object.values(manifest?.services || {})
-    const spec = list.find((item) => item && item.id === serviceId)
-    if (!spec?.cmd?.length) continue
+    const spec = pickService(readJson(manifestFile))
+    if (!spec) continue
     return { spec, baseDir: dir, manifestFile }
   }
   return null

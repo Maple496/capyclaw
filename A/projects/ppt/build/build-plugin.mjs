@@ -81,7 +81,7 @@ await runBridgeBuild({
      * workbench 只负责提供页面，窗口归基建，业务侧零窗口代码。 */
     window: { title: 'PPT 工作台', width: 820, height: 940, anchor: 'right' },
     /* suite 包的版本源（bump 只改这一处；包外壳与清单都由它派生）。 */
-    suiteVersion: '2.5.27',
+    suiteVersion: '2.5.29',
     contractFile: 'ppt-contract.json',
     contractTitle: 'PPTist Workbench',
     contractCapabilitiesSource: 'registry',
