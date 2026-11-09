@@ -198,3 +198,16 @@ test('capabilities 用内核端口给的地址，不自己拼 origin', () => {
     assert.equal(/new URL\(.*\)\.origin/.test(source), false, `${ns} 的 capabilities 仍在用 origin 拼地址`)
   }
 })
+
+test('bridge-client 的路径是单斜杠（baseUrl 已去尾斜杠）', () => {
+  /* `baseUrl()` 末尾的斜杠被剥掉了；再拼 `'//deck'` 会得到
+   * `.../ppt-bridge//deck`，而桥的路由表是 `${basePath}/deck` → 一律 404。
+   * 症状很隐蔽：工具照常返回，但读不到 deck、状态全走默认值。 */
+  for (const ns of ['ppt', 'canvas']) {
+    const source = read(`A/projects/${ns}/src/mcp/bridge-client.mjs`)
+    const offenders = [...source.matchAll(/baseUrl\(\)\s*\+\s*'(\/\/[^']*)'/g)].map((hit) => hit[1])
+    assert.deepEqual(offenders, [], `${ns} 的 bridge-client 用双斜杠拼路径: ${offenders.join(', ')}`)
+    /* 反证：确实有走 baseUrl()+ path 的调用点，守卫不会因为「一处都没有」而空过。 */
+    assert.match(source, /baseUrl\(\)\s*\+\s*'\/[a-z]/i, `${ns} 的 bridge-client 没有单斜杠路径，守卫是空的`)
+  }
+})

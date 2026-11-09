@@ -34,18 +34,21 @@ export const post = (path, body, options) => http('POST', baseUrl() + path, body
 /** 轻量读取（2026-10-22）：轮询只取状态，不拉 deck / 截图 base64。
  *  旧实现每次 push 回执轮询都拉完整文档（含上一张截图 2-4MB），
  *  一次工具调用最多轮询 120 次 ≈ 数百 MB 本地传输 + JSON 解析。 */
-export const getStatus = () => http('GET', baseUrl() + '//status', undefined, { timeoutMs: 5000 })
+/* 路径一律单斜杠：baseUrl() 已经去掉尾斜杠，写 '//status' 会拼成
+ * `.../ppt-bridge//status`，桥的路由表是 `${basePath}/status`，双斜杠只会 404
+ * （embedded 形态下表现为「工具能调但读不到 deck / 状态全是默认值」）。 */
+export const getStatus = () => http('GET', baseUrl() + '/status', undefined, { timeoutMs: 5000 })
 export const getDeckOnly = async () => {
-  let d = await http('GET', baseUrl() + '//deck', undefined, { timeoutMs: 15000 })
+  let d = await http('GET', baseUrl() + '/deck', undefined, { timeoutMs: 15000 })
   /* 新编辑器先回执后镜像：等镜像追上本次指令（旧编辑器 state_seq=0，直接返回） */
   const deadline = Date.now() + 2000
   while (d.state_seq > 0 && d.state_seq < (d.applied_seq || 0) && Date.now() < deadline) {
     await sleep(getTuning().statusPollMs || 100)
-    d = await http('GET', baseUrl() + '//deck', undefined, { timeoutMs: 15000 })
+    d = await http('GET', baseUrl() + '/deck', undefined, { timeoutMs: 15000 })
   }
   return d
 }
-export const getShot = () => http('GET', baseUrl() + '//shot', undefined, { timeoutMs: 30000 })
+export const getShot = () => http('GET', baseUrl() + '/shot', undefined, { timeoutMs: 30000 })
 
 /** 把图片写入 relay 的对象仓库，返回 /assets/<sha256> 引用。 */
 export const putAsset = (bytes, contentType = 'application/octet-stream') =>
@@ -53,7 +56,7 @@ export const putAsset = (bytes, contentType = 'application/octet-stream') =>
 
 /** 上传待导入的 PPTX（原始字节，不走 base64），返回临时下载地址。 */
 export const uploadImport = (bytes, name = 'import.pptx', sourcePath = '') =>
-  http('POST', baseUrl() + '//import-file', undefined, {
+  http('POST', baseUrl() + '/import-file', undefined, {
     body: Buffer.from(bytes),
     headers: {
       'content-type': 'application/vnd.openxmlformats-officedocument.presentationml.presentation',
