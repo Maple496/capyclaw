@@ -191,7 +191,7 @@ export async function apply(ctx, config) {
       portal.recordActivity({
         id: 'ppt-workbench',
         url: relay.editorUrl,
-        title: (config && config.title) || 'ppt 工作台',
+        title: (config && config.title) || 'PPT 工作台',
         kind: 'service',
       })
     }

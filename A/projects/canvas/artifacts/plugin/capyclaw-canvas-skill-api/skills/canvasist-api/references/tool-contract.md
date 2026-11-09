@@ -1,7 +1,7 @@
 # Canvas Workbench 工具契约
 
 - contractVersion: `1.0.0`
-- packageVersion: `0.2.15`
+- packageVersion: `0.2.17`
 - toolCount: 22
 - features: `canvas.contract`, `doc.read`, `doc.write`, `text.replace`, `text.search`, `element.insert`, `table.edit`, `style.inline`, `page.setup`, `view.screenshot`, `view.control`, `doc.undo`, `doc.audit`, `task.checkpoint`, `exec.passthrough`, `export.html`
 

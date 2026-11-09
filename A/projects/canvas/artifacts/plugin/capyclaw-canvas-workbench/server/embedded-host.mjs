@@ -191,7 +191,7 @@ export async function apply(ctx, config) {
       portal.recordActivity({
         id: 'canvas-workbench',
         url: relay.editorUrl,
-        title: (config && config.title) || 'canvas 工作台',
+        title: (config && config.title) || 'Canvas 工作台',
         kind: 'service',
       })
     }

@@ -1,6 +1,6 @@
 {
   "name": "@capyclaw/browser-workbench",
-  "version": "0.1.12",
+  "version": "0.1.14",
   "description": "浏览器操控工作台运行时：17 个 browser_* MCP 工具（导航/快照/点击/填写/按键/下拉/滚动/批量连做/拖拽/标签页/截图）+ Playwright 引擎（有头可见、登录态持久化）+ 可视化工作台。",
   "type": "module",
   "main": "./plugin.mjs",

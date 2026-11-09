@@ -61,8 +61,8 @@
 | [`@capyclaw/ppt-skill-ppt`](https://www.npmjs.com/package/@capyclaw/ppt-skill-ppt) | 2.3.1 | PPT skill：PPT 总入口：按意图路由到执行、成稿、审美、审计、研究技能 |
 | [`@capyclaw/ppt-skill-research`](https://www.npmjs.com/package/@capyclaw/ppt-skill-research) | 2.3.1 | PPT skill：外部资料、数据、配图研究，产出分析卡 |
 | [`@capyclaw/ppt-skill-visual-check`](https://www.npmjs.com/package/@capyclaw/ppt-skill-visual-check) | 2.3.1 | PPT skill：只读审计与按需截图，报告 pass/blocking |
-| [`@capyclaw/ppt-suite`](https://www.npmjs.com/package/@capyclaw/ppt-suite) | 2.5.34 | PPT 工作台套件：workbench + 8 个独立 skill 包 + 文档 |
-| [`@capyclaw/ppt-workbench`](https://www.npmjs.com/package/@capyclaw/ppt-workbench) | 2.4.18 | PPT 工作台运行时：27 个 ppt_* MCP 工具（导入/导出 PPTX  |
+| [`@capyclaw/ppt-suite`](https://www.npmjs.com/package/@capyclaw/ppt-suite) | 2.5.36 | PPT 工作台套件：workbench + 8 个独立 skill 包 + 文档 |
+| [`@capyclaw/ppt-workbench`](https://www.npmjs.com/package/@capyclaw/ppt-workbench) | 2.4.20 | PPT 工作台运行时：27 个 ppt_* MCP 工具（导入/导出 PPTX  |
 
 ### Canvas 桥(A/projects/canvas/)
 
@@ -72,8 +72,8 @@
 | [`@capyclaw/canvas-skill-authoring`](https://www.npmjs.com/package/@capyclaw/canvas-skill-authoring) | 0.3.2 | Canvas skill：结构设计 → 块级写作 → 一次成稿 → 精修 |
 | [`@capyclaw/canvas-skill-canvas`](https://www.npmjs.com/package/@capyclaw/canvas-skill-canvas) | 0.3.2 | Canvas skill：Canvas 总入口：按意图路由到成稿、执行、API  |
 | [`@capyclaw/canvas-skill-editing`](https://www.npmjs.com/package/@capyclaw/canvas-skill-editing) | 0.3.2 | Canvas skill：指哪打哪的修改执行器：每步落盘、不审美、不审计、不回头 |
-| [`@capyclaw/canvas-suite`](https://www.npmjs.com/package/@capyclaw/canvas-suite) | 0.3.36 | Canvas 编辑器运行时（独立端口服务，编辑器权威桥）+ 4 个独立 skil |
-| [`@capyclaw/canvas-workbench`](https://www.npmjs.com/package/@capyclaw/canvas-workbench) | 0.2.15 | Canvas 文档工作台运行时：22 个 canvas_* MCP 工具（块级写 |
+| [`@capyclaw/canvas-suite`](https://www.npmjs.com/package/@capyclaw/canvas-suite) | 0.3.38 | Canvas 编辑器运行时（独立端口服务，编辑器权威桥）+ 4 个独立 skil |
+| [`@capyclaw/canvas-workbench`](https://www.npmjs.com/package/@capyclaw/canvas-workbench) | 0.2.17 | Canvas 文档工作台运行时：22 个 canvas_* MCP 工具（块级写 |
 
 ### Browser 桥(A/projects/browser/)
 
@@ -82,5 +82,5 @@
 | [`@capyclaw/browser-skill-api`](https://www.npmjs.com/package/@capyclaw/browser-skill-api) | 0.2.3 | Browser skill：browser_* 工具契约、ref 快照语义、登录 |
 | [`@capyclaw/browser-skill-browser`](https://www.npmjs.com/package/@capyclaw/browser-skill-browser) | 0.2.3 | Browser skill：浏览器操控总入口：按意图路由到实操、API 手册技能 |
 | [`@capyclaw/browser-skill-ops`](https://www.npmjs.com/package/@capyclaw/browser-skill-ops) | 0.2.3 | Browser skill：快照→ref→动作→验证的互联网任务工作流 |
-| [`@capyclaw/browser-suite`](https://www.npmjs.com/package/@capyclaw/browser-suite) | 0.2.31 | 浏览器操控运行时（独立端口服务，Playwright 引擎、有头可见、登录态持久 |
-| [`@capyclaw/browser-workbench`](https://www.npmjs.com/package/@capyclaw/browser-workbench) | 0.1.12 | 浏览器操控工作台运行时：17 个 browser_* MCP 工具（导航/快照/ |
+| [`@capyclaw/browser-suite`](https://www.npmjs.com/package/@capyclaw/browser-suite) | 0.2.33 | 浏览器操控运行时（独立端口服务，Playwright 引擎、有头可见、登录态持久 |
+| [`@capyclaw/browser-workbench`](https://www.npmjs.com/package/@capyclaw/browser-workbench) | 0.1.14 | 浏览器操控工作台运行时：17 个 browser_* MCP 工具（导航/快照/ |

@@ -68,7 +68,7 @@
     {
       "id": "browser-suite",
       "name": "@capyclaw/browser-suite",
-      "version": "0.2.31",
+      "version": "0.2.33",
       "title": "浏览器操控工作台套件",
       "description": "浏览器操控运行时（独立端口服务，Playwright 引擎、有头可见、登录态持久化）+ 3 个独立 skill 包 + 服务中间件（broker）；公共基建（os / toolHost / serviceHost / assets / serviceBroker）由 @capyclaw/core 统一提供，需同一 profile 启用它。",
       "category": "service",
@@ -84,7 +84,7 @@
     {
       "id": "browser-workbench",
       "name": "@capyclaw/browser-workbench",
-      "version": "0.1.12",
+      "version": "0.1.14",
       "title": "浏览器操控工作台运行时",
       "description": "AI 直接操控浏览器完成互联网上的点击/打字工作：17 个 browser_* 工具 + 可视化工作台（http://127.0.0.1:39315/）",
       "category": "service",
@@ -164,7 +164,7 @@
     {
       "id": "canvas-suite",
       "name": "@capyclaw/canvas-suite",
-      "version": "0.3.36",
+      "version": "0.3.38",
       "title": "Canvas 文档工作台套件",
       "description": "Canvas 编辑器运行时（独立端口服务，编辑器权威桥）+ 4 个独立 skill 包 + 文档工作台框架 + 底层 kit + 服务中间件（broker）；公共基建（os / toolHost / serviceHost / assets / serviceBroker / editorHost）由 @capyclaw/core 统一提供，需同一 profile 启用它。",
       "category": "service",
@@ -180,7 +180,7 @@
     {
       "id": "canvas-workbench",
       "name": "@capyclaw/canvas-workbench",
-      "version": "0.2.15",
+      "version": "0.2.17",
       "title": "Canvas 文档工作台运行时",
       "description": "AI 生成/编辑长文档：22 个 canvas_* 工具 + 浏览器实时编辑器（http://127.0.0.1:39313/）",
       "category": "service",
@@ -516,7 +516,7 @@
     {
       "id": "ppt-suite",
       "name": "@capyclaw/ppt-suite",
-      "version": "2.5.34",
+      "version": "2.5.36",
       "title": "PPT 工作台套件",
       "description": "PPT 工作台套件：workbench + 8 个独立 skill 包 + 文档工作台框架 + 底层 kit + 服务中间件（broker）与技能服务；公共基建（os / toolHost / serviceHost / assets / serviceBroker / editorHost）由 @capyclaw/core 统一提供，需同一 profile 启用它。",
       "category": "service",
@@ -532,7 +532,7 @@
     {
       "id": "ppt-workbench",
       "name": "@capyclaw/ppt-workbench",
-      "version": "2.4.18",
+      "version": "2.4.20",
       "title": "PPT 工作台运行时",
       "description": "AI 生成/编辑 PPT：27 个 ppt_* 工具 + 浏览器实时编辑器（http://127.0.0.1:39311/）",
       "category": "service",
@@ -695,6 +695,6 @@
     "discord": "https://discord.gg/capyclaw",
     "email": "support@capyclaw.dev"
   },
-  "generatedAt": "2026-11-09T08:09:14.225Z",
+  "generatedAt": "2026-11-09T08:13:10.374Z",
   "generatedBy": "scripts/release/gen-registry.mjs"
 }

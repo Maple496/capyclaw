@@ -651,7 +651,7 @@ export async function apply(ctx, config) {
       portal.recordActivity({
         id: '${cfg.ns}-workbench',
         url: relay.editorUrl,
-        title: (config && config.title) || '${cfg.ns} 工作台',
+        title: (config && config.title) || '${cfg.nsLabel || cfg.ns} 工作台',
         kind: 'service',
       })
     }
@@ -1251,7 +1251,7 @@ export async function runBridgeBuild({ root, config, checkOnly = process.argv.in
   /* 2.3 桌面小窗不在产物里：它是基建能力（@capyclaw/portal），由 broker / MCP 桥
    *     在服务就绪那一刻按 services.json 的 window 声明开窗。workbench 只提供页面。 */
   if (host) {
-    const hostSource = renderWorkbenchHost(host)
+    const hostSource = renderWorkbenchHost({ ...host, nsLabel })
     /* 产物自检：模板插值不能残留 undefined，且必须导出 name。 */
     assertRendered(hostSource, { required: ['export const name'], label: `${host.ns || 'workbench'} host.mjs` })
     ctx.writeChecked(join(WORKBENCH, 'server', 'embedded-host.mjs'), hostSource, `${workbenchDir}/server/embedded-host.mjs`)
