@@ -112,6 +112,21 @@ test('ppt 只保留 relay 一条 MCP 通道', () => {
   assert.equal(readme.includes('start:standalone'), false, 'README 不该再宣传已删除的标准输入输出入口')
 })
 
+test('三个工作台的 /mcp 路由实现保持一致（只差注释）', () => {
+  /* 20 行的路由外壳三个项目里各有一份。抽成 kit 文件要同时动 supply.manifest、
+   * 三份 required 白名单和 shared 同步，收益不值；于是改成「机械保证不漂」：
+   * 去掉注释与空行后逐字节比较，谁改了一处忘了另两处，这里就红。 */
+  const strip = (ns) =>
+    read(`A/projects/${ns}/src/server/routes/mcp.mjs`)
+      .split(/\r?\n/)
+      .map((line) => line.trim())
+      .filter((line) => line && !line.startsWith('/*') && !line.startsWith('*') && !line.startsWith('*/'))
+      .join('\n')
+  const [pptBody, canvasBody, browserBody] = PROJECTS.map(strip)
+  assert.equal(canvasBody, pptBody, 'canvas 的 /mcp 路由与 ppt 实现不一致')
+  assert.equal(browserBody, pptBody, 'browser 的 /mcp 路由与 ppt 实现不一致')
+})
+
 test('每个 JSON 的相对 $schema 都能解析到真实文件', () => {
   /* 曾经 11 份 dsh-suite.json 指向 `../@capyclaw/suite-kit/suite.schema.json`
    * —— 作者以为包名就是目录名，实际目录是 `capyclaw-suite-kit`，链接全是断的；
