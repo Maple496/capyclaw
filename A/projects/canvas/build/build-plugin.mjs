@@ -40,7 +40,7 @@ const COPIES = [
   ['src/mcp/tools.mjs', 'server/tools.mjs'],
   ['src/mcp/bridge-client.mjs', 'server/bridge-client.mjs'],
   ['src/mcp/contract.mjs', 'server/contract.mjs'],
-  ['src/mcp/tuning.mjs', 'server/tuning.mjs'],
+  ['src/server/tuning.mjs', 'server/tuning.mjs'],
   ['src/editor/index.html', 'editor/index.html'],
 ]
 
@@ -69,7 +69,7 @@ await runBridgeBuild({
      * workbench 只负责提供页面，窗口归基建，业务侧零窗口代码。 */
     window: { title: 'Canvas 工作台', width: 880, height: 940, anchor: 'right' },
     /* suite 包的版本源（bump 只改这一处；包外壳与清单都由它派生）。 */
-    suiteVersion: '0.3.30',
+    suiteVersion: '0.3.31',
     contractFile: 'canvas-contract.json',
     contractTitle: 'Canvas Workbench',
     contractCapabilitiesSource: 'raw',

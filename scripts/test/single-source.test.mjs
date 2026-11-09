@@ -85,6 +85,23 @@ test('canvas 只保留 relay 一条 MCP 通道', () => {
   assert.equal(pkg.scripts['start:standalone'], undefined, 'start:standalone 指向已删除的入口')
 })
 
+test('运行时调优参数只有 src/server/tuning.mjs 一处', () => {
+  /* canvas 曾经把手写源放在 src/mcp/tuning.mjs（构建期复制到 server/），
+   * 而 src/server/relay.mjs 又 import './tuning.mjs' —— 源码态直接解析失败。
+   * 现在与 ppt 一致：只在 src/server 放一份，src/mcp 通过 ../server/tuning.mjs 取。 */
+  for (const ns of PROJECTS) {
+    assert.equal(exists(`A/projects/${ns}/src/mcp/tuning.mjs`), false, `${ns}/src/mcp/tuning.mjs 不该存在`)
+  }
+  for (const ns of ['ppt', 'canvas']) {
+    const client = `A/projects/${ns}/src/mcp/bridge-client.mjs`
+    assert.equal(exists(client), true, `${client} 应存在`)
+    assert.match(read(client), /from '\.\.\/server\/tuning\.mjs'/, `${ns} 的 bridge-client 应从 ../server/tuning.mjs 取调优参数`)
+  }
+  for (const ns of ['ppt', 'canvas']) {
+    assert.equal(exists(`A/projects/${ns}/src/server/tuning.mjs`), true, `${ns}/src/server/tuning.mjs 应是唯一手写位置`)
+  }
+})
+
 test('ppt 只保留 relay 一条 MCP 通道', () => {
   /* src/mcp/index.mjs 是自带 stdio JSON-RPC 的桌面遗留入口（与 canvas standalone 同类），
    * 工具实现在 relay 里已经有一份；删掉后 MCP 只有 relay /mcp 一条路。 */

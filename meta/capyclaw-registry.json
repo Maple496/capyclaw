@@ -164,7 +164,7 @@
     {
       "id": "canvas-suite",
       "name": "@capyclaw/canvas-suite",
-      "version": "0.3.30",
+      "version": "0.3.31",
       "title": "Canvas 文档工作台套件",
       "description": "Canvas 编辑器运行时（独立端口服务，编辑器权威桥）+ 4 个独立 skill 包 + 文档工作台框架 + 底层 kit + 服务中间件（broker）；公共基建（os / toolHost / serviceHost / assets / serviceBroker / editorHost）由 @capyclaw/core 统一提供，需同一 profile 启用它。",
       "category": "service",
@@ -180,7 +180,7 @@
     {
       "id": "canvas-workbench",
       "name": "@capyclaw/canvas-workbench",
-      "version": "0.2.10",
+      "version": "0.2.11",
       "title": "Canvas 文档工作台运行时",
       "description": "AI 生成/编辑长文档：22 个 canvas_* 工具 + 浏览器实时编辑器（http://127.0.0.1:39313/）",
       "category": "service",
@@ -695,6 +695,6 @@
     "discord": "https://discord.gg/capyclaw",
     "email": "support@capyclaw.dev"
   },
-  "generatedAt": "2026-11-09T04:40:20.830Z",
+  "generatedAt": "2026-11-09T05:38:09.816Z",
   "generatedBy": "scripts/release/gen-registry.mjs"
 }

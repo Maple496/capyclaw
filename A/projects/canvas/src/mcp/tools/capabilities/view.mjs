@@ -1,7 +1,7 @@
 /** 视图能力：截图（编辑器 canvas 出图）与页面级视图命令。 */
 import { defineCapability, defineTool } from '../kernel/define.mjs'
 import { okText, sleep } from '../../bridge-client.mjs'
-import { getTuning } from '../../tuning.mjs'
+import { getTuning } from '../../../server/tuning.mjs'
 
 const VIEW_CMDS = new Set(['pageMode', 'pageScale', 'pageScaleAdd', 'pageScaleMinus', 'pageScaleRecovery', 'mode', 'toggleRuler', 'toggleTrace', 'print', 'locationCatalog'])
 

@@ -5,7 +5,7 @@
 import nodeHttp from 'node:http'
 import { ownerStatus } from '@capyclaw/document-workbench/session'
 import { summarize } from '../core/doc.js'
-import { getTuning } from './tuning.mjs'
+import { getTuning } from '../server/tuning.mjs'
 
 const DEFAULT_BASE = 'http://127.0.0.1:39313/api/desktop/works/canvas-bridge'
 

@@ -1,7 +1,7 @@
 {
   "$schema": "../../../../../../C/packages/capyclaw-suite-kit/suite.schema.json",
   "name": "capyclaw-canvas-suite",
-  "version": "0.3.30",
+  "version": "0.3.31",
   "title": "Canvas 文档工作台套件",
   "description": "Canvas 编辑器运行时（独立端口服务，编辑器权威桥）+ 4 个独立 skill 包 + 文档工作台框架 + 底层 kit + 服务中间件（broker）；公共基建（os / toolHost / serviceHost / assets / serviceBroker / editorHost）由 @capyclaw/core 统一提供，需同一 profile 启用它。",
   "components": [
@@ -16,7 +16,7 @@
       "version": "^0.3.2",
       "path": "../capyclaw-canvas-skill-api",
       "requires": {
-        "@capyclaw/canvas-workbench": "^0.2.10",
+        "@capyclaw/canvas-workbench": "^0.2.11",
         "capabilities": {
           "canvas.runtime": "^1.0.0"
         }
@@ -35,7 +35,7 @@
       "version": "^0.3.2",
       "path": "../capyclaw-canvas-skill-authoring",
       "requires": {
-        "@capyclaw/canvas-workbench": "^0.2.10",
+        "@capyclaw/canvas-workbench": "^0.2.11",
         "capabilities": {
           "canvas.runtime": "^1.0.0"
         }
@@ -54,7 +54,7 @@
       "version": "^0.3.2",
       "path": "../capyclaw-canvas-skill-canvas",
       "requires": {
-        "@capyclaw/canvas-workbench": "^0.2.10",
+        "@capyclaw/canvas-workbench": "^0.2.11",
         "capabilities": {
           "canvas.runtime": "^1.0.0"
         }
@@ -73,7 +73,7 @@
       "version": "^0.3.2",
       "path": "../capyclaw-canvas-skill-editing",
       "requires": {
-        "@capyclaw/canvas-workbench": "^0.2.10",
+        "@capyclaw/canvas-workbench": "^0.2.11",
         "capabilities": {
           "canvas.runtime": "^1.0.0"
         }
@@ -89,7 +89,7 @@
     },
     "@capyclaw/canvas-workbench": {
       "role": "runtime",
-      "version": "^0.2.10",
+      "version": "^0.2.11",
       "path": "../capyclaw-canvas-workbench",
       "requires": {
         "capabilities": {

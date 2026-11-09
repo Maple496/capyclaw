@@ -291,8 +291,8 @@ export function apply(ctx, config) {
 | [`@capyclaw/canvas-skill-authoring`](https://www.npmjs.com/package/@capyclaw/canvas-skill-authoring) | 0.3.2 | Canvas skill：结构设计 → 块级写作 → 一次成稿 → 精修 |
 | [`@capyclaw/canvas-skill-canvas`](https://www.npmjs.com/package/@capyclaw/canvas-skill-canvas) | 0.3.2 | Canvas skill：Canvas 总入口：按意图路由到成稿、执行、API  |
 | [`@capyclaw/canvas-skill-editing`](https://www.npmjs.com/package/@capyclaw/canvas-skill-editing) | 0.3.2 | Canvas skill：指哪打哪的修改执行器：每步落盘、不审美、不审计、不回头 |
-| [`@capyclaw/canvas-suite`](https://www.npmjs.com/package/@capyclaw/canvas-suite) | 0.3.30 | Canvas 编辑器运行时（独立端口服务，编辑器权威桥）+ 4 个独立 skil |
-| [`@capyclaw/canvas-workbench`](https://www.npmjs.com/package/@capyclaw/canvas-workbench) | 0.2.10 | Canvas 文档工作台运行时：22 个 canvas_* MCP 工具（块级写 |
+| [`@capyclaw/canvas-suite`](https://www.npmjs.com/package/@capyclaw/canvas-suite) | 0.3.31 | Canvas 编辑器运行时（独立端口服务，编辑器权威桥）+ 4 个独立 skil |
+| [`@capyclaw/canvas-workbench`](https://www.npmjs.com/package/@capyclaw/canvas-workbench) | 0.2.11 | Canvas 文档工作台运行时：22 个 canvas_* MCP 工具（块级写 |
 
 ### Browser 桥(A/projects/browser/)
 
