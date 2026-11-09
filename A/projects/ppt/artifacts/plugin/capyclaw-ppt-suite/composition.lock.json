@@ -1,6 +1,6 @@
 {
   "suite": "capyclaw-ppt-suite",
-  "suiteVersion": "2.5.37",
+  "suiteVersion": "2.5.38",
   "packages": {
     "@capyclaw/asset-service": {
       "version": "0.1.3",

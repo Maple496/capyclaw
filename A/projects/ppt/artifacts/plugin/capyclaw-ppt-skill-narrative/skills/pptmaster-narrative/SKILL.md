@@ -63,4 +63,4 @@ whenToUse: 用户要做方案型/汇报型/提案型 PPT，或要求梳理故事
 - 用具体细节和数字，不用空洞形容词；不会的数据标“待验证/假设”，不编。
 - 简洁、短句、动词；避免“赋能/抓手/闭环/全方位”等黑话。
 - 每页标题能单独读懂；读者扫标题能得到完整论证线。
-- 详细方法：`references/scqa-pyramid.md`、`references/page-craft.md`、`references/deck-structure.md`。
+- 详细方法：`references/scqa-pyramid.md`、`references/page-craft.md`、`references/deck-structure.md`（在安装包内、workspace 之外；sandbox 读不到就跳过，不要搜索磁盘——本文件已给出可直接执行的骨架）。

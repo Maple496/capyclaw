@@ -29,4 +29,4 @@ whenToUse: 用户明确要求配色、字体、版式、视觉调性、反 AI sl
 
 输出 **design token + 版式选择 + 排版约束**，交给成稿/执行技能落地。不要在本技能内改 deck，也不要把审计结论当成设计决策。
 
-详细规则：`references/design-tokens.md`、`references/layout-system.md`、`references/anti-ai-slop.md`。
+详细规则：`references/design-tokens.md`、`references/layout-system.md`、`references/anti-ai-slop.md`（在安装包内、workspace 之外；sandbox 读不到就跳过，不要搜索磁盘——本文件已列出决策所需的最小规则集）。

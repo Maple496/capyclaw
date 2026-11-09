@@ -31,7 +31,7 @@ whenToUse: 用户提到 PPT、演示文稿、幻灯片、Keynote、deck，或要
 ## 交叉规则
 
 - 叙事技能不调用工具；设计技能不调用工具；执行技能不做审美判断；审计技能不负责改稿。
-- 先 `ppt_capabilities` 确认 contract 2.x 和编辑器状态；工具参数细节读 `pptist-api` 技能（安装包内随附构建生成的 `references/tool-contract.md`，源码树不保存该文件）。
+- 先 `ppt_capabilities` 确认 contract 2.x 和编辑器状态；工具参数细节直接看工具定义（每个 `ppt_*` 工具都带 parameters schema），或按需加载 `pptist-api` 技能。不要到安装目录里搜文件：套件装在 workspace 之外，sandbox 可能拒绝读取，`Get-ChildItem` 全盘搜只会把这一轮拖死。
 - 用户说“背景/页面/幻灯片/标题”默认指右侧 PPTist 编辑器。
 - 新建 deck 默认走内置简洁版式，不要另加装饰层。
 - 编辑/成稿默认**不主动审计、不主动截图**；只有用户明确要求验收时，才由 `pptist-visual-check` 执行。

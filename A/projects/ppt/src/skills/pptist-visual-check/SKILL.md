@@ -15,7 +15,7 @@ whenToUse: 用户要求检查、审计、验收、预览、截图，或明确问
 - `pass: false` 或存在 `error`：不得说“审计通过”；逐条列出 `blocking` 的页/元素/问题。
 - 硬错误包括：文字越界/溢出、文本重叠、`duplicate-text`（同文案叠两层）、`text-invisible`（文字与自身高亮同色）、`text-occluded`（被上层遮挡）、`contrast`、`repeated-layout`（大块装饰版式重复 ≥3 页）。
 - `warning`：逐条说明是否可能是误报；密度/配色漂移/重复图片通常要处理。
-- 审计口径见 `references/visual-qa.md`。
+- 审计口径见 `references/visual-qa.md`（该文件在安装包内、workspace 之外；sandbox 读不到就跳过，不要搜索磁盘，按本文件的审计口径执行）。
 
 ## 2. 按需截图
 

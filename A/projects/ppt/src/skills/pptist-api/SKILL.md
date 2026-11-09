@@ -11,7 +11,7 @@ whenToUse: 需要调用 ppt_* 工具读写当前 PPTist deck、确认 contract�
 ## 启动
 
 1. 调 `ppt_capabilities`：确认 `contractVersion` 为 2.x，并读取 `editorConnected`、`hasDeck`、`slides`、`seq`。
-2. 需要工具参数细节时读 `references/tool-contract.md`（由构建生成，与 `ppt_capabilities` 同源）。
+2. 工具参数的权威来源是工具定义本身（每个 `ppt_*` 工具都带 parameters schema），契约版本与工具清单由 `ppt_capabilities` 给出。**不要**去读 `references/tool-contract.md`：它在安装包里、位于 workspace 之外，sandbox 可能读不到，全盘搜索只会拖死这一轮；需要例子时按下面表格与规则直接调工具。
 3. 编辑器未连接时，把 `editorUrl` 给用户；页面加载后自动连接，不要循环重试。
 
 ## 工具面
