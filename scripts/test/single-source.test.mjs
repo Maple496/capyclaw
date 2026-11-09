@@ -84,3 +84,13 @@ test('canvas 只保留 relay 一条 MCP 通道', () => {
   const pkg = JSON.parse(read('A/projects/canvas/package.json'))
   assert.equal(pkg.scripts['start:standalone'], undefined, 'start:standalone 指向已删除的入口')
 })
+
+test('ppt 只保留 relay 一条 MCP 通道', () => {
+  /* src/mcp/index.mjs 是自带 stdio JSON-RPC 的桌面遗留入口（与 canvas standalone 同类），
+   * 工具实现在 relay 里已经有一份；删掉后 MCP 只有 relay /mcp 一条路。 */
+  assert.equal(exists('A/projects/ppt/src/mcp/index.mjs'), false, 'ppt/src/mcp/index.mjs 应已删除')
+  const pkg = JSON.parse(read('A/projects/ppt/package.json'))
+  assert.equal(pkg.scripts['start:standalone'], undefined, 'start:standalone 指向已删除的入口')
+  const readme = read('A/projects/ppt/README.md')
+  assert.equal(readme.includes('start:standalone'), false, 'README 不该再宣传已删除的标准输入输出入口')
+})

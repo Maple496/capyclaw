@@ -2,7 +2,6 @@
  * L3 服务/MCP 冒烟层（双 bridge 对称）：
  *   - 双 relay：/healthz（pid/contractsOk）+ /mcp 握手（initialize/tools/list/能力探测）
  *     + 编辑器页 + /assets 上传回读，干净关停
- *   - ppt 旧 stdio 入口管道握手
  *   - skills-service：/healthz（providers=8）+ /skills + SKILL 正文
  *   - scrapling 爬虫工作台：独立服务 + /healthz/metrics + 离线自爬 + 二次提取 + 单测
  *   - workbench host.mjs 模板产物：mock ctx 调 apply() 真实拉起 relay 再 dispose
@@ -10,7 +9,6 @@
  */
 import fs from 'node:fs'
 import path from 'node:path'
-import { spawn } from 'node:child_process'
 import { pathToFileURL } from 'node:url'
 
 import { ROOT, Recorder, randomPort, run, startService, tempDir, waitFor, getJson, mcpCaller, mcpText } from './harness.mjs'
@@ -19,7 +17,7 @@ const RELAYS = [
   {
     ns: 'browser',
     dir: path.join(ROOT, 'A/projects/browser/artifacts/plugin/capyclaw-browser-workbench'),
-    toolCount: 15,
+    toolCount: 17,
     capTool: 'browser_capabilities',
     editorFiles: ['/index.html', '/app.js', '/style.css', '/demo/form.html'],
   },
@@ -97,34 +95,6 @@ async function relaySmoke(rec, { ns, dir, toolCount, capTool, editorFiles }) {
   }
 }
 
-async function pptStdioHandshake(rec) {
-  const entry = path.join(ROOT, 'A/projects/ppt/src/mcp/index.mjs')
-  const frames = [
-    { jsonrpc: '2.0', id: 1, method: 'initialize', params: { protocolVersion: '2025-03-26' } },
-    { jsonrpc: '2.0', method: 'notifications/initialized' },
-    { jsonrpc: '2.0', id: 2, method: 'ping' },
-    { jsonrpc: '2.0', id: 3, method: 'tools/list' },
-  ]
-  const proc = Stdio.spawnNode(entry, frames.map((f) => JSON.stringify(f)).join('\n'))
-  try {
-    const out = await proc.done(20000)
-    const lines = out.split('\n').filter((l) => l.trim().startsWith('{')).map((l) => JSON.parse(l))
-    const byId = new Map(lines.filter((l) => l.id != null).map((l) => [l.id, l]))
-    const init = byId.get(1)
-    const ping = byId.get(2)
-    const tools = byId.get(3)
-    rec.check('ppt stdio initialize（serverInfo.ppt-bridge）', init?.result?.serverInfo?.name === 'ppt-bridge',
-      JSON.stringify(init?.result?.serverInfo || init).slice(0, 120))
-    rec.check('ppt stdio ping → {}', ping?.result != null, JSON.stringify(ping))
-    const count = (tools?.result?.tools || []).length
-    rec.check('ppt stdio tools/list = 27 个工具', count === 27, `实际 ${count}`)
-    const noNotificationReply = !lines.some((l) => l.id == null)
-    rec.check('ppt stdio 通知无应答（无状态帧）', noNotificationReply)
-  } catch (error) {
-    rec.check('ppt stdio 管道握手', false, error.message)
-  }
-}
-
 /* browser-workbench 真浏览器离线冒烟：MCP 全链路 navigate→fill→select→click→验证。
  * 无头模式跑（不打扰桌面）；本机没有可用浏览器时跳过不失败（诚实边界）。 */
 async function browserRealSmoke(rec) {
@@ -173,8 +143,13 @@ async function browserRealSmoke(rec) {
     rec.check('browser click 提交 + 快照验证结果（role=status 可见）', verified,
       (afterSubmit.split('\n').find((l) => l.includes('已提交注册')) || '').slice(0, 120))
 
-    const shot = await call('browser_screenshot', {})
-    rec.check('browser screenshot 落盘', /截图已保存/.test(shot), shot.split('\n')[0])
+    /* screenshot 返回的是 image 内容（不是 text），所以这里看原始 result 而不是 mcpText。 */
+    const shotRes = await rpc('tools/call', { name: 'browser_screenshot', arguments: {} })
+    const shotContent = shotRes.result?.content || []
+    const shotImage = shotContent.some((c) => c.type === 'image' && typeof c.data === 'string' && c.data.length > 100)
+    const shotText = shotContent.map((c) => c.text).filter(Boolean).join('\n')
+    rec.check('browser screenshot 落盘', shotImage || /截图已保存/.test(shotText),
+      shotImage ? `返回 image 内容（${Math.round(shotContent.find((c) => c.type === 'image').data.length / 1024)}KB base64）` : shotText.slice(0, 120))
 
     const evErr = await rpc('tools/call', { name: 'browser_evaluate', arguments: { script: '1+1' } })
     rec.check('browser evaluate 诚实拒绝（NOT_IMPLEMENTED）',
@@ -188,31 +163,6 @@ async function browserRealSmoke(rec) {
     await svc.stop()
     fs.rmSync(state, { recursive: true, force: true })
   }
-}
-
-
-/* 极小的「spawn + 写 stdin + 收 stdout」封装（stdio JSON-RPC 用）。 */
-const Stdio = {
-  spawnNode(entry, stdinText) {
-    const child = spawn(process.execPath, [entry], { stdio: ['pipe', 'pipe', 'pipe'] })
-    let out = ''
-    let err = ''
-    child.stdout.on('data', (d) => { out += d })
-    child.stderr.on('data', (d) => { err += d })
-    child.stdin.write(stdinText + '\n')
-    child.stdin.end()
-    return {
-      async done(timeoutMs) {
-        await new Promise((resolve, reject) => {
-          const t = setTimeout(() => reject(new Error('stdio 超时: ' + err.slice(0, 200))), timeoutMs)
-          child.on('exit', () => { clearTimeout(t); resolve() })
-          child.on('error', reject)
-        })
-        if (!out.trim()) throw new Error('无 stdout，stderr: ' + err.slice(0, 200))
-        return out
-      },
-    }
-  },
 }
 
 async function skillsServiceSmoke(rec) {
@@ -402,9 +352,6 @@ export async function runLayer() {
   const rec = new Recorder('L3 服务/MCP 冒烟层')
   rec.section('三 relay（统一 start:workbench 形态）')
   for (const relay of RELAYS) await relaySmoke(rec, relay)
-
-  rec.section('ppt 旧 stdio 入口（start:standalone 形态）')
-  await pptStdioHandshake(rec)
 
   rec.section('skills-service')
   await skillsServiceSmoke(rec)

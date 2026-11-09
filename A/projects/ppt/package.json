@@ -11,7 +11,6 @@
     "suite:validate": "node ../../../packages/capyclaw-suite-kit/bin/dsh-suite.mjs validate artifacts/plugin/capyclaw-ppt-suite",
     "suite:compose": "node ../../../packages/capyclaw-suite-kit/bin/dsh-suite.mjs compose artifacts/plugin/capyclaw-ppt-suite --out ../../../dist/suites/ppt",
     "start:workbench": "node artifacts/plugin/capyclaw-ppt-workbench/server/relay.mjs --port 39311",
-    "start:standalone": "node src/mcp/index.mjs",
     "test": "node --test test/*.test.mjs"
   },
   "devDependencies": {

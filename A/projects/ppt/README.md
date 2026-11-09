@@ -14,7 +14,6 @@ npm run lint:skills         # skill frontmatter / 工具名 / 路由对账
 npm run suite:validate      # 用 @capyclaw/suite-kit 校验套件 manifest
 npm run suite:compose       # 组合预览 → <repo>/A/artifacts/suites/ppt
 npm run start:workbench     # 起开发 relay :39311（编辑器 http://127.0.0.1:39311/）
-npm run start:standalone    # 旧 stdio MCP 入口（src/mcp/index.mjs，桌面遗留形态）
 ```
 
 根仓库 `npm run build` / `npm run check` 会并行覆盖 PPT、Canvas、Browser 三个 bridge；
@@ -28,7 +27,6 @@ src/
   editor/              # 编辑器逻辑：装载/会话/传输/截图 + index.html（esbuild → editor/app.js）
   mcp/                 # MCP 工具服务：kernel + capabilities（能力 → registry 自动派生）
     shared/            #   基建快照（构建期生成，勿手改）
-    index.mjs          #   stdio JSON-RPC 入口（start:standalone，桌面遗留）
   server/              # 手写服务端运行时：relay / routes / store / mcp / runtime
   skills/              # 8 个 PPT 技能源（构建期分别拷入 8 个 skill 包）
   apps/                # 旧桌面 .works 壳源码（历史遗留，不再构建）
@@ -46,13 +44,16 @@ artifacts/             # 构建产物（纯生成，勿手改）
 
 独立 HTTP 技能服务 `@capyclaw/skills-service` 已按基建归位：`C/packages/capyclaw-skills-service/`。
 
-## 启动形态（三种，同一真源）
+## 启动形态（两种，同一真源）
 
 | 形态 | 入口 | 说明 |
 |---|---|---|
 | 开发调试 | `npm run start:workbench` → `artifacts/plugin/capyclaw-ppt-workbench/server/relay.mjs --port 39311` | relay 独立进程：编辑器 + `/mcp` + `/healthz` |
 | dsh 生产 | 套件 `services.json` → dsh-service-broker 拉起（`portFrom: content`，安装态 `node_modules/@capyclaw/ppt-workbench` 路径） | broker 是唯一合法拉起者（见 `docs/reference/service-standard.md`） |
-| 进程内兼容 | workbench 包 `lib/host.mjs`（被 insert 时以同样装配拉起 relay） | 兼容入口；桌面遗留 stdio 形态是 `npm run start:standalone` |
+
+进程内兼容入口仍由 workbench 包 `lib/host.mjs` 提供（被 insert 时以同样装配拉起 relay）。
+旧的 `src/mcp/index.mjs`（自带 stdio JSON-RPC 的桌面遗留形态）已删除 —— 它和 relay 的 `/mcp`
+是同一件事的两条通道，MCP 只走 relay。
 
 ## 边界与约定
 
