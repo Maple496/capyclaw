@@ -261,7 +261,7 @@ export function apply(ctx, config) {
 | [`@capyclaw/plugin-drop`](https://www.npmjs.com/package/@capyclaw/plugin-drop) | 0.1.0 | 把插件压缩包拖到插件页直接安装：自动解包、校验 package.json 与补丁 |
 | [`@capyclaw/plugin-sync`](https://www.npmjs.com/package/@capyclaw/plugin-sync) | 0.1.2 | 把运行中的 dsh 插件集合与外部清单对齐：报告差异、按清单启用/停用 bund |
 | [`@capyclaw/port-sidebar`](https://www.npmjs.com/package/@capyclaw/port-sidebar) | 1.0.4 | 在 DSH 右侧边栏稳定展示一个本机端口页面：每个会话的侧边栏都确保存在指向该端 |
-| [`@capyclaw/portal-hud`](https://www.npmjs.com/package/@capyclaw/portal-hud) | 0.1.7 | DSH 界面右下角的端口活动浮动图标：显示最近被基建监听/操作的端口与次数（99 |
+| [`@capyclaw/portal-hud`](https://www.npmjs.com/package/@capyclaw/portal-hud) | 0.1.8 | DSH 界面右下角的端口活动浮动图标：显示最近被基建监听/操作的端口与次数（99 |
 | [`@capyclaw/publisher`](https://www.npmjs.com/package/@capyclaw/publisher) | 0.1.2 | npm 发布器：插件页里把打包好的插件包拖进来就能发布或更新到 npm，发布后可 |
 | [`@capyclaw/scrapling`](https://www.npmjs.com/package/@capyclaw/scrapling) | 1.1.6 | Scrapling 网页抓取集成：HTTP 抓取 + 纯 Node CSS 选择 |
 | [`@capyclaw/skin-aurora`](https://www.npmjs.com/package/@capyclaw/skin-aurora) | 0.1.1 | 极光皮肤：给 DSH Web 界面换上深空青紫极光配色与半透明星云底色，可在设置 |

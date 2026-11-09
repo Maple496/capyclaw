@@ -1,6 +1,6 @@
 {
   "name": "@capyclaw/portal-hud",
-  "version": "0.1.7",
+  "version": "0.1.8",
   "description": "DSH 界面右下角的端口活动浮动图标：显示最近被基建监听/操作的端口与次数（99+ 封顶），点某个端口才把那扇窗开出来。",
   "type": "module",
   "main": "./index.js",

@@ -372,7 +372,7 @@
     {
       "id": "portal-hud",
       "name": "@capyclaw/portal-hud",
-      "version": "0.1.7",
+      "version": "0.1.8",
       "title": "端口活动浮标",
       "description": "把「基础设施监听到哪些端口、每个端口被操作了多少次」收纳成 DSH 界面右下角的一个浮动图标；点端口才开窗，不再强制弹窗。",
       "category": "ui",
@@ -695,6 +695,6 @@
     "discord": "https://discord.gg/capyclaw",
     "email": "support@capyclaw.dev"
   },
-  "generatedAt": "2026-11-09T04:26:55.118Z",
+  "generatedAt": "2026-11-09T04:28:58.106Z",
   "generatedBy": "scripts/release/gen-registry.mjs"
 }

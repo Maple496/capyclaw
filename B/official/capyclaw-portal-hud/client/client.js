@@ -597,6 +597,9 @@ window.__ModuleLoader__.load({ id: '@capyclaw/portal-hud', factory: (require) =>
       if (!ReactDOM || typeof ReactDOM.createPortal !== 'function') return undefined
       var el = document.createElement('div')
       el.setAttribute('data-capyclaw-portal-host', '')
+      /* 别让浏览器的整页翻译改写窗口文本/布局（dshmarket 也这么干）。 */
+      el.setAttribute('translate', 'no')
+      el.classList.add('notranslate')
       /* 放到 body 末尾：与 dshmarket 一样，保证在宿主自己 portal 出去的弹层之后。 */
       document.body.appendChild(el)
       setHost(el)
