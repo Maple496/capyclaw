@@ -98,19 +98,30 @@ dsh 关闭时自动停止）。
   （与 `services.json` 同级，跨进程共享）。`recordActivity()` 只写一个小 JSON，失败静默。
 - 记账：MCP stdio 桥每次转发前记一笔（冷启动就绪也记一笔）；`@capyclaw/service-broker`
   在它自己拉起的实例就绪后记一笔。**两者都不开窗。**
-- 开窗：只有用户在浮动图标里点端口时才调 `openServiceWindow()`，按 URL 去重——
-  同一个端口永远只有一扇窗，已在就复用（补置顶位、还原最小化），不抢输入焦点。
-- 窗口就是普通应用窗口：可拖动、可改尺寸、可最小化。第一次出来落在声明的位置和尺寸，
-  之后**记住你最后放的位置和大小**（`<portal profile>/portal-layout.json`，按 URL 记最多 16 条），
-  再点同一端口不会把窗口拽回原处，也不会把它从最小化里拉起来——只有你显式再点一次才还原。
-- 呼出时会把窗口提到前台（置顶 + 激活），之后它就是普通窗口：可拖动、可改尺寸、可最小化；
-  你在拖动/缩放时它立刻放手（前台窗口的几何就是你的意思），最小化之后也不会被自动拉起——
-  只有你在浮标里再点一次才算「呼出」。
-- 实现：`@capyclaw/portal`（`lib/index.mjs` + `lib/portal-agent.ps1` 常驻 PowerShell
-  助手，负责开窗、按 DPI 定位、置顶、按 URL 去重、跨进程收养旧窗口），仅 Windows 生效。
-- 声明：产物 `services.json` 里的 `window: { title, width, height, anchor, topmost }`
-  （由 `build/build-plugin.mjs` 的顶层 `window` 写进去）。不写 `window` 就不进浮标。
-- 关闭：`DSH_PORTAL=0`；指定浏览器：`DSH_PORTAL_BROWSER=<msedge.exe|chrome.exe>`。
+- 看内容：点浮动图标里的端口 → **在 DSH 界面里开一扇窗口**（内容是该端口的 iframe）。
+  窗口层注册在整帧浮层 `shell.overlay`，再用 `createPortal` 画到 `document.body` 上——
+  坐标必须按视口算，否则插槽容器带 `transform` 时 `position:fixed` 会被拽到屏幕底部、
+  拖也拖不上去。窗口方案照搬 `dsh-univer-office` 的浮窗
+  （同尺寸/同手柄/同层叠），业务侧一个参数都不用给：默认 560×420（最小 360×260）、从右下层叠
+  落位（错开 24px）、`top` 让出 `--dsh-frame-top-clearance`、整条标题栏拖动（交互期间盖透明遮罩，
+  iframe 不抢指针）、四边四角八个方向改尺寸、`□`/双击标题栏最大化、`—` 收成 48px 标题条
+  （卸掉 iframe）、`✕` 关闭、`Esc` 关最上面那扇、点谁谁到最前、几何与开关按端口记在
+  `localStorage`（`capyclaw.portalHud.v4`）、视口变化自动夹回。同一端口只有一扇，再点只是提到最前。
+- **最大化永远让出 dsh 自己的标题条**：`top = 12 + frameTopClearance()`，后者三级兜底
+  （`--dsh-frame-top-clearance` / `--dsh-windows-titlebar-height` / `--dsh-frame-chrome-top` →
+  `html[data-windows-titlebar]` 32px / `data-platform=darwin` 48px → `outerHeight - innerHeight`），
+  最大化窗口 z 序 `1310+`。所以不会出现「最大化盖住 dsh 的窗口按钮、关不掉」。
+- 生命周期：窗口是页面的一部分，**dsh 窗口最小化/切走/关闭时它一起走**，不占任务栏、不抢焦点，
+  不需要窗口代理，也不存在跨进程收养窗口的问题。
+- 系统宿主窗口：**默认完全不拉**。`@capyclaw/portal` 的窗口代理只在**显式调用**时用
+  （宿主接口 `POST /__portal_hud__/open` 或脚本），按 URL 去重——同一端口永远只有一扇，
+  已在就复用（补置顶位、还原最小化），不抢输入焦点；它记住你最后放的位置和大小
+  （`<portal profile>/portal-layout.json`，按 URL 最多 16 条），仅 Windows 生效。
+- 实现：`@capyclaw/portal`（`lib/index.mjs` + `lib/portal-agent.ps1` 常驻 PowerShell 助手）
+  负责系统窗口；页面内卡片由 `@capyclaw/portal-hud` 的浏览器半实现，跨平台。
+- 声明：产物 `services.json` 里的 `window: { title, width, height, anchor, topmost }` 只是**可选提示**
+  （浮标里的标题与端点标签用它），不写也能用；卡片尺寸/行为不读它。
+- 关闭：`DSH_PORTAL=0`（禁用系统窗口）；指定浏览器：`DSH_PORTAL_BROWSER=<msedge.exe|chrome.exe>`。
 - 开窗失败只记日志，服务 / MCP / 编辑器照常工作。
 
 ## 持久化与恢复

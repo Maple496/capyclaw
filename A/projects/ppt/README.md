@@ -60,8 +60,11 @@ artifacts/             # 构建产物（纯生成，勿手改）
   `window: { title, width, height, anchor }`（源在 `build/build-plugin.mjs` 顶层）。
   默认**不弹窗**：MCP stdio 桥 / `@capyclaw/service-broker` 每次操作只往
   `$DSH_HOME/portal-ledger.json` 记一笔，DSH 右下角的浮动图标（`@capyclaw/portal-hud`）
-  显示端口与次数（99+ 封顶），**用户点端口**才由 `@capyclaw/portal` 开窗，按 URL 去重。
-  `DSH_PORTAL=0` 可彻底关掉开窗。
+  显示端口与次数（99+ 封顶），**用户点端口**才在 dsh 界面里开一扇窗口
+  （注册在整帧浮层 `shell.overlay`、`createPortal` 到 `document.body`，方案同
+  `dsh-univer-office` 浮窗，坐标按视口算、不会被插槽容器拽到屏幕底部；最大化让出
+  `--dsh-frame-top-clearance`，不会盖住 dsh 自己的标题条）。系统宿主窗口只在显式调
+  `POST /__portal_hud__/open` 时用，按 URL 去重。`DSH_PORTAL=0` 可彻底关掉系统窗口。
 - **op 按域实现**：`src/core/ops/<domain>.js` 一处注册；新增 op 必须同步
   `contract/ops.json` 与 `src/core/ops/index.js` 的 `OP_MODULES`。
 - **MCP 能力一个模块一个关注点**：`src/mcp/tools/capabilities/*.mjs`；新增能力只在
