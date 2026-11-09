@@ -61,7 +61,7 @@ dsh: skipping profile bundle "@capyclaw/browser-skill-browser":
 
 - 生成器改为 `name: "${entry.name}"`；
 - foundation 改用 `#` 注释；
-- 新增 `scripts/check-cordis-patches.mjs`，用真实 YAML 解析器校验全部 37 个 patch，
+- 新增 `scripts/checks/check-cordis-patches.mjs`，用真实 YAML 解析器校验全部 37 个 patch，
   接入 `npm run check`。修复后：`cordis patch 校验通过：37 个文件`。
 
 ### 3.2 读取未 inject 的服务被 Cordis Proxy 拦截

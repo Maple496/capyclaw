@@ -12,7 +12,7 @@
 
 ### 证据 1：测试数据来自 `setTimeout` 模拟，不是真实 MCP
 
-`packages/dsh-tool-host/src/optimizers/real-world-benchmark.mjs` 原文：
+`C/packages/dsh-tool-host/src/optimizers/real-world-benchmark.mjs` 原文：
 
 ```javascript
 // ============================================
@@ -51,7 +51,7 @@ JSON-RPC 的批量语义在 MCP 里并未启用。
 ### 证据 3：优化器从未接入任何真实代码路径
 
 ```
-$ grep -n "optimizer|BatchTool|Concurrency|Retry" packages/dsh-tool-host/src/index.mjs
+$ grep -n "optimizer|BatchTool|Concurrency|Retry" C/packages/dsh-tool-host/src/index.mjs
 (空)
 ```
 
@@ -161,14 +161,14 @@ DSH 端到端:         ✅ 模型正常调用，266 tok/s，缓存命中 93%
    - ④ 并发调用独立工具——仅在工具本身慢（>100ms）时才有意义，
         本机 MCP 往返 1ms，收益可忽略
 
-3. **`packages/dsh-tool-host/src/optimizers/` 里的文件**：
+3. **`C/packages/dsh-tool-host/src/optimizers/` 里的文件**：
    - `concurrency-optimizer.mjs` / `retry-optimizer.mjs` / `cache-optimizer.mjs`
      作为**通用工具类**是可用的（实现没问题），但不要挂着"MCP 2.0"的名义，
      且目前**未接入**，接入前请用真实服务做前后对比。
 
 4. **那些报告文档建议标注作废**：
-   - `packages/dsh-tool-host/src/optimizers/真实性能提升验证报告.md`
-   - `packages/dsh-tool-host/src/optimizers/E2E测试报告.md`
+   - `C/packages/dsh-tool-host/src/optimizers/真实性能提升验证报告.md`
+   - `C/packages/dsh-tool-host/src/optimizers/E2E测试报告.md`
    - `MCP2.0新特性优化方案.md`
    - `MCP协议使用情况分析.md`
 

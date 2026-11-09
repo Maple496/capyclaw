@@ -52,7 +52,7 @@
 | 用户态库（libc） | `@capyclaw/foundation/kit`（今 `plugin-kit`） | 已有 |
 | ABI | `apiVersion` + `capabilities` 版本范围 | 已实现并强制（`check:foundation`） |
 | init / 服务管理 | `capyclaw-service-broker` + suite profile | 已有 |
-| 包管理器 | `capyclaw-registry.json` + `@capyclaw/publisher` | 已有 |
+| 包管理器 | `meta/capyclaw-registry.json` + `@capyclaw/publisher` | 已有 |
 | 权限 | 能力声明（requires） | `os.*` 缺失即 mount 失败 |
 | 可观测 | `os.report()` / `failures` / `os.log` | 已有 |
 | 事件总线 | `os.events` + `host-event@1` | 已有 |
@@ -99,7 +99,7 @@
 ### 内核内部结构
 
 ```
-packages/capyclaw-foundation/
+C/packages/capyclaw-foundation/
 ├─ package.json
 ├─ lib/
 │  ├─ host.mjs               Cordis 入口：装配、能力校验、错误边界
@@ -218,7 +218,7 @@ export default [
 ```
 
 确实需要手写装配的极少数插件，用 `defineRawPlugin({ apply })` 走同一条 loader，
-并在 `foundation.allowlist.json` 登记豁免。
+并在 `meta/foundation.allowlist.json` 登记豁免。
 
 ### 应用插件禁止清单
 
@@ -307,7 +307,7 @@ export default [
   （loader 只看得到描述符，看不到模块导出，所以这条闸必须在构建侧）。
 - `define*` 只从 `@capyclaw/foundation/abi` 导出；import 白名单之外拿不到。
 - 极少数确实需要非常规行为的插件用 `defineRawPlugin({ apply })`：仍走 loader，但必须在
-  `foundation.allowlist.json` 登记并 review，且不计入"接口覆盖率"。
+  `meta/foundation.allowlist.json` 登记并 review，且不计入"接口覆盖率"。
 - 描述符在加载时按接口 schema 校验，签名记入 `abi.snapshot.json`：新增放行，删除或改签名失败。
 
 ### 5.6 对现有 34 个包的影响
@@ -325,7 +325,7 @@ export default [
 
 ## 六、三条不可协商的规则
 
-1. **依赖单向**：应用 → foundation → kit。foundation 不得 import 任何 `extensions/`。
+1. **依赖单向**：应用 → foundation → kit。foundation 不得 import 任何 `B/`。
 2. **能力先于代码**：未在 `requires.capabilities` 声明的子系统，`ctx.os` 上是**不可见**的
    （用 Proxy 实现，访问即抛 `E_CAP_MISSING`），而不是返回 undefined 后静默失败。
 3. **ABI 只增不改**：破坏性变更 = 新能力名或新接口 major，旧版至少并存一个大版本。
@@ -361,7 +361,7 @@ export default [
 
 - 合并两张供应表 → `supply.manifest.json`，两个 build 脚本都读它。
 - 合并 `tuning` 双份，删除 `copyFlattened` 的路径改写特例。
-- 新增两条 CI 闸：`packages/` 的 import 图不含 `extensions/`；`extensions/` 的 import
+- 新增两条 CI 闸：`C/packages/` 的 import 图不含 `B/`；`B/` 的 import
   只命中 foundation 白名单。
 
 **闸**：`npm run check` 全绿；两条新闸各有一个故意失败用例证明它真的会失败。
@@ -391,7 +391,7 @@ export default [
 - `bridge-build` 模板改为产出描述符，`cordis.patch.yml` 由 loader 派生。
 
 **闸**：21 个 bridge 生成包全量重生，`composition.lock.json` 与 `gen-registry --check` 一致；
-15 个 skill 包的 `lib/` 目录下只剩 `plugin.mjs`；`grep -r "export function apply" extensions/` 为空（豁免项除外）。
+15 个 skill 包的 `lib/` 目录下只剩 `plugin.mjs`；`grep -r "export function apply" B/` 为空（豁免项除外）。
 
 ### P4 去 vendoring（部分完成：foundation 已作为 npm 依赖；relay 仍保留冷启动快照）
 
@@ -411,14 +411,14 @@ export default [
 
 ## 九、不变量（可直接写成测试）
 
-1. foundation 的 import 图中不含 `extensions/`。
+1. foundation 的 import 图中不含 `B/`。
 2. 每个应用插件的 `requires.capabilities` 与其代码中 `ctx.os.*` 的实际调用一致（静态扫描）。
-3. 全仓 `extensions/**` 中 `listen(` / `createServer(` / `child_process` 的命中数为 0。
+3. 全仓 `B/**` 中 `listen(` / `createServer(` / `child_process` 的命中数为 0。
 4. 所有 `fs` 写入路径在 workspace 前缀之内。
 5. `abi.snapshot.json` 未发生非增量变化（新增允许，删除/改签名失败）。
 6. 每个 `provides.capabilities` 都有对应接口实现，无空声明。
 7. 加载一个纯 skill 插件后，新增监听端口数为 0、新增子进程数为 0（惰性装配）。
-8. `extensions/**` 的 import 只命中白名单；豁免项必须能在 `foundation.allowlist.json` 找到且未过期。
+8. `B/**` 的 import 只命中白名单；豁免项必须能在 `meta/foundation.allowlist.json` 找到且未过期。
 9. 应用插件入口不导出 `apply`，只导出描述符或描述符数组（`defineRawPlugin` 豁免除外）。
 10. 每个描述符的 `kind` 都能在 `abi/interfaces.mjs` 找到对应 schema。
 
@@ -479,7 +479,7 @@ const lazy = (init) => { let p; return () => (p ??= init()) }
 
 ### 10.5 默认路径即正确路径
 
-`tools/capyclaw-plugin-generator` 的脚手架必须直接生成 foundation 结构：
+`C/tools/capyclaw-plugin-generator` 的脚手架必须直接生成 foundation 结构：
 入口 `inject = ['os']`、package.json 带 `requires.capabilities`、不带 `server.listen` 样板。
 
 如果脚手架的默认产物是旧写法，那么十年后也不会有人用新写法。
@@ -490,7 +490,7 @@ const lazy = (init) => { let p; return () => (p ??= init()) }
 29 个应用插件不可能一次迁完。用显式豁免表，而不是心照不宣的"暂时先这样"：
 
 ```json
-// foundation.allowlist.json
+// meta/foundation.allowlist.json
 {
   "grandfathered": {
     "capyclaw-browser-workbench": { "until": "P3", "reason": "随 P3 迁 driver 描述符" }

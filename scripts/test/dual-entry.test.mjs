@@ -21,8 +21,8 @@ import fs from 'node:fs'
 import path from 'node:path'
 import test from 'node:test'
 
-import { BRIDGES } from '../../build/bridges.mjs'
-import { REPO_ROOT } from '../../build/bridge-build.mjs'
+import { BRIDGES } from '../../A/build/bridges.mjs'
+import { REPO_ROOT } from '../../A/build/bridge-build.mjs'
 
 const ARTIFACTS = (id) => path.join(REPO_ROOT, bridgeDir(id), 'artifacts', 'plugin')
 
@@ -30,7 +30,7 @@ const ARTIFACTS = (id) => path.join(REPO_ROOT, bridgeDir(id), 'artifacts', 'plug
 function bridgeDir(id) {
   const bridge = BRIDGES.find((item) => item.id === id)
   if (!bridge) throw new Error(`未知 bridge: ${id}`)
-  return `projects/${bridge.dir}`
+  return `A/projects/${bridge.dir}`
 }
 
 /** 每个 bridge 的 workbench 包目录（产物，B 段生成）。 */
@@ -124,9 +124,12 @@ test('端口与健康路径在两条路径上一致（端口不得双写不一�
       `${bridge.id}: embedded 的兜底端口必须取自 relay 的 DEFAULT_PORT`)
     /* 健康路由由共享 service-host 统一挂载（workbench-framework 只把 spec.health
      * 的**返回值**合进 body，不写死路径字符串），所以权威来源是 service-host。 */
-    const serviceHostSrc = fs.readFileSync(path.join(workbenchDir(bridge.id), 'server', 'shared', 'service-host.mjs'), 'utf8')
+    const serviceHostShim = fs.readFileSync(path.join(workbenchDir(bridge.id), 'server', 'shared', 'service-host.mjs'), 'utf8')
+    assert.match(serviceHostShim, /export \* from '@capyclaw\/service-host/,
+      `${bridge.id}: server/shared/service-host.mjs 应是指向公共包的 re-export shim`)
+    const serviceHostSrc = fs.readFileSync(path.join(REPO_ROOT, 'C/packages', 'capyclaw-service-host', 'src', 'index.mjs'), 'utf8')
     assert.ok(serviceHostSrc.includes(cfg.healthPath),
-      `${bridge.id}: 共享 service-host 必须挂载与 driver 相同的健康路径 ${cfg.healthPath}`)
+      `${bridge.id}: 公共 service-host 必须挂载与 driver 相同的健康路径 ${cfg.healthPath}`)
     /* relay 侧只负责提供健康**内容**，不得另立路径 */
     const relaySrc2 = fs.readFileSync(path.join(workbenchDir(bridge.id), 'server', 'relay.mjs'), 'utf8')
     assert.ok(relaySrc2.includes('health:'),

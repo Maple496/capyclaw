@@ -33,6 +33,9 @@ jobs:
       - name: 拼装新鲜度闸（dist/suites 不得落后于 B 段产物）
         run: npm run check:assemble
 
+      - name: 包内单测（基建 + 三个工作台 + HUD，此前 CI 从没跑过）
+        run: npm run test:all
+
       - name: 独立运行闸（每个二次打包的 zip 解压后可校验/加载/起服务）
         run: npm run verify:standalone
 

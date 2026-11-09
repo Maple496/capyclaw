@@ -33,7 +33,7 @@ npm run bootstrap -- --full
 ## 日常命令速查
 
 ```bash
-npm run build            # 构建全部项目产物（ppt + canvas + browser → projects/<id>/artifacts/plugin/）
+npm run build            # 构建全部项目产物（ppt + canvas + browser → A/projects/<id>/artifacts/plugin/）
 npm run check            # 构建漂移 + exports/patches/foundation + 产物位置与新鲜度 + publisher 等价性 + npm 清单
 npm run validate-all     # 全部插件结构校验
 npm run test:e2e         # 六层验证（静态/构建漂移/单元/服务/MCP/broker/发布/浏览器）
@@ -87,7 +87,7 @@ npm run verify:install -- --skip-browser
 - 工具：`publisher_whoami` → `publisher_preview({ root })` → `publisher_execute({ root, confirm: true })`
   （`root` = 本仓 checkout 路径，或设 `DSH_PUBLISHER_ROOT`）
 - 顺序纪律由插件的顺序闸自动把守（支撑库先于插件）；同版本号内容变化必须 bump
-  （npm 禁止同版本重发），用 `scripts/bump.mjs`（默认 dry-run，`--write` 落盘；
+  （npm 禁止同版本重发），用 `scripts/release/bump.mjs`（默认 dry-run，`--write` 落盘；
   `--sync-refs` 收口 suite 引用），详见 PUBLISHING.md
 
 ## dsh 桌面端联调（可选）
@@ -110,7 +110,7 @@ L4 在固定端口被本机实例占用时会自动把临时清单的端口重�
 
 ```bash
 # 1. 未发布包先 pack（等价发布后形态）
-npm pack --pack-destination /tmp/tb projects/browser/artifacts/plugin/capyclaw-browser-skill-api
+npm pack --pack-destination /tmp/tb A/projects/browser/artifacts/plugin/capyclaw-browser-skill-api
 
 # 2. 建隔离 profile
 cp -r ~/.dsh/profiles/web ~/.dsh/profiles/realtest

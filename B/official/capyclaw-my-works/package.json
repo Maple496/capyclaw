@@ -1,0 +1,70 @@
+{
+  "name": "@capyclaw/my-works",
+  "version": "0.1.0",
+  "description": "我的作品：DSH 侧边栏里的作品库。把做完的网页、PPT、图文卡片、图片登记进来，搜索、按专栏归集、点开预览，一键「做同款」开新对话。",
+  "type": "module",
+  "main": "./lib/index.js",
+  "exports": {
+    ".": "./lib/index.js",
+    "./client": "./lib/client.js",
+    "./package.json": "./package.json",
+    "./cordis.patch.yml": "./cordis.patch.yml",
+    "./icon": "./icon.svg"
+  },
+  "icon": "./icon.svg",
+  "dsh": {
+    "bundle": {
+      "patch": "./cordis.patch.yml"
+    },
+    "client": {
+      "platform": "web",
+      "immediately": true,
+      "inject": []
+    },
+    "category": "ui",
+    "platform": "web"
+  },
+  "meta": {
+    "title": "我的作品",
+    "description": "侧边栏作品库：登记、搜索、按专栏归集、预览作品，一键用同主题同版式做新内容。"
+  },
+  "files": [
+    "lib",
+    "gallery",
+    "cordis.patch.yml",
+    "icon.svg",
+    "README.md",
+    "LICENSE"
+  ],
+  "dependencies": {
+    "@capyclaw/foundation": "^0.1.1"
+  },
+  "engines": {
+    "node": ">=18",
+    "dsh": ">=0.2.1-rc.2 <0.3.0"
+  },
+  "scripts": {
+    "test": "node --test test/*.test.mjs"
+  },
+  "keywords": [
+    "dsh-plugin",
+    "deepseek-harness",
+    "gallery",
+    "portfolio",
+    "works"
+  ],
+  "author": {
+    "name": "CapyClaw",
+    "url": "https://github.com/capyclaw"
+  },
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/Maple496/capyclaw.git",
+    "directory": "B/official/capyclaw-my-works"
+  },
+  "homepage": "https://github.com/capyclaw/dsh-plugins",
+  "license": "MIT",
+  "publishConfig": {
+    "access": "public"
+  }
+}

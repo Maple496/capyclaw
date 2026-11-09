@@ -1,0 +1,84 @@
+{
+  "suite": "capyclaw-canvas-suite",
+  "suiteVersion": "0.3.28",
+  "packages": {
+    "@capyclaw/asset-service": {
+      "version": "0.1.3",
+      "apiVersion": "1.0.0",
+      "path": "..\\..\\..\\..\\..\\..\\C\\packages\\capyclaw-asset-service",
+      "sha256": "6fa1354a860ba9d0e879ca8f9b10e4a225ff11658a9f94f5a20abb90b4db9c0d"
+    },
+    "@capyclaw/canvas-skill-api": {
+      "version": "0.3.2",
+      "apiVersion": null,
+      "path": "../capyclaw-canvas-skill-api",
+      "sha256": "e9a240546fce47f702b4249507aad6a4963e36ae17dc75544f6dbc1bc9922925"
+    },
+    "@capyclaw/canvas-skill-authoring": {
+      "version": "0.3.2",
+      "apiVersion": null,
+      "path": "../capyclaw-canvas-skill-authoring",
+      "sha256": "268355020a52d0bbe4a5f5dcaf62f3f95aae5362c7c26896b13c76ac455e60fb"
+    },
+    "@capyclaw/canvas-skill-canvas": {
+      "version": "0.3.2",
+      "apiVersion": null,
+      "path": "../capyclaw-canvas-skill-canvas",
+      "sha256": "bfc86a3aac135d15a51a144e4535fc12f83d10907c3426cf79ebba9b82cecc7f"
+    },
+    "@capyclaw/canvas-skill-editing": {
+      "version": "0.3.2",
+      "apiVersion": null,
+      "path": "../capyclaw-canvas-skill-editing",
+      "sha256": "3b6aa27ad115334516c2111082f8f000d02970da3561b7bd0cc80233991d5e90"
+    },
+    "@capyclaw/canvas-workbench": {
+      "version": "0.2.10",
+      "apiVersion": null,
+      "path": "../capyclaw-canvas-workbench",
+      "sha256": "343ef993a422b3942857f49969d48ad5bc74ebb31725b04f4ad4362a940e0328"
+    },
+    "@capyclaw/document-workbench": {
+      "version": "0.2.1",
+      "apiVersion": null,
+      "path": "../../../../../../C/packages/capyclaw-document-workbench",
+      "sha256": "9a8a295fe5ed041f48f7d8491906c09d3f55445c51ff9987d510e3f025378a81"
+    },
+    "@capyclaw/editor-host": {
+      "version": "0.1.4",
+      "apiVersion": "1.0.0",
+      "path": "..\\..\\..\\..\\..\\..\\C\\packages\\capyclaw-editor-host",
+      "sha256": "c7fd7979988412d3af3f49397b8e44ffcca2447774ec5c89834957dfd637b62f"
+    },
+    "@capyclaw/foundation": {
+      "version": "0.1.6",
+      "apiVersion": "1.0.0",
+      "path": "../../../../../../C/packages/capyclaw-foundation",
+      "sha256": "cf45d9350ce087f69e188c8ecf19d57ac73f80cc2fa9acf22c1638db1c6cbad9"
+    },
+    "@capyclaw/plugin-kit": {
+      "version": "0.2.3",
+      "apiVersion": null,
+      "path": "../../../../../../C/packages/capyclaw-plugin-kit",
+      "sha256": "9025300664d02315d72c02a000aeda5648d77e3242997e622c88f108b6c8858d"
+    },
+    "@capyclaw/service-broker": {
+      "version": "0.2.23",
+      "apiVersion": "1.0.0",
+      "path": "../../../../../../C/packages/capyclaw-service-broker",
+      "sha256": "6967a9268498073b4e319d73cadb637f046972f8bfc54746517456e6c1ec3d9f"
+    },
+    "@capyclaw/service-host": {
+      "version": "0.1.4",
+      "apiVersion": "1.0.0",
+      "path": "..\\..\\..\\..\\..\\..\\C\\packages\\capyclaw-service-host",
+      "sha256": "1a4d38dcae1b85d4e0cb1babb468d0ccd05a152aac5df879ff6db83eadf0f26c"
+    },
+    "@capyclaw/tool-host": {
+      "version": "0.1.3",
+      "apiVersion": "1.0.0",
+      "path": "..\\..\\..\\..\\..\\..\\C\\packages\\capyclaw-tool-host",
+      "sha256": "2e68d82c0020de083d06e375887f8dd71087d5eeef7005e9d4102b390c3847c1"
+    }
+  }
+}

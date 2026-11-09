@@ -1,0 +1,15 @@
+{
+  "name": "deepseekharness-d",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "CapyClaw 公共基建收敛后的分发单元：core + 只声明自己那一行的插件",
+  "scripts": {
+    "check": "node scripts/check.mjs",
+    "verify": "node scripts/verify.mjs",
+    "release": "node scripts/release.mjs"
+  },
+  "engines": {
+    "node": ">=20"
+  }
+}

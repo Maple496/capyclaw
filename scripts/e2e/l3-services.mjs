@@ -18,21 +18,21 @@ import { ROOT, Recorder, randomPort, run, startService, tempDir, waitFor, getJso
 const RELAYS = [
   {
     ns: 'browser',
-    dir: path.join(ROOT, 'projects/browser/artifacts/plugin/capyclaw-browser-workbench'),
+    dir: path.join(ROOT, 'A/projects/browser/artifacts/plugin/capyclaw-browser-workbench'),
     toolCount: 15,
     capTool: 'browser_capabilities',
     editorFiles: ['/index.html', '/app.js', '/style.css', '/demo/form.html'],
   },
   {
     ns: 'ppt',
-    dir: path.join(ROOT, 'projects/ppt/artifacts/plugin/capyclaw-ppt-workbench'),
+    dir: path.join(ROOT, 'A/projects/ppt/artifacts/plugin/capyclaw-ppt-workbench'),
     toolCount: 27,
     capTool: 'ppt_capabilities',
     editorFiles: ['/index.html', '/app.js', '/ppt-full-app.js'],
   },
   {
     ns: 'canvas',
-    dir: path.join(ROOT, 'projects/canvas/artifacts/plugin/capyclaw-canvas-workbench'),
+    dir: path.join(ROOT, 'A/projects/canvas/artifacts/plugin/capyclaw-canvas-workbench'),
     toolCount: 22,
     capTool: 'canvas_capabilities',
     editorFiles: ['/index.html', '/app.js', '/canvas-full-app.js'],
@@ -98,7 +98,7 @@ async function relaySmoke(rec, { ns, dir, toolCount, capTool, editorFiles }) {
 }
 
 async function pptStdioHandshake(rec) {
-  const entry = path.join(ROOT, 'projects/ppt/src/mcp/index.mjs')
+  const entry = path.join(ROOT, 'A/projects/ppt/src/mcp/index.mjs')
   const frames = [
     { jsonrpc: '2.0', id: 1, method: 'initialize', params: { protocolVersion: '2025-03-26' } },
     { jsonrpc: '2.0', method: 'notifications/initialized' },
@@ -129,7 +129,7 @@ async function pptStdioHandshake(rec) {
  * 无头模式跑（不打扰桌面）；本机没有可用浏览器时跳过不失败（诚实边界）。 */
 async function browserRealSmoke(rec) {
   const port = randomPort()
-  const dir = path.join(ROOT, 'projects/browser/artifacts/plugin/capyclaw-browser-workbench')
+  const dir = path.join(ROOT, 'A/projects/browser/artifacts/plugin/capyclaw-browser-workbench')
   const state = tempDir('l3-browser-real')
   const svc = await startService(process.execPath, [path.join(dir, 'server/relay.mjs'), '--port', String(port), '--dir', state], {
     logFile: path.join(state, 'relay.log'),
@@ -217,7 +217,7 @@ const Stdio = {
 
 async function skillsServiceSmoke(rec) {
   const port = randomPort()
-  const dir = path.join(ROOT, 'packages/capyclaw-skills-service')
+  const dir = path.join(ROOT, 'C/packages/capyclaw-skills-service')
   const state = tempDir('l3-skills')
   const svc = await startService(process.execPath, ['server.mjs', '--port', String(port)], {
     cwd: dir,
@@ -247,7 +247,7 @@ async function skillsServiceSmoke(rec) {
 /* scrapling 爬虫工作台：独立服务真实拉起 + 离线自爬演示页全链路。 */
 async function scraplingWorkbenchSmoke(rec) {
   const port = randomPort()
-  const dir = path.join(ROOT, 'extensions/official/capyclaw-scrapling')
+  const dir = path.join(ROOT, 'B/official/capyclaw-scrapling')
   const state = tempDir('l3-scrapling')
   const svc = await startService(process.execPath, ['server/server.mjs', '--port', String(port)], {
     cwd: dir,
@@ -351,19 +351,19 @@ async function hostTemplateSmoke(rec, { ns, dir }) {
 
 async function skillProviderSmoke(rec) {
   const pkgs = [
-    ...fs.readdirSync(path.join(ROOT, 'projects/ppt/artifacts/plugin'), { withFileTypes: true })
+    ...fs.readdirSync(path.join(ROOT, 'A/projects/ppt/artifacts/plugin'), { withFileTypes: true })
       .filter((e) => e.isDirectory() && e.name.startsWith('capyclaw-ppt-skill-'))
-      .map((e) => ['ppt', path.join(ROOT, 'projects/ppt/artifacts/plugin', e.name)]),
-    ...fs.readdirSync(path.join(ROOT, 'projects/canvas/artifacts/plugin'), { withFileTypes: true })
+      .map((e) => ['ppt', path.join(ROOT, 'A/projects/ppt/artifacts/plugin', e.name)]),
+    ...fs.readdirSync(path.join(ROOT, 'A/projects/canvas/artifacts/plugin'), { withFileTypes: true })
       .filter((e) => e.isDirectory() && e.name.startsWith('capyclaw-canvas-skill-'))
-      .map((e) => ['canvas', path.join(ROOT, 'projects/canvas/artifacts/plugin', e.name)]),
-    ...fs.readdirSync(path.join(ROOT, 'projects/browser/artifacts/plugin'), { withFileTypes: true })
+      .map((e) => ['canvas', path.join(ROOT, 'A/projects/canvas/artifacts/plugin', e.name)]),
+    ...fs.readdirSync(path.join(ROOT, 'A/projects/browser/artifacts/plugin'), { withFileTypes: true })
       .filter((e) => e.isDirectory() && e.name.startsWith('capyclaw-browser-skill-'))
-      .map((e) => ['browser', path.join(ROOT, 'projects/browser/artifacts/plugin', e.name)]),
+      .map((e) => ['browser', path.join(ROOT, 'A/projects/browser/artifacts/plugin', e.name)]),
   ]
   let okCount = 0
   const failures = []
-  const { createKernel } = await import(pathToFileURL(path.join(ROOT, 'packages/capyclaw-foundation/lib/kernel.mjs')).href)
+  const { createKernel } = await import(pathToFileURL(path.join(ROOT, 'C/packages/capyclaw-foundation/lib/kernel.mjs')).href)
   for (const [ns, dir] of pkgs) {
     let kernel = null
     let dispose = null
@@ -414,7 +414,7 @@ export async function runLayer() {
 
   rec.section('browser 真浏览器全链路（离线演示页，无浏览器则跳过）')
   await browserRealSmoke(rec)
-  const browserUnit = run('npm', ['--prefix', 'projects/browser', 'test'], { cwd: ROOT })
+  const browserUnit = run('npm', ['--prefix', 'A/projects/browser', 'test'], { cwd: ROOT })
   rec.check('browser-bridge 单测全绿（engine/contract/relay/host 22 项）', browserUnit.status === 0, browserUnit.stderr.slice(0, 300))
 
   rec.section('host.mjs 统一模板（进程内兼容入口）')

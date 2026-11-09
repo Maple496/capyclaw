@@ -1,0 +1,49 @@
+{
+  "name": "@capyclaw/ppt-skill-design",
+  "version": "2.3.1",
+  "description": "PPT skill：design token、版式、反 AI slop；只做视觉决策。",
+  "type": "module",
+  "main": "./plugin.mjs",
+  "exports": {
+    ".": "./plugin.mjs",
+    "./package.json": "./package.json"
+  },
+  "engines": {
+    "node": ">=18",
+    "dsh": "^0.2.0-rc.2"
+  },
+  "publishConfig": {
+    "access": "public"
+  },
+  "dsh": {
+    "bundle": {
+      "patch": "./cordis.patch.yml"
+    },
+    "category": "skills",
+    "platform": "both"
+  },
+  "meta": {
+    "title": "PPT Skill · PPT 审美",
+    "description": "design token、版式、反 AI slop；只做视觉决策。"
+  },
+  "files": [
+    "plugin.mjs",
+    "skills/",
+    "contract/",
+    "cordis.patch.yml",
+    "README.md"
+  ],
+  "license": "MIT",
+  "dependencies": {
+    "@capyclaw/foundation": "^0.1.1"
+  },
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/Maple496/capyclaw.git",
+    "directory": "A/projects/ppt/artifacts/plugin/capyclaw-ppt-skill-design"
+  },
+  "bugs": {
+    "url": "https://github.com/Maple496/capyclaw/issues"
+  },
+  "homepage": "https://github.com/Maple496/capyclaw/tree/main/A/projects/ppt/artifacts/plugin/capyclaw-ppt-skill-design#readme"
+}

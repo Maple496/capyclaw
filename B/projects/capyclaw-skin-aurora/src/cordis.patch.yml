@@ -1,0 +1,14 @@
+# 极光皮肤 bundle patch：一层主题覆盖 + 一个设置行，浏览器半由 dsh.client 声明加载。
+#
+# 宿主半只负责把部署缺省值注入页面开机全局（__DSH_SKIN_AURORA__）：
+#   enabled   首次安装时是否默认启用（用户之后在设置里改过就以本地选择为准）
+#   intensity 光晕强度 0.4–1.6（1 为标准；设置行只暴露 柔/标准/浓 三档）
+#
+# foundation 行与其它 @capyclaw 插件共用同一 id，Loader 按 id 去重；
+# 独立安装时它保证 os 服务存在，随套件安装时不会重复挂载。
+- insert:
+    - id: skin-aurora
+      name: "@capyclaw/skin-aurora"
+      config:
+        enabled: true
+        intensity: 1

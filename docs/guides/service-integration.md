@@ -32,10 +32,17 @@
       "Authorization": "!!js `Bearer ${process.env.GITHUB_TOKEN}`"
     },
     "failOnStartupError": false,
-    "toolCallTimeoutMs": 120000
+    "toolCallTimeoutMs": 120000,
+    "reconnect": { "initialDelayMs": 500, "maxDelayMs": 5000, "maxAttempts": 120 }
   }
 }
 ```
+
+> **为什么必须显式给 `reconnect`**：`failOnStartupError:false` 只是"启动不失败"，
+> 真正的恢复靠客户端重连。默认预算是 10 次 × 30s 上限 ≈ **2.5 分钟**，而套件安装、
+> 升级、冷启动后的服务首次就绪经常超过这个窗口 —— 2026-11-08 实测 relay 晚了 19 秒，
+> 预算刚好耗尽，工具被卸载且不再重连，会话从此"不知道套件存在"。
+> 上面的配置把覆盖时长拉到约 **10 分钟**，是本地 relay 的推荐值。
 
 如果是 stdio 服务：
 
@@ -56,7 +63,7 @@
 校验：
 
 ```bash
-node packages/capyclaw-suite-kit/bin/dsh-suite.mjs validate <suite-dir>
+node C/packages/capyclaw-suite-kit/bin/dsh-suite.mjs validate <suite-dir>
 ```
 
 工具会以 `mcp__github__<tool>` 出现在模型工具列表。
@@ -133,7 +140,7 @@ npm run validate-plugin -- .
 ### 5. 安装
 
 ```bash
-node packages/capyclaw-suite-kit/bin/dsh-suite.mjs install \
+node C/packages/capyclaw-suite-kit/bin/dsh-suite.mjs install \
   ./my-plugins/my-service/plugin/dsh-my-service-suite --profile web
 ```
 
@@ -146,7 +153,7 @@ node create-plugin.mjs --name dsh-my-ui --type ui --port 39501 \
   --out ./my-plugins --domain my-ui --yes
 ```
 
-生成的 `editor/` 会被 `server/relay.mjs` 静态托管在 `/`。UI 规则见 [PLUGIN_UX_STANDARD.md](../PLUGIN_UX_STANDARD.md)：
+生成的 `editor/` 会被 `server/relay.mjs` 静态托管在 `/`。UI 规则见 [plugin-ux-standard.md](plugin-ux-standard.md)：
 
 - 打开即工作，不显示“未连接/待命/重连”；
 - 多窗口后打开者自动抢占，旧窗口静默待命；

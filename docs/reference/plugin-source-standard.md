@@ -14,14 +14,18 @@
 ```
 <源根>/
 ├── index.json                       # 必需：源索引（唯一入口）
-└── plugins/                         # 约定目录（file 字段指向，可省但不能乱）
-    ├── dsh-port-sidebar-1.0.0.zip
-    └── dsh-xxx-2.1.0.zip
+├── A/dist/                          # 套件类 zip（成员已内嵌，需拼装流水线产出）
+│   └── capyclaw-ppt-suite-2.5.2.zip
+├── B/dist/                          # 独立类 zip（解压即装）
+│   └── capyclaw-launchpad-1.1.3.zip
+└── C/dist/                          # 组件类 zip（供 A 类流水线拼装，不直接安装）
+    └── capyclaw-ppt-workbench-2.4.7.zip
 ```
 
-**只有一个文件是必需的**：`index.json`。`plugins/` 只是本标准的默认布局约定；
+**只有一个文件是必需的**：`index.json`。`A/dist、B/dist、C/dist` 只是本仓的默认布局（本仓的源根就是仓库根）；
 索引里的 `file` 是**相对源根**的任意安全路径，所以你完全可以把 zip 放在
-`packages/`、`stable/` 或 CDN 的其他前缀下。
+`plugins/`、`C/packages/`、`stable/` 或 CDN 的其他前缀下（本仓条目带 `class` 字段，
+消费方按 `file` 取包即可，不依赖目录名）。
 
 ---
 
@@ -76,7 +80,8 @@
   "bundle": true,
   "client": true,
   "dsh": "^0.2.0-rc.2",
-  "file": "plugins/dsh-port-sidebar-1.0.0.zip",
+  "class": "B",
+  "file": "B/dist/dsh-port-sidebar-1.0.0.zip",
   "sha256": "80220358454d364b2206cf56ae9b7cc5ece7781d73cfb61cd0011181edce31d2",
   "size": 113878,
   "latest": true
@@ -92,6 +97,7 @@
 | `dsh` | ✅ | 兼容的 dsh 运行时范围（来自插件 `package.json.engines.dsh`） |
 | `bundle` | ✅ | 布尔。`true` = 包声明了 `dsh.bundle.patch`，可作为 profile 层加载。**`false` 的条目不可安装**（消费方必须拒绝） |
 | `latest` | 建议 | 布尔。同名多版本时标记"默认装哪个"；一个都没有时消费方取版本最高者 |
+| `class` | 建议 | `A` 套件 / `B` 独立 / `C` 组件。**展示用**：消费方按 A 优先给出"装这个就够"的入口，C 类不应作为安装候选 |
 | `title` / `description` | 建议 | 展示用；缺省回退 `name` / 空串 |
 | `category` | 建议 | `ui` / `service` / `bridge` / `tool` / `suite` |
 | `platform` | 建议 | `web` / `desktop` / `both` |
@@ -201,7 +207,7 @@ zip 根 = 包根
 
 ```bash
 npm run release-plugin -- dsh-port-sidebar   # 发单个（规范闸 + 发布闸 + 打包）
-npm run release-all                          # 发全部"已就绪"的插件
+npm run release-all                          # 发全部"已就绪"且可直接消费的插件
 npm run release-index                        # 只重建 index.json（扫已有 zip）
 npm run release-source                       # 源 → 单一 zip（dist/source/）
 npm run verify-source -- <源目录或URL>        # 按本标准校验任意源
@@ -209,7 +215,7 @@ npm run verify-source -- <源目录或URL>        # 按本标准校验任意源
 
 ### 5.1 发布闸（不通过就拒发）
 
-1. **插件规范闸** —— 复用 `tools/capyclaw-plugin-validator`（目录/命名/必填字段/测试）
+1. **插件规范闸** —— 复用 `C/tools/capyclaw-plugin-validator`（目录/命名/必填字段/测试）
 2. **发布闸** —— 分发必需项：
    - `engines.dsh` 必须声明
    - `dsh.bundle.patch` 必须存在且文件真实存在
@@ -217,6 +223,16 @@ npm run verify-source -- <源目录或URL>        # 按本标准校验任意源
 
 `release-all` **只发已就绪的插件**；未就绪的会列出来并说明原因，但不会让整批失败。
 要发某个未就绪的插件，用 `release-plugin -- <路径>` 单独跑，能看到完整原因。
+
+产物按消费形态分三类落盘（`index.json` 的 `file` 指向分类目录并带 `class`）：
+
+| 类 | 目录 | 含义 |
+|---|---|---|
+| A | `A/` | 套件：成员与依赖已内嵌，需 build → assemble → 打包 |
+| B | `B/` | 独立插件：解压即装、独立运行 |
+| C | `C/` | 组件：被套件清单引用，供 A 类流水线拼装，不直接安装 |
+
+判定与分类实现见 [PLUGIN_DISTRIBUTION.md](../PLUGIN_DISTRIBUTION.md#三类分发物-a--b--c)。
 
 ### 5.2 索引自证
 
@@ -272,7 +288,7 @@ POST /api/desktop/plugins/source
 
 | # | 闸 | 位置 | 证明什么 |
 |---|---|---|---|
-| 1 | 源校验器（28 项负向 + 正向） | `npm run verify-source -- <源>`（`tools/capyclaw-plugin-release`） | 索引形状、sha256、包名/版本一致、patch 存在、engines.dsh、无 link: 依赖、路径安全、HTTP/file 双形态 |
+| 1 | 源校验器（28 项负向 + 正向） | `npm run verify-source -- <源>`（`C/tools/capyclaw-plugin-release`） | 索引形状、sha256、包名/版本一致、patch 存在、engines.dsh、无 link: 依赖、路径安全、HTTP/file 双形态 |
 | 2 | 发布闸（9 项） | `npm run verify-source` | 发布闸拒收（缺 engines/patch、link 依赖）、zip 内容自足、索引自证、整源打包 |
 | 3 | 消费方标准一致性（31 项） | `python -m unittest test_plugin_source_standard`（消费方 backend） | 合规源可装、不合规源在**换源闸**被拒且旧源不坏、三处注册正确、换源不影响已装、多版本/回滚、源宕机降级 |
 | 4 | 消费方投递面（22 项） | `python -m unittest test_works_plugins` | 源归一、目录合并、sha256 拒收、安装/升级/卸载回路、兼容性判定 |

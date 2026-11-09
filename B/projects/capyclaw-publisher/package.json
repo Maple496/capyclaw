@@ -1,0 +1,15 @@
+{
+  "name": "capyclaw-publisher-project",
+  "version": "0.1.2",
+  "private": true,
+  "type": "module",
+  "description": "npm 发布器源码工程：生成 B/official/capyclaw-publisher，并由发布器打包成 B/dist zip。",
+  "scripts": {
+    "build": "node build/build.mjs",
+    "check": "node build/build.mjs --check && node --test \"test/*.test.mjs\"",
+    "test": "node --test \"test/*.test.mjs\""
+  },
+  "engines": {
+    "node": ">=20"
+  }
+}

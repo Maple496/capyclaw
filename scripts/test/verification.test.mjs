@@ -6,7 +6,7 @@ import path from 'node:path'
 import { fileURLToPath } from 'node:url'
 import test from 'node:test'
 import { dependencyTreeOk, expectedPlugins, inspectInstalledPlugins, installCurrentArtifacts } from '../sandbox/verify-install.mjs'
-import { deliveryStages, parseOptions, runDelivery } from '../verify-delivery.mjs'
+import { deliveryStages, parseOptions, runDelivery } from '../verify/verify-delivery.mjs'
 import { discoverDshCli, cliCommand, verifyDsh, probeHoldMs, probeUiHtml, assertCleanStartupDiagnostics } from '../sandbox/verify-dsh.mjs'
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..')
@@ -230,7 +230,7 @@ test('delivery persists full stdout/stderr, continues after failures and records
 
 test('delivery logs exceed the default spawn buffer without truncation', (t) => {
   const root = temporary(t)
-  const moduleUrl = new URL('../verify-delivery.mjs', import.meta.url).href
+  const moduleUrl = new URL('../verify/verify-delivery.mjs', import.meta.url).href
   const resultFile = path.join(root, 'result.json')
   const source = `
     import fs from 'node:fs';

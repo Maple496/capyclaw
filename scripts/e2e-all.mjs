@@ -18,7 +18,7 @@
 const args = process.argv.slice(2)
 const hasFlag = (name) => args.includes(name)
 const layerArg = args[args.indexOf('--layer') + 1]
-const layers = layerArg && !layerArg.startsWith('--') ? layerArg.split(',').map((s) => s.trim()) : ['l1', 'l2', 'l3', 'l4', 'l5', 'l6']
+const layers = layerArg && !layerArg.startsWith('--') ? layerArg.split(',').map((s) => s.trim()) : ['l1', 'l2', 'l3', 'l4', 'l5', 'l6', 'l7']
 const skipBrowser = hasFlag('--skip-browser')
 const skipNetwork = hasFlag('--skip-network')
 
@@ -43,7 +43,7 @@ async function layer(id, name, fn) {
 await layer('l1', '静态清单层', async () => (await import('./e2e/l1-static.mjs')).runLayer())
 await layer('l2', '单元层（canvas node --test）', async () => {
   const rec = new Recorder('L2 单元层')
-  const r = runCmd('npm', ['--prefix', 'projects/canvas', 'test'])
+  const r = runCmd('npm', ['--prefix', 'A/projects/canvas', 'test'])
   const passLine = r.stdout.split('\n').find((l) => l.includes('ℹ pass'))
   const failLine = r.stdout.split('\n').find((l) => l.includes('ℹ fail'))
   const pass = parseInt(/pass (\d+)/.exec(passLine || '')[1] || '0', 10)
@@ -53,11 +53,12 @@ await layer('l2', '单元层（canvas node --test）', async () => {
 })
 await layer('l3', '服务/MCP 冒烟层', async () => (await import('./e2e/l3-services.mjs')).runLayer())
 await layer('l4', 'broker 套件链路层', async () => (await import('./e2e/l4-broker.mjs')).runLayer())
+await layer('l7', '套件 broker 接线层（patch → broker → relay → MCP）', async () => (await import('./e2e/l7-broker-wiring.mjs')).runLayer())
 await layer('l5', '发布链路层', async () => (await import('./e2e/l5-release.mjs')).runLayer({ skipNetwork }))
 if (!skipBrowser) {
   await layer('l6', '真浏览器层（canvas Playwright e2e）', async () => {
     const rec = new Recorder('L6 真浏览器层')
-    const r = runCmd('npm', ['--prefix', 'projects/canvas', 'run', 'test:e2e'])
+    const r = runCmd('npm', ['--prefix', 'A/projects/canvas', 'run', 'test:e2e'])
     const tail = (r.stdout || '').split('\n').filter((l) => l.includes('E2E') || l.includes('✗')).slice(-5).join(' | ')
     rec.check('canvas test:e2e（Playwright 全链路 + 性能预算）', r.status === 0, tail)
     return rec.summary()

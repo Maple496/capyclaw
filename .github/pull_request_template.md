@@ -6,21 +6,21 @@
 
 > 本仓是插件工程，产物零手写。请勾选真实改动的位置——**reviewer 会据此决定看哪些文件**。
 
-- [ ] `projects/<id>/src/**` — 业务实现（唯一手写处）
-- [ ] `projects/<id>/build/build-plugin.mjs` — 本项目构建声明（端口 / 包外壳 / 套件 / skill 表）
-- [ ] `build/**` — 三项目共用流水线（改这里影响全部 bridge）
-- [ ] `packages/**` — 运行时基建（foundation / plugin-kit / 公共插件）
-- [ ] `extensions/official/**` — 官方插件本体
-- [ ] `tools/**` `scripts/**` — 工具链与运维入口
+- [ ] `A/projects/<id>/src/**` — 业务实现（唯一手写处）
+- [ ] `A/projects/<id>/build/build-plugin.mjs` — 本项目构建声明（端口 / 包外壳 / 套件 / skill 表）
+- [ ] `A/build/**` — 三项目共用流水线（改这里影响全部 bridge）
+- [ ] `C/packages/**` — 运行时基建（foundation / plugin-kit / 公共插件）
+- [ ] `B/official/**` — 官方插件本体
+- [ ] `C/tools/**` `scripts/**` — 工具链与运维入口
 - [ ] `docs/**` `*.md` — 文档
 
 ## 生成物
 
-- [ ] 我已运行 `npm run build`，`projects/*/artifacts/**` 已随源码同步重生
+- [ ] 我已运行 `npm run build`，`A/projects/*/artifacts/**` 已随源码同步重生
 - [ ] `npm run check` 通过（产物零漂移 / 无未登记文件）
 
 > `artifacts/**` 是 B 段生成物（`.gitattributes` 标记 `linguist-generated`）。
-> 它出现在本 PR 里是**预期**的——那是构建结果，不是手写内容。请优先审 `src/` 与 `build/`。
+> 它出现在本 PR 里是**预期**的——那是构建结果，不是手写内容。请优先审 `src/` 与 `A/build/`。
 
 ## 验证
 

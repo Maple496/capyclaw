@@ -42,7 +42,7 @@ function stats(values) {
 function discoverSkillPackages() {
   const out = []
   for (const bridge of ['browser', 'canvas', 'ppt']) {
-    const dir = path.join(ROOT, 'projects', bridge, 'artifacts', 'plugin')
+    const dir = path.join(ROOT, 'A/projects', bridge, 'artifacts', 'plugin')
     if (!fs.existsSync(dir)) continue
     for (const name of fs.readdirSync(dir)) {
       if (!name.includes('-skill-')) continue

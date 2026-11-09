@@ -1,0 +1,62 @@
+{
+  "name": "@capyclaw/portal-hud",
+  "version": "0.1.2",
+  "description": "DSH 界面右下角的端口活动浮动图标：显示最近被基建监听/操作的端口与次数（99+ 封顶），点某个端口才把那扇窗开出来。",
+  "type": "module",
+  "main": "./index.js",
+  "exports": {
+    ".": "./index.js",
+    "./client": "./client/client.js",
+    "./package.json": "./package.json"
+  },
+  "dsh": {
+    "bundle": {
+      "patch": "./cordis.patch.yml"
+    },
+    "client": {
+      "platform": "web",
+      "immediately": true
+    },
+    "category": "ui",
+    "platform": "web"
+  },
+  "meta": {
+    "title": "端口活动浮标",
+    "description": "把「基础设施监听到哪些端口、每个端口被操作了多少次」收纳成 DSH 界面右下角的一个浮动图标；点端口才开窗，不再强制弹窗。"
+  },
+  "files": [
+    "index.js",
+    "client/",
+    "cordis.patch.yml",
+    "README.md",
+    "icon.svg"
+  ],
+  "scripts": {
+    "test": "node --test \"test/*.test.mjs\""
+  },
+  "dependencies": {
+    "@capyclaw/plugin-kit": "^0.2.3"
+  },
+  "engines": {
+    "dsh": "^0.2.0-rc.2",
+    "node": ">=18"
+  },
+  "author": {
+    "name": "CapyClaw",
+    "url": "https://github.com/capyclaw",
+    "email": "support@capyclaw.dev"
+  },
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/Maple496/capyclaw.git",
+    "directory": "B/official/capyclaw-portal-hud"
+  },
+  "bugs": {
+    "url": "https://github.com/Maple496/capyclaw/issues"
+  },
+  "homepage": "https://github.com/capyclaw/dsh-plugins",
+  "license": "MIT",
+  "publishConfig": {
+    "access": "public"
+  }
+}

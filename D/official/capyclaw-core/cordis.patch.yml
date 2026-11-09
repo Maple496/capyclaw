@@ -1,0 +1,24 @@
+# CapyClaw 公共基建的唯一声明点。
+#
+# 这些行都是「服务提供者」（ctx.provide）。由 core 统一声明、其它插件不再重复声明，
+# 卸载 feature 时才不会撞上 plugin-manager 的 bundle-in-use 守卫。
+#
+# 依赖方（skin / suite / publisher / workbench …）只在自己的 patch 里声明自己那一行，
+# 并依赖本包已在同一 profile 中启用。
+
+- insert:
+    - id: capyclaw-foundation
+      name: "@capyclaw/foundation"
+    - id: tool-host
+      name: "@capyclaw/tool-host"
+    - id: service-host
+      name: "@capyclaw/service-host"
+    - id: asset-service
+      name: "@capyclaw/asset-service"
+    - id: service-broker
+      name: "@capyclaw/service-broker"
+      config: {"discover":"suites"}
+    - id: editor-host
+      name: "@capyclaw/editor-host"
+    - id: capyclaw-core
+      name: "@capyclaw/core"

@@ -1,7 +1,7 @@
 # 发布到 npm
 
 **本仓库不发布任何东西。** 仓库职责到 `dist/` 产物为止；npm 发布由 dsh 内的
-**`@capyclaw/publisher` 插件**执行（`extensions/official/capyclaw-publisher/`，
+**`@capyclaw/publisher` 插件**执行（`B/official/capyclaw-publisher/`，
 源在本仓、以 npm 包分发）。发布逻辑（发现集、发布闸、顺序闸、同版本漂移、
 发布后 shasum 复核）逐条移植自本仓原 `scripts/publish-to-npm.mjs`，该脚本已删除。
 
@@ -22,10 +22,10 @@ publisher 依赖 `@capyclaw/plugin-validator`（校验闸），两者当前都�
 
 ```bash
 # ① 先发校验器（publisher 的依赖）
-cd tools/capyclaw-plugin-validator && npm publish --access public
+cd C/tools/capyclaw-plugin-validator && npm publish --access public
 
 # ② 再发 publisher 自己
-cd extensions/official/capyclaw-publisher && npm publish --access public
+cd B/official/capyclaw-publisher && npm publish --access public
 ```
 
 之后（包括 publisher 自身的版本更新）一律走插件发布。
@@ -49,15 +49,34 @@ dsh plugin add @capyclaw/publisher
 支撑库清单可用 `DSH_PUBLISHER_LIBS` 覆盖（默认 4 项：plugin-kit /
 document-workbench / host-shell / skills-service，与 `scripts/lib/publish-set.mjs` 对齐）。
 
+## 发布内容是「自包含产物」，不是源码树
+
+发布器不会直接把源码目录推上 npm，因为 `npm publish` 会剥离 `node_modules`：
+源码树里没有 `node_modules`、也没有 `bundledDependencies`，发出去必然是瘦包，
+用户 `dsh plugin add` 之后还得回 registry 逐个解析依赖。
+
+实际发布的内容按包类型分流（见 `preparePublishDir`）：
+
+| 包类型 | 发布目录 | 说明 |
+|---|---|---|
+| 真 suite（`dsh-suite.json` 含成员） | `A/artifacts/suites/<bridge>/package` | 已拼装：成员在包内、路径已改写、`bundledDependencies` 已写 |
+| 其它包（workbench / skill / 公共插件 / 支撑库） | 临时 staging | 按 `files` 白名单 staging → 实体化依赖闭包 → 写 `bundledDependencies` |
+
+因此发布前**必须先跑 `npm run assemble`**，否则 suite 找不到拼装产物会直接报错
+（`pack-incomplete`，提示先拼装）——不会静默发一个装不上的包。
+
+发布后校验：`npm run check:selfcontained` 用真实 `npm pack --dry-run` 断言每个分发件的
+直接依赖与传递闭包都在 tarball 内。`npm run release` 已内置这一步。
+
 ## 版本管理
 
 用统一 bump 工具（默认 dry-run，`--write` 落盘；取代了旧的手改清单脚本）：
 
 ```bash
-node scripts/bump.mjs @capyclaw/ppt-skill-narrative patch --write  # 单包（npm 名或目录名）
-node scripts/bump.mjs --all patch --write                          # 全部可发布包
-node scripts/bump.mjs @capyclaw/ppt-suite --set 2.5.0 --write      # 显式设版本
-node scripts/bump.mjs --sync-refs --write    # 把各 dsh-suite.json 的 ^ 引用收口到本地当前版本
+node scripts/release/bump.mjs @capyclaw/ppt-skill-narrative patch --write  # 单包（npm 名或目录名）
+node scripts/release/bump.mjs --all patch --write                          # 全部可发布包
+node scripts/release/bump.mjs @capyclaw/ppt-suite --set 2.5.0 --write      # 显式设版本
+node scripts/release/bump.mjs --sync-refs --write    # 把各 dsh-suite.json 的 ^ 引用收口到本地当前版本
 ```
 
 - bump 会同时更新：`package.json`、bridge 构建脚本的 SKILL_PACKAGES 表行、
@@ -87,7 +106,7 @@ node scripts/bump.mjs --sync-refs --write    # 把各 dsh-suite.json 的 ^ 引�
   再发同版本报 `409 Cannot publish over previously staged version "x.y.z"`。
   查看/批准需 npm ≥ 11.15 的 `npm stage list|approve`（批准要 2FA），
   或到 npmjs.com 的 Staged Packages 页操作；无法操作时**升 patch 版本重发**最省事：
-  `node scripts/bump.mjs <pkg> patch --write && npm run build`
+  `node scripts/release/bump.mjs <pkg> patch --write && npm run build`
   （`ppt-skill-research` 2.2.3 即按此跳到 2.2.4，并连带 suite 2.4.6 更新组合锁）。
 - 发布后 `npm view <pkg> version` 可能短暂滞后（registry 副本），以
   `publisher_execute` 的逐包结果（含发布后 shasum 复核）为准，稍后复核。

@@ -1,0 +1,5 @@
+# 我的作品：Host 半边（/my-works 页面 + 作品库 API + 登记工具）。
+# 浏览器半边由 package.json 的 dsh.client 声明加载（lib/client.js）。
+- insert:
+    - id: my-works
+      name: '@capyclaw/my-works'

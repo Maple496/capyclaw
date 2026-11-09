@@ -23,6 +23,6 @@
 projects/*/artifacts/** linguist-generated=true linguist-vendored=false
 
 # 由脚本生成、禁止手改的清单（gen-registry / gen-npm-table 维护）
-capyclaw-registry.json linguist-generated=true
-npm-table.md linguist-generated=true
+meta/capyclaw-registry.json linguist-generated=true
+meta/npm-table.md linguist-generated=true
 

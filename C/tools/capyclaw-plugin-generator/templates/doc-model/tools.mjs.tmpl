@@ -1,0 +1,169 @@
+/**
+ * 文档模型工具（{{TITLE}}）：读清单 → 按定位器精确改 → 校验，三件套。
+ *
+ * 特点（这就是 PPT 那条快路径的通用形态）：
+ *   - 读一次拿到每个元素的稳定 ID / 路径 / 语义槽位 / 几何 / 文本；
+ *   - 改的时候只给「定位器 + 补丁」，模型不需要截图、不需要猜坐标；
+ *   - 找不到或不唯一会明确报错并给候选，不会静默改错元素。
+ *
+ * 宿主只需注入两个 I/O：
+ *   readDoc()            → 当前文档（领域树）
+ *   writeDoc(doc, title) → 把整棵树写回（编辑器权威桥里通常是 setValue 一条命令）
+ */
+import {
+  applyPlan, buildManifest, describeIssues, locateAll, planEdit, validateManifest,
+} from '@capyclaw/document-workbench/model'
+import { schema as defaultSchema } from './schema.mjs'
+
+const NS = '{{NS}}'
+
+function manifestText(manifest) {
+  const lines = []
+  for (const page of manifest.pages) {
+    lines.push(`# 第 ${page.index + 1} 页${page.title ? ' · ' + page.title : ''}（${page.count} 个元素）`)
+    for (const node of manifest.nodes.filter((n) => n.page === page.index)) {
+      const box = node.box ? ` @(${Math.round(node.box.x)},${Math.round(node.box.y)}) ${Math.round(node.box.w)}×${Math.round(node.box.h)}` : ''
+      const text = node.text ? ` 「${node.text.slice(0, 40)}${node.text.length > 40 ? '…' : ''}」` : ''
+      lines.push(`- p${node.page}/n${node.index} ${node.id} · ${node.role || node.type}${box}${text}`)
+    }
+  }
+  return lines.join('\n')
+}
+
+/**
+ * @param {{
+ *   schema?: object,
+ *   readDoc: () => Promise<object>|object,
+ *   writeDoc: (doc: object, title?: string) => Promise<any>,
+ *   defineTool: Function,
+ *   defineCapability: Function,
+ *   ns?: string,
+ * }} options
+ */
+export function createModelTools(options = {}) {
+  const {
+    schema = defaultSchema,
+    readDoc,
+    writeDoc,
+    defineTool,
+    defineCapability,
+    ns = NS,
+  } = options
+  if (typeof readDoc !== 'function') throw new Error('createModelTools 需要 readDoc')
+  if (typeof writeDoc !== 'function') throw new Error('createModelTools 需要 writeDoc')
+
+  const manifestOf = async () => buildManifest(await readDoc(), schema)
+
+  const readTool = defineTool({
+    name: `${ns}_read`,
+    description: '读取文档清单：每个元素的稳定 ID、路径、语义槽位、几何与文本。改文档前先读一次，后续按 ID 精确定位。',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        mode: { type: 'string', enum: ['manifest', 'json', 'node'], description: 'manifest（默认，模型可读文本）/ json（原始清单）/ node（单个元素）' },
+        locate: { type: 'object', description: 'mode=node 时的定位器：{ id | path | page | role | text | type | index }' },
+        page: { type: 'number', description: '只读某一页（0 起）' },
+      },
+      additionalProperties: false,
+    },
+    kind: 'read',
+    handler: async (args = {}) => {
+      const manifest = await manifestOf()
+      if (args.mode === 'node') {
+        const hits = locateAll(manifest, args.locate || {})
+        if (!hits.length) return { content: [{ type: 'text', text: '没有匹配的元素' }] }
+        return { content: [{ type: 'text', text: JSON.stringify(hits, null, 2) }] }
+      }
+      if (args.mode === 'json') {
+        const view = Number.isInteger(args.page)
+          ? { ...manifest, nodes: manifest.nodes.filter((n) => n.page === args.page) }
+          : manifest
+        return { content: [{ type: 'text', text: JSON.stringify(view, null, 2) }] }
+      }
+      const scoped = Number.isInteger(args.page)
+        ? { ...manifest, pages: manifest.pages.filter((p) => p.index === args.page), nodes: manifest.nodes.filter((n) => n.page === args.page) }
+        : manifest
+      return { content: [{ type: 'text', text: manifestText(scoped) }] }
+    },
+  })
+
+  const editTool = defineTool({
+    name: `${ns}_edit`,
+    description: '按定位器修改元素：edits = [{ locate, patch }]。locate 支持 id/path/page/role/text/type/index；patch 支持 text / box{x,y,w,h} / style / attrs。定位不唯一会返回候选。',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        edits: {
+          type: 'array',
+          items: {
+            type: 'object',
+            properties: {
+              locate: { type: 'object', description: '定位器' },
+              patch: { type: 'object', description: '要改的字段：text / box / style / attrs' },
+              op: { type: 'string', enum: ['update', 'remove', 'insert', 'move'] },
+              page: { type: 'number' },
+              index: { type: 'number' },
+            },
+            required: ['locate'],
+          },
+        },
+        title: { type: 'string', description: '批次说明（进 undo 历史）' },
+      },
+      required: ['edits'],
+      additionalProperties: false,
+    },
+    kind: 'write',
+    handler: async (args = {}) => {
+      const doc = await readDoc()
+      const manifest = buildManifest(doc, schema)
+      let plan
+      try {
+        plan = planEdit(manifest, args.edits || [])
+      } catch (error) {
+        return { content: [{ type: 'text', text: `定位失败：${error.message}` }], isError: true }
+      }
+      const { doc: next, applied, skipped } = applyPlan(doc, plan, schema)
+      if (!applied.length) {
+        return { content: [{ type: 'text', text: `没有可应用的修改（${skipped.map((s) => s.reason).join(',') || '空计划'}）` }], isError: true }
+      }
+      await writeDoc(next, args.title || '模型编辑')
+      const who = applied.map((op) => `${op.target ? op.target.id : 'insert@' + op.page}`).join('、')
+      return {
+        content: [{
+          type: 'text',
+          text: `已修改 ${applied.length} 个元素：${who}${skipped.length ? `（跳过 ${skipped.length}）` : ''}`,
+        }],
+      }
+    },
+  })
+
+  const validateTool = defineTool({
+    name: `${ns}_validate`,
+    description: '校验文档模型：重复/缺失 ID、空页、越界、超长文本。写入后建议跑一次。',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        maxChars: { type: 'number', description: '单元素文本上限（默认不检查）' },
+      },
+      additionalProperties: false,
+    },
+    kind: 'read',
+    handler: async (args = {}) => {
+      const manifest = await manifestOf()
+      const pageSize = typeof schema.pageSize === 'function' ? schema.pageSize : undefined
+      const result = validateManifest(manifest, { maxChars: args.maxChars, pageSize })
+      return { content: [{ type: 'text', text: describeIssues(result) }], isError: !result.ok }
+    },
+  })
+
+  const capability = defineCapability({
+    id: `${ns}-model`,
+    title: '{{TITLE}} · 文档模型',
+    description: '结构化读 + 稳定 ID 寻址 + 按 ID 精确修改 + 模型校验。',
+    tags: ['content'],
+    features: ['doc.read', 'doc.write', 'doc.validate'],
+    tools: [readTool, editTool, validateTool],
+  })
+
+  return { capability, tools: [readTool, editTool, validateTool] }
+}

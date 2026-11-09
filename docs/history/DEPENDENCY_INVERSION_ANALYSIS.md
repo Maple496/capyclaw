@@ -29,12 +29,12 @@
 
 ### 依赖检查结果
 
-#### 1. packages/ 层（核心库）✅
+#### 1. C/packages/ 层（核心库）✅
 ```bash
 # 检查是否依赖上层
-grep -r "from.*extensions" packages/  # 无结果 ✅
-grep -r "from.*apps" packages/         # 无结果 ✅
-grep -r "from.*tools" packages/        # 无结果 ✅
+grep -r "from.*extensions" C/packages/  # 无结果 ✅
+grep -r "from.*apps" C/packages/         # 无结果 ✅
+grep -r "from.*tools" C/packages/        # 无结果 ✅
 ```
 
 **结论**：核心库层不依赖任何上层模块 ✅
@@ -45,7 +45,7 @@ grep -r "from.*tools" packages/        # 无结果 ✅
 grep -r "from.*packages" extensions/
 ```
 
-**发现**：扩展层直接依赖 packages/ 的具体实现
+**发现**：扩展层直接依赖 C/packages/ 的具体实现
 
 **示例**：
 ```javascript
@@ -100,7 +100,7 @@ import { validateSuite } from 'dsh-suite-kit/validation'
 
 **理想状态**：
 ```
-packages/dsh-contracts/      # 抽象层
+C/packages/dsh-contracts/      # 抽象层
 ├── interfaces/
 │   ├── IPluginLoader.mjs
 │   ├── IServiceBroker.mjs
@@ -114,7 +114,7 @@ packages/dsh-contracts/      # 抽象层
 
 **工具层依赖**：
 ```javascript
-// tools/plugin-generator/bin/create-plugin.mjs
+// C/tools/plugin-generator/bin/create-plugin.mjs
 import { renderCordisPatch } from '../../../packages/dsh-suite-kit/src/compose.mjs'
 ```
 
@@ -165,14 +165,14 @@ import { stagePlugin } from 'dsh-plugin-kit/packaging/pack'
 ### 优先级2：建立抽象层（中）
 
 **行动**：
-1. 创建 `packages/dsh-contracts/` 包
+1. 创建 `C/packages/dsh-contracts/` 包
 2. 定义所有核心接口
 3. 包通过实现接口暴露功能
 4. 扩展通过接口消费功能
 
 **结构**：
 ```
-packages/dsh-contracts/
+C/packages/dsh-contracts/
 ├── package.json
 ├── interfaces/
 │   ├── plugin/

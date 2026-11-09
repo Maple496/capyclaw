@@ -119,12 +119,12 @@ const npmRun = (args, opts = {}) => {
 }
 
 /* ── 1. 始终验证当前源码产物，而非 npm 上碰巧同版本的旧代码 ── */
-const registry = JSON.parse(fs.readFileSync(path.join(ROOT, 'capyclaw-registry.json'), 'utf8'))
+const registry = JSON.parse(fs.readFileSync(path.join(ROOT, 'meta', 'capyclaw-registry.json'), 'utf8'))
 expectedPlugins(registry)
 const packDirs = [...new Set([
   ...registry.plugins.map((plugin) => path.join(ROOT, plugin.directory)),
   ...SUPPORT_LIBS.map((rel) => path.join(ROOT, rel)),
-  path.join(ROOT, 'tools', 'capyclaw-plugin-validator'),
+  path.join(ROOT, 'C/tools', 'capyclaw-plugin-validator'),
 ])]
 rec.section(`当前源码 tarball 模式（registry ${registry.plugins.length} 包 + 支撑包）`)
 

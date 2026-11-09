@@ -1,0 +1,20 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" role="img" aria-label="Aurora skin">
+  <defs>
+    <linearGradient id="aurora-ribbon" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#5eead4"/>
+      <stop offset="0.55" stop-color="#38bdf8"/>
+      <stop offset="1" stop-color="#a78bfa"/>
+    </linearGradient>
+    <radialGradient id="aurora-halo" cx="0.2" cy="0" r="1">
+      <stop offset="0" stop-color="#5eead4" stop-opacity="0.55"/>
+      <stop offset="1" stop-color="#5eead4" stop-opacity="0"/>
+    </radialGradient>
+  </defs>
+  <rect width="64" height="64" rx="15" fill="#0b1224"/>
+  <circle cx="14" cy="12" r="26" fill="url(#aurora-halo)"/>
+  <path d="M8 42c10-4 14-16 24-18s16 5 24 2" fill="none" stroke="url(#aurora-ribbon)" stroke-width="4" stroke-linecap="round"/>
+  <path d="M8 30c9-2 13-10 22-11s17 5 26 1" fill="none" stroke="url(#aurora-ribbon)" stroke-width="2.5" stroke-linecap="round" opacity="0.7"/>
+  <circle cx="49" cy="14" r="1.4" fill="#e8eefc"/>
+  <circle cx="40" cy="10" r="1" fill="#e8eefc" opacity="0.8"/>
+  <circle cx="55" cy="24" r="1" fill="#e8eefc" opacity="0.7"/>
+</svg>

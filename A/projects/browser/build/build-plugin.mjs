@@ -1,0 +1,113 @@
+/**
+ * 构建：源码 + 资产 → plugin/ 下的 5 个可安装包。
+ *
+ *   artifacts/plugin/capyclaw-browser-workbench/   运行时（relay + 工作台 + browser_* MCP 工具）
+ *   artifacts/plugin/capyclaw-browser-skill-NAME/  3 个单 skill provider 包
+ *   artifacts/plugin/capyclaw-browser-suite/       组合入口（workbench + 3 个 skill 包）
+ *
+ * 用法：node build/build-plugin.mjs [--check]
+ *
+ * 流水线实现在 build/bridge-build.mjs 的 runBridgeBuild（三 bridge 共用）；
+ * 本文件只保留 Browser 侧差异配置。Browser 无编辑器打包，embedded-host.mjs 来自
+ * src/server（手写），lib/host.mjs 由流水线统一生成。产物目录里不允许手写文件（白名单闸）。
+ */
+import { resolve } from 'node:path'
+import { fileURLToPath } from 'node:url'
+
+import { runBridgeBuild } from '../../../build/bridge-build.mjs'
+import { sharedRequiredFiles } from '../../../build/sync-shared.mjs'
+
+const HERE = fileURLToPath(new URL('.', import.meta.url))
+const ROOT = resolve(HERE, '..')
+const WORKBENCH = resolve(ROOT, 'artifacts', 'plugin', 'capyclaw-browser-workbench')
+const SUITE_PKG = resolve(ROOT, 'artifacts', 'plugin', 'capyclaw-browser-suite')
+
+/* skill 包：npm 发布名是 @capyclaw/browser-skill-*（与 dsh-suite.json rows 一致）。
+ * 磁盘目录名 = 包名去 scope（capyclaw-browser-skill-*）。 */
+const SKILL_PACKAGES = [
+  { slug: 'browser', skill: 'browser', name: '@capyclaw/browser-skill-browser', dir: 'capyclaw-browser-skill-browser', version: '0.2.3', title: '浏览器路由', description: '浏览器操控总入口：按意图路由到实操、API 手册技能。' },
+  { slug: 'api', skill: 'browser-api', name: '@capyclaw/browser-skill-api', dir: 'capyclaw-browser-skill-api', version: '0.2.3', title: '浏览器工具手册', description: 'browser_* 工具契约、ref 快照语义、登录态与安全边界。' },
+  { slug: 'ops', skill: 'browser-ops', name: '@capyclaw/browser-skill-ops', dir: 'capyclaw-browser-skill-ops', version: '0.2.3', title: '网活实操', description: '快照→ref→动作→验证的互联网任务工作流。' },
+]
+
+const COPIES = [
+  ['src/mcp/tools.mjs', 'server/tools.mjs'],
+  ['src/mcp/engine.mjs', 'server/engine.mjs'],
+  ['src/mcp/contract.mjs', 'server/contract.mjs'],
+]
+
+const required = [
+  [WORKBENCH, ['package.json', 'README.md', 'capabilities.json', 'plugin.mjs', 'server/workbench-framework.mjs',
+    'lib/host.mjs', 'server/embedded-host.mjs',
+    'server/relay.mjs', 'server/constants.mjs', 'server/http-utils.mjs', 'server/engine.mjs', 'server/tools.mjs',
+    'server/contract.mjs', 'server/contract-snapshots.mjs', 'server/infra/http.mjs', 'server/infra/tuning.mjs',
+    /* shared 快照由 build/supply.manifest.json 的 publicShared 派生，勿手抄。 */
+    ...sharedRequiredFiles(),
+    'server/routes/mcp.mjs', 'server/routes/assets.mjs', 'server/routes/workbench.mjs', 'server/routes/api.mjs',
+    'server/mcp/handler.mjs', 'server/mcp/instructions.mjs',
+    'server/tools/index.mjs', 'server/tools/kernel/define.mjs', 'server/tools/kernel/registry.mjs', 'server/tools/kernel/ports.mjs', 'server/tools/kernel/output.mjs', 'server/tools/capabilities/index.mjs',
+    'ui/index.html', 'ui/app.js', 'ui/style.css',
+    'demo/form.html', 'contract/browser-contract.json']],
+  [SUITE_PKG, ['package.json', 'README.md', 'dsh-suite.json', 'services.json', 'composition.lock.json', 'cordis.patch.yml', 'lib/index.mjs', 'contract/browser-contract.json']],
+]
+
+await runBridgeBuild({
+  root: ROOT,
+  config: {
+    ns: 'browser',
+    nsLabel: 'Browser',
+    port: 39315,
+    /* 声明式弹窗：服务就绪那一刻由基建开一扇置顶小窗（实现见 @capyclaw/portal）。
+     * workbench 只负责提供页面，窗口归基建，业务侧零窗口代码。 */
+    window: { title: '浏览器工作台', width: 900, height: 940, anchor: 'right' },
+    /* 浏览器工作台是桥，但不提供文档模型（无稳定元素寻址需求）。 */
+    bridge: { model: null },
+    /* suite 包的版本源（bump 只改这一处；包外壳与清单都由它派生）。 */
+    suiteVersion: '0.2.25',
+    contractFile: 'browser-contract.json',
+    contractTitle: 'Browser Workbench',
+    contractCapabilitiesSource: 'raw',
+    providerPrefix: 'dsh-browser',
+    noteSkipExpr: "skillName === 'browser'",
+    noteExpr: "'契约：Browser Workbench ' + version + '。动作前先调用 browser_capabilities；工具缺失或 major 不一致时停止，并提示用户安装/升级 @capyclaw/browser-suite。'",
+    workbenchDir: 'capyclaw-browser-workbench',
+    suiteDir: 'capyclaw-browser-suite',
+    mcp: { id: 'mcp-browser', serverName: 'browser' },
+    host: null,
+    workbench: {
+      pkgName: '@capyclaw/browser-workbench',
+      envHome: 'BROWSER_BRIDGE_HOME',
+      description: '浏览器操控工作台运行时：17 个 browser_* MCP 工具（导航/快照/点击/填写/按键/下拉/滚动/批量连做/拖拽/标签页/截图）+ Playwright 引擎（有头可见、登录态持久化）+ 可视化工作台。',
+      license: 'MIT',
+      meta: {
+        title: '浏览器操控工作台运行时',
+        description: 'AI 直接操控浏览器完成互联网上的点击/打字工作：17 个 browser_* 工具 + 可视化工作台（http://127.0.0.1:39315/）',
+      },
+      files: ['plugin.mjs', 'lib/', 'server/', 'ui/', 'demo/', '!server/.relay-instance.lock', 'contract/', 'README.md'],
+      dependencies: { playwright: '^1.64.0' },
+      workspaceDeps: ['@capyclaw/plugin-kit', '@capyclaw/foundation', '@capyclaw/service-host', '@capyclaw/tool-host', '@capyclaw/asset-service'],
+      requires: { capabilities: { 'os.proc': '^1.0.0' } },
+    },
+    suite: {
+      name: 'capyclaw-browser-suite',
+      title: '浏览器操控工作台套件',
+      description: '浏览器操控运行时（独立端口服务，Playwright 引擎、有头可见、登录态持久化）+ 3 个独立 skill 包 + 服务中间件（broker）；公共基建（os / toolHost / serviceHost / assets / serviceBroker）由 @capyclaw/core 统一提供，需同一 profile 启用它。',
+      license: 'MIT',
+      components: ['capyclaw-service-host', 'capyclaw-tool-host', 'capyclaw-asset-service'],
+      support: [
+        { name: '@capyclaw/plugin-kit', role: 'support' },
+        { name: '@capyclaw/foundation', role: 'runtime' },
+        { name: '@capyclaw/service-broker', role: 'runtime' },
+      ],
+      services: ['workbench'],
+    },
+    skillPackages: SKILL_PACKAGES,
+    copies: COPIES,
+    /* 工作台 UI 与演示页是业务静态资产，源码住在 src/ 下，构建整目录同步进产物。 */
+    copyDirs: [['src/ui', 'ui'], ['src/demo', 'demo']],
+    kitInfra: ['http', 'tuning'],
+    toolContractSkills: ['browser-api'],
+    required,
+  },
+})
+

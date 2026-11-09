@@ -1,0 +1,6 @@
+{
+  "meta": {
+    "title": "CapyClaw 公共基建",
+    "description": "公共服务的唯一提供方：所有 CapyClaw 插件依赖它，而不是各自重复声明。"
+  }
+}

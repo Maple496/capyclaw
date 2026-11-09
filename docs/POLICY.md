@@ -54,7 +54,7 @@ export const { name, inject, apply } = createPlugin({
 
 规则：
 
-1. 必须在 `foundation.allowlist.json` 的 `raw` 段登记，带 `reason` 与 `until`；
+1. 必须在 `meta/foundation.allowlist.json` 的 `raw` 段登记，带 `reason` 与 `until`；
 2. `inject` 只允许 raw 插件声明；普通描述符不得泄漏宿主服务名；
 3. raw 仍不得直接 import `@deepseek-ai/*`，宿主适配必须留在 foundation 的 Host 层；
 4. raw 不计入标准接口覆盖率，但计入“已归类插件”。
@@ -83,7 +83,7 @@ export const { name, inject, apply } = defineDriver({
 1. `package.json` 必须声明 `dsh.driver.service`（提供的 ctx 服务名）与 `dsh.apiVersion`；
 2. 入口必须调用 `defineDriver({ name, service, apply })`；
 3. `service` 必须与入口内 `ctx.provide('<service>', ...)` 一致；
-4. 必须在 `foundation.allowlist.json` 的 `drivers` 段登记；
+4. 必须在 `meta/foundation.allowlist.json` 的 `drivers` 段登记；
 5. 驱动不得 `inject: ['os']`，也不得使用 `raw@1`；`inject` 只放它真正依赖的宿主服务。
 
 ---
@@ -125,7 +125,7 @@ export const { name, inject, apply } = defineDriver({
 
 `npm run check` 已包含基石层准入。CI 红即不得合并、不得发布。
 
-**阶段推进**：`scripts/check-foundation-only.mjs` 的 `CURRENT_PHASE` 前移后，
+**阶段推进**：`scripts/checks/check-foundation-only.mjs` 的 `CURRENT_PHASE` 前移后，
 所有 `until` 早于当前阶段的 raw/driver 条目会自动变红，不依赖人记得清理。
 
 ---

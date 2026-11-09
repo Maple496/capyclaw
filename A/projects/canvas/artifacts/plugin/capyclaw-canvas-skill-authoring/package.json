@@ -1,0 +1,49 @@
+{
+  "name": "@capyclaw/canvas-skill-authoring",
+  "version": "0.3.2",
+  "description": "Canvas skill：结构设计 → 块级写作 → 一次成稿 → 精修。",
+  "type": "module",
+  "main": "./plugin.mjs",
+  "exports": {
+    ".": "./plugin.mjs",
+    "./package.json": "./package.json"
+  },
+  "engines": {
+    "node": ">=18",
+    "dsh": "^0.2.0-rc.2"
+  },
+  "publishConfig": {
+    "access": "public"
+  },
+  "dsh": {
+    "bundle": {
+      "patch": "./cordis.patch.yml"
+    },
+    "category": "skills",
+    "platform": "both"
+  },
+  "meta": {
+    "title": "Canvas Skill · Canvas 成稿",
+    "description": "结构设计 → 块级写作 → 一次成稿 → 精修。"
+  },
+  "files": [
+    "plugin.mjs",
+    "skills/",
+    "contract/",
+    "cordis.patch.yml",
+    "README.md"
+  ],
+  "license": "MIT",
+  "dependencies": {
+    "@capyclaw/foundation": "^0.1.1"
+  },
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/Maple496/capyclaw.git",
+    "directory": "A/projects/canvas/artifacts/plugin/capyclaw-canvas-skill-authoring"
+  },
+  "bugs": {
+    "url": "https://github.com/Maple496/capyclaw/issues"
+  },
+  "homepage": "https://github.com/Maple496/capyclaw/tree/main/A/projects/canvas/artifacts/plugin/capyclaw-canvas-skill-authoring#readme"
+}

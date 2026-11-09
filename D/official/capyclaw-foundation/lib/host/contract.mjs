@@ -1,0 +1,81 @@
+/** Executable Host v1 boundary; validation never registers, listens or starts resources. */
+import { parseVersion } from '../../abi/version.mjs'
+
+const ACCESSORS = ['capabilities', 'log', 'skills', 'tools', 'http', 'proc', 'ui']
+const SERVICES = {
+  'os.skills': ['skills', ['registerProvider']],
+  'os.tools': ['tools', ['register']],
+  'os.net': ['http', ['createApp', 'createSharedHost']],
+  'os.proc': ['proc', ['start', 'stop']],
+  'os.ui': ['ui', ['createEditorHost']],
+  'os.plugins': ['plugins', ['listBundles', 'listPlugins', 'setBundleEnabled', 'setPluginEnabled']],
+  'os.assets': ['assets', ['put', 'get']],
+}
+
+function invalid(path, expectation) {
+  throw new TypeError(`Host v1 contract: ${path} ${expectation}`)
+}
+
+function record(value) {
+  return value !== null && typeof value === 'object' && !Array.isArray(value)
+}
+
+function version(value, path) {
+  // Use the same version vocabulary as ABI capability matching, but require a
+  // complete version rather than accepting ranges or abbreviated declarations.
+  const parsed = parseVersion(value)
+  if (!parsed || !/^\d+\.\d+\.\d+(?:-[0-9A-Za-z.-]+)?$/.test(value)) {
+    invalid(path, 'must be a version such as 1.0.0 (not a range)')
+  }
+  return parsed
+}
+
+/**
+ * Validate a live capability snapshot and its advertised service methods.
+ * Returns host unchanged; throws TypeError with the failing path. All accessors
+ * are synchronous, side-effect-free lookups. Unadvertised optional services are
+ * not probed, so late service injection remains possible. Call at construction
+ * and before consuming a fresh capabilities() snapshot, not just once at boot.
+ * Resource-return values/disposers are checked by the shared behavior suite.
+ */
+export function assertHostContract(host) {
+  if (!record(host)) invalid('host', 'must be an object')
+  if (typeof host.kind !== 'string' || !host.kind.trim()) invalid('host.kind', 'must be a non-empty string')
+  if (version(host.version, 'host.version')[0] !== 1) invalid('host.version', 'must be compatible with major version 1')
+  for (const method of ACCESSORS) {
+    if (typeof host[method] !== 'function') invalid(`host.${method}`, 'must be a function')
+  }
+
+  const capabilities = host.capabilities()
+  if (!record(capabilities) || typeof capabilities.then === 'function') {
+    invalid('host.capabilities()', 'must synchronously return a capability map')
+  }
+  for (const [name, value] of Object.entries(capabilities)) {
+    if (!/^os\.[A-Za-z][A-Za-z0-9_.-]*$/.test(name)) invalid(`capabilities[${JSON.stringify(name)}]`, 'must have an os.* name')
+    version(value, `capabilities[${JSON.stringify(name)}]`)
+  }
+  if (Object.hasOwn(capabilities, 'os.ui') && !Object.hasOwn(capabilities, 'os.net')) {
+    invalid('capabilities.os.ui', 'requires os.net and its HTTP service')
+  }
+
+  const logger = host.log()
+  if (logger != null) {
+    for (const method of ['debug', 'info', 'warn', 'error']) {
+      if (typeof logger[method] !== 'function') invalid(`host.log().${method}`, 'must be a function')
+    }
+  }
+  for (const [capability, [accessor, methods]] of Object.entries(SERVICES)) {
+    if (!Object.hasOwn(capabilities, capability)) continue
+    if (typeof host[accessor] !== 'function') {
+      invalid(`host.${accessor}`, `must be a function when advertising ${capability}`)
+    }
+    const service = host[accessor]()
+    if (!record(service) || typeof service.then === 'function') {
+      invalid(`host.${accessor}()`, `must synchronously return a service when advertising ${capability}`)
+    }
+    for (const method of methods) {
+      if (typeof service[method] !== 'function') invalid(`host.${accessor}().${method}`, `must be a function when advertising ${capability}`)
+    }
+  }
+  return host
+}

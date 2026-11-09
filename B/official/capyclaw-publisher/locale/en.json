@@ -1,0 +1,6 @@
+{
+  "meta": {
+    "title": "npm publisher",
+    "description": "Drop a built plugin package on the Plugins page to publish or update it on npm, then update this machine in place."
+  }
+}

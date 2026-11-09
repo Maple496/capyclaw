@@ -1,0 +1,54 @@
+<!doctype html>
+<html lang="zh-CN" data-scheme="dark">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>我的作品</title>
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<main class="page">
+  <header class="head">
+    <span class="eyebrow" id="eyebrow">我的作品</span>
+    <h1 id="title">我的作品</h1>
+    <p class="lede" id="lede">点卡片打开作品；「做同款」在新对话里按这份作品的主题和版式做一份新内容。连载按专栏归在一起。</p>
+  </header>
+
+  <div class="toolbar">
+    <label class="search">
+      <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="6.5"></circle><path d="M16 16l4 4"></path></svg>
+      <input id="q" type="search" autocomplete="off" spellcheck="false" placeholder="搜索标题、专栏、主题">
+    </label>
+    <div class="filter">
+      <button id="filterBtn" class="filter-btn" type="button" aria-haspopup="listbox" aria-expanded="false">
+        <span id="filterLabel">全部 (0)</span>
+        <svg class="chev" viewBox="0 0 24 24" aria-hidden="true"><path d="M6 9l6 6 6-6"></path></svg>
+      </button>
+      <div id="filterMenu" class="filter-menu" role="listbox" hidden></div>
+    </div>
+  </div>
+
+  <div id="content" class="content"></div>
+</main>
+
+<div class="viewer" id="viewer" role="dialog" aria-modal="true" aria-labelledby="viewerTitle" hidden>
+  <div class="viewer-bar">
+    <span class="viewer-title" id="viewerTitle"></span>
+    <button class="vbtn" id="viewerNext" type="button">做同款</button>
+    <button class="vbtn icon" id="viewerNewTab" type="button" title="在新标签打开" aria-label="在新标签打开">
+      <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M14 4h6v6M20 4l-9 9"></path><path d="M18 14v5.5A.5.5 0 0 1 17.5 20h-12a.5.5 0 0 1-.5-.5v-12a.5.5 0 0 1 .5-.5H11"></path></svg>
+    </button>
+    <button class="vbtn icon" id="viewerFull" type="button" title="全屏" aria-label="全屏">
+      <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5"></path></svg>
+    </button>
+    <button class="vbtn icon" id="viewerClose" type="button" title="关闭（Esc）" aria-label="关闭">
+      <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18"></path></svg>
+    </button>
+  </div>
+  <div class="viewer-body" id="viewerBody"></div>
+</div>
+
+<div class="toast" id="toast" role="status" aria-live="polite"></div>
+<script src="app.js"></script>
+</body>
+</html>

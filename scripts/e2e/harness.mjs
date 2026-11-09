@@ -86,8 +86,8 @@ export async function waitFor(fn, { timeoutMs = 20000, intervalMs = 300, label =
 }
 
 /** GET JSON（失败抛错）。 */
-export async function getJson(url, timeoutMs = 8000) {
-  const r = await fetch(url, { signal: AbortSignal.timeout(timeoutMs) })
+export async function getJson(url, timeoutMs = 8000, headers = undefined) {
+  const r = await fetch(url, { headers, signal: AbortSignal.timeout(timeoutMs) })
   if (!r.ok) throw new Error(`GET ${url} → ${r.status}`)
   return r.json()
 }

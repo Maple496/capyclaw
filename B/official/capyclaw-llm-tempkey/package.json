@@ -1,0 +1,61 @@
+{
+  "name": "@capyclaw/llm-tempkey",
+  "version": "1.0.3",
+  "description": "DDH 千帆临时 Key 分发客户端：校验主站登录态 → 签发临时 LLM Key（计费预扣积分）→ 到期前自动轮换 → 通过凭据缝注入 dsh 的 pi-ai 路由。",
+  "type": "module",
+  "main": "./plugin.mjs",
+  "exports": {
+    ".": "./plugin.mjs",
+    "./package.json": "./package.json"
+  },
+  "dependencies": {
+    "@capyclaw/plugin-kit": "^0.2.0",
+    "@capyclaw/foundation": "^0.1.1",
+    "@capyclaw/service-host": "^0.1.2"
+  },
+  "dsh": {
+    "bundle": {
+      "patch": "./cordis.patch.yml"
+    },
+    "category": "service",
+    "platform": "both",
+    "requires": {
+      "capabilities": {
+        "os.net": "^1.0.0"
+      }
+    }
+  },
+  "engines": {
+    "dsh": "^0.2.0-rc.2",
+    "node": ">=18"
+  },
+  "meta": {
+    "title": "LLM 临时Key客户端",
+    "description": "登录校验 + 千帆临时 Key 自动签发/轮换 + 积分计费，经 pi-ai 路由注入 dsh。"
+  },
+  "files": [
+    "plugin.mjs",
+    "lib/",
+    "cordis.patch.yml",
+    "README.md"
+  ],
+  "scripts": {},
+  "author": {
+    "name": "CapyClaw",
+    "url": "https://github.com/capyclaw",
+    "email": "support@capyclaw.dev"
+  },
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/Maple496/capyclaw.git",
+    "directory": "B/official/capyclaw-llm-tempkey"
+  },
+  "bugs": {
+    "url": "https://github.com/Maple496/capyclaw/issues"
+  },
+  "homepage": "https://github.com/capyclaw/dsh-plugins",
+  "license": "MIT",
+  "publishConfig": {
+    "access": "public"
+  }
+}

@@ -131,7 +131,7 @@ suite 的 `checks` 用 `contract` 类型调用这个工具并校验 major 版本
 新插件不要重复实现 HTTP/MCP/锁/校验/状态/资产/编辑器。脚手架会自动把公共插件源码快照到 `server/shared/`：
 
 ```bash
-node build/sync-shared.mjs \
+node A/build/sync-shared.mjs \
   --out ./my-plugins/my-plugin/server/shared --force
 ```
 
@@ -147,7 +147,7 @@ import { createEditorHost } from './shared/editor-host.mjs'
 
 同进程插件也可以直接 `inject: ['serviceHost', 'toolHost', 'state', 'assets', 'editorHost']`，由 DSH 加载公共插件，不需要快照。
 
-公共插件版本升级后，重跑 `build/sync-shared.mjs`，并把 `server/shared/SHARED_MANIFEST.json` 一起提交，保证插件可独立分发。
+公共插件版本升级后，重跑 `A/build/sync-shared.mjs`，并把 `server/shared/SHARED_MANIFEST.json` 一起提交，保证插件可独立分发。
 
 ## 7. suite 与 domain
 
@@ -158,22 +158,22 @@ import { createEditorHost } from './shared/editor-host.mjs'
 安装 suite 到 profile：
 
 ```bash
-node packages/capyclaw-suite-kit/bin/dsh-suite.mjs install \
+node C/packages/capyclaw-suite-kit/bin/dsh-suite.mjs install \
   ./my-plugins/my-service/plugin/my-service-suite --profile web
 ```
 
 安装 domain：
 
 ```bash
-node packages/capyclaw-suite-kit/bin/dsh-domain.mjs install \
+node C/packages/capyclaw-suite-kit/bin/dsh-domain.mjs install \
   ./my-plugins/my-service/domains/my-service --profile domain-my-service
 ```
 
 校验：
 
 ```bash
-node packages/capyclaw-suite-kit/bin/dsh-suite.mjs validate <suite-dir>
-node packages/capyclaw-suite-kit/bin/dsh-domain.mjs validate <domain-dir>
+node C/packages/capyclaw-suite-kit/bin/dsh-suite.mjs validate <suite-dir>
+node C/packages/capyclaw-suite-kit/bin/dsh-domain.mjs validate <domain-dir>
 ```
 
 ## 8. 测试
@@ -210,7 +210,7 @@ dsh plugin --profile web add /path/to/plugin
 suite：
 
 ```bash
-node packages/capyclaw-suite-kit/bin/dsh-suite.mjs install /path/to/suite --profile web
+node C/packages/capyclaw-suite-kit/bin/dsh-suite.mjs install /path/to/suite --profile web
 ```
 
 安装后 profile 的 `dsh.profile.bundles` 会出现 suite 名；MCP 工具以 `mcp__<serverName>__<tool>` 出现在模型工具列表。
@@ -218,16 +218,16 @@ node packages/capyclaw-suite-kit/bin/dsh-suite.mjs install /path/to/suite --prof
 ## 10. 打包
 
 ```bash
-node tools/capyclaw-plugin-generator/bin/pack-plugin.mjs ./my-plugins/my-service/plugin/my-service
+node C/tools/capyclaw-plugin-generator/bin/pack-plugin.mjs ./my-plugins/my-service/plugin/my-service
 ```
 
-产物在仓根 `dist/plugins/capyclaw-my-service-<version>.zip`。打包器与
+产物在仓根 `B/dist/capyclaw-my-service-<version>.zip`（类别按消费形态自动落 A/B/C）。打包器与
 `dsh-release release` 是同一实现，会：
 
 - 过插件规范验证与发布闸（`engines.dsh`、`dsh.bundle.patch`、`publishConfig.access` 等）；
 - 始终包含 `package.json`、README、LICENSE/THIRD_PARTY_NOTICES；
 - 支持 `files` 中的目录、文件和 `!` 排除项；
-- 打包后自检 `main`、`dsh.bundle.patch`、`dsh.suite`，并重建 `dist/index.json`；
+- 打包后自检 `main`、`dsh.bundle.patch`、`dsh.suite`，并重建 `index.json`；
 - 生成跨平台 ZIP。
 
 分发与回收流程见 [plugin-packaging.md](./plugin-packaging.md)。

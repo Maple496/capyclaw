@@ -1,0 +1,526 @@
+/**
+ * @capyclaw/ddr0-account — 用插件接管 DSH「设置 → 账号与余额」的账号提供者。
+ *
+ * 做法：本包提供 `deepseekAccount` 服务（与内置 deepseek-account 插件同名的
+ * 服务键），把内置那一行关掉即可。登录走一个只监听 127.0.0.1 的小页面，
+ * 用户名+密码直接调 ddr0 现有的 `POST /api/auth/login`（含 ALTCHA PoW），
+ * 资料/余额读 `/api/auth/me`，不碰任何系统文件、也不要求 ddr0 加端点。
+ */
+import { createServer } from 'node:http'
+import { createHash, randomBytes, randomUUID } from 'node:crypto'
+import { mkdirSync, readFileSync, writeFileSync } from 'node:fs'
+import { dirname, join } from 'node:path'
+import { arch, platform, release } from 'node:os'
+
+const ATTEMPT_TTL_MS = 10 * 60 * 1000
+const REQUEST_TIMEOUT_MS = 15000
+const MAX_POW_NUMBER = 2_000_000
+
+export const name = 'ddr0-account'
+/** 只依赖 Node 标准库与全局 fetch，不注入其它服务。 */
+export const inject = []
+
+/* 下面三个函数导出仅为本包自测用（loader 只取 apply / inject / name）。 */
+export { solveCaptcha, ddr0Login, ddr0Me }
+
+/* ------------------------------------------------------------------ */
+/* ddr0 Web API                                                        */
+/* ------------------------------------------------------------------ */
+
+/** 单次 HTTP 请求；返回 {status, body}，网络错误抛带 code 的 Error。 */
+async function requestJson(url, init = {}) {
+  const response = await fetch(url, {
+    ...init,
+    redirect: 'error',
+    signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS),
+  })
+  const text = await response.text()
+  let body
+  try {
+    body = text ? JSON.parse(text) : null
+  } catch {
+    body = null
+  }
+  return { status: response.status, ok: response.ok, body, text }
+}
+
+/** 取一个 ALTCHA 挑战并暴力求解 number。 */
+async function solveCaptcha(origin) {
+  const { ok, status, body } = await requestJson(`${origin}/api/auth/captcha-challenge`)
+  if (!ok || !body || typeof body.challenge !== 'string' || typeof body.salt !== 'string') {
+    throw new Error(`captcha-unavailable:${status}`)
+  }
+  const target = body.challenge
+  const salt = body.salt
+  const max = Math.min(Number(body.maxnumber) || 100_000, MAX_POW_NUMBER)
+  let number = -1
+  for (let n = 0; n < max; n += 1) {
+    const digest = createHash('sha256').update(`${salt}${n}`).digest('hex')
+    if (digest === target) {
+      number = n
+      break
+    }
+  }
+  if (number < 0) throw new Error('captcha-unsolved')
+  return Buffer.from(JSON.stringify({
+    algorithm: 'SHA-256',
+    challenge: target,
+    number,
+    salt,
+    signature: body.signature,
+  })).toString('base64')
+}
+
+/** 用户名+密码登录 ddr0；返回会话 token。 */
+async function ddr0Login(origin, username, password) {
+  const altcha = await solveCaptcha(origin)
+  const { ok, status, body, text } = await requestJson(`${origin}/api/auth/login`, {
+    method: 'POST',
+    headers: { 'content-type': 'application/json', 'x-requested-with': 'XMLHttpRequest' },
+    body: JSON.stringify({ username, password, altcha }),
+  })
+  if (status === 429) throw new Error('登录尝试过于频繁，请稍后再试')
+  if (!ok) {
+    const detail = body && typeof body.detail === 'string' ? body.detail : ''
+    throw new Error(detail || `登录失败（HTTP ${status}）${text ? '' : ''}`.trim())
+  }
+  const token = body && body.session_token
+  if (typeof token !== 'string' || token === '') throw new Error('登录响应缺少 session_token')
+  return token
+}
+
+/** 读当前账号资料（含 points 余额）。 */
+async function ddr0Me(origin, session) {
+  const { ok, status, body } = await requestJson(`${origin}/api/auth/me`, {
+    headers: { 'x-session-token': session },
+  })
+  if (status === 401 || status === 403) return { unauthorized: true }
+  if (!ok || !body || typeof body !== 'object') throw new Error(`profile-failed:${status}`)
+  // ddr0 的 /api/auth/me 对游客也返回 200（id=null 的 guest 载荷），
+  // 所以「会话无效/被吊销」必须按 id 缺失判断，否则会显示成空资料。
+  if (body.id === null || body.id === undefined) return { unauthorized: true }
+  return { me: body }
+}
+
+async function ddr0Logout(origin, session) {
+  try {
+    await requestJson(`${origin}/api/auth/logout`, {
+      method: 'POST',
+      headers: { 'x-session-token': session, 'x-requested-with': 'XMLHttpRequest' },
+    })
+  } catch {
+    /* 退出登录的远端失败不影响本地清理 */
+  }
+}
+
+/* ------------------------------------------------------------------ */
+/* 小工具                                                              */
+/* ------------------------------------------------------------------ */
+
+function escapeHtml(value) {
+  return String(value ?? '').replace(/[&<>"']/g, (ch) => (
+    { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[ch]
+  ))
+}
+
+function htmlPage(title, body) {
+  return `<!doctype html><html lang="zh-CN"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>${escapeHtml(title)}</title>
+<style>
+ :root{color-scheme:dark}
+ *{box-sizing:border-box}
+ body{margin:0;min-height:100vh;display:flex;align-items:center;justify-content:center;
+   background:#141414;color:#eee;font:15px/1.6 -apple-system,BlinkMacSystemFont,"Segoe UI","Microsoft YaHei",sans-serif}
+ .card{width:100%;max-width:380px;padding:28px 26px;border:1px solid #2e2e2e;border-radius:14px;background:#1b1b1b}
+ h1{margin:0 0 4px;font-size:19px;font-weight:600}
+ p.sub{margin:0 0 20px;color:#9a9a9a;font-size:13px}
+ label{display:block;margin:14px 0 6px;font-size:13px;color:#c9c9c9}
+ input{width:100%;padding:10px 12px;border:1px solid #3a3a3a;border-radius:8px;background:#121212;color:#eee;font-size:15px}
+ input:focus{outline:none;border-color:#5a5a5a}
+ button{margin-top:20px;width:100%;padding:11px 14px;border:0;border-radius:8px;background:#f2f2f2;color:#111;
+   font-size:15px;font-weight:600;cursor:pointer}
+ button:disabled{opacity:.6;cursor:progress}
+ .err{margin-top:14px;padding:10px 12px;border-radius:8px;background:#3a1d1d;color:#ffb4b4;font-size:13px}
+ .ok{margin-top:14px;padding:10px 12px;border-radius:8px;background:#16301f;color:#9be2b4;font-size:13px}
+ .foot{margin-top:18px;color:#6f6f6f;font-size:12px;text-align:center}
+</style></head><body><div class="card">${body}</div></body></html>`
+}
+
+/* ------------------------------------------------------------------ */
+/* 插件                                                                */
+/* ------------------------------------------------------------------ */
+
+export function apply(ctx, config = {}) {
+  const port = Number(process.env.DDR0_ACCOUNT_PORT) || Number(config.port) || 41117
+  const origin = String(process.env.DDR0_ACCOUNT_ORIGIN || config.origin || 'https://ddr0.com').replace(/\/+$/, '')
+  const baseUrl = `http://127.0.0.1:${port}`
+
+  const profileDir = process.env.DSH_PROFILE_DIR || process.env.DSH_HOME || process.cwd()
+  const stateDir = join(profileDir, 'plugin-data', 'ddr0-account')
+  const stateFile = join(stateDir, 'state.json')
+
+  /** @type {{account: null | {session: string, userId: string|null, username: string, nickname: string, email: string, avatarUrl: string|null, savedAt: number}}} */
+  const state = { account: null }
+  try {
+    const raw = JSON.parse(readFileSync(stateFile, 'utf8'))
+    if (raw && raw.account && typeof raw.account.session === 'string') state.account = raw.account
+  } catch {
+    /* 首次运行没有状态文件 */
+  }
+
+  function persist() {
+    try {
+      mkdirSync(dirname(stateFile), { recursive: true })
+      writeFileSync(stateFile, JSON.stringify(state, null, 2), { mode: 0o600 })
+    } catch (error) {
+      console.error('[ddr0-account] 无法写入状态文件', error && error.message)
+    }
+  }
+
+  /** 活动中的登录尝试（内存态）。 */
+  let attempt = null
+  const listeners = new Set()
+  function notify() {
+    for (const listener of listeners) listener()
+  }
+
+  function isSettled(view) {
+    return view !== null && ['succeeded', 'cancelled', 'failed', 'expired'].includes(view.phase)
+  }
+
+  function attemptView() {
+    if (attempt === null) return null
+    if (!isSettled(attempt) && Date.now() > attempt.expiresAt) {
+      attempt = { ...attempt, phase: 'expired', authorizeUrl: undefined }
+    }
+    const { id, phase, authorizeUrl, expiresAt, errorCode } = attempt
+    return {
+      id,
+      phase,
+      ...(authorizeUrl === undefined ? {} : { authorizeUrl }),
+      expiresAt,
+      ...(errorCode === undefined ? {} : { errorCode }),
+    }
+  }
+
+  function accountView() {
+    return {
+      status: state.account === null ? 'signed-out' : 'credential-stored',
+      links: {
+        usageUrl: `${origin}/usage`,
+        topUpUrl: `${origin}/top_up`,
+      },
+      // 登录成功后 attempt 就过期了：账号已落地，面板不该再看到「进行中」的登录。
+      attempt: attempt === null || (state.account !== null && attempt.phase === 'succeeded') ? null : attemptView(),
+    }
+  }
+
+  /**
+   * 面板的联系人取值：客户端只认 contact，且空值会显示「账号资料暂不可用」。
+   * ddr0 用户常常没有邮箱/手机号，所以按 邮箱 → 手机号(脱敏) → 用户名 回退。
+   */
+  function contactOf(me) {
+    const email = typeof me.email === 'string' ? me.email.trim() : ''
+    if (email !== '') return email
+    const phone = [me.mobile, me.mobile_number].find((value) => typeof value === 'string' && value.trim() !== '')
+    if (phone) return phone.trim().replace(/^(\d{3})\d{4}(\d{4})$/, '$1****$2')
+    const username = typeof me.username === 'string' ? me.username.trim() : ''
+    return username === '' ? null : username
+  }
+
+  function profileProjection(me) {
+    const name = (typeof me.nickname === 'string' && me.nickname)
+      || (typeof me.username === 'string' && me.username)
+      || null
+    const contact = contactOf(me)
+    const avatarUrl = (typeof me.avatar_url === 'string' && me.avatar_url) || null
+    const id = me.id === null || me.id === undefined ? null : String(me.id)
+    return { id, name, contact, avatarUrl }
+  }
+
+  function unauthorized() {
+    state.account = null
+    persist()
+    attempt = null
+    notify()
+    ctx.emit('deepseek-account/session-expired')
+    return null
+  }
+
+  const service = {
+    async getState() {
+      return accountView()
+    },
+
+    async getProfile() {
+      if (state.account === null) return null
+      try {
+        const result = await ddr0Me(origin, state.account.session)
+        if (result.unauthorized) return unauthorized()
+        return { status: 'ready', value: profileProjection(result.me) }
+      } catch (error) {
+        console.error('[ddr0-account] getProfile 失败', error && error.message)
+        return { status: 'failed' }
+      }
+    },
+
+    async getBalance() {
+      if (state.account === null) return null
+      try {
+        const result = await ddr0Me(origin, state.account.session)
+        if (result.unauthorized) return unauthorized()
+        const points = Number(result.me.points) || 0
+        return {
+          status: 'ready',
+          value: [{ currency: 'CNY', balance: (points / 100).toFixed(2) }],
+          bonusWallets: [],
+        }
+      } catch (error) {
+        console.error('[ddr0-account] getBalance 失败', error && error.message)
+        return { status: 'failed' }
+      }
+    },
+
+    async getUnnotifiedBonuses() {
+      return null
+    },
+
+    async ackBonusNotified() {
+      return false
+    },
+
+    async startSignIn() {
+      if (state.account !== null) return accountView()
+      if (attempt !== null && !isSettled(attempt) && Date.now() <= attempt.expiresAt) {
+        return accountView()
+      }
+      const id = randomUUID()
+      attempt = {
+        id,
+        phase: 'initializing',
+        createdAt: Date.now(),
+        expiresAt: Date.now() + ATTEMPT_TTL_MS,
+        authorizeUrl: `${baseUrl}/login?attempt=${encodeURIComponent(id)}`,
+        errorCode: undefined,
+      }
+      notify()
+      attempt = { ...attempt, phase: 'waiting-browser' }
+      notify()
+      return accountView()
+    },
+
+    async cancelSignIn(id) {
+      if (attempt !== null && attempt.id === id && !isSettled(attempt)) {
+        attempt = { ...attempt, phase: 'cancelled', authorizeUrl: undefined }
+        notify()
+      }
+      return accountView()
+    },
+
+    async signOut() {
+      const session = state.account && state.account.session
+      state.account = null
+      attempt = null
+      persist()
+      notify()
+      if (session) void ddr0Logout(origin, session)
+      return accountView()
+    },
+
+    async *watch(signal) {
+      let pending = 0
+      let wake = null
+      const onChange = () => {
+        pending += 1
+        if (wake !== null) {
+          const resume = wake
+          wake = null
+          resume()
+        }
+      }
+      const onAbort = () => {
+        if (wake !== null) {
+          const resume = wake
+          wake = null
+          resume()
+        }
+      }
+      listeners.add(onChange)
+      signal.addEventListener('abort', onAbort, { once: true })
+      try {
+        while (!signal.aborted) {
+          pending = 0
+          yield accountView()
+          if (signal.aborted) break
+          if (pending === 0) {
+            await new Promise((resolve) => { wake = resolve })
+          }
+        }
+      } finally {
+        listeners.delete(onChange)
+        signal.removeEventListener('abort', onAbort)
+      }
+    },
+
+    /** 账号模式不参与模型推理路由：即使被问到也不外泄 token。 */
+    async resolveToken() {
+      return undefined
+    },
+
+    async rejectToken() {
+      /* 不使用账号 token 发起模型请求，无需处理 */
+    },
+
+    async getPlatformSession() {
+      return null
+    },
+
+    async getDeviceIdentity() {
+      return { osVersion: `${platform()}-${arch()}-${release()}` }
+    },
+  }
+
+  /* -------------------------- 登录页 HTTP -------------------------- */
+
+  /** 最近一次服务方法抛出的错误（诊断用，GET /last-error 可读）。 */
+  let lastError = null
+  for (const key of ['getState', 'getProfile', 'getBalance', 'getUnnotifiedBonuses', 'ackBonusNotified', 'startSignIn', 'cancelSignIn', 'signOut']) {
+    const original = service[key]
+    if (typeof original !== 'function') continue
+    service[key] = async (...args) => {
+      try {
+        return await original.apply(service, args)
+      } catch (error) {
+        lastError = {
+          at: new Date().toISOString(),
+          method: key,
+          message: String((error && error.message) || error),
+          stack: String((error && error.stack) || '').split('\n').slice(0, 4).join(' | '),
+        }
+        console.error(`[ddr0-account] ${key} 失败`, lastError.message)
+        throw error
+      }
+    }
+  }
+
+  const server = createServer(async (req, res) => {
+    const url = new URL(req.url || '/', baseUrl)
+    const sendHtml = (status, body) => {
+      res.writeHead(status, {
+        'content-type': 'text/html; charset=utf-8',
+        'cache-control': 'no-store',
+        'referrer-policy': 'no-referrer',
+      })
+      res.end(body)
+    }
+
+    if (req.method === 'GET' && url.pathname === '/health') {
+      res.writeHead(200, { 'content-type': 'application/json' })
+      res.end(JSON.stringify({ ok: true, signedIn: state.account !== null }))
+      return
+    }
+
+    if (req.method === 'GET' && url.pathname === '/last-error') {
+      res.writeHead(200, { 'content-type': 'application/json' })
+      res.end(JSON.stringify({ lastError, attempt: attemptView() }))
+      return
+    }
+
+    if (req.method === 'GET' && url.pathname === '/login') {
+      const id = url.searchParams.get('attempt') || ''
+      if (attempt === null || attempt.id !== id || isSettled(attempt) || Date.now() > attempt.expiresAt) {
+        sendHtml(410, htmlPage('登录已失效', '<h1>登录已失效</h1><p class="sub">回到 DSH 设置页重新点「登录」。</p>'))
+        return
+      }
+      sendHtml(200, loginForm({ id, message: '', username: '' }))
+      return
+    }
+
+    if (req.method === 'POST' && url.pathname === '/login') {
+      let raw = ''
+      for await (const chunk of req) {
+        raw += chunk
+        if (raw.length > 4096) break
+      }
+      const form = new URLSearchParams(raw)
+      const id = form.get('attempt') || ''
+      const username = (form.get('username') || '').trim()
+      const password = form.get('password') || ''
+      if (attempt === null || attempt.id !== id || isSettled(attempt) || Date.now() > attempt.expiresAt) {
+        sendHtml(410, htmlPage('登录已失效', '<h1>登录已失效</h1><p class="sub">回到 DSH 设置页重新点「登录」。</p>'))
+        return
+      }
+      if (username === '' || password === '') {
+        sendHtml(400, loginForm({ id, message: '请输入账号和密码', username }))
+        return
+      }
+      try {
+        const session = await ddr0Login(origin, username, password)
+        const me = await ddr0Me(origin, session)
+        if (me.unauthorized) throw new Error('登录成功但会话不可用，请重试')
+        const account = {
+          session,
+          userId: me.me && me.me.id !== undefined && me.me.id !== null ? String(me.me.id) : null,
+          username: (me.me && me.me.username) || username,
+          nickname: (me.me && me.me.nickname) || '',
+          email: (me.me && me.me.email) || '',
+          avatarUrl: (me.me && me.me.avatar_url) || null,
+          savedAt: Date.now(),
+        }
+        state.account = account
+        persist()
+        attempt = { ...attempt, phase: 'succeeded', authorizeUrl: undefined }
+        notify()
+        sendHtml(200, htmlPage('登录成功', `<h1>登录成功</h1>
+          <p class="sub">已登录 ddr0 账号 <b>${escapeHtml(account.nickname || account.username)}</b>，回到 DSH 即可看到账号与余额。</p>
+          <div class="ok">本页面可以关闭。</div>
+          <div class="foot">余额：¥${escapeHtml(((Number(me.me.points) || 0) / 100).toFixed(2))}</div>
+          <script>setTimeout(() => { try { window.close() } catch {} }, 1200)</script>`))
+      } catch (error) {
+        console.error('[ddr0-account] 登录失败', error && error.message)
+        attempt = { ...attempt, phase: 'waiting-browser', errorCode: 'protocol' }
+        notify()
+        sendHtml(200, loginForm({ id, message: (error && error.message) || '登录失败，请重试', username }))
+      }
+      return
+    }
+
+    res.writeHead(404, { 'content-type': 'text/plain; charset=utf-8' })
+    res.end('not found')
+  })
+
+  function loginForm({ id, message, username }) {
+    return htmlPage('登录 ddr0', `
+      <h1>登录 ddr0</h1>
+      <p class="sub">DSH 的「账号与余额」使用 ddr0.com 账号。凭据只在本机换取会话，不会保存密码。</p>
+      ${message ? `<div class="err">${escapeHtml(message)}</div>` : ''}
+      <form method="post" action="/login" autocomplete="on">
+        <input type="hidden" name="attempt" value="${escapeHtml(id)}">
+        <label for="u">账号或邮箱</label>
+        <input id="u" name="username" value="${escapeHtml(username)}" autocomplete="username" autofocus>
+        <label for="p">密码</label>
+        <input id="p" name="password" type="password" autocomplete="current-password">
+        <button type="submit">登录</button>
+      </form>
+      <div class="foot">首次登录会先做一次人机验证计算（约 1 秒）。</div>`)
+  }
+
+  ctx.effect(() => {
+    server.on('error', (error) => {
+      console.error('[ddr0-account] 登录页监听失败', error && error.message)
+    })
+    server.listen(port, '127.0.0.1')
+    return () => {
+      server.close()
+    }
+  }, 'ddr0-account: loopback login page')
+
+  const dispose = ctx.provide('deepseekAccount', service)
+  ctx.effect(() => () => {
+    for (const listener of listeners) listeners.delete(listener)
+    if (typeof dispose === 'function') return dispose()
+  }, 'ddr0-account: service')
+
+  console.log(`[ddr0-account] ready (origin=${origin}, login page=${baseUrl}/login)`)
+}

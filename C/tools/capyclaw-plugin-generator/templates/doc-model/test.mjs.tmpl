@@ -1,0 +1,92 @@
+/**
+ * {{TITLE}} 模型回归：定位 → 打补丁 → 校验，以及三个工具的端到端链路。
+ *
+ * 这些测试不需要编辑器/服务：模型层是纯函数，工具通过注入的 readDoc/writeDoc 工作。
+ */
+import test from 'node:test'
+import assert from 'node:assert/strict'
+
+import { applyPlan, buildManifest, locate, planEdit, validateManifest } from '@capyclaw/document-workbench/model'
+import { sampleDoc, schema } from './schema.mjs'
+import { createModelTools } from './tools.mjs'
+
+const defineTool = (def) => ({ ...def })
+const defineCapability = (def) => ({ ...def })
+
+test('清单：每个元素都有稳定 ID 与路径', () => {
+  const manifest = buildManifest(sampleDoc(), schema)
+  assert.equal(manifest.pages.length, 2)
+  assert.ok(manifest.nodes.length >= 4)
+  for (const node of manifest.nodes) {
+    assert.match(node.id, /^[A-Za-z0-9._:-]+$/, `非法 ID: ${node.id}`)
+    assert.match(node.path, /^p\d+\/n\d+/)
+  }
+})
+
+test('定位：按语义槽位精确命中，且不唯一时报候选', () => {
+  const manifest = buildManifest(sampleDoc(), schema)
+  const title = locate(manifest, { page: 0, role: 'title' })
+  assert.equal(title.page, 0)
+  assert.ok(title.text.includes('示例标题'))
+  assert.throws(() => locate(manifest, { role: 'value' }), (error) => {
+    assert.equal(error.code, 'LOCATOR_AMBIGUOUS')
+    assert.equal(error.candidates.length, 2)
+    return true
+  })
+})
+
+test('编辑：定位 + 补丁 → 纯函数改写，原文档不变', () => {
+  const doc = sampleDoc()
+  const manifest = buildManifest(doc, schema)
+  const plan = planEdit(manifest, [
+    { locate: { page: 1, role: 'title' }, patch: { text: '改过的标题' } },
+    { locate: { page: 1, role: 'value' }, patch: { style: { color: '#e3b23c' } } },
+  ].map((edit) => (edit.locate.role === 'value' ? { ...edit, locate: { page: 1, role: 'value', index: 1 } } : edit)))
+  const { doc: next, applied } = applyPlan(doc, plan, schema)
+  assert.equal(applied.length, 2)
+  assert.equal(next.pages[1].elements[0].text, '改过的标题')
+  assert.equal(next.pages[1].elements[1].color, '#e3b23c')
+  assert.equal(doc.pages[1].elements[0].text, '第二页', '原文档不能被就地修改')
+})
+
+test('工具端到端：{{NS}}_read → {{NS}}_edit → {{NS}}_validate', async () => {
+  let doc = sampleDoc()
+  const { tools } = createModelTools({
+    schema,
+    defineTool,
+    defineCapability,
+    readDoc: () => doc,
+    writeDoc: (next) => { doc = next },
+    ns: '{{NS}}',
+  })
+  const byName = Object.fromEntries(tools.map((tool) => [tool.name, tool]))
+  assert.deepEqual(Object.keys(byName).sort(), ['{{NS}}_edit', '{{NS}}_read', '{{NS}}_validate'])
+
+  const read = await byName['{{NS}}_read'].handler({})
+  assert.match(read.content[0].text, /第 1 页/)
+  assert.match(read.content[0].text, /title_0/)
+
+  const edited = await byName['{{NS}}_edit'].handler({
+    edits: [{ locate: { page: 1, role: 'title' }, patch: { text: '工具改的标题' } }],
+  })
+  assert.match(edited.content[0].text, /已修改 1 个元素/)
+  assert.equal(doc.pages[1].elements[0].text, '工具改的标题')
+
+  const validated = await byName['{{NS}}_validate'].handler({})
+  assert.equal(validated.isError, false)
+  assert.match(validated.content[0].text, /校验通过/)
+
+  const miss = await byName['{{NS}}_edit'].handler({
+    edits: [{ locate: { text: '不存在的文本' }, patch: { text: 'x' } }],
+  })
+  assert.equal(miss.isError, true)
+  assert.match(miss.content[0].text, /定位失败/)
+})
+
+test('校验能抓出重复 ID（最常见的生成缺陷）', () => {
+  const doc = sampleDoc()
+  doc.pages[1].elements[1].id = doc.pages[1].elements[0].id
+  const result = validateManifest(buildManifest(doc, schema))
+  assert.equal(result.ok, false)
+  assert.ok(result.issues.some((issue) => issue.code === 'ID_DUPLICATE'))
+})

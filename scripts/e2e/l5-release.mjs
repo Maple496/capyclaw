@@ -7,7 +7,7 @@ import path from 'node:path'
 
 import { ROOT, Recorder, run } from './harness.mjs'
 
-const RELEASE_CLI = path.join(ROOT, 'tools/capyclaw-plugin-release/bin/cli.mjs')
+const RELEASE_CLI = path.join(ROOT, 'C/tools/capyclaw-plugin-release/bin/cli.mjs')
 
 export async function runLayer({ skipNetwork = false } = {}) {
   const rec = new Recorder('L5 发布链路层')

@@ -11,6 +11,7 @@
 - **plugin-ux-standard.md** - 插件用户体验标准
 - **plugin-quick-reference.md** - 快速参考手册
 - **service-integration.md** - 服务集成指南
+- **skin-aurora.md** - 极光皮肤：token 皮肤插件的源码工程、构建、打包与安装
 
 ### reference/
 参考文档和规范
@@ -22,7 +23,8 @@
 
 ### 顶层文档
 - [../README.md](../README.md) - 流水线总览
-- [../ARCHITECTURE.md](../ARCHITECTURE.md) - 架构与依赖方向（现状）
+- [ARCHITECTURE.md](ARCHITECTURE.md) - 架构与依赖方向（现状）
+- [CONTRIBUTING.md](CONTRIBUTING.md) - 贡献流程与门禁
 - [POLICY.md](POLICY.md) - **强制规则：所有插件基于 foundation 接口开发**
 - [HOST-ADAPTER.md](HOST-ADAPTER.md) - 宿主适配层规范（dsh 是硬件，foundation 是操作系统）
 - [FOUNDATION.md](FOUNDATION.md) - 基石层：目标态、ABI 与迁移路线
@@ -32,6 +34,7 @@
 - [reports/foundation-hardening.md](reports/foundation-hardening.md) - 生命周期/Host 加固、当前源码真实 dsh 验证及交付审计
 - [PUBLISHING.md](PUBLISHING.md) - 发布到 npm
 - [PLUGIN_DISTRIBUTION.md](PLUGIN_DISTRIBUTION.md) - 插件分发机制
+- [SECURITY.md](SECURITY.md) - npm 包所有权与插件安全配置
 
 ## 快速开始
 

@@ -1,0 +1,63 @@
+{
+  "name": "@capyclaw/ddr0-client",
+  "version": "1.0.3",
+  "description": "ddr0.com 客户端 - 在 DSH 中直接登录和浏览 ddr0 内容 by CapyClaw",
+  "type": "module",
+  "main": "./plugin.mjs",
+  "exports": {
+    ".": "./plugin.mjs",
+    "./package.json": "./package.json"
+  },
+  "dependencies": {
+    "@capyclaw/plugin-kit": "^0.2.0",
+    "@capyclaw/foundation": "^0.1.1",
+    "@capyclaw/service-host": "^0.1.0"
+  },
+  "dsh": {
+    "bundle": {
+      "patch": "./cordis.patch.yml"
+    },
+    "category": "service",
+    "platform": "both",
+    "requires": {
+      "capabilities": {
+        "os.net": "^1.0.0"
+      }
+    }
+  },
+  "engines": {
+    "dsh": "^0.2.0-rc.2",
+    "node": ">=18"
+  },
+  "meta": {
+    "title": "ddr0 客户端",
+    "description": "在 DSH 中访问 ddr0.com - 登录、积分、社区等功能 by CapyClaw"
+  },
+  "files": [
+    "plugin.mjs",
+    "lib/",
+    "static/",
+    "cordis.patch.yml",
+    "README.md",
+    "standalone-server.mjs"
+  ],
+  "license": "MIT",
+  "author": {
+    "name": "CapyClaw",
+    "url": "https://github.com/capyclaw",
+    "email": "support@capyclaw.dev"
+  },
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/Maple496/capyclaw.git",
+    "directory": "B/official/capyclaw-ddr0-client"
+  },
+  "bugs": {
+    "url": "https://github.com/Maple496/capyclaw/issues"
+  },
+  "homepage": "https://github.com/capyclaw/dsh-plugins",
+  "scripts": {},
+  "publishConfig": {
+    "access": "public"
+  }
+}

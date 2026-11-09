@@ -5,8 +5,8 @@
 ### 已发现的 MCP 使用场景
 
 1. **Tool Host** - 工具调度系统
-   - `packages/dsh-tool-host/src/index.mjs`
-   - `projects/ppt/src/mcp/shared/tool-host.mjs`
+   - `C/packages/dsh-tool-host/src/index.mjs`
+   - `A/projects/ppt/src/mcp/shared/tool-host.mjs`
    
 2. **MCP Client** - 连接管理
    - `@modelcontextprotocol/client@2.0.0`
@@ -41,7 +41,7 @@ const results = await client.batchCallTools(
 #### 实现代码
 
 ```javascript
-// packages/dsh-tool-host/src/batch-optimizer.mjs
+// C/packages/dsh-tool-host/src/batch-optimizer.mjs
 /**
  * MCP 2.0 批量操作优化器
  */
@@ -142,7 +142,7 @@ for await (const chunk of stream) {
 #### 实现代码
 
 ```javascript
-// packages/dsh-tool-host/src/stream-optimizer.mjs
+// C/packages/dsh-tool-host/src/stream-optimizer.mjs
 /**
  * MCP 2.0 流式响应处理器
  */
@@ -250,7 +250,7 @@ await Promise.all(
 #### 实现代码
 
 ```javascript
-// packages/dsh-tool-host/src/concurrency-optimizer.mjs
+// C/packages/dsh-tool-host/src/concurrency-optimizer.mjs
 /**
  * MCP 2.0 并发控制器
  */
@@ -392,7 +392,7 @@ const result = await retryWithBackoff(
 #### 实现代码
 
 ```javascript
-// packages/dsh-tool-host/src/retry-optimizer.mjs
+// C/packages/dsh-tool-host/src/retry-optimizer.mjs
 /**
  * MCP 2.0 智能重试器
  */
@@ -519,7 +519,7 @@ const result = await callTool('my_tool', args);
 #### 实现代码
 
 ```javascript
-// packages/dsh-tool-host/src/cache-optimizer.mjs
+// C/packages/dsh-tool-host/src/cache-optimizer.mjs
 /**
  * MCP 2.0 资源缓存管理器
  */
@@ -621,7 +621,7 @@ export class CachedToolExecutor {
     const cached = this.schemaCache.get(toolName);
     if (cached) return cached;
 
-    const schema = await this.client.request('tools/get', { name: toolName });
+    const schema = await this.client.request('C/tools/get', { name: toolName });
     this.schemaCache.set(toolName, schema);
     return schema;
   }
@@ -661,7 +661,7 @@ export class CachedToolExecutor {
 ### 统一的优化工具执行器
 
 ```javascript
-// packages/dsh-tool-host/src/optimized-executor.mjs
+// C/packages/dsh-tool-host/src/optimized-executor.mjs
 import { BatchToolExecutor } from './batch-optimizer.mjs';
 import { StreamingToolExecutor } from './stream-optimizer.mjs';
 import { ConcurrencyLimiter, AdaptiveConcurrencyManager } from './concurrency-optimizer.mjs';
@@ -855,7 +855,7 @@ console.log(executor.getStats());
 ### 在 tool-host.mjs 中集成
 
 ```javascript
-// projects/ppt/src/mcp/shared/tool-host.mjs
+// A/projects/ppt/src/mcp/shared/tool-host.mjs
 import { createOptimizedExecutor } from '@deepseek-ai/dsh-tool-host/optimized-executor';
 
 export function createMcpHandler(options = {}) {

@@ -1,0 +1,8 @@
+# @capyclaw/plugin-drop bundle patch。
+#
+# 宿主半：/dsh-plugin-drop/prepare 路由（解包 + 校验 + 落到本地 drop 目录）；
+# 页面半由 package.json 的 dsh.client 声明加载（client.js），
+# 在插件页上提供拖拽投放区，不额外插入任何其它插件行。
+- insert:
+    - id: plugin-drop
+      name: '@capyclaw/plugin-drop'

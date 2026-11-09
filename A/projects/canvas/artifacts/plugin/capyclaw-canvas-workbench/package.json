@@ -1,0 +1,71 @@
+{
+  "name": "@capyclaw/canvas-workbench",
+  "version": "0.2.10",
+  "description": "Canvas 文档工作台运行时：22 个 canvas_* MCP 工具（块级写作/表格/样式/页面/检查点/命令透传/审计/导出）+ 本机实时 Canvas 编辑器（编辑器权威桥）。",
+  "type": "module",
+  "main": "./plugin.mjs",
+  "exports": {
+    ".": "./plugin.mjs",
+    "./package.json": "./package.json"
+  },
+  "engines": {
+    "node": ">=18",
+    "dsh": "^0.2.0-rc.2"
+  },
+  "publishConfig": {
+    "access": "public"
+  },
+  "dsh": {
+    "member": true,
+    "category": "service",
+    "platform": "both",
+    "capabilities": {
+      "source": "server/tools/capabilities",
+      "manifest": "capabilities.json"
+    },
+    "requires": {
+      "capabilities": {
+        "os.proc": "^1.0.0"
+      }
+    }
+  },
+  "meta": {
+    "title": "Canvas 文档工作台运行时",
+    "description": "AI 生成/编辑长文档：22 个 canvas_* 工具 + 浏览器实时编辑器（http://127.0.0.1:39313/）"
+  },
+  "files": [
+    "plugin.mjs",
+    "lib/",
+    "server/",
+    "core/",
+    "!server/.relay-instance.lock",
+    "editor/",
+    "contract/",
+    "README.md"
+  ],
+  "license": "MIT",
+  "scripts": {},
+  "dependencies": {
+    "@capyclaw/asset-service": "^0.1.3",
+    "@capyclaw/document-workbench": "^0.2.1",
+    "@capyclaw/editor-host": "^0.1.4",
+    "@capyclaw/foundation": "^0.1.6",
+    "@capyclaw/plugin-kit": "^0.2.3",
+    "@capyclaw/service-host": "^0.1.4",
+    "@capyclaw/tool-host": "^0.1.3"
+  },
+  "author": {
+    "name": "CapyClaw",
+    "url": "https://github.com/capyclaw",
+    "email": "support@capyclaw.dev"
+  },
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/Maple496/capyclaw.git",
+    "directory": "A/projects/canvas/artifacts/plugin/capyclaw-canvas-workbench"
+  },
+  "bugs": {
+    "url": "https://github.com/Maple496/capyclaw/issues"
+  },
+  "homepage": "https://github.com/Maple496/capyclaw/tree/main/A/projects/canvas/artifacts/plugin/capyclaw-canvas-workbench#readme"
+}

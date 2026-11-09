@@ -1,0 +1,15 @@
+# CapyClaw 品牌皮肤 bundle patch：一行 foundation + 一行皮肤本体。
+#
+# 宿主半只做一件事：把下面的 config 收敛成页面开机全局 __DSH_SKIN_CLEAN__，
+# 浏览器半据此决定侧栏字标与欢迎页标题。两个字段都可改，缺省即 CapyClaw.com / CapyClaw：
+#   brand    侧边栏左上角字标（≤32 字符；引号、反斜杠会被去掉）
+#   headline 新会话欢迎页标题（≤24 字符）
+#
+# foundation 行与其它 @capyclaw 插件共用同一 id，Loader 按 id 去重；
+# 独立安装时它保证 os 服务存在，随套件安装时不会重复挂载。
+- insert:
+    - id: capyclaw-skin-clean
+      name: "@capyclaw/skin-clean"
+      config:
+        brand: CapyClaw.com
+        headline: CapyClaw

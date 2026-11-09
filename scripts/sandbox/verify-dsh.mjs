@@ -142,8 +142,8 @@ export async function verifyDsh({ root = ROOT, env = process.env, timeout = 1200
     const childPort = await freePort()
     const ownPort = await freePort()
     const packageDirs = ['plugin-kit', 'foundation', 'tool-host', 'service-host', 'editor-host', 'service-broker']
-      .map((name) => path.join(root, 'packages', `capyclaw-${name}`))
-    const foundation = JSON.parse(fs.readFileSync(path.join(root, 'packages/capyclaw-foundation/package.json'), 'utf8'))
+      .map((name) => path.join(root, 'C/packages', `capyclaw-${name}`))
+    const foundation = JSON.parse(fs.readFileSync(path.join(root, 'C/packages/capyclaw-foundation/package.json'), 'utf8'))
     fs.copyFileSync(path.join(root, 'scripts/sandbox/dsh-probe.mjs'), path.join(probeDir, 'plugin.mjs'))
     fs.mkdirSync(path.join(probeDir, 'skills/delivery-probe'), { recursive: true })
     fs.mkdirSync(path.join(probeDir, 'ui'))

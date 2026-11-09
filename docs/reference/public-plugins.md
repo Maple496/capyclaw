@@ -6,7 +6,7 @@
 
 ```text
 功能插件（业务）
-  ├─ tools/ + impl/ + editor/ + skills/
+  ├─ C/tools/ + impl/ + editor/ + skills/
   ├─ lib/host.mjs（生命周期）
   └─ server/relay.mjs（业务装配，~60-80 行）
         │
@@ -72,8 +72,8 @@ node create-plugin.mjs --name dsh-my-service --type service --port 39500 \
 更新公共插件快照：
 
 ```bash
-node build/sync-shared.mjs --out <plugin>/server/shared --force
-node build/sync-shared.mjs --out <plugin>/server/shared --check
+node A/build/sync-shared.mjs --out <plugin>/server/shared --force
+node A/build/sync-shared.mjs --out <plugin>/server/shared --check
 ```
 
 ## API 契约
@@ -99,7 +99,7 @@ assertServiceApi(ctx.serviceHost, { name: 'serviceHost', major: 1 })
 
 ## 组合方式
 
-`dsh-ppt-suite` 不再复制公共插件的 packages/rows，而是用 `components` 引用它们自己的 suite manifest：
+`dsh-ppt-suite` 不再复制公共插件的 C/packages/rows，而是用 `components` 引用它们自己的 suite manifest：
 
 ```json
 "components": [
@@ -112,7 +112,7 @@ assertServiceApi(ctx.serviceHost, { name: 'serviceHost', major: 1 })
 ```
 
 `loadSuiteManifest()` 会展开 components，并把组件行排在功能插件行之前，保证 `ctx.*` 先就绪。
-`build/check-suite-drift.mjs` 检查两边元数据不漂移。
+`A/build/check-suite-drift.mjs` 检查两边元数据不漂移。
 
 ## 共享宿主与原生工具
 
@@ -128,11 +128,11 @@ assertServiceApi(ctx.serviceHost, { name: 'serviceHost', major: 1 })
 
 ## PPT 的两种运行形态
 
-- **DSH 内（当前套件安装）**：`dsh-ppt-suite` 的 packages/rows 包含 5 个公共插件；
+- **DSH 内（当前套件安装）**：`dsh-ppt-suite` 的 C/packages/rows 包含 5 个公共插件；
   `capyclaw-ppt-workbench` 通过 `ctx.serviceHost` / `ctx.toolHost` / `ctx.state` / `ctx.assets` / `ctx.editorHost` 使用它们。
 - **独立运行/打包**：`capyclaw-ppt-workbench/server/shared/` 保留公共插件源码快照，无 DSH 时自动回退。
-- 升级公共插件后，运行 `node build/sync-shared.mjs --out projects/ppt/artifacts/plugin/capyclaw-ppt-workbench/server/shared --force`，
-  再跑 `node projects/ppt/build/build-plugin.mjs` 和全量测试。
+- 升级公共插件后，运行 `node A/build/sync-shared.mjs --out A/projects/ppt/artifacts/plugin/capyclaw-ppt-workbench/server/shared --force`，
+  再跑 `node A/projects/ppt/build/build-plugin.mjs` 和全量测试。
 
 ## PPTist 抽取映射
 
@@ -169,11 +169,11 @@ node scripts/artifact-store.mjs pack --all
 node scripts/artifact-store.mjs list
 
 # 安装时覆盖某个包的版本
-node projects/ppt/build/install-plugin-suite.mjs \
+node A/projects/ppt/build/install-plugin-suite.mjs \
   --profile web --package @capyclaw/state-service@0.1.0
 
 # 按 profile 的历史组合锁回滚
-node projects/ppt/build/install-plugin-suite.mjs \
+node A/projects/ppt/build/install-plugin-suite.mjs \
   --profile web --rollback-to ~/.dsh/profiles/web/dsh-composition.lock.json.bak-<时间>
 ```
 

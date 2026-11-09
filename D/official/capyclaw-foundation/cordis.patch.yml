@@ -1,0 +1,5 @@
+# @capyclaw/foundation 的 bundle patch：在 Cordis 树里登记内核，产出 ctx.os。
+# 应用插件由 loader 在各自的 apply 里挂载，不再单独产生 patch 行。
+- insert:
+    - id: capyclaw-foundation
+      name: '@capyclaw/foundation'

@@ -1,6 +1,6 @@
 /**
  * L1 静态清单层（离线，秒级）：结构校验、构建产物漂移（src ↔ plugin/ 字节级
- * 等价）、套件/领域清单、组合预览、registry 与 dist 索引对齐、launchpad 扫描、
+ * 等价）、套件/领域清单、组合预览、registry 与源索引对齐、launchpad 扫描、
  * 全部可发布包名按名解析。
  *
  * 构建漂移项尤其重要：L3/L4 拉起的是 plugin/ 下的已提交产物，若源码改动后
@@ -12,24 +12,24 @@ import path from 'node:path'
 import { pathToFileURL } from 'node:url'
 
 import { ROOT, Recorder, run, tempDir } from './harness.mjs'
-import { BRIDGES } from '../../build/bridges.mjs'
+import { BRIDGES } from '../../A/build/bridges.mjs'
 
-const SUITE_KIT = path.join(ROOT, 'packages/capyclaw-suite-kit/bin/dsh-suite.mjs')
+const SUITE_KIT = path.join(ROOT, 'C/packages/capyclaw-suite-kit/bin/dsh-suite.mjs')
 const SUITES = BRIDGES.map((bridge) => [
   bridge.id,
-  path.join(ROOT, 'projects', bridge.dir, 'artifacts', 'plugin', bridge.suite),
+  path.join(ROOT, 'A/projects', bridge.dir, 'artifacts', 'plugin', bridge.suite),
 ])
 
 export async function runLayer() {
   const rec = new Recorder('L1 静态清单层')
-  const { resolvePluginDir } = await import(pathToFileURL(path.join(ROOT, 'tools/capyclaw-plugin-release/lib/index.mjs')).href)
+  const { resolvePluginDir } = await import(pathToFileURL(path.join(ROOT, 'C/tools/capyclaw-plugin-release/lib/index.mjs')).href)
 
   rec.section('插件结构校验')
-  rec.check('validate-all（全部插件规范校验）', run('node', ['scripts/validate-all-plugins.mjs']).status === 0)
+  rec.check('validate-all（全部插件规范校验）', run('node', ['scripts/checks/validate-all-plugins.mjs']).status === 0)
 
   rec.section('构建产物漂移（src ↔ plugin/）')
   for (const bridge of BRIDGES) {
-    const c = run('npm', ['--prefix', `projects/${bridge.dir}`, 'run', 'check:plugin'])
+    const c = run('npm', ['--prefix', `A/projects/${bridge.dir}`, 'run', 'check:plugin'])
     const drift = (c.stdout + c.stderr).split(/\r?\n/).filter((l) => l.includes('不是最新') || l.includes('Error')).slice(0, 3).join(' | ')
     rec.check(`${bridge.id} bridge build --check（源码与 plugin/ 产物零漂移）`, c.status === 0, drift)
   }
@@ -58,12 +58,12 @@ export async function runLayer() {
   }
 
   rec.section('领域包（canvas domains）')
-  const domainDir = path.join(ROOT, 'projects/canvas/domains/canvas')
+  const domainDir = path.join(ROOT, 'A/projects/canvas/domains/canvas')
   for (const sub of ['validate', 'resolve', 'registry']) {
-    const r = run('node', [path.join(ROOT, 'packages/capyclaw-suite-kit/bin/dsh-domain.mjs'), sub, domainDir])
+    const r = run('node', [path.join(ROOT, 'C/packages/capyclaw-suite-kit/bin/dsh-domain.mjs'), sub, domainDir])
     rec.check(`dsh-domain ${sub} canvas`, r.status === 0, r.stderr)
   }
-  const domainRegistry = run('node', [path.join(ROOT, 'packages/capyclaw-suite-kit/bin/dsh-domain.mjs'), 'registry', domainDir])
+  const domainRegistry = run('node', [path.join(ROOT, 'C/packages/capyclaw-suite-kit/bin/dsh-domain.mjs'), 'registry', domainDir])
   if (domainRegistry.status === 0) {
     const raw = domainRegistry.stdout
     const start = raw.indexOf('{')
@@ -78,30 +78,37 @@ export async function runLayer() {
   }
 
   rec.section('包契约与漂移')
-  const exportsCheck = run('node', ['scripts/check-package-exports.mjs'])
+  const exportsCheck = run('node', ['scripts/checks/check-package-exports.mjs'])
   rec.check('package exports/bin 目标全部存在', exportsCheck.status === 0, exportsCheck.stderr || exportsCheck.stdout)
-  rec.check('plugin-kit 测试（服务启动/健康契约）', run('npm', ['--prefix', 'packages/capyclaw-plugin-kit', 'test']).status === 0)
-  rec.check('check-suite-drift（公共插件元数据 × ppt/canvas/browser suite）', run('node', ['build/check-suite-drift.mjs']).status === 0)
-  const checkReg = run('node', ['scripts/gen-registry.mjs', '--check'])
+  rec.check('plugin-kit 测试（服务启动/健康契约）', run('npm', ['--prefix', 'C/packages/capyclaw-plugin-kit', 'test']).status === 0)
+  rec.check('check-suite-drift（公共插件元数据 × ppt/canvas/browser suite）', run('node', ['A/build/check-suite-drift.mjs']).status === 0)
+  const checkReg = run('node', ['scripts/release/gen-registry.mjs', '--check'])
   rec.check('check-registry（registry 与仓库一致）', checkReg.status === 0, checkReg.stderr)
 
-  const registry = JSON.parse(fs.readFileSync(path.join(ROOT, 'capyclaw-registry.json'), 'utf8'))
-  const indexPath = path.join(ROOT, 'dist/index.json')
+  const registry = JSON.parse(fs.readFileSync(path.join(ROOT, 'meta', 'capyclaw-registry.json'), 'utf8'))
+  const indexPath = path.join(ROOT, 'index.json')
   if (fs.existsSync(indexPath)) {
     const index = JSON.parse(fs.readFileSync(indexPath, 'utf8'))
-    const regNames = new Set(registry.plugins.map((p) => p.name))
+    /* index.json（仓库根）覆盖全部可发布包；每个条目还要落在自己的类别目录（A/dist、B/dist、C/dist）。 */
+    const { distributionSurface } = await import(pathToFileURL(path.join(ROOT, 'C/tools/capyclaw-plugin-release/lib/surface.mjs')).href)
+    const surface = distributionSurface({ root: ROOT })
+    const clsByName = new Map(surface.plugins.map((p) => [p.name, p.cls]))
     const idxNames = new Set(index.plugins.map((p) => p.name))
-    const missingInIndex = [...regNames].filter((n) => !idxNames.has(n))
-    rec.check(`dist/index.json 覆盖全部 registry 包（${regNames.size} 个，缺 ${missingInIndex.length}）`,
+    const missingInIndex = [...clsByName.keys()].filter((n) => !idxNames.has(n))
+    rec.check(`index.json 覆盖全部可发布包（${clsByName.size} 个，缺 ${missingInIndex.length}）`,
       missingInIndex.length === 0, missingInIndex.join(', ') + '（若刚构建过 dist 不应缺失；否则先跑 npm run release）')
+    const misplaced = index.plugins
+      .filter((p) => clsByName.has(p.name) && !String(p.file).startsWith(`${clsByName.get(p.name)}/dist/`))
+      .map((p) => `${p.name}@${p.version}→${p.file}`)
+    rec.check('index.json 条目落在对应类别目录（A/dist、B/dist、C/dist）', misplaced.length === 0, misplaced.slice(0, 5).join(', '))
   } else {
-    rec.skip('dist/index.json 对齐', 'dist 产物不存在（先跑 npm run release）')
+    rec.skip('index.json 对齐', 'index.json 不存在（先跑 npm run release）')
   }
 
   rec.section('launchpad 只读扫描')
-  const scan = run('node', [path.join(ROOT, 'extensions/official/capyclaw-launchpad/bin/launchpad.mjs'), 'scan'])
+  const scan = run('node', [path.join(ROOT, 'B/official/capyclaw-launchpad/bin/launchpad.mjs'), 'scan'])
   rec.check('launchpad scan', scan.status === 0, scan.stderr)
-  const validateLp = run('node', [path.join(ROOT, 'extensions/official/capyclaw-launchpad/bin/launchpad.mjs'), 'validate', '--fail-on', 'error'])
+  const validateLp = run('node', [path.join(ROOT, 'B/official/capyclaw-launchpad/bin/launchpad.mjs'), 'validate', '--fail-on', 'error'])
   rec.check('launchpad validate（无 error 级问题）', validateLp.status === 0, validateLp.stderr || validateLp.stdout)
 
   rec.section('按名解析（Part A 回归）')

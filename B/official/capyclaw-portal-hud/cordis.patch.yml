@@ -1,0 +1,11 @@
+# dsh-portal-hud bundle patch：把宿主半挂进 Harness。
+#
+# 宿主半（index.js）只做三件事：
+#   1. 注册 HTTP 路由 /__portal_hud__/{state,open,close,clear}；
+#   2. 读「端口活动台账」（$DSH_HOME/portal-ledger.json，由 MCP 桥与 service-broker 写）；
+#   3. 用户点端口时，调 @capyclaw/portal 开窗（同一 URL 永远只有一扇窗）。
+#
+# 浏览器半（client/client.js）注册到 shell.overlay，渲染右下角浮动图标。
+- insert:
+    - id: portal-hud-host
+      name: "@capyclaw/portal-hud"

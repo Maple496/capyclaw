@@ -7,13 +7,13 @@ import { spawn } from 'node:child_process'
 import { join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 
-import { BRIDGES, bridgeDir } from '../build/bridges.mjs'
+import { BRIDGES, bridgeDir } from '../A/build/bridges.mjs'
 
 const ROOT = fileURLToPath(new URL('../', import.meta.url))
 const checkOnly = process.argv.includes('--check')
 
 function runBridge(bridge) {
-  const cwd = join(ROOT, 'projects', bridge.dir)
+  const cwd = join(ROOT, 'A/projects', bridge.dir)
   const script = join(ROOT, bridgeDir(bridge.id), 'build', 'build-plugin.mjs')
   const args = [script, ...(checkOnly ? ['--check'] : [])]
 

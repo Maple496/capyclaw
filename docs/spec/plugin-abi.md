@@ -1,7 +1,7 @@
 # 插件 ABI 规范（v1）
 
 本文是 `@capyclaw/foundation/abi` 的**规范性**文档：定义「插件是什么」、加载器如何装配、
-版本如何演进。实现位于 `packages/capyclaw-foundation/abi/`，方向性说明见
+版本如何演进。实现位于 `C/packages/capyclaw-foundation/abi/`，方向性说明见
 [docs/FOUNDATION.md](../FOUNDATION.md)。
 
 > 一句话：**应用插件只声明实现了哪些接口；装配、生命周期、注册、健康检查由内核完成。**
@@ -183,7 +183,7 @@ export const { name, inject, apply } = createPlugin({
 
 ### 4.11 `raw@1`（逃生舱）
 
-`{ apply: function }`。只能单独使用，且必须在 `foundation.allowlist.json` 的
+`{ apply: function }`。只能单独使用，且必须在 `meta/foundation.allowlist.json` 的
 `raw` 段登记，带 `reason` 与 `until`。当前仓库的 `raw` 清单为空。
 
 - `apply({ ctx, spec, config, log, baseUrl, os })` 拿到插件自己的 Cordis ctx 与内核门面；
@@ -341,7 +341,7 @@ dispose 幂等；纯同步 disposer 的副作用立即执行；异步回收必�
 
 迁移闸（可直接入 CI）：
 
-1. `grep -r "export function apply" extensions/` 为空（`raw@1` 豁免除外）。
+1. `grep -r "export function apply" B/` 为空（`raw@1` 豁免除外）。
 2. 每个包的 `requires` 与其代码中访问的 `ctx.os.*` 一致。
 3. 15 个 skill 包的 `lib/` 下只剩 `plugin.mjs`。
 4. `ctx.os.report().failures` 为空。

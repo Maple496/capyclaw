@@ -1,0 +1,7 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" width="64" height="64" role="img" aria-label="Drop to install">
+  <rect x="2" y="2" width="60" height="60" rx="15" fill="#eef4fb"/>
+  <rect x="2" y="2" width="60" height="60" rx="15" fill="none" stroke="#c9dcf0" stroke-width="2"/>
+  <path d="M32 13v24" fill="none" stroke="#247bbf" stroke-width="4" stroke-linecap="round"/>
+  <path d="M23 28l9 9 9-9" fill="none" stroke="#247bbf" stroke-width="4" stroke-linecap="round" stroke-linejoin="round"/>
+  <path d="M15 42v6a4 4 0 0 0 4 4h26a4 4 0 0 0 4-4v-6" fill="none" stroke="#247bbf" stroke-width="4" stroke-linecap="round"/>
+</svg>

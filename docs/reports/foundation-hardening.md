@@ -60,7 +60,7 @@ npm run verify:delivery -- --with-install --with-browser --with-dsh
 
 ## 真实 dsh 与浏览器观察
 
-真实 bundled dsh 在隔离 home 中安装 7 个当前本地 tarball，使用真实 Cordis、tools/skills、
+真实 bundled dsh 在隔离 home 中安装 7 个当前本地 tarball，使用真实 Cordis、C/tools/skills、
 service-host/editor-host 和 service-broker。测试不是 LLM 自报成功，而是读取实际结果：
 
 - 原生 tools registry lookup 并 execute，返回随机 nonce 与真实 PID。

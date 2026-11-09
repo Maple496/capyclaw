@@ -70,7 +70,9 @@ POST /control/stop    { id }
 GET  /control/list | /control/doctor?id= | /healthz
 ```
 
-设 `DSH_BROKER_TOKEN` 后需带 `x-broker-token`。
+**鉴权始终开启**：除 `/healthz` 外所有 `/control/*` 都要带 `x-broker-token`，且只接受 loopback 来源。
+token 取 `DSH_BROKER_TOKEN`，没设时从 `$DSH_HOME/broker-token` 读（不存在则以 `0600` 生成，路径可用
+`DSH_BROKER_TOKEN_FILE` 覆盖）；控制面不返回任何 CORS 头，浏览器页面打不到。
 
 ## 形态迁移对照（旧 → 新）
 
@@ -88,6 +90,27 @@ GET  /control/list | /control/doctor?id= | /healthz
 - 插件 A spawn 插件 B 的进程 → 违例（应投递命令给中间件）
 - 代码里写死**别人服务**的端口并直连 → 违例（应读 discovery 或经中间件）
 - 清单/安装脚本直接 spawn 服务 → 违例（只生成 spec 投递）
+
+### 唯一例外：MCP stdio 桥的冷启动（2026-11-08）
+
+`A/build/mcp-stdio-bridge.mjs` 会在"注册表里没有健康实例"时自己拉起套件声明的服务。
+这不是绕过中间件，而是补一个中间件覆盖不到的时刻：
+
+- dsh 的 MCP 客户端**在握手时**就必须拿到工具列表，此刻还没有任何请求去碰 broker 的控制端点；
+- 历史故障：注册表写着 `state:"running"`、进程其实早没了 → 桥对着死端口握手 → 会话里 0 个工具，
+  插件"已启用"却完全不可用（2026-11-08 ppt-suite 事故）。
+
+约束（必须同时成立，否则就是真违例）：
+
+1. 只拉起**自己这个 serverName 对应的**服务（从套件 `services.json` 读 spec，不硬编码路径/端口）；
+2. 先验证再决定：`/healthz` 自报 `service|name|bridge` 必须等于自己，**不信**注册表的 `state`；
+3. 启动后把真实 pid/端口写回注册表（`ownership:"bridge"`），broker 的守护据此接管；
+4. 实例唯一性仍由服务自己的实例锁仲裁（ppt-workbench 的 `.relay-instance.lock`），
+   抢输的一方退出而不是双开；
+5. 服务活着时绝不重启（心跳只在解析不到健康端点时才动作）。
+
+体检：`npm run verify:mcp`（走已安装的 real patch → 真初始化 → 真 tools/list → 核对 pid 存活），
+任一服务拿不到工具即非零退出。
 
 ## domain runtime 的落地方式（2026-11-03）
 
@@ -108,8 +131,8 @@ relay standalone 入口从 `DSH_RUNTIME_FILE` 接上当前 runtime 的 workspace
 
 ## 参考实现
 
-- 中间件：`packages/capyclaw-service-broker`（README 有全部端点与 spec 说明）
-- 服务标准件：`packages/capyclaw-service-host`（`createServiceApp`：路由/静态/
+- 中间件：`C/packages/capyclaw-service-broker`（README 有全部端点与 spec 说明）
+- 服务标准件：`C/packages/capyclaw-service-host`（`createServiceApp`：路由/静态/
   healthz/metrics/单实例锁/优雅关闭）
-- 合规样板：`extensions/official/dsh-port-sidebar`（只注入 URL，不拉服务）
-- 已迁移服务：`projects/ppt/artifacts/plugin/capyclaw-ppt-workbench`（relay standalone）
+- 合规样板：`B/official/dsh-port-sidebar`（只注入 URL，不拉服务）
+- 已迁移服务：`A/projects/ppt/artifacts/plugin/capyclaw-ppt-workbench`（relay standalone）

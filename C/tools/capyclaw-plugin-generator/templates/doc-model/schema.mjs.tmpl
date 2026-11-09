@@ -1,0 +1,69 @@
+/**
+ * 文档模型适配（{{TITLE}}）：唯一需要按领域填写的文件。
+ *
+ * 模型层只问 6 个问题，回答完就有了「按 ID 精确编辑」的能力：
+ *   1. 怎么分页           pages(doc)
+ *   2. 每页有哪些节点      nodes(page, pageIndex)
+ *   3. 节点 ID 在哪        nodeId(node, index, pageIndex)
+ *   4. 节点是什么类型      nodeType(node)
+ *   5. 语义槽位（可选）    role(node)   title/body/card/value/label/foot
+ *   6. 几何与文本在哪      box(node) / text(node)
+ *
+ * 关键约定：**ID 必须在生成时就写进文档**，且后续移动/改样式不变。
+ * 生成时用 slotId('<槽位>', pageIndex, index) 即可，例如：
+ *   { id: slotId('title', i), type: 'text', ... }
+ * 没有 ID 的元素只能按路径寻址，一旦重排就会指错。
+ */
+import { slotId } from '@capyclaw/document-workbench/model'
+
+export const schema = {
+  pages: (doc) => (Array.isArray(doc && doc.pages) ? doc.pages : []),
+  pageId: (page, index) => (page && page.id) || `p${index}`,
+  nodes: (page) => (page && Array.isArray(page.elements) ? page.elements : []),
+  nodeId: (node) => (node && node.id) || null,
+  nodeType: (node) => (node && node.type) || 'unknown',
+  role: (node) => (node && node.role) || null,
+  box: (node) => {
+    if (!node) return null
+    const { left, top, width, height } = node
+    if (![left, top, width, height].every((n) => Number.isFinite(n))) return null
+    return { x: left, y: top, w: width, h: height }
+  },
+  text: (node) => (node && (node.text ?? node.value ?? node.content)) || '',
+  pageSize: () => null, // 已知页面尺寸时返回 { w, h }，可启用越界校验
+}
+
+/** 空文档形态：写入前的最小骨架。 */
+export function emptyDoc() {
+  return { pages: [], rev: 0 }
+}
+
+/**
+ * 示例文档：脚手架自带一份可跑的 fixture，替换成你的真实形态后测试仍然有效。
+ * 注意所有元素都带稳定 ID——这是后续能被精确修改的前提。
+ */
+export function sampleDoc() {
+  return {
+    rev: 1,
+    pages: [
+      {
+        id: 'p0',
+        elements: [
+          { id: slotId('title', 0), type: 'text', role: 'title', left: 60, top: 60, width: 880, height: 80, text: '示例标题' },
+          { id: slotId('body', 0), type: 'text', role: 'body', left: 60, top: 170, width: 880, height: 260, text: '示例正文' },
+        ],
+      },
+      {
+        id: 'p1',
+        elements: [
+          { id: slotId('title', 1), type: 'text', role: 'title', left: 60, top: 60, width: 880, height: 80, text: '第二页' },
+          { id: slotId('value', 1, 0), type: 'text', role: 'value', left: 60, top: 200, width: 240, height: 120, text: '70%' },
+          { id: slotId('value', 1, 1), type: 'text', role: 'value', left: 360, top: 200, width: 240, height: 120, text: '3.5x' },
+        ],
+      },
+    ],
+  }
+}
+
+/** 生成节点时可用的 ID 助手（与 PT 的 lt_stat_value_0_1 同风格）。 */
+export { slotId }

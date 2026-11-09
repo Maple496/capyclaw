@@ -13,29 +13,32 @@ import path from 'node:path'
 
 import { ROOT, Recorder, getJson, makeJunction, portFree, removeJunction, run, startService, tempDir, waitFor } from './harness.mjs'
 
+/** 控制面强制鉴权（control.mjs 已无“默认放行”档），e2e 用固定 token 起 broker。 */
+const BROKER_TOKEN = 'e2e-l4-broker-token'
+
 const SUITES = [
   {
     ns: 'browser',
-    suiteDir: path.join(ROOT, 'projects/browser/artifacts/plugin/capyclaw-browser-suite'),
+    suiteDir: path.join(ROOT, 'A/projects/browser/artifacts/plugin/capyclaw-browser-suite'),
     linkPackages: [
-      ['browser-workbench', path.join(ROOT, 'projects/browser/artifacts/plugin/capyclaw-browser-workbench')],
+      ['browser-workbench', path.join(ROOT, 'A/projects/browser/artifacts/plugin/capyclaw-browser-workbench')],
     ],
     services: [{ id: 'browser-workbench', port: 39315 }],
   },
   {
     ns: 'canvas',
-    suiteDir: path.join(ROOT, 'projects/canvas/artifacts/plugin/capyclaw-canvas-suite'),
+    suiteDir: path.join(ROOT, 'A/projects/canvas/artifacts/plugin/capyclaw-canvas-suite'),
     linkPackages: [
-      ['canvas-workbench', path.join(ROOT, 'projects/canvas/artifacts/plugin/capyclaw-canvas-workbench')],
+      ['canvas-workbench', path.join(ROOT, 'A/projects/canvas/artifacts/plugin/capyclaw-canvas-workbench')],
     ],
     services: [{ id: 'canvas-workbench', port: 39313 }],
   },
   {
     ns: 'ppt',
-    suiteDir: path.join(ROOT, 'projects/ppt/artifacts/plugin/capyclaw-ppt-suite'),
+    suiteDir: path.join(ROOT, 'A/projects/ppt/artifacts/plugin/capyclaw-ppt-suite'),
     linkPackages: [
-      ['ppt-workbench', path.join(ROOT, 'projects/ppt/artifacts/plugin/capyclaw-ppt-workbench')],
-      ['skills-service', path.join(ROOT, 'packages/capyclaw-skills-service')],
+      ['ppt-workbench', path.join(ROOT, 'A/projects/ppt/artifacts/plugin/capyclaw-ppt-workbench')],
+      ['skills-service', path.join(ROOT, 'C/packages/capyclaw-skills-service')],
     ],
     services: [
       { id: 'ppt-workbench', port: 39311 },
@@ -89,13 +92,15 @@ async function suiteViaBroker(rec, { ns, suiteDir, linkPackages, services }) {
     /* 2. broker 按清单拉起（--manifest 指向临时套件根的 services.json） */
     const discovery = path.join(stage, 'discovery', 'services.json')
     broker = await startService(process.execPath, [
-      path.join(ROOT, 'packages/capyclaw-service-broker/server.mjs'),
+      path.join(ROOT, 'C/packages/capyclaw-service-broker/server.mjs'),
       '--port', String(brokerPort),
       '--manifest', path.join(stage, 'services.json'),
       '--discovery', discovery,
     ], {
       logFile: path.join(stage, 'broker.log'),
       timeoutMs: 60000,
+      // 控制面强制鉴权：e2e 用固定 token 起 broker，后面所有 /control/* 都带上。
+      env: { DSH_BROKER_TOKEN: BROKER_TOKEN },
       readyFn: async () => {
         const h = await getJson(`http://127.0.0.1:${brokerPort}/healthz`, 3000).catch(() => null)
         return h?.ok ? h : null
@@ -115,7 +120,7 @@ async function suiteViaBroker(rec, { ns, suiteDir, linkPackages, services }) {
         rec.check(`${ns}: ${s.id} service 自报 = ${s.service}`, (h.service || '') === s.service, h.service)
       }
     }
-    const list = await getJson(`http://127.0.0.1:${brokerPort}/control/list`)
+    const list = await getJson(`http://127.0.0.1:${brokerPort}/control/list`, 5000, { 'x-broker-token': BROKER_TOKEN })
     const listed = (list.services || []).map((x) => x.id || x.service?.id).filter(Boolean)
     const allListed = targets.every((s) => listed.includes(s.id))
     rec.check(`${ns}: broker /control/list 收编全部服务（${targets.map((s) => s.id).join(' + ')}）`, allListed, JSON.stringify(listed))
@@ -127,7 +132,7 @@ async function suiteViaBroker(rec, { ns, suiteDir, linkPackages, services }) {
     const first = targets[0]
     const stop = await fetch(`http://127.0.0.1:${brokerPort}/control/stop`, {
       method: 'POST',
-      headers: { 'content-type': 'application/json' },
+      headers: { 'content-type': 'application/json', 'x-broker-token': BROKER_TOKEN },
       body: JSON.stringify({ id: first.id }),
       signal: AbortSignal.timeout(15000),
     })

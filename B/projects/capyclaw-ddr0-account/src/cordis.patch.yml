@@ -1,0 +1,17 @@
+# @capyclaw/ddr0-account bundle patch。
+#
+# 1) 关掉内置的 @deepseek-ai/dsh-deepseek-account-platform 行（它提供
+#    deepseekAccount 服务、指向 platform.deepseek.com）；
+# 2) 插入本包，由它提供同名服务，登录/资料/余额全部走 ddr0.com 现有 Web API。
+#
+# 不修改任何系统文件：卸载本 bundle 即恢复内置账号插件。
+- id: deepseek-account
+  disabled: true
+- insert:
+    - id: ddr0-account
+      name: '@capyclaw/ddr0-account'
+      config:
+        # 登录页监听端口（只用 127.0.0.1，不对局域网暴露）
+        port: 41117
+        # ddr0 站点来源；面板里的「查询用量 / 充值」也用它拼链接
+        origin: 'https://ddr0.com'

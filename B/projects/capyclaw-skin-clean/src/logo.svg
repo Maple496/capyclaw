@@ -1,0 +1,15 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 96 96" width="96" height="96">
+  <defs><mask id="groove" maskUnits="userSpaceOnUse">
+    <path fill="#fff" d="M0 0H96V96H0Z"/>
+    <path fill="none" stroke="#000" stroke-width="5.2" stroke-linecap="round" d="M76 52C76 70 64 84 48 90"/>
+  </mask></defs>
+  <g id="creature"><g mask="url(#groove)">
+  <path id="ear" fill="#4F2509" d="M11.4 25.8H13.6A3.2 3.2 0 0 1 14.4 32.2V34H11.4A3.4 3.4 0 0 1 8 30.6V29.2A3.4 3.4 0 0 1 11.4 25.8Z"/>
+  <path id="body" fill="#C1724F" d="M30 23H56A20 20 0 0 1 76 43V52C76 70 64 84 48 90H28A22 22 0 0 1 6 66V47A24 24 0 0 1 30 23Z"/>
+  <path id="shadow" fill="#4F2509" d="M81.2 52C87 54 88 57 88 62L88 81A9 9 0 0 1 79 90L68.9 90A9 9 0 0 1 59.9 89.8L62.2 88.3L64.4 86.6L66.5 84.8L68.5 82.9L70.4 80.8L72.1 78.7L73.7 76.4L75.2 74.1L76.6 71.6L77.8 69L78.8 66.4L79.6 63.7L80.3 60.9L80.8 58L81.1 55L81.2 52Z"/>
+  <path id="eye" fill="none" stroke="#4F2509" stroke-width="2.7" stroke-linecap="round" d="M31.6 36.4C33.4 38.8 37.4 38.8 39.2 36.2"/>
+  <path id="eye2" fill="none" stroke="#4F2509" stroke-width="2" stroke-linecap="round" d="M67.7 31.2V34.6"/>
+  </g>
+  <circle id="fruit" cx="29" cy="18" r="7.1" fill="#CE5119"/>
+  <path id="leaf" fill="#2D5640" d="M28.2 12.2C29.6 7.4 34 5.2 35.4 7.4C35.2 11.4 31.6 13.8 28.2 12.2Z"/>
+  </g></svg>

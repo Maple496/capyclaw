@@ -50,13 +50,30 @@ __pycache__/
 SECURITY_AUDIT_REPORT.md
 
 # 项目插件包运行时状态（各项目 .gitignore 亦有同规则）
-projects/*/artifacts/plugin/*/data/
+A/projects/*/artifacts/plugin/*/data/
 
 # 运行时宿主目录 / 临时抓图（不是源码，也不是产物）
 .canvas-host/
 _ink_tmp/
 
-# 未完成项目：ink 尚未进 build/bridges.mjs 清单、未进 registry。
+# 桌面小窗（portal）原型与验证脚本、截图草稿
+.proto/
+
+# 调查过程草稿：asar 解包、截图、会话抓包（不是源码，也不是产物）
+.analysis/
+
+# 未完成项目：ink 尚未进 A/build/bridges.mjs 清单、未进 registry。
 # 允许在本地开发，但不进版本库；完成准入时整体删掉这一段。
-projects/ink/
-extensions/official/capyclaw-ink-capture/
+A/projects/ink/
+B/official/capyclaw-ink-capture/
+
+# 临时目录 / 会话草稿（不进版本库）
+.tmp-e2e/
+.demo-*/
+.deck-backup-*.json
+
+# 分发源索引（生成物，仓库根）
+/index.json
+
+# A 类拼装中间产物
+A/artifacts/
