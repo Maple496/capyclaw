@@ -1,5 +1,5 @@
 {
-  "$schema": "../@capyclaw/suite-kit/suite.schema.json",
+  "$schema": "../capyclaw-suite-kit/suite.schema.json",
   "name": "dsh-editor-host-suite",
   "version": "0.1.0",
   "title": "Editor Host",

@@ -94,3 +94,35 @@ test('ppt 只保留 relay 一条 MCP 通道', () => {
   const readme = read('A/projects/ppt/README.md')
   assert.equal(readme.includes('start:standalone'), false, 'README 不该再宣传已删除的标准输入输出入口')
 })
+
+test('每个 JSON 的相对 $schema 都能解析到真实文件', () => {
+  /* 曾经 11 份 dsh-suite.json 指向 `../@capyclaw/suite-kit/suite.schema.json`
+   * —— 作者以为包名就是目录名，实际目录是 `capyclaw-suite-kit`，链接全是断的；
+   * 另外两个 host-shell 模板指向已退役的 product-packager。编辑器因此永远在报红。
+   * 这条守卫只做一件事：手写源里声明了的 schema 必须真的存在（远程 URL 跳过）。
+   * `B/official` 与 `D/official` 是生成镜像（整目录拷自 B/projects/<ns>/src 与 C/packages），
+   * 其中的相对路径只在源位置成立，所以不参与这项检查。 */
+  const SKIP = new Set(['node_modules', '.git', 'dist', 'artifacts', '.proto', '.analysis', 'official'])
+  const broken = []
+  const walk = (dir) => {
+    let entries = []
+    try { entries = fs.readdirSync(dir, { withFileTypes: true }) } catch { return }
+    for (const entry of entries) {
+      const full = path.join(dir, entry.name)
+      if (entry.isDirectory()) {
+        if (!SKIP.has(entry.name)) walk(full)
+        continue
+      }
+      if (!entry.name.endsWith('.json')) continue
+      let json
+      try { json = JSON.parse(fs.readFileSync(full, 'utf8')) } catch { continue }
+      const declared = json && json['$schema']
+      if (typeof declared !== 'string' || /^https?:/.test(declared)) continue
+      if (!fs.existsSync(path.resolve(path.dirname(full), declared))) {
+        broken.push(`${path.relative(ROOT, full)} → ${declared}`)
+      }
+    }
+  }
+  walk(ROOT)
+  assert.deepEqual(broken, [], `$schema 断链：\n${broken.join('\n')}`)
+})

@@ -6,7 +6,7 @@
       "version": "0.1.3",
       "apiVersion": "1.0.0",
       "path": "..\\..\\..\\..\\..\\..\\C\\packages\\capyclaw-asset-service",
-      "sha256": "6fa1354a860ba9d0e879ca8f9b10e4a225ff11658a9f94f5a20abb90b4db9c0d"
+      "sha256": "45a7705601fd5e53ba004dfb8f322238dfe589e69a421e8a4f9efa28ebac77cd"
     },
     "@capyclaw/canvas-skill-api": {
       "version": "0.3.2",
@@ -48,7 +48,7 @@
       "version": "0.1.4",
       "apiVersion": "1.0.0",
       "path": "..\\..\\..\\..\\..\\..\\C\\packages\\capyclaw-editor-host",
-      "sha256": "c7fd7979988412d3af3f49397b8e44ffcca2447774ec5c89834957dfd637b62f"
+      "sha256": "0ebd172bb0561e8f228cac98a3593a97bc6ffec91bb2c483be7c36173ad50f64"
     },
     "@capyclaw/foundation": {
       "version": "0.1.6",
@@ -66,19 +66,19 @@
       "version": "0.2.23",
       "apiVersion": "1.0.0",
       "path": "../../../../../../C/packages/capyclaw-service-broker",
-      "sha256": "6967a9268498073b4e319d73cadb637f046972f8bfc54746517456e6c1ec3d9f"
+      "sha256": "f38b0c96a622be4278df798dd4379f32f20e7b675b27fa403a5017791dd0eb9d"
     },
     "@capyclaw/service-host": {
       "version": "0.1.4",
       "apiVersion": "1.0.0",
       "path": "..\\..\\..\\..\\..\\..\\C\\packages\\capyclaw-service-host",
-      "sha256": "1a4d38dcae1b85d4e0cb1babb468d0ccd05a152aac5df879ff6db83eadf0f26c"
+      "sha256": "a7c75f8c4ce64f3710455de64687fd7fa78affbf7ec8e301ab3360d54f77607d"
     },
     "@capyclaw/tool-host": {
       "version": "0.1.3",
       "apiVersion": "1.0.0",
       "path": "..\\..\\..\\..\\..\\..\\C\\packages\\capyclaw-tool-host",
-      "sha256": "2e68d82c0020de083d06e375887f8dd71087d5eeef7005e9d4102b390c3847c1"
+      "sha256": "930cd4b507aeea4c22c8b74d5773a47198ab03ab8bd49804a768e1793fdb6a7a"
     }
   }
 }

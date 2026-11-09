@@ -1,5 +1,4 @@
 {
-  "$schema": "../../tools/product-packager/runtime.schema.json",
   "nodejs": {
     "version": "18.20.0",
     "platform": "win32",

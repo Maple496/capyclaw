@@ -1,5 +1,5 @@
 {
-  "$schema": "../@capyclaw/suite-kit/suite.schema.json",
+  "$schema": "../capyclaw-suite-kit/suite.schema.json",
   "name": "dsh-asset-service-suite",
   "version": "0.1.0",
   "title": "Asset Service",

@@ -1,5 +1,5 @@
 {
-  "$schema": "../@capyclaw/suite-kit/suite.schema.json",
+  "$schema": "../capyclaw-suite-kit/suite.schema.json",
   "name": "dsh-service-broker-suite",
   "version": "0.2.0",
   "title": "Service Broker",

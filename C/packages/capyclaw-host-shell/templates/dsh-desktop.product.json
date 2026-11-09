@@ -1,5 +1,4 @@
 {
-  "$schema": "../../tools/product-packager/product.schema.json",
   "name": "dsh-desktop",
   "title": "DSH 桌面",
   "version": "0.1.0",
