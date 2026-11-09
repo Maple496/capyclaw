@@ -48,9 +48,9 @@ const COPIES = [
   ['src/mcp/bridge-client.mjs', 'server/bridge-client.mjs'],
   ['src/mcp/deck-layout.mjs', 'server/deck-layout.mjs'],
   ['src/mcp/contract.mjs', 'server/contract.mjs'],
-  ['src/mcp/validate.mjs', 'server/validate.mjs'],
-  ['src/mcp/audit.mjs', 'server/audit.mjs'],
-  ['src/mcp/ppt-shim.mjs', 'server/ppt-shim.mjs'],
+  ['src/server/validate.mjs', 'server/validate.mjs'],
+  ['src/server/audit.mjs', 'server/audit.mjs'],
+  ['src/server/ppt-shim.mjs', 'server/ppt-shim.mjs'],
   ['src/server/tuning.mjs', 'server/tuning.mjs'],
   /* PPT 侧 heartbeat 从本 bridge 的 src 拷（与 canvas 从 kit 拷不同源）。 */
   ['src/editor/heartbeat-worker.js', 'editor/heartbeat-worker.js'],
