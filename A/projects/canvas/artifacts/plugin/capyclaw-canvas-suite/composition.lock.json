@@ -1,6 +1,6 @@
 {
   "suite": "capyclaw-canvas-suite",
-  "suiteVersion": "0.3.31",
+  "suiteVersion": "0.3.32",
   "packages": {
     "@capyclaw/asset-service": {
       "version": "0.1.3",
@@ -63,10 +63,10 @@
       "sha256": "b5e865a58edc7287a462643fc1129c53159f39bc8c0a41f6efb0440d42c433da"
     },
     "@capyclaw/service-broker": {
-      "version": "0.2.23",
+      "version": "0.2.24",
       "apiVersion": "1.0.0",
       "path": "../../../../../../C/packages/capyclaw-service-broker",
-      "sha256": "f38b0c96a622be4278df798dd4379f32f20e7b675b27fa403a5017791dd0eb9d"
+      "sha256": "2b87027414643ba515717844510cc05aa20c8d5a51b5e423839b9b1fabdaea8d"
     },
     "@capyclaw/service-host": {
       "version": "0.1.4",

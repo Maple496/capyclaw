@@ -65,6 +65,36 @@ function normalizeEntry(raw) {
   }
 }
 
+/**
+ * 同一个服务重启后端口会变（`ports.main: "auto"`）：台账必须按 **id** 认人，
+ * 不能按 URL 认 —— 否则旧端口的死条目会一直留在面板上，点它就是「打不开」。
+ * 读到历史遗留的重复条目时合并：计数相加，保留最新一条的地址。
+ */
+function mergeDuplicates(ports) {
+  const merged = []
+  const byKey = new Map()
+  for (const one of ports) {
+    const key = one.id || one.url
+    const known = byKey.get(key)
+    if (!known) {
+      byKey.set(key, one)
+      merged.push(one)
+      continue
+    }
+    const [newer, older] = String(one.lastAt) >= String(known.lastAt) ? [one, known] : [known, one]
+    newer.count = Math.min(MAX_COUNT, newer.count + older.count)
+    newer.firstAt = older.firstAt || newer.firstAt
+    if (!newer.url && older.url) {
+      newer.url = older.url
+      newer.port = older.port
+    }
+    const index = merged.indexOf(older)
+    if (index >= 0) merged[index] = newer
+    byKey.set(key, newer)
+  }
+  return merged
+}
+
 /** 读台账；文件不存在/损坏时返回空台账（永不抛）。 */
 export function readLedger() {
   const file = ledgerPath()
@@ -80,7 +110,8 @@ export function readLedger() {
   } catch {
     return emptyLedger()
   }
-  const ports = Array.isArray(parsed?.ports) ? parsed.ports.map(normalizeEntry).filter(Boolean) : []
+  const raw = Array.isArray(parsed?.ports) ? parsed.ports.map(normalizeEntry).filter(Boolean) : []
+  const ports = mergeDuplicates(raw)
   ports.sort((a, b) => String(b.lastAt).localeCompare(String(a.lastAt)))
   const total = ports.reduce((sum, one) => sum + one.count, 0)
   return {
@@ -111,11 +142,17 @@ export function recordActivity(input = {}) {
   if (!url && !id) return null
   const at = String(input.at || new Date().toISOString())
   const ledger = readLedger()
-  const key = url || id
-  const existing = ledger.ports.find((one) => (one.url || one.id) === key)
+  /* 按 id 认人：服务重启换了端口，是同一条记录换地址，而不是第二条端口。 */
+  const existing = id
+    ? ledger.ports.find((one) => one.id === id)
+    : ledger.ports.find((one) => one.url === url)
   if (existing) {
     existing.count = Math.min(MAX_COUNT, existing.count + 1)
     existing.lastAt = at
+    if (url) {
+      existing.url = url
+      existing.port = Number(input.port || servicePort(url) || 0) || existing.port || null
+    }
     if (input.title) existing.title = String(input.title)
     if (input.window && typeof input.window === 'object') existing.window = { ...input.window }
   } else {
@@ -139,7 +176,10 @@ export function recordActivity(input = {}) {
   } catch {
     /* 记不上就算了，绝不影响调用方 */
   }
-  return ledger.ports.find((one) => (one.url || one.id) === key) || null
+  const saved = id
+    ? ledger.ports.find((one) => one.id === id)
+    : ledger.ports.find((one) => one.url === url)
+  return saved || null
 }
 
 /** 清空计数（浮动面板上的「清空」按钮）。 */

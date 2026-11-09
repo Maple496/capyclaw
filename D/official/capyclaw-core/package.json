@@ -1,6 +1,6 @@
 {
   "name": "@capyclaw/core",
-  "version": "0.1.14",
+  "version": "0.1.15",
   "description": "CapyClaw 公共基建的唯一声明点：一次性挂载 foundation、tool-host、service-host、asset-service、service-broker、editor-host。",
   "type": "module",
   "main": "./index.js",
@@ -22,8 +22,8 @@
     "@capyclaw/asset-service": "^0.1.3",
     "@capyclaw/editor-host": "^0.1.4",
     "@capyclaw/foundation": "^0.1.6",
-    "@capyclaw/portal": "^0.1.10",
-    "@capyclaw/service-broker": "^0.2.23",
+    "@capyclaw/portal": "^0.1.11",
+    "@capyclaw/service-broker": "^0.2.24",
     "@capyclaw/service-host": "^0.1.4",
     "@capyclaw/tool-host": "^0.1.3"
   },

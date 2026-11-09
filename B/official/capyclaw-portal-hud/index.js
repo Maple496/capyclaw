@@ -16,6 +16,7 @@
  */
 
 import fs from 'node:fs'
+import http from 'node:http'
 import os from 'node:os'
 import path from 'node:path'
 import { pathToFileURL } from 'node:url'
@@ -25,6 +26,63 @@ export const inject = ['webServer']
 
 const PREFIX = '/__portal_hud__'
 const HOME = String(process.env.DSH_HOME || '').trim() || path.join(os.homedir(), '.dsh')
+
+/** 服务注册表：broker / MCP 桥每次拉起服务都会写它，是「这个 id 现在在哪个端口」的当前事实。 */
+function readRegistry() {
+  try {
+    const parsed = JSON.parse(fs.readFileSync(path.join(HOME, 'services.json'), 'utf8'))
+    const services = parsed && typeof parsed.services === 'object' && parsed.services ? parsed.services : parsed
+    return services && typeof services === 'object' ? services : {}
+  } catch {
+    return {}
+  }
+}
+
+function registryUrl(id) {
+  const entry = readRegistry()[String(id || '')]
+  if (!entry || String(entry.state || '') === 'stopped') return ''
+  const url = String(entry.url || '').trim()
+  return url ? url.replace(/\/+$/, '') : ''
+}
+
+/**
+ * 开窗前先确认「这个端口真的在服务」。
+ *
+ * 用户的坑：台账里记的是 `127.0.0.1:13209`，可那个 relay 实例后来被重启成了 `:8608`，
+ * 点旧端口就是「给的端口是错的，打不开」。所以这里优先用注册表里的当前地址，
+ * 并且两个候选都要过 `/healthz` 才开窗；一个都不通就明确报错，不把死端口画成窗口。
+ */
+function probeHealth(base, timeoutMs = 1500) {
+  return new Promise((resolve) => {
+    const target = `${String(base).replace(/\/+$/, '')}/healthz`
+    const req = http.get(target, { timeout: timeoutMs }, (res) => {
+      res.resume()
+      resolve(Number(res.statusCode) >= 200 && Number(res.statusCode) < 500)
+    })
+    req.on('timeout', () => {
+      req.destroy()
+      resolve(false)
+    })
+    req.on('error', () => resolve(false))
+  })
+}
+
+async function resolveTarget(entry) {
+  const ledgerUrl = String(entry.url || '').replace(/\/+$/, '')
+  const liveUrl = registryUrl(entry.id)
+  const candidates = []
+  if (liveUrl) candidates.push(liveUrl)
+  if (ledgerUrl && ledgerUrl !== liveUrl) candidates.push(ledgerUrl)
+  for (const url of candidates) {
+    if (await probeHealth(url)) return { url, live: url === liveUrl }
+  }
+  if (candidates.length) {
+    const error = new Error(`端口没在服务：${candidates.join(' / ')}（服务可能已重启；调一次工具或稍后重试）`)
+    error.status = 502
+    throw error
+  }
+  return { url: ledgerUrl, live: false }
+}
 
 function readdirSafe(dir) {
   try {
@@ -153,6 +211,8 @@ async function handleState(req, res) {
         port: one.port,
         count: one.count,
         lastAt: one.lastAt,
+        /* 面板上「这个端口现在还能不能开」的线索：注册表里该 id 的当前地址。 */
+        liveUrl: registryUrl(one.id),
       })),
     })
   } catch (error) {
@@ -217,9 +277,11 @@ async function openOnce(body, fresh = false) {
     error.status = 404
     throw error
   }
+  /* 台账里的端口是「上次被操作时」的端口；服务重启会换端口，这里以注册表为准并探活。 */
+  const target = await resolveTarget(entry)
   const result = await portal.openServiceWindow({
     id: entry.id || entry.url,
-    url: entry.url,
+    url: target.url,
     window: entry.window || undefined,
   })
   return {
@@ -228,7 +290,8 @@ async function openOnce(body, fresh = false) {
     hwnd: result?.hwnd || null,
     reused: !!result?.reused,
     activated: !!result?.activated,
-    url: entry.url,
+    url: target.url,
+    repointed: target.url !== String(entry.url || '').replace(/\/+$/, ''),
   }
 }
 
@@ -292,8 +355,18 @@ export function apply(ctx) {
     prefix: PREFIX,
     origin: hudOrigin,
     ledger: path.join(HOME, 'portal-ledger.json'),
+    registry: path.join(HOME, 'services.json'),
     candidates: () => portalCandidates(),
     error: () => (portalError ? String(portalError.message || portalError) : ''),
     loaded: () => !!portalModule,
   }
+}
+
+/* 测试用：验证「台账端口已死 → 用注册表里的当前端口」这条判定链，不必真的开窗。 */
+export const __hudInternals = {
+  PREFIX,
+  readRegistry,
+  registryUrl,
+  probeHealth,
+  resolveTarget,
 }

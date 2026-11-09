@@ -80,4 +80,41 @@ test('resetLedger 归零', () => {
   assert.deepEqual(ledger.ports, [])
 })
 
+/**
+ * 服务重启会换端口（`ports.main: "auto"`）。台账按 id 认人：
+ * 同一条记录换地址，而不是多出一条「死端口」——那正是用户点开「打不开」的来源。
+ */
+test('同一 id 换了端口：仍是一条记录，地址跟着更新', () => {
+  resetLedger()
+  recordActivity({ id: 'ppt-workbench', url: 'http://127.0.0.1:13209', title: 'PPT 工作台' })
+  recordActivity({ id: 'ppt-workbench', url: 'http://127.0.0.1:8608', title: 'PPT 工作台' })
+  const ledger = readLedger()
+  assert.equal(ledger.ports.length, 1)
+  const entry = ledger.ports[0]
+  assert.equal(entry.count, 2)
+  assert.equal(entry.url, 'http://127.0.0.1:8608')
+  assert.equal(entry.port, 8608)
+})
+
+test('历史遗留的重复 id 读出来会合并（计数相加，保留最新地址）', () => {
+  writeFileSync(
+    process.env.DSH_PORTAL_LEDGER,
+    JSON.stringify({
+      version: 1,
+      updatedAt: '2026-11-09T06:40:51.094Z',
+      total: 135,
+      ports: [
+        { id: 'ppt-workbench', title: 'PPT 工作台', url: 'http://127.0.0.1:8608', port: 8608, count: 5, lastAt: '2026-11-09T06:44:00.000Z' },
+        { id: 'ppt-workbench', title: 'PPT 工作台', url: 'http://127.0.0.1:13209', port: 13209, count: 130, lastAt: '2026-11-09T06:40:51.094Z' },
+      ],
+    }),
+    'utf8',
+  )
+  const ledger = readLedger()
+  assert.equal(ledger.ports.length, 1)
+  assert.equal(ledger.ports[0].url, 'http://127.0.0.1:8608')
+  assert.equal(ledger.ports[0].count, 135)
+  assert.equal(ledger.total, 135)
+})
+
 test.after(() => rmSync(home, { recursive: true, force: true }))

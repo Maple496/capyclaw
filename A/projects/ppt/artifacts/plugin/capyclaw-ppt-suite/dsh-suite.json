@@ -1,7 +1,7 @@
 {
   "$schema": "../../../../../../C/packages/capyclaw-suite-kit/suite.schema.json",
   "name": "capyclaw-ppt-suite",
-  "version": "2.5.29",
+  "version": "2.5.30",
   "title": "PPT 工作台套件",
   "description": "PPT 工作台套件：workbench + 8 个独立 skill 包 + 文档工作台框架 + 底层 kit + 服务中间件（broker）与技能服务；公共基建（os / toolHost / serviceHost / assets / serviceBroker / editorHost）由 @capyclaw/core 统一提供，需同一 profile 启用它。",
   "components": [
@@ -210,7 +210,7 @@
     },
     "@capyclaw/service-broker": {
       "role": "runtime",
-      "version": "^0.2.23",
+      "version": "^0.2.24",
       "path": "../../../../../../C/packages/capyclaw-service-broker",
       "provides": {
         "services": [
