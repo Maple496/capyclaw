@@ -21,7 +21,12 @@ export const name = 'browser-workbench-host'
 export const inject = ['webServer']
 
 function safeGet(ctx, serviceName) {
-  try { return ctx?.get ? ctx.get(serviceName) : null } catch { return null }
+  // 原生插件里 ctx.get(name) 只对已 inject 的服务放行；可选依赖用 reflect.get
+  // 才不会因为「没在 inject 列表里」被拒绝（core 也是这么取依赖的）。
+  try {
+    if (ctx && ctx.reflect && typeof ctx.reflect.get === 'function') return ctx.reflect.get(serviceName)
+    return ctx?.get ? ctx.get(serviceName) : null
+  } catch { return null }
 }
 
 function requireApi(service, name) {

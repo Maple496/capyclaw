@@ -65,7 +65,7 @@ await runBridgeBuild({
     /* 浏览器工作台是桥，但不提供文档模型（无稳定元素寻址需求）。 */
     bridge: { model: null },
     /* suite 包的版本源（bump 只改这一处；包外壳与清单都由它派生）。 */
-    suiteVersion: '0.2.29',
+    suiteVersion: '0.2.30',
     contractFile: 'browser-contract.json',
     contractTitle: 'Browser Workbench',
     contractCapabilitiesSource: 'raw',

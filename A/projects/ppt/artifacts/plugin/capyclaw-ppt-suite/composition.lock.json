@@ -1,6 +1,6 @@
 {
   "suite": "capyclaw-ppt-suite",
-  "suiteVersion": "2.5.31",
+  "suiteVersion": "2.5.32",
   "packages": {
     "@capyclaw/asset-service": {
       "version": "0.1.3",
@@ -81,10 +81,10 @@
       "sha256": "94d79f70f60cd1d5d6864054675d919db4a4b368a1e85d88986e6506c0f2fe5d"
     },
     "@capyclaw/ppt-workbench": {
-      "version": "2.4.15",
+      "version": "2.4.16",
       "apiVersion": null,
       "path": "../capyclaw-ppt-workbench",
-      "sha256": "92c161c69231864cfe8941b0709d3c85ff3773f1391fee82286bfaa00426c707"
+      "sha256": "237a832243747ce98140a0b420f19a066348f61e53aab6b31cd16d8930723940"
     },
     "@capyclaw/service-broker": {
       "version": "0.2.24",

@@ -1,7 +1,7 @@
 # Browser Workbench 工具契约
 
 - contractVersion: `1.2.0`
-- packageVersion: `0.1.10`
+- packageVersion: `0.1.11`
 - toolCount: 17
 - features: `browser.contract`, `browser.navigation`, `browser.snapshot`, `browser.interaction`, `browser.tabs`, `browser.screenshot`, `browser.session`, `browser.evaluate`
 
