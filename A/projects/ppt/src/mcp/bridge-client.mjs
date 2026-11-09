@@ -2,6 +2,7 @@
 import nodeHttp from 'node:http'
 import { textHolder, htmlOf } from '../core/text.js'
 import { getTuning } from '../server/tuning.mjs'
+import { BASE_PATH } from '../server/constants.mjs'
 
 export const DEFAULT_BASE = 'http://127.0.0.1:39311/api/desktop/works/ppt-bridge'
 
@@ -9,6 +10,16 @@ export const DEFAULT_BASE = 'http://127.0.0.1:39311/api/desktop/works/ppt-bridge
  *  冻成常量会一直用默认值（旧默认还是 3311，那个端口从来没人监听）。
  *  兜底端口与 `src/server/constants.mjs` 的 DEFAULT_PORT 保持一致。 */
 export const baseUrl = () => (process.env.PPT_BRIDGE_URL || DEFAULT_BASE).replace(/\/+$/, '')
+
+/** 编辑器的公开地址：桥基址去掉 BASE_PATH。
+ *  embedded 形态下桥基址是 `http://127.0.0.1:<dsh 端口>/capyclaw/ppt/api/...`，
+ *  编辑器在 `.../capyclaw/ppt/`；只取 origin 会丢掉挂载前缀，用户点开就是 dsh 根（401）。
+ *  前缀由基建决定，这里从实际基址反推，业务不写死。 */
+export const editorUrl = () => {
+  const base = baseUrl()
+  const suffix = BASE_PATH.replace(/\/+$/, '')
+  return (base.endsWith(suffix) ? base.slice(0, -suffix.length) : base) + '/'
+}
 
 const MAX_RESPONSE_BYTES = 16 * 1024 * 1024
 

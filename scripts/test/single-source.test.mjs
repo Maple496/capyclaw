@@ -168,3 +168,33 @@ test('每个 JSON 的相对 $schema 都能解析到真实文件', () => {
   walk(ROOT)
   assert.deepEqual(broken, [], `$schema 断链：\n${broken.join('\n')}`)
 })
+
+test('编辑器地址跟着基建前缀走，不从 origin 猜', async () => {
+  /* embedded 形态下桥基址是 `http://127.0.0.1:<dsh 端口>/capyclaw/<ns>/api/...`。
+   * 一度用 `new URL(baseUrl()).origin + '/'` 算编辑器地址，挂载前缀被丢掉 ——
+   * skill 让用户打开的其实是 dsh 根（401）。这里真跑 bridge-client：
+   * 编辑器地址必须 = 桥基址去掉 BASE_PATH，前缀由基建决定、业务反推。 */
+  const cases = [
+    ['ppt', 'PPT_BRIDGE_URL', '/api/desktop/works/ppt-bridge'],
+    ['canvas', 'CANVAS_BRIDGE_URL', '/api/desktop/works/canvas-bridge'],
+  ]
+  for (const [ns, envName, basePath] of cases) {
+    const origin = `http://127.0.0.1:${4000 + ns.length}`
+    process.env[envName] = `${origin}/capyclaw/${ns}${basePath}`
+    try {
+      const mod = await import(pathToFileURL(path.join(ROOT, `A/projects/${ns}/src/mcp/bridge-client.mjs`)).href)
+      assert.equal(mod.editorUrl(), `${origin}/capyclaw/${ns}/`, `${ns} 的编辑器地址丢了挂载前缀`)
+    } finally {
+      delete process.env[envName]
+    }
+  }
+})
+
+test('capabilities 用内核端口给的地址，不自己拼 origin', () => {
+  /* 同上一条的来源：能力模块只允许通过内核端口拿 I/O 事实。 */
+  for (const ns of ['ppt', 'canvas']) {
+    const source = read(`A/projects/${ns}/src/mcp/tools/capabilities/contract.mjs`)
+    assert.match(source, /ctx\.status\.editorUrl/, `${ns} 的 capabilities 没走内核端口取编辑器地址`)
+    assert.equal(/new URL\(.*\)\.origin/.test(source), false, `${ns} 的 capabilities 仍在用 origin 拼地址`)
+  }
+})

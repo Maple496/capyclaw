@@ -15,8 +15,9 @@ export const contractCapability = defineCapability({
       kind: 'read',
       since: '2.0.0',
       handler: async (args, ctx) => {
+        /* 地址由内核端口给：embedded 形态带基建的挂载前缀，业务不猜端口/前缀。 */
         let editorUrl = ''
-        try { editorUrl = new URL(ctx.status.baseUrl).origin + '/' } catch { /* 保持空字符串 */ }
+        try { editorUrl = ctx.status.editorUrl } catch { /* 保持空字符串 */ }
         let runtime = { editorConnected: false, hasDeck: false, slides: 0, seq: 0 }
         try {
           const status = await ctx.status.get()

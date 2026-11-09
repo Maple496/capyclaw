@@ -1,6 +1,6 @@
 {
   "name": "@capyclaw/canvas-suite",
-  "version": "0.3.34",
+  "version": "0.3.36",
   "description": "Canvas 编辑器运行时（独立端口服务，编辑器权威桥）+ 4 个独立 skill 包 + 文档工作台框架 + 底层 kit + 服务中间件（broker）；公共基建（os / toolHost / serviceHost / assets / serviceBroker / editorHost）由 @capyclaw/core 统一提供，需同一 profile 启用它。",
   "type": "module",
   "main": "./lib/index.mjs",
@@ -21,7 +21,7 @@
     "@capyclaw/canvas-skill-authoring": "^0.3.2",
     "@capyclaw/canvas-skill-canvas": "^0.3.2",
     "@capyclaw/canvas-skill-editing": "^0.3.2",
-    "@capyclaw/canvas-workbench": "^0.2.13",
+    "@capyclaw/canvas-workbench": "^0.2.15",
     "@capyclaw/document-workbench": "^0.2.1",
     "@capyclaw/editor-host": "^0.1.4",
     "@capyclaw/foundation": "^0.1.6",

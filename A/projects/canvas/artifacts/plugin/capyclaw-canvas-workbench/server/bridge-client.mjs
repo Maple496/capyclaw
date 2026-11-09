@@ -6,12 +6,22 @@ import nodeHttp from 'node:http'
 import { ownerStatus } from '@capyclaw/document-workbench/session'
 import { summarize } from '../core/doc.js'
 import { getTuning } from '../server/tuning.mjs'
+import { BASE_PATH } from '../server/constants.mjs'
 
 const DEFAULT_BASE = 'http://127.0.0.1:39313/api/desktop/works/canvas-bridge'
 
 /** 桥地址在调用时解析（不是 import 时）：同一进程里 relay 可换址（测试），
  *  relay 启动后回填 CANVAS_BRIDGE_URL。 */
 export const baseUrl = () => String(process.env.CANVAS_BRIDGE_URL || DEFAULT_BASE).replace(/\/+$/, '')
+
+/** 编辑器公开地址：桥基址去掉 BASE_PATH。
+ *  embedded 形态下桥基址带 `/capyclaw/canvas` 前缀；只取 origin 会丢掉它，
+ *  用户点开就是 dsh 根（401）。前缀由基建决定，这里从实际基址反推。 */
+export const editorUrl = () => {
+  const base = baseUrl()
+  const suffix = BASE_PATH.replace(/\/+$/, '')
+  return (base.endsWith(suffix) ? base.slice(0, -suffix.length) : base) + '/'
+}
 
 const MAX_RESPONSE_BYTES = 16 * 1024 * 1024
 const keepAliveAgent = new nodeHttp.Agent({ keepAlive: true, maxSockets: 8 })
@@ -196,19 +206,18 @@ export const sleep = (ms) => new Promise((r) => setTimeout(r, ms))
  * Canvas 是编辑器权威，没有页面就没有执行者。
  * 明显断开（未连接 / 心跳远超 TTL）时立即失败，只有“刚连上还没心跳”才用 grace 等。 */
 export async function requireEditor(graceMs = 4000) {
-  let editorUrl = 'http://127.0.0.1:39313/'
-  try { editorUrl = new URL(baseUrl()).origin + '/' } catch { /* 非法地址时保留默认 */ }
+  const editorUrlNow = editorUrl()
   const first = await getStatus()
   if (editorLive(first)) return first
   const owner = first && first.owner
   if (!owner || Number(owner.age ?? Infinity) > EDITOR_LIVE_GRACE) {
-    throw editorOfflineError(owner, editorUrl)
+    throw editorOfflineError(owner, editorUrlNow)
   }
   const deadline = Date.now() + graceMs
   let st = first
   for (;;) {
     if (editorLive(st)) return st
-    if (Date.now() >= deadline) throw editorOfflineError(st.owner, editorUrl)
+    if (Date.now() >= deadline) throw editorOfflineError(st.owner, editorUrlNow)
     await sleep(200)
     st = await getStatus()
   }

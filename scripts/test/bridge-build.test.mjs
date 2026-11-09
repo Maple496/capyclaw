@@ -146,6 +146,13 @@ test('renderWorkbenchHost：默认挂宿主路由（webServer + mountPath），�
   assert.match(src, /relayOptions\.webServer = webServer/)
   assert.match(src, /relayOptions\.mountPrefix = mountPath/)
   assert.match(src, /tools\.register\(\{/, '工具面必须在宿主里注册（不再经 MCP 桥）')
+  /* DSH 的 ToolDefinition 要求 output { schema, render }；缺 output 时 register 抛
+     TypeError，apply 直接失败（2026-11-09 实测 27 个工具全部消失）。 */
+  assert.match(src, /output: \{/, '注册工具必须带 output')
+  assert.match(src, /schema: OUTPUT_SCHEMA/, 'output.schema 必须有值')
+  assert.match(src, /render: \(_args, value\) => \[\{ type: 'text'/, 'output.render 必须返回文本块')
+  assert.match(src, /catch \(error\) \{[\s\S]*toolState\.errors\.push/, '单个工具失败不能拖垮整批注册')
+  assert.match(src, /path: mountPath \+ '\/__host__'/, '必须有自检端点')
   assert.doesNotMatch(src, /\bundefined\b/, '生成模板不得出现 undefined 字面量（assertRendered 禁止标记）')
   assertParsesAsModule(t, src, 'workbench-host')
 })

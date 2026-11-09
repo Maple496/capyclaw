@@ -115,22 +115,73 @@ export async function apply(ctx, config) {
   }
   const relay = await startRelay(relayOptions)
 
-  /* 工具面：直接注册进宿主，名字保持 ppt_*（不再有 mcp__ppt__ 前缀）。 */
+  /* 工具面：注册进宿主原生工具注册表，名字保持 ppt_*（不再有 mcp__ppt__ 前缀）。
+     DSH 的 ToolDefinition 是 name / description / parameters(JSON Schema) /
+     output { schema, render } / execute；缺 output 时 register 直接抛 TypeError
+     （2026-11-09 实测：27 个工具全部没出现，就是这里抛的）。逐个 try 保证一个工具
+     的 schema 不被支持时，其余工具照常注册。 */
   const disposers = []
   const registry = relay.tools
   const tools = safeGet(ctx, 'tools')
-  if (registry && Array.isArray(registry.TOOLS) && tools && typeof tools.register === 'function') {
-    for (const tool of registry.TOOLS) {
-      const dispose = tools.register({
-        name: tool.name,
-        description: tool.description,
-        parameters: tool.inputSchema,
-        execute: (args) => registry.TOOL_IMPL[tool.name](args),
-      })
-      if (typeof dispose === 'function') disposers.push(dispose)
+  const toolState = { registered: [], errors: [], hasTools: !!(tools && typeof tools.register === 'function') }
+  const OUTPUT_SCHEMA = { type: 'object', additionalProperties: true }
+
+  function toolText(value) {
+    if (value == null) return 'ok'
+    if (typeof value === 'string') return value
+    if (Array.isArray(value && value.content)) {
+      const parts = value.content
+        .filter((part) => part && part.type === 'text' && typeof part.text === 'string')
+        .map((part) => part.text)
+      if (parts.length) return parts.join('\n')
     }
+    if (value && typeof value.text === 'string') return value.text
+    try { return JSON.stringify(value, null, 2) } catch { return String(value) }
+  }
+
+  if (registry && Array.isArray(registry.TOOLS) && toolState.hasTools) {
+    for (const tool of registry.TOOLS) {
+      try {
+        const dispose = tools.register({
+          name: tool.name,
+          description: tool.description,
+          parameters: tool.inputSchema,
+          output: {
+            schema: OUTPUT_SCHEMA,
+            render: (_args, value) => [{ type: 'text', text: toolText(value) }],
+          },
+          execute: async (args) => registry.TOOL_IMPL[tool.name](args || {}),
+        })
+        if (typeof dispose === 'function') disposers.push(dispose)
+        toolState.registered.push(tool.name)
+      } catch (error) {
+        toolState.errors.push(`${tool.name}: ${error && error.message ? error.message : String(error)}`)
+      }
+    }
+    if (toolState.errors.length) console.warn('[ppt-workbench] 工具注册失败 ' + toolState.errors.length + ' 个: ' + toolState.errors.join(' | '))
   } else if (registry) {
     console.log('[ppt-workbench] 提示：宿主没有 tools 服务，工具面未注册（只提供编辑器页面）')
+  }
+
+  /* 自检端点：GET <前缀>/__host__ 直接看工具注册结果，不用翻宿主日志。 */
+  if (webServer && typeof webServer.register === 'function') {
+    const dispose = webServer.register({
+      kind: 'exact',
+      path: mountPath + '/__host__',
+      handler: (req, res) => {
+        const body = JSON.stringify({
+          workbench: 'ppt',
+          mode: relay.mode,
+          url: relay.url,
+          editorUrl: relay.editorUrl,
+          mountPath,
+          tools: toolState,
+        }, null, 2)
+        res.writeHead(200, { 'content-type': 'application/json; charset=utf-8', 'cache-control': 'no-store' })
+        res.end(body)
+      },
+    })
+    if (typeof dispose === 'function') disposers.push(dispose)
   }
 
   /* 端口台账（浮标）：embedded 形态没有端口，记 url 即可，浮标点开还是这扇窗。 */

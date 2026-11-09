@@ -1,6 +1,6 @@
 {
   "name": "@capyclaw/browser-suite",
-  "version": "0.2.30",
+  "version": "0.2.31",
   "description": "浏览器操控运行时（独立端口服务，Playwright 引擎、有头可见、登录态持久化）+ 3 个独立 skill 包 + 服务中间件（broker）；公共基建（os / toolHost / serviceHost / assets / serviceBroker）由 @capyclaw/core 统一提供，需同一 profile 启用它。",
   "type": "module",
   "main": "./lib/index.mjs",
@@ -20,7 +20,7 @@
     "@capyclaw/browser-skill-api": "^0.2.3",
     "@capyclaw/browser-skill-browser": "^0.2.3",
     "@capyclaw/browser-skill-ops": "^0.2.3",
-    "@capyclaw/browser-workbench": "^0.1.11",
+    "@capyclaw/browser-workbench": "^0.1.12",
     "@capyclaw/foundation": "^0.1.6",
     "@capyclaw/plugin-kit": "^0.2.4",
     "@capyclaw/service-broker": "^0.2.24",
