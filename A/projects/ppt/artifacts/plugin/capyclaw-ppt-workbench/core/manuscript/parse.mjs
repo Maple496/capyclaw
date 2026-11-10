@@ -33,7 +33,20 @@ const IMG_RE = /^!\[([^\]]*)\]\(([^)]+)\)\s*$/
 const FENCE_RE = /^\s*```(\w*)\s*$/
 const MATH_LINE_RE = /^\$\$(.+?)\$\$\s*$/
 const FENCE_LANGS = new Set(['chart', 'table', 'formula', 'text'])
-const clean = (s) => String(s == null ? '' : s).trim()
+/* 值清洗：除了 trim，还要去掉**成对的外层引号**。
+ * `background: "#000000"` 是模型/用户最自然的写法之一，引号留在值里会一路进到
+ * deck 的 background.color（"\"#000000\""）——颜色解析失败、导出的底色失效，
+ * 而且稿件的期望 deck 与画布永远不一致（inSync 永远 false）。 */
+const clean = (s) => {
+  let text = String(s == null ? '' : s).trim()
+  if (text.length >= 2) {
+    const first = text[0]
+    if ((first === '"' || first === "'") && text[text.length - 1] === first) {
+      text = text.slice(1, -1).trim()
+    }
+  }
+  return text
+}
 
 function parseKV(text) {
   const out = {}
