@@ -35,6 +35,25 @@ test('同步判断看底色：画布上手改底色 → 不同步，原因是 st
   assert.equal(hint.actualBackground, '#000000')
 })
 
+test('底色一样但字色不同：style-changed 要指出是哪个元素、哪两个颜色', () => {
+  const a = { slides: [slide('#000000', [text('k', '<p style="color:#326dec">深圳</p>')])] }
+  const b = { slides: [slide('#000000', [text('k', '<p style="color:#2563eb">深圳</p>')])] }
+  const hint = driftHint(a, b)
+  assert.equal(hint.reason, 'style-changed')
+  assert.equal(hint.expectedBackground, hint.actualBackground, '底色相同')
+  assert.equal(hint.element, 0)
+  assert.equal(hint.expectedColor, '#326dec')
+  assert.equal(hint.actualColor, '#2563eb')
+})
+
+test('元素数量不同也要说清楚（不是「文字不一致」）', () => {
+  const a = { slides: [slide('#ffffff', [text('t', '<p>同</p>')])] }
+  const b = { slides: [slide('#ffffff', [text('t', '<p>同</p>'), img('i', '/media/x')])] }
+  const hint = driftHint(a, b)
+  assert.equal(hint.reason, 'style-changed')
+  assert.deepEqual(hint.elements, { expected: 1, actual: 2 })
+})
+
 test('文字真变了 → text-changed，并给出两边那句话', () => {
   const a = { slides: [slide('#ffffff', [text('t', '<p>旧的标题</p>')])] }
   const b = { slides: [slide('#ffffff', [text('t', '<p>新的标题</p>')])] }

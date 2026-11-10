@@ -16,6 +16,14 @@
 
 const textOf = (element) => String(element?.content ?? element?.text ?? element?.value ?? '')
 
+/** 只认「承载文字的元素」：图片/纯装饰形状不参与文字比较，
+ *  否则「加了一张图」会被判成「文字改了」，给出的线索完全跑偏。 */
+const hasText = (element) => {
+  if (!element) return false
+  if (element.type === 'text') return true
+  return element.type === 'shape' && element.text && typeof element.text.content === 'string'
+}
+
 /** HTML → 纯文本（去标签、解实体、压空白）。 */
 export function plainOf(html) {
   return String(html || '')
@@ -40,7 +48,7 @@ export const styleProjection = (deck) => (deck?.slides || []).map((slide) => [
 export const sameStyle = (a, b) => JSON.stringify(styleProjection(a)) === JSON.stringify(styleProjection(b))
 
 export const plainProjection = (deck) => (deck?.slides || []).map(
-  (slide) => (slide?.elements || []).map((element) => plainOf(textOf(element))),
+  (slide) => (slide?.elements || []).filter(hasText).map((element) => plainOf(textOf(element))),
 )
 
 export const sameText = (a, b) => JSON.stringify(plainProjection(a)) === JSON.stringify(plainProjection(b))
@@ -64,16 +72,31 @@ export function driftHint(expected, actual) {
       actualText: pick(B[i]).slice(0, 60),
     }
   }
-  /* 文字逐页相同：差在底色 / 字色 / 元素结构上。 */
+  /* 文字逐页相同：差在底色 / 字色 / 元素结构上。给出**具体差在哪**，
+   * 否则「底色一样却报 style-changed」看起来像工具坏了。 */
   const a = styleProjection(expected)
   const b = styleProjection(actual)
   for (let i = 0; i < Math.max(a.length, b.length); i += 1) {
     if (JSON.stringify(a[i]) === JSON.stringify(b[i])) continue
-    return {
+    const base = {
       reason: 'style-changed',
       slideIndex: i,
       expectedBackground: (a[i] || [])[0] || '',
       actualBackground: (b[i] || [])[0] || '',
+    }
+    const ea = (a[i] || [])[1] || []
+    const eb = (b[i] || [])[1] || []
+    if (ea.length !== eb.length) {
+      return { ...base, elements: { expected: ea.length, actual: eb.length } }
+    }
+    const k = ea.findIndex((one, idx) => JSON.stringify(one) !== JSON.stringify(eb[idx]))
+    const colorOf = (entry) => (/color:\s*([^;"']+)/i.exec(String(entry?.[1] || '')) || [])[1] || ''
+    return {
+      ...base,
+      element: k,
+      ...(colorOf(ea[k]) || colorOf(eb[k])
+        ? { expectedColor: colorOf(ea[k]).trim(), actualColor: colorOf(eb[k]).trim() }
+        : {}),
     }
   }
   return { reason: 'unknown' }
