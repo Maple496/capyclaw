@@ -20,7 +20,7 @@ npx dsh-host auth-proxy     # 拉起 dsh web，浏览器打开 http://localhost:
 | 命令 | 作用 |
 |---|---|
 | `dsh-host auth-proxy` | 零登录代理：拉起 dsh web 子进程、从 stdout 抓 boot token、兑换 `dsh-auth-*` 信任 cookie，浏览器侧无需登录；HTTP + WebSocket 全量转发，401 自动重兑换 |
-| `dsh-host start-safe` | 启动前体检：检查并清理 3080/3081/39311 端口占用（只杀占用端口的进程），前台守卫通过后拉起 auth-proxy |
+| `dsh-host start-safe` | 启动前体检：检查并清理 3080/3081（dsh 上游与代理）端口占用（只杀占用端口的进程），前台守卫通过后拉起 auth-proxy。工作台的端口由基建动态分配，不在清理名单里 |
 
 ## 实例参数（环境变量）
 
