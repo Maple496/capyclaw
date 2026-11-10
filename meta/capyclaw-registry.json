@@ -516,7 +516,7 @@
     {
       "id": "ppt-suite",
       "name": "@capyclaw/ppt-suite",
-      "version": "2.5.55",
+      "version": "2.5.57",
       "title": "PPT 工作台套件",
       "description": "PPT 工作台套件：workbench + 8 个独立 skill 包 + 文档工作台框架 + 底层 kit + 服务中间件（broker）与技能服务；公共基建（os / toolHost / serviceHost / assets / serviceBroker / editorHost）由 @capyclaw/core 统一提供，需同一 profile 启用它。",
       "category": "service",
@@ -532,7 +532,7 @@
     {
       "id": "ppt-workbench",
       "name": "@capyclaw/ppt-workbench",
-      "version": "2.5.55",
+      "version": "2.5.57",
       "title": "PPT 工作台运行时",
       "description": "AI 生成/编辑 PPT：32 个 ppt_* 工具 + 浏览器实时编辑器（挂在 dsh 的 /capyclaw/ppt，端口由 dsh 决定）",
       "category": "service",
@@ -695,6 +695,6 @@
     "discord": "https://discord.gg/capyclaw",
     "email": "support@capyclaw.dev"
   },
-  "generatedAt": "2026-11-10T01:47:09.023Z",
+  "generatedAt": "2026-11-10T02:11:52.398Z",
   "generatedBy": "scripts/release/gen-registry.mjs"
 }

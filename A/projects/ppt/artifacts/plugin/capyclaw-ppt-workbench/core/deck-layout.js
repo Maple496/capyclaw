@@ -2,6 +2,8 @@
 import { makeChartElement } from './chart.js'
 import { makeTableElement } from './table.js'
 import { makeFormulaElement, renderFormula } from './formula.js'
+/* 强调色也要满足对比度：换底色后 accent 可能不够看（见 withOverrides）。 */
+import { ensureContrast } from './color.js'
 /* 数字要多大才排得下一行：和体检/审计同一把尺子，避免「版式按 60px 排、体检按另一套算」。 */
 import { emUnits } from './measure.js'
 /* ===================== 设计系统与排版引擎（2026-10-21） =====================
@@ -60,6 +62,11 @@ const withOverrides = (P, o = {}) => {
     }
   }
   if (o.accent) out.accent = o.accent
+  /* 强调色是按预设底色挑的：换底色之后它可能不够看（近黑底上的蓝只有 2.9:1）。
+   * 字色跟着底色换，强调色也必须跟着——否则 kicker/大数字全被审计判 contrast。
+   * 已经在门限之上的保持原样（幂等，不改变预设观感）。 */
+  out.accent = ensureContrast(out.accent, out.bg, 4.5)
+  out.accent2 = ensureContrast(out.accent2, out.bg, 3)
   return out
 }
 const bgOf = (P, override) => ({ type: 'solid', color: override || P.bg })

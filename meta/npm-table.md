@@ -61,8 +61,8 @@
 | [`@capyclaw/ppt-skill-ppt`](https://www.npmjs.com/package/@capyclaw/ppt-skill-ppt) | 2.3.1 | PPT skill：PPT 总入口：按意图路由到执行、成稿、审美、审计、研究技能 |
 | [`@capyclaw/ppt-skill-research`](https://www.npmjs.com/package/@capyclaw/ppt-skill-research) | 2.3.1 | PPT skill：外部资料、数据、配图研究，产出分析卡 |
 | [`@capyclaw/ppt-skill-visual-check`](https://www.npmjs.com/package/@capyclaw/ppt-skill-visual-check) | 2.3.1 | PPT skill：只读审计与按需截图，报告 pass/blocking |
-| [`@capyclaw/ppt-suite`](https://www.npmjs.com/package/@capyclaw/ppt-suite) | 2.5.55 | PPT 工作台套件：workbench + 8 个独立 skill 包 + 文档 |
-| [`@capyclaw/ppt-workbench`](https://www.npmjs.com/package/@capyclaw/ppt-workbench) | 2.5.55 | PPT 工作台运行时：32 个 ppt_* MCP 工具（导入/导出 PPTX  |
+| [`@capyclaw/ppt-suite`](https://www.npmjs.com/package/@capyclaw/ppt-suite) | 2.5.57 | PPT 工作台套件：workbench + 8 个独立 skill 包 + 文档 |
+| [`@capyclaw/ppt-workbench`](https://www.npmjs.com/package/@capyclaw/ppt-workbench) | 2.5.57 | PPT 工作台运行时：32 个 ppt_* MCP 工具（导入/导出 PPTX  |
 
 ### Canvas 桥(A/projects/canvas/)
 

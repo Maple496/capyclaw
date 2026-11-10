@@ -3809,11 +3809,11 @@ endobj
     }
     const d = f.pathd();
     if (!d || !d.trim()) throw new Error("公式渲染结果为空：请检查公式内容");
-    const box = f.box();
-    const vw = Math.ceil(box.x + box.w + HF_PADDING);
-    const vh = Math.ceil(box.y + box.h + HF_PADDING);
+    const box2 = f.box();
+    const vw = Math.ceil(box2.x + box2.w + HF_PADDING);
+    const vh = Math.ceil(box2.y + box2.h + HF_PADDING);
     if (!isFinite(vw) || !isFinite(vh) || vw <= 0 || vh <= 0) {
-      throw new Error("公式渲染尺寸异常：" + JSON.stringify(box));
+      throw new Error("公式渲染尺寸异常：" + JSON.stringify(box2));
     }
     return { path: d, viewBox: [vw, vh], width: vw, height: vh };
   }
@@ -4157,18 +4157,38 @@ endobj
 
   // A/projects/ppt/src/core/ops/recolor.js
   var clone4 = (P, i) => JSON.parse(JSON.stringify(P.getSlides()[i]));
+  var box = (el) => ({
+    left: Number(el?.left) || 0,
+    top: Number(el?.top) || 0,
+    width: Number(el?.width) || 0,
+    height: Number(el?.height) || 0
+  });
+  var area = (b) => Math.max(0, b.width) * Math.max(0, b.height);
+  var overlap = (a, b) => Math.max(0, Math.min(a.left + a.width, b.left + b.width) - Math.max(a.left, b.left)) * Math.max(0, Math.min(a.top + a.height, b.top + b.height) - Math.max(a.top, b.top));
+  var surfaceOf = (bg) => relativeLuminance(bg) > 0.62 ? "#f3f4f6" : "#1b2740";
+  var hostsText = (shape, texts, canvasArea) => {
+    if (canvasArea > 0 && area(shape) / canvasArea > 0.15) return true;
+    return texts.some((t) => area(t) > 0 && overlap(shape, t) / area(t) >= 0.5);
+  };
   var recolorOps = {
     recolor: {
       run(P, c) {
         const bg = String(c.background || "#ffffff");
         const fg = c.text ? String(c.text) : contrastColor(bg);
-        const shapeFill = c.shapes === null ? null : String(c.shapes != null && c.shapes !== true ? c.shapes : fg);
+        const explicitShapes = c.shapes != null && c.shapes !== true && c.shapes !== null ? String(c.shapes) : null;
+        const shapeFill = c.shapes === null ? null : explicitShapes || fg;
+        const surface = surfaceOf(bg);
+        const width = Number(P.viewportSize) || 1e3;
+        const ratio = Number(P.viewportRatio) || 0.5625;
+        const canvasArea = width * width * ratio;
         const n = P.getSlides().length;
         for (let i = 0; i < n; i++) {
           if (Array.isArray(c.indices) && c.indices.indexOf(i) < 0) continue;
           const s = clone4(P, i);
+          const elements = s.elements || [];
+          const textBoxes = elements.filter((el) => textHolder(el)).map(box);
           s.background = { type: "solid", color: bg };
-          (s.elements || []).forEach((el) => {
+          elements.forEach((el) => {
             const holder = textHolder(el);
             if (holder) {
               el.defaultColor = fg;
@@ -4176,7 +4196,16 @@ endobj
                 holder.content = holder.content.replace(/color:\s*[^;"']+/g, "color: " + fg);
               }
             }
-            if (el.type !== "text" && shapeFill && el.fill != null) el.fill = shapeFill;
+            if (el.type === "text" || el.fill == null) return;
+            if (explicitShapes) {
+              el.fill = explicitShapes;
+              return;
+            }
+            if (hostsText(box(el), textBoxes, canvasArea)) {
+              el.fill = surface;
+              return;
+            }
+            if (shapeFill !== null) el.fill = shapeFill;
           });
           P.updateSlide(i, s);
         }
@@ -5554,10 +5583,10 @@ body[data-ms-panel="off"] #ms-panel { flex-basis: 0; width: 0; border-right: 0; 
   });
   var Studio = {
     async bootEditor() {
-      const box = $("[data-editor]");
+      const box2 = $("[data-editor]");
       try {
         await runtime.ensureRuntime();
-        await window.PptApp.mount(box);
+        await window.PptApp.mount(box2);
         runtime.wrapAssetExport();
         await session.restore();
         await session.ensureLinked();

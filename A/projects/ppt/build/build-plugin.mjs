@@ -55,7 +55,7 @@ const ASSET = resolve(process.env.PPT_ASSET || resolve(ROOT, 'assets', 'ppt-full
  * 结论：**不要手改**，用 bump 工具（一次改三处）；构建前再断言一次，
  * 让「漏改」在 build 阶段就炸，而不是等别人去 checkout。
  * ------------------------------------------------------------------------- */
-const SUITE_VERSION = '2.5.55'
+const SUITE_VERSION = '2.5.57'
 
 function assertVersionSingleSource() {
   const readText = (rel) => readFileSync(resolve(ROOT, rel), 'utf8')

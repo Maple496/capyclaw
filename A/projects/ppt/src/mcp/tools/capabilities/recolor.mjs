@@ -13,7 +13,9 @@ export const recolorCapability = defineCapability({
   tools: [
     defineTool({
       name: 'ppt_recolor',
-      description: '一键整体换色（一次调用完成）：背景 + 全部文字对比色 + 装饰形状（线条/圆点/色条）统一色。改整体背景/配色时优先用它，禁止逐页 ppt_element 改色。',
+      description: '一键整体换色（一次调用完成）：背景 + 全部文字对比色 + 装饰形状（线条/圆点/色条）统一色；'
+        + '承载文字的卡片/色块按新底色改成配套的表面色（浅底浅灰、深底深蓝灰），不会刷成文字色（否则文字会同色叠同色看不清）。'
+        + '改整体背景/配色时优先用它，禁止逐页 ppt_element 改色。',
       inputSchema: {
         type: 'object',
         properties: {
