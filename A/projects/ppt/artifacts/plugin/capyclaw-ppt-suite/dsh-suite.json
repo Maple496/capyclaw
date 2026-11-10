@@ -1,7 +1,7 @@
 {
   "$schema": "../../../../../../C/packages/capyclaw-suite-kit/suite.schema.json",
   "name": "capyclaw-ppt-suite",
-  "version": "2.5.54",
+  "version": "2.5.55",
   "title": "PPT 工作台套件",
   "description": "PPT 工作台套件：workbench + 8 个独立 skill 包 + 文档工作台框架 + 底层 kit + 服务中间件（broker）与技能服务；公共基建（os / toolHost / serviceHost / assets / serviceBroker / editorHost）由 @capyclaw/core 统一提供，需同一 profile 启用它。",
   "components": [
@@ -31,7 +31,7 @@
       "version": "^2.3.1",
       "path": "../capyclaw-ppt-skill-api",
       "requires": {
-        "@capyclaw/ppt-workbench": "^2.5.54",
+        "@capyclaw/ppt-workbench": "^2.5.55",
         "capabilities": {
           "ppt.runtime": "^2.5.0"
         }
@@ -50,7 +50,7 @@
       "version": "^2.3.1",
       "path": "../capyclaw-ppt-skill-authoring",
       "requires": {
-        "@capyclaw/ppt-workbench": "^2.5.54",
+        "@capyclaw/ppt-workbench": "^2.5.55",
         "capabilities": {
           "ppt.runtime": "^2.5.0"
         }
@@ -69,7 +69,7 @@
       "version": "^2.3.1",
       "path": "../capyclaw-ppt-skill-design",
       "requires": {
-        "@capyclaw/ppt-workbench": "^2.5.54",
+        "@capyclaw/ppt-workbench": "^2.5.55",
         "capabilities": {
           "ppt.runtime": "^2.5.0"
         }
@@ -88,7 +88,7 @@
       "version": "^2.3.1",
       "path": "../capyclaw-ppt-skill-editing",
       "requires": {
-        "@capyclaw/ppt-workbench": "^2.5.54",
+        "@capyclaw/ppt-workbench": "^2.5.55",
         "capabilities": {
           "ppt.runtime": "^2.5.0"
         }
@@ -107,7 +107,7 @@
       "version": "^2.3.1",
       "path": "../capyclaw-ppt-skill-narrative",
       "requires": {
-        "@capyclaw/ppt-workbench": "^2.5.54",
+        "@capyclaw/ppt-workbench": "^2.5.55",
         "capabilities": {
           "ppt.runtime": "^2.5.0"
         }
@@ -126,7 +126,7 @@
       "version": "^2.3.1",
       "path": "../capyclaw-ppt-skill-ppt",
       "requires": {
-        "@capyclaw/ppt-workbench": "^2.5.54",
+        "@capyclaw/ppt-workbench": "^2.5.55",
         "capabilities": {
           "ppt.runtime": "^2.5.0"
         }
@@ -145,7 +145,7 @@
       "version": "^2.3.1",
       "path": "../capyclaw-ppt-skill-research",
       "requires": {
-        "@capyclaw/ppt-workbench": "^2.5.54",
+        "@capyclaw/ppt-workbench": "^2.5.55",
         "capabilities": {
           "ppt.runtime": "^2.5.0"
         }
@@ -164,7 +164,7 @@
       "version": "^2.3.1",
       "path": "../capyclaw-ppt-skill-visual-check",
       "requires": {
-        "@capyclaw/ppt-workbench": "^2.5.54",
+        "@capyclaw/ppt-workbench": "^2.5.55",
         "capabilities": {
           "ppt.runtime": "^2.5.0"
         }
@@ -180,7 +180,7 @@
     },
     "@capyclaw/ppt-workbench": {
       "role": "runtime",
-      "version": "^2.5.54",
+      "version": "^2.5.55",
       "path": "../capyclaw-ppt-workbench",
       "requires": {
         "capabilities": {

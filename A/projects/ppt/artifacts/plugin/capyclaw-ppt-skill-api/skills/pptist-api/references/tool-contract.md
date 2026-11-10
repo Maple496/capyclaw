@@ -1,7 +1,7 @@
 # PPTist Workbench 工具契约
 
 - contractVersion: `2.5.0`
-- packageVersion: `2.5.54`
+- packageVersion: `2.5.55`
 - toolCount: 32
 - features: `deck.manuscript`, `deck.contract`, `deck.read`, `deck.audit`, `deck.inspect`, `deck.task`, `deck.write`, `deck.compose`, `deck.recolor`, `deck.image`, `media.search`, `deck.screenshot`, `deck.present`, `deck.undo`, `deck.chart`, `deck.table`, `deck.notes`, `deck.shape`, `deck.line`, `deck.formula`, `deck.import`, `deck.export`
 

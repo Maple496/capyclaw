@@ -19,7 +19,9 @@ import { createHash } from 'node:crypto'
 import { compileManuscript } from '../../core/manuscript/compile.mjs'
 import { applyBlockOps } from '../../core/manuscript/edit.mjs'
 import { deckDiffOps } from '../../core/manuscript/sync.mjs'
-import { expandMediaRefs, landImagesInOps, landImagesInSource } from '../tools/domains/manuscript-media.mjs'
+/* 同步判断是纯函数、可单测（曾经写在路由里，两个 bug 都测不到）。 */
+import { driftHint, sameStyle } from '../../core/manuscript/compare.mjs'
+import { expandDeckMediaRefs, expandMediaRefs, landImagesInOps, landImagesInSource } from '../tools/domains/manuscript-media.mjs'
 import { auditDeck } from '../../core/audit.js'
 import { BASE_PATH, VIEW_OPS } from '../constants.mjs'
 import { readBody, send } from '../infra/http.mjs'
@@ -31,50 +33,10 @@ const MEDIA_KEEP = 400
  * 上限放到 16MB，够 6MB 的图 + 稿件本身。 */
 const MAX_BODY = 16 * 1024 * 1024
 
-/* 一致性判断不看整份 deck 的字节：编辑器会回写 state（补默认值、重排字段、刷新内部 id），
- * 那些改动不影响内容。这里只投影「内容 + 几何」：页里每个元素的类型、位置、尺寸、文字。
- * 人手改过的文字/位置会变；编辑器补的默认字段不会。 */
-const num = (v) => {
-  const n = Number(v)
-  return Number.isFinite(n) ? Math.round(n * 100) / 100 : null
-}
-const textOf = (e) => String(e.content ?? e.text ?? e.value ?? '')
-const slideProjection = (s) => (s && s.elements ? s.elements : []).map((e) => [
-  String(e.type || ''), num(e.left), num(e.top), num(e.width), num(e.height), textOf(e),
-])
-const deckProjection = (deck) => (deck && deck.slides ? deck.slides : []).map(slideProjection)
-const sameDeck = (a, b) => JSON.stringify(deckProjection(a)) === JSON.stringify(deckProjection(b))
-
-/* 同步判断只看文字，不看几何：几何是可以合并的（见 mergeGeometry），
- * 文字冲突没法合——那是两套内容，只能让人决定留哪套。
- * 只看文字还能避开「编辑器一打开就把文字框高度重排一遍」这种无意义漂移。 */
-const textProjection = (deck) => (deck && deck.slides ? deck.slides : []).map(
-  (s) => (s.elements || []).map((e) => textOf(e)),
-)
-const sameText = (a, b) => JSON.stringify(textProjection(a)) === JSON.stringify(textProjection(b))
-
 /** 把现有 deck 的人工改动搬到新编译结果上：
  *  视觉层（背景/备注/切换）与几何（拖动、缩放）都要保住，否则用户每改一次字，
  *  颜色和位置就被打回默认——这比「渲染闪一下」更让人难受。
  *  实现见 core/manuscript/sync.mjs：配对顺序是 id → 内容签名 → 位置。 */
-
-/** 漂移时给一条能读的线索：第一处文字不同的页 + 双方那句文字。 */
-function driftHint(expected, actual) {
-  const A = textProjection(expected)
-  const B = textProjection(actual)
-  if (A.length !== B.length) return { reason: 'slide-count', expected: A.length, actual: B.length }
-  for (let i = 0; i < A.length; i++) {
-    if (JSON.stringify(A[i]) === JSON.stringify(B[i])) continue
-    const pick = (arr) => String(arr.find((x) => String(x).trim()) || '')
-    return {
-      reason: 'text-changed',
-      slideIndex: i,
-      expectedText: pick(A[i]).slice(0, 60),
-      actualText: pick(B[i]).slice(0, 60),
-    }
-  }
-  return { reason: 'unknown' }
-}
 
 const auditSummary = (deck) => {
   try {
@@ -135,7 +97,8 @@ export function createManuscriptRoutes({ store, jsonP, applyOp, hostDir, basePat
   }
   /* deck 里的 `@media/<sha>` 要变成编辑器能加载的地址；比较/落盘前先展开，
    * 否则「稿件 @media/… vs deck /media/…」会被误判成内容不一致。 */
-  const deckWithUrls = (deck) => expandMediaRefs(structuredClone(deck), basePath)
+  /* 注意：expandMediaRefs 就地改、返回的是「改了几处」（数字），这里要的是 deck 副本。 */
+  const deckWithUrls = (deck) => expandDeckMediaRefs(deck, basePath)
   const currentDeck = () => {
     const doc = store.get() || {}
     return doc.deck || { title: '', slides: [] }
@@ -144,7 +107,7 @@ export function createManuscriptRoutes({ store, jsonP, applyOp, hostDir, basePat
   const report = (src, deck) => {
     const c = compileManuscript(src)
     const expect = deckWithUrls(c.deck)
-    const inSync = sameText(expect, deck)
+    const inSync = sameStyle(expect, deck)
     return {
       ok: c.ok,
       inSync,
@@ -287,7 +250,7 @@ export function createManuscriptRoutes({ store, jsonP, applyOp, hostDir, basePat
     /* 一致性以「现有稿件编译出来的 deck」为基准，不依赖上次写入时存的指纹：
      * 编辑器回写 state 会刷新内部字段，用整份字节比对会永远判定漂移。 */
     const prevDeck = String(state.src || '').trim() ? deckWithUrls(compileManuscript(state.src).deck) : null
-    const inSync = prevDeck ? sameText(prevDeck, currentDeck()) : true
+    const inSync = prevDeck ? sameStyle(prevDeck, currentDeck()) : true
     const payload = {
       ok: compiled.ok && !editFindings.some((f) => f.level === 'error'),
       inSync,

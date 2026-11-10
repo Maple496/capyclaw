@@ -128,7 +128,9 @@ export async function landImagesInOps(ops, ctx, findings = []) {
 }
 
 /** 把 deck 里的 `@media/<sha>` 展开成可加载的地址（写盘前调用）。
- *  base 形如 `/api/desktop/works/ppt-bridge`，最终给编辑器的是 `<base>/media/<sha>`。 */
+ *  base 形如 `/api/desktop/works/ppt-bridge`，最终给编辑器的是 `<base>/media/<sha>`。
+ *  **返回的是「展开了几处」（数字），不是 deck**——它就地改传入对象。
+ *  要一份改好的副本请用 expandDeckMediaRefs()。 */
 export function expandMediaRefs(deck, basePath) {
   let count = 0
   for (const slide of deck?.slides || []) {
@@ -140,4 +142,18 @@ export function expandMediaRefs(deck, basePath) {
     }
   }
   return count
+}
+
+/**
+ * 返回「展开后的 deck 副本」，原对象不动。
+ *
+ * 为什么要有这个：`inSync` 判断曾经写成 `expandMediaRefs(clone(deck), base)`——
+ * 拿到的是数字 0，于是「稿件的期望 deck」变成空，`sameText` 永远不相等：
+ * 每次读稿都报 `inSync:false / drift: expected 0`，每次写入都挂一条
+ * `deck-rebased` 警告（说画布改动被丢了，其实没丢）。这种假警报会直接带偏模型。
+ */
+export function expandDeckMediaRefs(deck, basePath) {
+  const copy = structuredClone(deck)
+  expandMediaRefs(copy, basePath)
+  return copy
 }

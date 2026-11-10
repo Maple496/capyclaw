@@ -5,7 +5,7 @@ import assert from 'node:assert/strict'
 import { mkdtempSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { landImages, landImagesInOps, expandMediaRefs } from '../src/mcp/tools/domains/manuscript-media.mjs'
+import { landImages, landImagesInOps, expandMediaRefs, expandDeckMediaRefs } from '../src/mcp/tools/domains/manuscript-media.mjs'
 import { compileManuscript } from '../src/core/manuscript/compile.mjs'
 import { auditDeck } from '../src/core/audit.js'
 
@@ -79,6 +79,25 @@ test('展开：@media/<sha> 变成 <base>/media/<sha>，其它 src 不动', () =
   assert.equal(n, 1)
   assert.equal(deck.slides[0].elements[0].src, `/api/desktop/works/ppt-bridge/media/${SHA}`)
   assert.equal(deck.slides[0].elements[1].src, '/assets/x')
+})
+
+test('expandDeckMediaRefs 返回 deck 副本（不是「改了几处」的数字），原对象不动', () => {
+  /* 回归：曾经把 expandMediaRefs 的返回值当 deck 用（它是数字），
+     「期望 deck」变成空 → inSync 永远 false、每次写入都挂 deck-rebased 假警告。 */
+  const deck = {
+    title: 't',
+    slides: [{ id: 's1', elements: [{ type: 'image', id: 'i1', src: `@media/${SHA}` }] }],
+  }
+  const out = expandDeckMediaRefs(deck, '/api/desktop/works/ppt-bridge')
+  assert.equal(typeof out, 'object')
+  assert.equal(Array.isArray(out.slides), true)
+  assert.equal(out.slides.length, 1)
+  assert.equal(out.slides[0].elements[0].src, `/api/desktop/works/ppt-bridge/media/${SHA}`)
+  /* 原对象保持引用形态，不被就地改 */
+  assert.equal(deck.slides[0].elements[0].src, `@media/${SHA}`)
+  /* 同样的 deck 展开后文字投影应完全一致：inSync 判断才有意义 */
+  const textOf = (d) => JSON.stringify(d.slides.map((s) => (s.elements || []).map((e) => String(e.content ?? e.text ?? ''))))
+  assert.equal(textOf(out), textOf(deck))
 })
 
 test('审计：外链报 image-src，内联报 image-inlined，引用不报', () => {
