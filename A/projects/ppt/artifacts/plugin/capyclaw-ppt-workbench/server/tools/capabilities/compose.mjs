@@ -12,7 +12,7 @@ export const composeCapability = defineCapability({
   tools: [
     defineTool({
       name: 'ppt_deck',
-      description: '从大纲一次成稿：按版式（cover/section/bullets/two/stat/quote/end）+ 设计预设（clean/business/warm/tech）生成整套专业排版 deck，替换当前内容。默认简洁成稿首选（preset: clean）。',
+      description: '从大纲一次成稿：按版式（cover/section/bullets/two/stat/table/chart/formula/quote/end）+ 设计预设（clean/business/warm/tech）生成整套专业排版 deck，替换当前内容。默认简洁成稿首选（preset: clean）。',
       inputSchema: {
         type: 'object',
         properties: {
@@ -24,7 +24,7 @@ export const composeCapability = defineCapability({
             items: {
               type: 'object',
               properties: {
-                layout: { type: 'string', enum: ['cover', 'section', 'bullets', 'two', 'stat', 'quote', 'end'] },
+                layout: { type: 'string', enum: ['cover', 'section', 'bullets', 'two', 'stat', 'table', 'chart', 'formula', 'quote', 'end'] },
                 title: { type: 'string', maxLength: 40 },
                 subtitle: { type: 'string', maxLength: 80 },
                 kicker: { type: 'string', maxLength: 40 },
@@ -56,7 +56,7 @@ export const composeCapability = defineCapability({
       inputSchema: {
         type: 'object',
         properties: {
-          layout: { type: 'string', enum: ['cover', 'section', 'bullets', 'two', 'stat', 'quote', 'end'] },
+          layout: { type: 'string', enum: ['cover', 'section', 'bullets', 'two', 'stat', 'table', 'chart', 'formula', 'quote', 'end'] },
           preset: { type: 'string', enum: ['clean', 'business', 'warm', 'tech'] },
           deck_title: { type: 'string', maxLength: 40 },
           position: { type: 'integer', description: '插入位置（0 起，缺省末尾）' },

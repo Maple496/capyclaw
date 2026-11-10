@@ -8,16 +8,28 @@ PPT 工作台的构建工场：桥契约、studio 核心逻辑、MCP 工具服�
 ## 快速开始
 
 ```bash
-npm run build:plugin        # 组装 10 个插件包（27 个 MCP 工具）
+npm run build:plugin        # 组装 10 个插件包（32 个 MCP 工具）
 npm run check:plugin        # 校验产物是否最新（漂移检查）
 npm run lint:skills         # skill frontmatter / 工具名 / 路由对账
 npm run suite:validate      # 用 @capyclaw/suite-kit 校验套件 manifest
 npm run suite:compose       # 组合预览 → <repo>/A/artifacts/suites/ppt
-npm run start:workbench     # 起开发 relay :39311（生产挂在 dsh 的 /capyclaw/ppt，无端口）
+npm run start:workbench     # 起开发 relay（端口由 OS 分配，日志里打印实际地址；生产挂在 dsh 的 /capyclaw/ppt，无端口）
 ```
 
 根仓库 `npm run build` / `npm run check` 会并行覆盖 PPT、Canvas、Browser 三个 bridge；
 各 bridge 共用 `A/build/bridge-build.mjs` 的流水线，差异由各自 `build/build-plugin.mjs` 声明。
+
+### 改版本号（只走一条命令）
+
+版本落在三处：`build/build-plugin.mjs` 的 `SUITE_VERSION`、`src/mcp/contract.mjs` 的
+`PACKAGE_VERSION`、`package.json` 的 `version`。**不要手改**（2026-11-10 的教训：手改漏了
+`package.json`，全仓 `single-source` 测试变红，另一个会话用 `git checkout` 修它，把同文件里
+未提交的改动一起吃掉）。`build-plugin.mjs` 在构建前会断言三者一致，不一致直接失败并打印命令：
+
+```bash
+node scripts/release/bump.mjs @capyclaw/ppt-workbench --set 2.5.54 --write
+npm run build:plugin && node ../../../build/assemble-suite.mjs
+```
 
 ## 目录
 
@@ -37,7 +49,7 @@ assets/                # PPTist bundle（ppt-full-app.js；PPT_ASSET 环境变�
 artifacts/             # 构建产物（纯生成，勿手改）
   contract/            #   工具契约快照（ppt-contract.json）+ op 契约
   plugin/
-    capyclaw-ppt-workbench/   # 运行时包：relay + editor + 27 个 ppt_* MCP 工具
+    capyclaw-ppt-workbench/   # 运行时包：relay + editor + 32 个 ppt_* MCP 工具
     capyclaw-ppt-skill-*/     # 8 个单 skill provider 包（路由/叙事/审美/工具/成稿/执行/审计/研究）
     capyclaw-ppt-suite/       # 组合包：dsh-suite.json + services.json + 生成的 cordis.patch.yml
 ```
@@ -54,7 +66,7 @@ workbench 是**宿主进程内的插件**：`plugin.mjs` 只转出 `server/embed
 | 形态 | 何时 | 说明 |
 |---|---|---|
 | embedded（生产） | 宿主给了 `ctx.webServer` | 不监听端口；编辑器 `http://127.0.0.1:<dshPort>/capyclaw/ppt/`，工具名 `ppt_*`，路由与插件同生命周期 |
-| standalone（仅开发） | 直接跑 `npm run start:workbench` | `server/relay.mjs --port 39311`，自带 `/mcp` + `/healthz`，用来离线调工具/编辑器 |
+| standalone（仅开发） | 直接跑 `npm run start:workbench` | `server/relay.mjs`（`--port` 缺省 0，OS 分配；日志打印实际地址），自带 `/mcp` + `/healthz`，用来离线调工具/编辑器 |
 
 ## 边界与约定
 

@@ -41,8 +41,8 @@ export function applyUi(doc, cmds, now) {
   return baseUi(doc, cmds, now)
 }
 
-export function applyShotRequest(doc, now) {
-  return baseShotRequest(doc, now)
+export function applyShotRequest(doc, opts, now) {
+  return baseShotRequest(doc, opts, now ? { now } : {})
 }
 
 export function applyShotResult(doc, req, data, now) {

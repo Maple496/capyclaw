@@ -14,7 +14,11 @@ async function loadPptxGen() {
   if (!pptxgenPromise) {
     pptxgenPromise = import('pptxgenjs').then((mod) => mod.default || mod).catch((error) => {
       pptxgenPromise = null
-      throw new Error('PPTX 导出依赖 pptxgenjs 未安装：请在 workbench 包目录执行 npm install pptxgenjs（原始错误：' + String(error?.message || error) + '）')
+      /* 这条错误 99% 不是「没装」，而是插件包不完整（依赖目录在、入口文件没随包带上）。
+       * 别让用户去 npm install：让他重装套件，并说明怎么自查。 */
+      throw new Error('PPTX 导出依赖 pptxgenjs 不可用：插件包可能不完整（依赖目录存在但缺入口文件）。'
+        + '请重装 @capyclaw/ppt-suite；若在源码仓库里，重跑 assemble-suite 会重新 vendor 该依赖。'
+        + '（原始错误：' + String(error?.message || error) + '）')
     })
   }
   return pptxgenPromise

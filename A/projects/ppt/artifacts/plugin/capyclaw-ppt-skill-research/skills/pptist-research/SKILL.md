@@ -39,7 +39,7 @@ whenToUse: 用户要求基于最新资料、行业数据、竞品信息或外部
 ## 配图
 
 - 优先用户提供的图片（`ppt_image {attachment_id}`）。
-- 外部配图两步：`ppt_images { query, count }` 搜索返回直链候选；选中后 `ppt_image { src: url }` 插入（下载+入库由 ppt_image 负责）。
+- 外部配图两步：`ppt_images { query, count }` 搜索返回直链候选；选中后 `ppt_image { src: url }` 插入（下载+入库由 ppt_image 负责）。也可以把 `![说明](url)` 写进稿件——写稿路径同样会下载入库；两种写法最终都是 `/assets/<sha256>`，外链不会留在 deck 里。
 - `ppt_images` 会过滤非图片/小图/下载失败；不要自己 `web_fetch` Bing/百度图片页面找图。
 - 不要用 shell 下载图片再传路径，除非用户明确要求本地文件。
 - 图片插入后由 `ppt_image` 自校验；不要为了确认图片再截图。

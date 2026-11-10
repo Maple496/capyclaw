@@ -21,7 +21,8 @@ whenToUse: 用户提到 PPT、演示文稿、幻灯片、Keynote、deck，或要
 
 ## 加载顺序
 
-- **单点修改（改背景/整体配色/某页一句文字/加一页）**：按 MCP instructions 的硬规则直接执行（`ppt_recolor` / `ppt_style` / `ppt_text` / `ppt_slide`），**不必再加载执行技能**；一次工具调用完成后直接汇报。省一轮技能加载就是省 1–2 秒。
+- **单点修改（改一句文字/一条要点/加一页）**：先 `ppt_outline`，再 `ppt_edit` 一次提交，**不必再加载执行技能**；读 findings 后直接汇报。省一轮技能加载就是省 1–2 秒。
+- **单点视觉修改（换背景/整体配色/插图片）**：按 MCP instructions 的硬规则直接执行（`ppt_recolor` / `ppt_style` / `ppt_image`），一次调用完成后汇报，并说明这处不在稿件里。
 - **改现有 deck（多元素/多页/需要定位）**：只加载 `pptist-editing`。用户没说“美化/配色/版式”时不加载 `pptmaster-design`；用户没说“检查/审计/验收/截图”时不加载 `pptist-visual-check`。
 - **从零做方案**：`pptmaster-narrative` → `pptist-authoring`。`pptist-authoring` 默认出 clean 简洁稿；审美定制再叠加 `pptmaster-design`，验收再叠加 `pptist-visual-check`。
 - **只做审美**：`pptmaster-design`。

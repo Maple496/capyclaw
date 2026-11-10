@@ -9,14 +9,14 @@
  */
 import { parseColor, luminance, contrastRatio } from './color.js'
 import { textHolder, htmlOf } from './text.js'
-
-const DEFAULT_FONT = 20
-const CANVAS_W = 1000
-const CANVAS_H = 562.5
+/* 字号/行数/所需高度只有一把尺子：ppt_inspect 与审计共用 core/measure.js。 */
+import { CANVAS_W, CANVAS_H, elementFontSize, measureText, overflowOf } from './measure.js'
 
 /** 审计阈值调优钩子：进化搜索（bench/evolution）与生产覆盖共用。
  * 通过 globalThis.PPT_AUDIT_TUNING 注入（保持 core 零依赖，可在浏览器端运行）；
- * 非法/缺失时回退默认值。默认值即 2026-11-01 进化固化的基线。 */
+ * 非法/缺失时回退默认值。默认值即 2026-11-01 进化固化的基线。
+ * 注意：文字溢出的判定不在这里，它和体检共用 core/measure.js 的 overflowOf——
+ * 一页只能有一个「挤没挤出去」的答案。 */
 function auditTuning() {
   const raw = globalThis.PPT_AUDIT_TUNING
   return raw && typeof raw === 'object' ? raw : {}
@@ -100,22 +100,7 @@ function cssValue(html, prop) {
   return match ? match[1].trim() : null
 }
 
-function fontSizeOf(element) {
-  const html = htmlOf(element)
-  let size = 0
-  for (const match of String(html || '').matchAll(/font-size\s*:\s*(\d+(?:\.\d+)?)\s*px/gi)) {
-    size = Math.max(size, Number(match[1]))
-  }
-  if (!size) {
-    size = Number(
-      element?.fontSize
-      ?? element?.style?.fontSize
-      ?? element?.text?.fontSize
-      ?? DEFAULT_FONT,
-    )
-  }
-  return size || DEFAULT_FONT
-}
+const fontSizeOf = (element) => elementFontSize(element, htmlOf)
 
 function textStyleOf(element) {
   const html = htmlOf(element)
@@ -324,9 +309,27 @@ export function auditDeck(deck, options = {}) {
         const fill = parseColor(element.fill)
         if (fill && !isNeutral(fill)) palette.add(String(element.fill).toLowerCase())
       }
-      if (element.type === 'image' && element.src) {
-        const key = String(element.src).slice(0, 96)
-        images.set(key, (images.get(key) || 0) + 1)
+      if (element.type === 'image') {
+        if (!element.src) {
+          /* 空 src 是「图被判定落地失败后被清掉」的残留：这一页就是空白，
+           * 必须报 error，否则模型会以为图还在。 */
+          push('error', page, 'image-missing', '图片元素没有地址（大概率是落地失败被移除），这一页会显示空白', element.id || '')
+        } else {
+          const src = String(element.src)
+          const key = src.slice(0, 96)
+          images.set(key, (images.get(key) || 0) + 1)
+          /* 图必须是「引用」：外链会被防盗链/跨域静默拦掉（用户看到空白、模型看到满分），
+           * 内联 data URL 虽然能显示，但会把 base64 灌进 deck 和上下文，同样要报。 */
+          const isRef = /^\/assets\/[a-f0-9]{8,}/i.test(src)
+            || /\/media\/[a-f0-9]{8,}/i.test(src)
+            || /^@media\//i.test(src)
+            || /^blob:/i.test(src)
+          if (!isRef && /^data:image\//i.test(src)) {
+            push('warning', page, 'image-inlined', `图片是内联的 base64（约 ${Math.round(src.length / 1024)}KB）：能显示，但 deck 会变大，也容易在改稿时被整串搬运。请改用引用。`, element.id || '')
+          } else if (!isRef) {
+            push('warning', page, 'image-src', `图片不是引用地址（外链可能被防盗链或跨域拦掉，编辑器里会显示空白）：${src.slice(0, 72)}`, element.id || '')
+          }
+        }
       }
       if (!holder) return
 
@@ -353,15 +356,12 @@ export function auditDeck(deck, options = {}) {
           element.id)
       }
 
-      const cjk = /[\u3400-\u9fff]/.test(text)
-      const charsPerLine = Math.max(1, Math.floor(box.width / (fontSize * (cjk ? 1 : 0.55))))
-      const lines = Math.max(1, Math.ceil(text.length / charsPerLine))
-      const needed = lines * fontSize * 1.35
-      const tuning = auditTuning()
-      const overflowWarnK = Number(tuning.overflowWarnK) || 1.2
-      const overflowErrK = Number(tuning.overflowErrK) || 1.5
-      if (needed > box.height * overflowWarnK + 4) {
-        push(needed > box.height * overflowErrK + 8 ? 'error' : 'warning', page, 'text-overflow',
+      const estimate = measureText(text, { width: box.width, fontSize })
+      const lines = estimate.lines
+      const needed = estimate.need
+      const overflow = overflowOf({ need: needed, height: box.height, fontSize })
+      if (overflow) {
+        push(overflow.severity, page, 'text-overflow',
           `文字可能溢出：约 ${lines} 行，需要 ${Math.round(needed)}px，框高 ${Math.round(box.height)}px`, element.id)
       }
 

@@ -3,8 +3,8 @@
 DeepSeek Harness 插件：PPTist 运行时 + 工具面。**普通用户请装 `dsh-ppt-suite`**；
 本包是套件里的运行时子包，也可单独安装用于调试。
 
-- **27 个 `ppt_*` 工具**：导入 PPTX（`ppt_import_pptx`，编辑器原生转换）/ 导出 PPTX（`ppt_export_pptx`，pptxgenjs）/ 图表（`ppt_chart`）/ 表格（`ppt_table`）/ 数学公式（`ppt_formula`）/ 形状库（`ppt_shape`）/ 线条（`ppt_line`）/ 演讲备注（`ppt_notes`）/ 契约探测（`ppt_capabilities`）/ 读 deck / **确定性审计（`ppt_audit`）** / 改文字样式 /
-  一键换色 / 元素页管理 / 插图（自动压缩+自校验）/ 简洁版式成稿（`ppt_deck`）/ 放映 / 撤销重做 / 截图。
+- **32 个 `ppt_*` 工具**：导入 PPTX（`ppt_import_pptx`，编辑器原生转换）/ 导出 PPTX（`ppt_export_pptx`，pptxgenjs）/ 图表（`ppt_chart`）/ 表格（`ppt_table`）/ 数学公式（`ppt_formula`）/ 形状库（`ppt_shape`）/ 线条（`ppt_line`）/ 演讲备注（`ppt_notes`）/ 契约探测（`ppt_capabilities`）/ 读 deck / **版面体检（`ppt_inspect`：逐元素字号、行数、溢出、重叠，不需要编辑器）** / **确定性审计（`ppt_audit`）** / 改文字样式 /
+  一键换色 / 元素页管理 / 插图（自动压缩+自校验）/ 简洁版式成稿（`ppt_deck`）/ 放映 / 撤销重做 / 截图（可指定单页 1200px）。
 - **浏览器实时编辑器**：挂在 dsh 自己的端口下（`http://127.0.0.1:<dsh 端口>/capyclaw/ppt/`）。
   agent 的每一步修改实时出现在页面里；可本地快捷指令、导出 PPTX、放映。
 - **同进程桥**：编辑器与工具都在 dsh 宿主进程里，路由前缀 `/capyclaw/ppt`，
@@ -29,7 +29,7 @@ dsh plugin --profile <你的profile> install /path/to/capyclaw-ppt-workbench
 
 装好后（无 HMR 的 profile 需重启会话），工具组 `ppt_*` 出现在 agent
 工具清单里；编辑器地址是 `http://127.0.0.1:<dsh 端口>/capyclaw/ppt/`（与 dsh 同生命周期，
-关闭 dsh 即消失）。需要离线调试时再跑 `npm run start:workbench`，那才会监听 39311。
+关闭 dsh 即消失）。需要离线调试时再跑 `npm run start:workbench`，那才会自己监听一个端口（由 OS 分配，启动日志打印实际地址）。
 
 ## 使用
 
@@ -145,19 +145,19 @@ dsh plugin --profile <你的profile> install /path/to/capyclaw-ppt-workbench
   `~/.dsh/workbenches/ppt-workbench`）。
 - 想按 profile 选择能力：加 `config: { capabilities: ['text', 'image', ...] }`；
   `dependsOn` 会自动带上依赖能力，缺省为全部 24 个。
-- **仅开发**的独立端口形态：`server/relay.mjs --port 39311`，自扫描/复用/`bridge.json`
-  发现逻辑都还在，但宿主不会走这条路。
+- **仅开发**的独立端口形态：`server/relay.mjs`（`--port` 缺省 0 = 由 OS 分配），
+  自扫描/复用/`bridge.json` 发现逻辑都还在，但宿主不会走这条路。
 
 ## 也可脱离 dsh 独立运行（调试/演示）
 
 ```bash
-node server/relay.mjs [--port 39311]   # 桥 + 编辑器 + /mcp 一并拉起（仅开发）
+node server/relay.mjs [--port <端口>]   # 桥 + 编辑器 + /mcp 一并拉起（仅开发；缺省让 OS 分配）
 ```
 
 ## 已知约束
 
 - embedded 形态下工具是宿主原生工具（`ppt_*`）；只有 standalone 调试形态才有
-  `http://127.0.0.1:39311/mcp`。
+  独立 MCP 端点，地址是启动日志里打印的那一行（**端口不写死**，每次可能不同）。
 - `ppt_image` 的聊天附件按 `$DSH_HOME/attachments/v1/objects` 解析；跨机器
   贴图请重新粘贴。
 - 默认走内置 clean 简洁版式，不依赖外部样式；更换新版 PPTist 后重跑

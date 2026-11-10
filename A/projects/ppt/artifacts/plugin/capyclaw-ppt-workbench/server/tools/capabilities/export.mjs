@@ -4,6 +4,7 @@ import os from 'node:os'
 import path from 'node:path'
 import { defineCapability, defineTool } from '../kernel/define.mjs'
 import { renderDeckToPptx, safeFileName } from '../domains/pptx-export.mjs'
+import { inlineMediaRefs } from '../domains/offline-render.mjs'
 
 function outputPath({ filePath, fileName, title }) {
   const stamp = new Date().toISOString().replace(/[-:]/g, '').replace(/\..+$/, '')
@@ -51,6 +52,9 @@ export const exportCapability = defineCapability({
         if (!deck || !Array.isArray(deck.slides) || !deck.slides.length) {
           throw new Error('当前 deck 没有幻灯片，无法导出 PPTX')
         }
+        /* 导出是唯一该内联字节的地方：pptx 要自带图片，不能指向一个只在运行时可用的 URL。
+         * 稿件与 deck 里都是引用，到这里才读字节。 */
+        const inlined = await inlineMediaRefs(deck, ctx.status.baseUrl)
 
         let exportDeck = deck
         if (Array.isArray(slide_indices) && slide_indices.length) {

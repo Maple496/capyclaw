@@ -54,8 +54,9 @@ export function createEditorSession({
         try { P.off?.('change', handler) } catch { /* ignore */ }
       }
     },
-    renderScreenshot() {
-      return renderSheet(getPptApp())
+    renderScreenshot(view) {
+      /* 服务端可以在截图请求里带渲染选项（只拍第 N 页 / 指定宽度）。 */
+      return renderSheet(getPptApp(), view)
     },
   }
 

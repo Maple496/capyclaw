@@ -7,6 +7,13 @@ export function imageMime(buf) {
   if (buf[0] === 0xff && buf[1] === 0xd8) return 'image/jpeg'
   if (buf.slice(0, 3).toString('ascii') === 'GIF') return 'image/gif'
   if (buf.slice(8, 12).toString('ascii') === 'WEBP') return 'image/webp'
+  /* ISO BMFF 家族：ftyp 盒的品牌决定 AVIF / HEIF。有些 CDN 无视 Accept 直接回 AVIF，
+   * 认出来比「不是可用的图片」有用——Chromium 渲染得出来。 */
+  if (buf.length > 12 && buf.slice(4, 8).toString('ascii') === 'ftyp') {
+    const brand = buf.slice(8, 12).toString('ascii')
+    if (brand === 'avif' || brand === 'avis') return 'image/avif'
+    if (brand.startsWith('hei') || brand === 'mif1' || brand === 'msf1') return 'image/heic'
+  }
   return null
 }
 

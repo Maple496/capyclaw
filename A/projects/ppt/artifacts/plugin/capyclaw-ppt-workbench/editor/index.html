@@ -45,7 +45,9 @@
   }
   .wb-actions button:hover { background: #f3f4f6; }
   .wb-actions button[data-act="pptx"] { border-color: #2563eb; color: #1d4ed8; }
-  main { flex: 1; min-height: 0; position: relative; }
+  main { flex: 1; min-height: 0; position: relative; display: flex; }
+  /* 左侧稿件面板（manuscript-panel.js 挂进来的 aside），右侧画布 */
+  .wb-stage { position: relative; flex: 1 1 auto; min-width: 0; }
   [data-editor] { position: absolute; inset: 0; }
   [data-veil] {
     position: absolute; inset: 0; background: #fff;
@@ -76,14 +78,16 @@
   </div>
 </header>
 <main>
-  <div data-editor></div>
-  <div data-veil>
-    <div>
-      <div data-editor-note>正在装载编辑器…</div>
-      <div class="hint">在 DeepSeek Harness 会话里让 AI 做 PPT，改动会实时出现在这里</div>
+  <div class="wb-stage">
+    <div data-editor></div>
+    <div data-veil>
+      <div>
+        <div data-editor-note>正在装载编辑器…</div>
+        <div class="hint">在 DeepSeek Harness 会话里让 AI 做 PPT，改动会实时出现在这里</div>
+      </div>
     </div>
   </div>
 </main>
-<script src="./app-v20261103.js"></script>
+<script src="./app-v20261109.js"></script>
 </body>
 </html>

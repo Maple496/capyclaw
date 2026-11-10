@@ -5,9 +5,11 @@
  * 然后在这里加一行 import 和数组项即可。contract / instructions / 测试
  * 全部由 registry 自动派生。
  */
+import { manuscriptCapability } from './manuscript.mjs'
 import { contractCapability } from './contract.mjs'
 import { deckCapability } from './deck.mjs'
 import { auditCapability } from './audit.mjs'
+import { inspectCapability } from './inspect.mjs'
 import { taskCapability } from './task.mjs'
 import { textCapability } from './text.mjs'
 import { styleCapability } from './style.mjs'
@@ -31,9 +33,13 @@ import { importCapability } from './import.mjs'
 import { exportCapability } from './export.mjs'
 
 export const CAPABILITIES = [
+  /* 稿件排在最前：它是默认路径，后面的元素级工具是逃生口。 */
+  manuscriptCapability,
   contractCapability,
   deckCapability,
   auditCapability,
+  /* 体检紧跟在审计后面：审计看整份（配色/密度/重复），体检看单页的几何与字号。 */
+  inspectCapability,
   taskCapability,
   textCapability,
   styleCapability,

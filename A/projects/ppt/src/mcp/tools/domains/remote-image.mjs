@@ -111,9 +111,12 @@ function httpError(status, host) {
   return new ImageFetchError('HTTP_' + status, `HTTP ${status}`, { host, status, permanent: true })
 }
 
+/* 别在 Accept 里主动要 avif：有些 CDN（Microsoft 的 /is/image 就是）会按 Accept 转码，
+ * 结果回 AVIF，而我们只认 PNG/JPEG/GIF/WebP，图片就被自己判成「不是图片」。
+ * 优先要能直接嵌入 PPTX 的格式。 */
 const FETCH_HEADERS = {
   'user-agent': IMAGE_UA,
-  accept: 'image/avif,image/webp,image/png,image/jpeg,image/*;q=0.8,*/*;q=0.5',
+  accept: 'image/png,image/jpeg,image/webp,image/gif,image/*;q=0.8,*/*;q=0.5',
   'accept-language': 'zh-CN,zh;q=0.9,en;q=0.8',
   referer: 'https://www.bing.com/',
 }

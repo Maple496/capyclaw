@@ -4,19 +4,29 @@ import { textHolder, htmlOf } from '../core/text.js'
 import { getTuning } from '../server/tuning.mjs'
 import { BASE_PATH } from '../server/constants.mjs'
 
-export const DEFAULT_BASE = 'http://127.0.0.1:39311/api/desktop/works/ppt-bridge'
+/**
+ * 桥地址**只由基建注入**（`PPT_BRIDGE_URL`，relay listen 成功后写入）。
+ *
+ * 这里刻意没有「兜底地址」：历史上写死过一个固定端口，后来那个端口变了，
+ * 工具就「明明装着却连不上 / 连到上一个真实例」——业务代码一旦自己编一个端口，
+ * 就和基建的动态分配打架。地址没注入就快速失败，报装配问题，
+ * 不去猜端口（猜错了表现为 405 / ECONNREFUSED，比直接报错难查得多）。
+ */
+const injectedBase = () => String(process.env.PPT_BRIDGE_URL || '').trim().replace(/\/+$/, '')
 
-/** 每次现读环境变量：relay 要等 listen 成功才写 `PPT_BRIDGE_URL`，import 时
- *  冻成常量会一直用默认值（旧默认还是 3311，那个端口从来没人监听）。
- *  兜底端口与 `src/server/constants.mjs` 的 DEFAULT_PORT 保持一致。 */
-export const baseUrl = () => (process.env.PPT_BRIDGE_URL || DEFAULT_BASE).replace(/\/+$/, '')
+/** 桥基址；未注入时抛错（调用方都在工具执行路径上，等于「插件没装好」）。 */
+export const baseUrl = () => {
+  const base = injectedBase()
+  if (!base) {
+    throw new Error('PPT 桥地址未注入（PPT_BRIDGE_URL 为空）：这是插件装配问题，请重启工作台或当前会话；端口由基建分配，不要手动指定。')
+  }
+  return base
+}
 
-/** 编辑器的公开地址：桥基址去掉 BASE_PATH。
- *  embedded 形态下桥基址是 `http://127.0.0.1:<dsh 端口>/capyclaw/ppt/api/...`，
- *  编辑器在 `.../capyclaw/ppt/`；只取 origin 会丢掉挂载前缀，用户点开就是 dsh 根（401）。
- *  前缀由基建决定，这里从实际基址反推，业务不写死。 */
+/** 编辑器地址；未注入时返回空串（说明书/状态展示用，不该因此让插件加载失败）。 */
 export const editorUrl = () => {
-  const base = baseUrl()
+  const base = injectedBase()
+  if (!base) return ''
   const suffix = BASE_PATH.replace(/\/+$/, '')
   return (base.endsWith(suffix) ? base.slice(0, -suffix.length) : base) + '/'
 }
@@ -50,9 +60,40 @@ export const getDeckOnly = async () => {
 }
 export const getShot = () => http('GET', baseUrl() + '/shot', undefined, { timeoutMs: 30000 })
 
-/** 把图片写入 relay 的对象仓库，返回 /assets/<sha256> 引用。 */
-export const putAsset = (bytes, contentType = 'application/octet-stream') =>
-  post('/assets', { data: Buffer.from(bytes).toString('base64'), contentType }, { timeoutMs: 30000 })
+/** 把图片写入对象仓库，返回 /assets/<sha256> 引用。
+ *  POST 位置在不同宿主形态下不一样：独立 relay 在 `<base>/assets`，
+ *  embedded 宿主可能把它挂在编辑器挂载前缀下（或由别的插件先挂走 /assets）。
+ *  逐个试，第一次成功的位置记下来，后面的调用直接用。 */
+let assetPostOk = ''
+const assetPostCandidates = () => {
+  const base = baseUrl()
+  const editor = editorUrl().replace(/\/+$/, '')
+  const origin = new URL(base).origin
+  return [...new Set([
+    assetPostOk,
+    `${base}/media`,
+    `${base}/assets`,
+    `${editor}/assets`,
+    `${origin}/assets`,
+  ].filter(Boolean))]
+}
+
+export const putAsset = async (bytes, contentType = 'application/octet-stream') => {
+  const payload = { data: Buffer.from(bytes).toString('base64'), contentType }
+  let lastError = null
+  for (const url of assetPostCandidates()) {
+    try {
+      const out = await http('POST', url, payload, { timeoutMs: 30000 })
+      if (out && (out.url || out.id)) {
+        assetPostOk = url
+        return out
+      }
+    } catch (error) {
+      lastError = error
+    }
+  }
+  throw lastError || new Error('对象仓库不可用')
+}
 
 /** 上传待导入的 PPTX（原始字节，不走 base64），返回临时下载地址。 */
 export const uploadImport = (bytes, name = 'import.pptx', sourcePath = '') =>
@@ -68,6 +109,10 @@ export const uploadImport = (bytes, name = 'import.pptx', sourcePath = '') =>
 
 /** 读取编辑器回传的导入结果；done=false 表示仍在处理。 */
 export const getImportResult = (req) => get('/import-result?req=' + encodeURIComponent(String(req || '')))
+
+/** 稿件（唯一真源）读写：稿件在 relay 侧编译成 deck，和 deck 共用同一个工作台。 */
+export const getManuscript = () => get('/ms')
+export const postManuscript = (body) => post('/ms', body)
 
 /** 本机回环请求：每条独立连接（agent:false）。
  *  2026-10-21 实测坑：fetch 连接池会在网关重启后复用僵尸 keep-alive
@@ -136,7 +181,11 @@ export async function requireEditor(graceMs = 4000) {
   while (true) {
     if (st.owner && Number(st.owner.age || 0) <= 10) return st
     if (Date.now() >= deadline) {
-      throw new Error('PPT 编辑器窗口尚未连接：请打开右侧「浏览器」面板访问 http://127.0.0.1:39311 ，页面加载完成后会自动连接，无需其他操作')
+      /* 编辑器地址由基建给（embedded 时带 dsh 的挂载前缀），业务不拼端口。 */
+      const url = editorUrl()
+      throw new Error('PPT 编辑器窗口尚未连接：请打开右侧「浏览器」面板'
+        + (url ? `（${url}）` : '（地址见 ppt_capabilities 的 editorUrl）')
+        + '，页面加载完成后会自动连接，无需其他操作')
     }
     await sleep(getTuning().statusPollMs || 200)
     st = await getStatus()

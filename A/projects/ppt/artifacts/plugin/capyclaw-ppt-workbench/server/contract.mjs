@@ -7,10 +7,10 @@
 import { createCapabilityReport } from './shared/tool-host.mjs'
 
 /** 工具契约版本：工具名、参数、返回结构发生不兼容变化时升 major。 */
-export const CONTRACT_VERSION = '2.4.0'
+export const CONTRACT_VERSION = '2.5.0'
 
 /** 工作台包版本。 */
-export const PACKAGE_VERSION = '2.4.21'
+export const PACKAGE_VERSION = '2.5.53'
 
 /** 生成模型可读的能力报告。 */
 export function capabilityReport(args, editorUrl = '', runtime = {}) {

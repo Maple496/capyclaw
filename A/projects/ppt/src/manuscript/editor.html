@@ -1,0 +1,171 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8"/>
+<meta name="viewport" content="width=device-width,initial-scale=1"/>
+<title>稿件 → deck 实时编译台</title>
+<style>
+  :root{
+    --bg:#0d1117; --panel:#161b22; --line:#263041; --fg:#e6edf3; --dim:#8b949e;
+    --accent:#2f81f7; --ok:#3fb950; --warn:#d29922; --err:#f85149; --mono:ui-monospace,SFMono-Regular,"Cascadia Code",Consolas,monospace;
+  }
+  *{box-sizing:border-box}
+  html,body{height:100%;margin:0}
+  body{background:var(--bg);color:var(--fg);font:13px/1.5 -apple-system,"Segoe UI","Microsoft YaHei",sans-serif;display:flex;flex-direction:column;overflow:hidden}
+  header{display:flex;align-items:center;gap:10px;padding:8px 14px;border-bottom:1px solid var(--line);background:var(--panel);flex:0 0 auto}
+  header .file{font-family:var(--mono);font-size:12px;color:var(--dim)}
+  header .spacer{flex:1}
+  .chip{font-family:var(--mono);font-size:11.5px;padding:2px 8px;border:1px solid var(--line);border-radius:20px;color:var(--dim)}
+  .chip b{color:var(--fg);font-weight:600}
+  .chip.hot b{color:var(--ok)}
+  .chip.bad{border-color:var(--err)} .chip.bad b{color:var(--err)}
+  button{background:#21262d;color:var(--fg);border:1px solid var(--line);border-radius:6px;padding:4px 10px;font-size:12px;cursor:pointer}
+  button:hover{border-color:#3d4a5c;background:#262d36}
+  main{flex:1 1 auto;display:flex;min-height:0}
+  .pane{min-width:0;display:flex;flex-direction:column}
+  .pane.left{flex:0 0 44%;border-right:1px solid var(--line)}
+  .pane.right{flex:1 1 auto}
+  .pane .hd{display:flex;align-items:center;gap:8px;padding:6px 12px;border-bottom:1px solid var(--line);color:var(--dim);font-size:11.5px;letter-spacing:.04em;text-transform:uppercase}
+  textarea{flex:1 1 auto;width:100%;border:0;resize:none;outline:none;background:#0b0f16;color:#d7e2ef;
+    font-family:var(--mono);font-size:13px;line-height:1.62;padding:14px 16px;tab-size:2}
+  #preview{flex:1 1 auto;overflow-y:auto;overflow-x:hidden;padding:16px;background:#0a0e15}
+  .slide{position:relative;width:1000px;height:562.5px;overflow:hidden;transform-origin:top left;
+    box-shadow:0 6px 24px rgba(0,0,0,.5);border-radius:2px;cursor:pointer}
+  .slide:hover{outline:2px solid var(--accent)}
+  .el{position:absolute}
+  .el-text{overflow:hidden}
+  .el-text p{margin:0;line-height:1.32;white-space:pre-wrap;word-break:break-word}
+  .el-shape svg{display:block;width:100%;height:100%}
+  .el-unsupported{outline:1px dashed var(--warn);color:var(--warn);font:12px/1.4 var(--mono);padding:4px}
+  #findings{flex:0 0 auto;max-height:30%;overflow:auto;border-top:1px solid var(--line);background:var(--panel);font-family:var(--mono);font-size:12px}
+  #findings .f{display:flex;gap:8px;padding:5px 14px;border-bottom:1px solid #1c2532}
+  #findings .f:last-child{border-bottom:0}
+  #findings .lv{flex:0 0 54px;text-transform:uppercase;font-size:10.5px;letter-spacing:.06em;padding-top:2px}
+  #findings .lv.error{color:var(--err)} #findings .lv.warn{color:var(--warn)} #findings .lv.info{color:var(--accent)}
+  #findings .msg{color:#c9d5e3;word-break:break-word}
+  #findings .where{color:var(--dim)}
+  #findings .empty{padding:8px 14px;color:var(--dim)}
+  .toast{position:fixed;right:16px;bottom:16px;background:#1f6feb;color:#fff;padding:6px 12px;border-radius:6px;opacity:0;transition:opacity .2s;font-size:12px}
+  .toast.on{opacity:1}
+</style>
+</head>
+<body>
+<header>
+  <strong>稿件 → deck</strong>
+  <span class="file" id="file">—</span>
+  <span class="spacer"></span>
+  <span class="chip" id="c-compile">编译 <b>—</b></span>
+  <span class="chip" id="c-e2e">端到端 <b>—</b></span>
+  <span class="chip" id="c-pages">页 <b>—</b></span>
+  <span class="chip" id="c-find">问题 <b>—</b></span>
+  <button id="btn-save" title="Ctrl+S">保存</button>
+</header>
+<main>
+  <div class="pane left">
+    <div class="hd">稿件（唯一真源 · 稳定块 id）</div>
+    <textarea id="src" spellcheck="false" autocomplete="off"></textarea>
+  </div>
+  <div class="pane right">
+    <div class="hd">编译产物（可丢弃） · 点任一页可定位到稿件块</div>
+    <div id="preview"></div>
+  </div>
+</main>
+<div id="findings"><div class="empty">尚无编译结果</div></div>
+<div class="toast" id="toast">已保存</div>
+<script>
+(function(){
+  var ta = document.getElementById('src')
+  var pv = document.getElementById('preview')
+  var fd = document.getElementById('findings')
+  var seq = 0, timer = 0, lastSrc = null, dirty = false
+
+  function chip(id, text, cls){
+    var el = document.getElementById(id)
+    el.innerHTML = el.textContent.split(' ')[0] + ' <b>' + text + '</b>'
+    el.className = 'chip' + (cls ? ' ' + cls : '')
+  }
+  function fit(){
+    var s = (pv.clientWidth - 32) / 1000
+    var sections = pv.querySelectorAll('.slide')
+    for (var i = 0; i < sections.length; i++){
+      var el = sections[i]
+      el.style.transform = 'scale(' + s + ')'
+      el.style.marginBottom = (562.5 * (s - 1) + 22) + 'px'
+    }
+  }
+  function renderFindings(list){
+    if (!list.length){ fd.innerHTML = '<div class="empty">没有截断、没有丢弃、没有推断 —— 稿件被完整编译</div>'; return }
+    fd.innerHTML = list.map(function(f){
+      return '<div class="f"><span class="lv ' + f.level + '">' + f.level + '</span>' +
+        '<span class="msg"><span class="where">' + (f.where || '') + '</span> ' + f.message + '</span></div>'
+    }).join('')
+  }
+  async function compile(){
+    var src = ta.value
+    var mine = ++seq
+    var t0 = performance.now()
+    var res = await fetch('/api/compile', {
+      method:'POST', headers:{'content-type':'application/json'},
+      body: JSON.stringify({ src: src })
+    })
+    var data = await res.json()
+    if (mine !== seq) return
+    pv.innerHTML = data.slidesHtml
+    fit()
+    requestAnimationFrame(function(){
+      if (mine !== seq) return
+      var t1 = performance.now()
+      chip('c-compile', data.stats.ms.toFixed(1) + 'ms', data.stats.ms < 30 ? 'hot' : '')
+      chip('c-e2e', (t1 - t0).toFixed(0) + 'ms', (t1 - t0) < 60 ? 'hot' : '')
+      chip('c-pages', String(data.stats.slides))
+      chip('c-find', String(data.stats.errors + data.stats.warns), data.stats.errors ? 'bad' : '')
+      renderFindings(data.findings)
+    })
+  }
+  function schedule(){ clearTimeout(timer); timer = setTimeout(compile, 90) }
+
+  ta.addEventListener('input', function(){ dirty = true; schedule() })
+  ta.addEventListener('keydown', function(e){
+    if (e.key === 'Tab'){ e.preventDefault(); document.execCommand('insertText', false, '  ') }
+  })
+  pv.addEventListener('click', function(e){
+    var sec = e.target.closest('.slide'); if (!sec) return
+    var id = sec.getAttribute('data-id')
+    var at = ta.value.indexOf('#' + id)
+    if (at < 0) return
+    ta.focus(); ta.setSelectionRange(at - 2, at + id.length + 1)
+    var line = ta.value.slice(0, at).split('\n').length
+    ta.scrollTop = Math.max(0, (line - 4) * 21)
+  })
+
+  async function save(){
+    if (!dirty) return
+    await fetch('/api/save', { method:'POST', headers:{'content-type':'application/json'}, body: JSON.stringify({ src: ta.value }) })
+    dirty = false
+    var t = document.getElementById('toast'); t.className = 'toast on'
+    setTimeout(function(){ t.className = 'toast' }, 900)
+  }
+  document.getElementById('btn-save').onclick = save
+  document.addEventListener('keydown', function(e){
+    if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 's'){ e.preventDefault(); save() }
+    if ((e.ctrlKey || e.metaKey) && e.key === 'Enter'){ e.preventDefault(); compile() }
+  })
+  addEventListener('resize', fit)
+
+  // 外部编辑（磁盘改动）推送
+  var es = new EventSource('/api/events')
+  es.addEventListener('source', function(e){
+    var data = JSON.parse(e.data)
+    if (data.src === ta.value) return
+    ta.value = data.src; dirty = false; compile()
+  })
+
+  fetch('/api/source').then(function(r){ return r.json() }).then(function(d){
+    document.getElementById('file').textContent = d.name
+    if (!ta.value){ ta.value = d.src }
+    compile()
+  })
+})()
+</script>
+</body>
+</html>

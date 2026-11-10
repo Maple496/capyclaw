@@ -52,8 +52,8 @@ dsh plugin --profile <profile> install /path/to/dsh-ppt-suite
 安装后：
 
 - MCP 工具组 `mcp__ppt__*` 出现；
-- 本机 39311 端口起 relay；
-- 浏览器打开 `http://127.0.0.1:39311/` 即为实时编辑器；
+- 工作台挂在 dsh 自己的 HTTP 端口下（默认前缀 `/capyclaw/ppt`），**不占用独立端口**；
+- 打开该前缀即为实时编辑器（面板会自己带过来）；
 - 会话 skill 目录出现 8 个 PPT skill。
 
 ## 标准件命令

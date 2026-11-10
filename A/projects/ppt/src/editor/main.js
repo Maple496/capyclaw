@@ -7,6 +7,7 @@ import { shrinkImage } from '../core/ops/browser.js'
 import { createEditorSession } from './session.js'
 import { createRuntime } from './runtime.js'
 import { createTransport } from './transport.js'
+import { createManuscriptPanel } from './manuscript-panel.js'
 import { renderSheet } from './screenshot.js'
 import { createUi } from './ui.js'
 
@@ -19,6 +20,9 @@ const $ = (sel) => document.querySelector(sel)
 const transport = createTransport(API_BASE)
 const ui = createUi()
 const runtime = createRuntime()
+/* 稿件面板先挂：它不依赖编辑器装载成功，编辑器坏了也能改稿。 */
+const manuscriptPanel = createManuscriptPanel({ apiBase: API_BASE, note: (text) => ui.note(text) })
+manuscriptPanel.mount()
 const session = createEditorSession({
   api: transport.api,
   applyOp,
@@ -108,6 +112,7 @@ window.__PPT_DEBUG = {
   },
   Studio,
   session,
+  manuscriptPanel,
 }
 
 Studio.bootEditor()

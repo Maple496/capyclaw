@@ -235,7 +235,9 @@ export function createImportRoutes({ basePath, importDir, store }) {
 
       saving = true
       try {
-        const host = req.headers.host || `127.0.0.1:39311`
+        /* 图片地址的主机取请求自带的 Host（embedded 时就是 dsh 自己的地址，端口也是它的），
+         * 业务不写死端口；真没有 Host 才退回回环地址（不带端口 = 80，仅兜底）。 */
+        const host = req.headers.host || '127.0.0.1'
         const { buffer, stats } = await renderDeckToPptx(deck, {
           assetBase: `http://${host}${prefix}`,
           includeNotes: true,

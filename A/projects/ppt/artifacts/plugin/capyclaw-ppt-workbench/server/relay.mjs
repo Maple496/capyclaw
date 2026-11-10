@@ -8,7 +8,9 @@
  *   - 健康与指标：deck / slide / seq 等 PPT 语义字段
  *   - 崩溃恢复：state.json 里 seq > applied_seq 的指令重放
  *
- * 也可脱离 dsh 独立运行：node server/relay.mjs [--port 39311] [--dir <hostDir>]
+ * 也可脱离 dsh 独立运行（仅开发）：node server/relay.mjs [--port <端口>] [--dir <hostDir>]
+ *   --port 缺省为 0（由操作系统分配空闲端口），实际地址在启动日志里打印。
+ *   端口是基建的事，业务代码只使用 ctx/options 给的地址。
  */
 import path from 'node:path'
 import { declareBridge, DOC_MODEL_VERSION } from '@capyclaw/foundation/abi'
@@ -16,12 +18,13 @@ import { BridgeStore } from './store.mjs'
 import { applyOp } from '../core/ops.js'
 import { createJsonPptApp } from './ppt-shim.mjs'
 import { CONTRACT_VERSION, PACKAGE_VERSION } from './contract.mjs'
-import { BASE_PATH, DEFAULT_PORT } from './constants.mjs'
+import { BASE_PATH } from './constants.mjs'
 import { createAssetRoutes } from './routes/assets.mjs'
 import { createFileAssetStore } from './shared/asset-service.mjs'
 import { createEditorRoutes } from './routes/editor.mjs'
 import { createMcpRoutes } from './routes/mcp.mjs'
 import { createImportRoutes } from './routes/import.mjs'
+import { createManuscriptRoutes } from './routes/manuscript.mjs'
 import { createBridgeRoutes } from './routes/bridge.mjs'
 import { replayPending } from './runtime/recovery.mjs'
 import { serverInstructions } from './mcp/instructions.mjs'
@@ -31,7 +34,7 @@ import { createRuntimeStoreClient, loadRuntimeContext } from './infra/runtime/co
 import { WorkspaceBackend } from './infra/workspace/manager.mjs'
 import { createWorkbench, runIfMain } from './workbench-framework.mjs'
 
-export { DEFAULT_PORT, BASE_PATH }
+export { BASE_PATH }
 
 const liveOwner = (doc) => !!(doc.owner && doc.owner.id && (Date.now() / 1000 - (doc.owner.ts || 0) <= 10))
 
@@ -74,6 +77,8 @@ export const startRelay = createWorkbench({
       /* 必须先于 bridge 路由：bridge 的主端点会把任意 POST 当 JSON 读取，
        * 原始 pptx 字节不能被它先消费。 */
       ...many(createImportRoutes({ basePath: BASE_PATH, importDir: path.join(ctx.hostDir, 'imports'), store: ctx.store })),
+      /* 稿件端点先于 bridge：bridge 会把任意 POST 当桥协议 JSON 读走。 */
+      createManuscriptRoutes({ store: ctx.store, jsonP, applyOp, hostDir: ctx.hostDir }),
       ...many(createBridgeRoutes({ store: ctx.store, jsonP, applyOp })),
     ]
   },
@@ -159,7 +164,9 @@ runIfMain(import.meta.url, async ({ port, dir }) => {
       })
     : null
   const relay = await startRelay({
-    port: port || DEFAULT_PORT,
+    /* 缺省 0：让操作系统给一个空闲端口。只在开发时才需要「固定端口」，
+     * 那时也用 --port 显式指定，业务代码里没有默认端口这个概念。 */
+    port: Number(port) || 0,
     hostDir: dir || process.env.PPT_BRIDGE_HOME || runtime?.paths?.contentState || undefined,
     backend,
   })

@@ -1,7 +1,8 @@
-/** 桥的稳定常量（relay/routes/tests 共用，避免循环 import）。 */
+/** 桥的稳定常量（relay/routes/tests 共用，避免循环 import）。
+ *  这里**没有端口**：端口归基建（embedded 挂宿主路由、standalone 由 OS 分配），
+ *  业务代码只消费 relay/ctx 给的地址。 */
 import { VIEW_OP_NAMES } from '../core/ops.js'
 
-export const DEFAULT_PORT = 39311
 export const BASE_PATH = '/api/desktop/works/ppt-bridge'
 
 export const EDITOR_FILES = {
@@ -11,7 +12,7 @@ export const EDITOR_FILES = {
    * 升级编辑器构建时同时改 app-v* 文件名与 index.html 里的 script src。 */
   '/open.html': ['index.html', 'text/html; charset=utf-8'],
   '/app.js': ['app.js', 'text/javascript; charset=utf-8'],
-  '/app-v20261103.js': ['app.js', 'text/javascript; charset=utf-8'],
+  '/app-v20261109.js': ['app.js', 'text/javascript; charset=utf-8'],
   '/heartbeat-worker.js': ['heartbeat-worker.js', 'text/javascript; charset=utf-8'],
   '/ppt-full-app.js': ['ppt-full-app.js', 'text/javascript; charset=utf-8'],
 }

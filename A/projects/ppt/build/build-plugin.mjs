@@ -15,13 +15,12 @@
  * dsh-suite.json / services.json 全部由流水线生成（产物白名单闸会拦下任何漏网的手写件）。
  * 手写源只在这里（A 段）与本项目根目录（README*.md、LICENSE.agpl、THIRD_PARTY_NOTICES.md）。
  */
+import { readFileSync } from 'node:fs'
 import { resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 
 import { runBridgeBuild } from '../../../build/bridge-build.mjs'
 import { sharedRequiredFiles } from '../../../build/sync-shared.mjs'
-/* 端口只有一个真源：src/server/constants.mjs（relay、plugin.mjs、文档都从它派生）。 */
-import { DEFAULT_PORT } from '../src/server/constants.mjs'
 
 const HERE = fileURLToPath(new URL('.', import.meta.url))
 const ROOT = resolve(HERE, '..')
@@ -42,6 +41,38 @@ const SKILL_PACKAGES = [
   { slug: 'research', skill: 'pptist-research', name: '@capyclaw/ppt-skill-research', dir: 'capyclaw-ppt-skill-research', version: '2.3.1', title: 'PPT 研究', description: '外部资料、数据、配图研究，产出分析卡。' },
 ]
 const ASSET = resolve(process.env.PPT_ASSET || resolve(ROOT, 'assets', 'ppt-full-app.js'))
+
+/* ---------------------------------------------------------------------------
+ * 版本号的单一真源检查（2026-11-10 事故的护栏）
+ *
+ * ppt 的版本号落在三个地方，必须一起动：
+ *   1. 本文件下面的 `SUITE_VERSION`（suite 包 / 清单 / 契约快照都由它派生）
+ *   2. `src/mcp/contract.mjs` 的 `PACKAGE_VERSION`（workbench 包外壳）
+ *   3. `package.json` 的 `version`（npm 包外壳；scripts/test/single-source 也在盯）
+ *
+ * 事故经过：手改了 1、2 却漏了 3 → 全仓 single-source 测试变红 → 另一个会话为了
+ * 修它 `git checkout` 了这个文件，把同一文件里没提交的其它改动一起吃掉。
+ * 结论：**不要手改**，用 bump 工具（一次改三处）；构建前再断言一次，
+ * 让「漏改」在 build 阶段就炸，而不是等别人去 checkout。
+ * ------------------------------------------------------------------------- */
+const SUITE_VERSION = '2.5.53'
+
+function assertVersionSingleSource() {
+  const readText = (rel) => readFileSync(resolve(ROOT, rel), 'utf8')
+  const contractVersion = /export const PACKAGE_VERSION = '([^']+)'/.exec(readText('src/mcp/contract.mjs'))?.[1]
+  const pkgVersion = JSON.parse(readText('package.json')).version
+  const drift = []
+  if (contractVersion !== SUITE_VERSION) drift.push(`src/mcp/contract.mjs PACKAGE_VERSION=${contractVersion}`)
+  if (pkgVersion !== SUITE_VERSION) drift.push(`package.json version=${pkgVersion}`)
+  if (!drift.length) return
+  throw new Error(
+    `版本号不一致（build-plugin.mjs suiteVersion=${SUITE_VERSION}；${drift.join('、')}）。\n`
+    + '不要手改三处：跑一次\n'
+    + `  node scripts/release/bump.mjs @capyclaw/ppt-workbench --set ${SUITE_VERSION} --write\n`
+    + '然后再 npm run build。',
+  )
+}
+assertVersionSingleSource()
 
 const COPIES = [
   ['src/mcp/tools.mjs', 'server/tools.mjs'],
@@ -78,12 +109,14 @@ await runBridgeBuild({
   config: {
     ns: 'ppt',
     nsLabel: 'PPT',
-    port: DEFAULT_PORT,
+    /* 不声明端口：embedded 形态挂宿主路由，standalone（仅开发）由 OS 分配。
+     * 端口一旦写进产物，业务/文档/用户就会被这个数字绑住。 */
     /* 声明式弹窗：服务就绪那一刻由基建开一扇置顶小窗（实现见 @capyclaw/portal）。
      * workbench 只负责提供页面，窗口归基建，业务侧零窗口代码。 */
     window: { title: 'PPT 工作台', width: 820, height: 940, anchor: 'right' },
-    /* suite 包的版本源（bump 只改这一处；包外壳与清单都由它派生）。 */
-    suiteVersion: '2.5.38',
+    /* suite 包的版本源：**只改 SUITE_VERSION 这一处**（上面已断言它与
+     * contract.mjs / package.json 一致；改版本请用 scripts/release/bump.mjs）。 */
+    suiteVersion: SUITE_VERSION,
     contractFile: 'ppt-contract.json',
     contractTitle: 'PPTist Workbench',
     contractCapabilitiesSource: 'registry',
@@ -104,11 +137,11 @@ await runBridgeBuild({
     workbench: {
       pkgName: '@capyclaw/ppt-workbench',
       envHome: 'PPT_BRIDGE_HOME',
-      description: 'PPT 工作台运行时：27 个 ppt_* MCP 工具（导入/导出 PPTX + 图表/表格/公式/形状/线条/备注 + 契约探测）+ 本机实时 PPTist 编辑器。',
+      description: 'PPT 工作台运行时：32 个 ppt_* MCP 工具（导入/导出 PPTX + 图表/表格/公式/形状/线条/备注 + 契约探测）+ 本机实时 PPTist 编辑器。',
       license: 'AGPL-3.0-or-later',
       meta: {
         title: 'PPT 工作台运行时',
-        description: `AI 生成/编辑 PPT：27 个 ppt_* 工具 + 浏览器实时编辑器（http://127.0.0.1:${DEFAULT_PORT}/）`,
+        description: 'AI 生成/编辑 PPT：32 个 ppt_* 工具 + 浏览器实时编辑器（挂在 dsh 的 /capyclaw/ppt，端口由 dsh 决定）',
       },
       files: ['plugin.mjs', 'lib/', 'server/', 'core/', '!server/.relay-instance.lock', 'editor/', 'contract/', 'README.md', 'THIRD_PARTY_NOTICES.md'],
       dependencies: { pptxgenjs: '^3.12.0' },

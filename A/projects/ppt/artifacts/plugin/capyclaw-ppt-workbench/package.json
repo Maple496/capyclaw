@@ -1,7 +1,7 @@
 {
   "name": "@capyclaw/ppt-workbench",
-  "version": "2.4.21",
-  "description": "PPT 工作台运行时：27 个 ppt_* MCP 工具（导入/导出 PPTX + 图表/表格/公式/形状/线条/备注 + 契约探测）+ 本机实时 PPTist 编辑器。",
+  "version": "2.5.53",
+  "description": "PPT 工作台运行时：32 个 ppt_* MCP 工具（导入/导出 PPTX + 图表/表格/公式/形状/线条/备注 + 契约探测）+ 本机实时 PPTist 编辑器。",
   "type": "module",
   "main": "./plugin.mjs",
   "exports": {
@@ -31,7 +31,7 @@
   },
   "meta": {
     "title": "PPT 工作台运行时",
-    "description": "AI 生成/编辑 PPT：27 个 ppt_* 工具 + 浏览器实时编辑器（http://127.0.0.1:39311/）"
+    "description": "AI 生成/编辑 PPT：32 个 ppt_* 工具 + 浏览器实时编辑器（挂在 dsh 的 /capyclaw/ppt，端口由 dsh 决定）"
   },
   "files": [
     "plugin.mjs",

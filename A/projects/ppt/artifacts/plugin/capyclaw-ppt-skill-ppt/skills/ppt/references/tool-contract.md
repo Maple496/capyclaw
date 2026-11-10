@@ -1,15 +1,17 @@
 # PPTist Workbench 工具契约
 
-- contractVersion: `2.4.0`
-- packageVersion: `2.4.21`
-- toolCount: 27
-- features: `deck.contract`, `deck.read`, `deck.audit`, `deck.task`, `deck.write`, `deck.compose`, `deck.recolor`, `deck.image`, `media.search`, `deck.screenshot`, `deck.present`, `deck.undo`, `deck.chart`, `deck.table`, `deck.notes`, `deck.shape`, `deck.line`, `deck.formula`, `deck.import`, `deck.export`
+- contractVersion: `2.5.0`
+- packageVersion: `2.5.53`
+- toolCount: 32
+- features: `deck.manuscript`, `deck.contract`, `deck.read`, `deck.audit`, `deck.inspect`, `deck.task`, `deck.write`, `deck.compose`, `deck.recolor`, `deck.image`, `media.search`, `deck.screenshot`, `deck.present`, `deck.undo`, `deck.chart`, `deck.table`, `deck.notes`, `deck.shape`, `deck.line`, `deck.formula`, `deck.import`, `deck.export`
 
 ## 能力
 
+- `manuscript`（稿件（唯一真源））：`ppt_outline`, `ppt_write`, `ppt_edit`, `ppt_check`
 - `contract`（契约探测）：`ppt_capabilities`
 - `deck`（读取演示文稿）：`ppt_get_deck`
 - `audit`（确定性审计）：`ppt_audit`
+- `inspect`（版面体检）：`ppt_inspect`
 - `task`（任务恢复）：`ppt_task`
 - `text`（文字与槽位）：`ppt_text`, `ppt_fill`
 - `style`（主题与背景）：`ppt_style`
@@ -33,6 +35,228 @@
 - `export`（导出 PPTX）：`ppt_export_pptx`
 
 > 本文件由 scripts/build-plugin.mjs 生成，禁止手改。
+
+## `ppt_outline`
+
+- kind: `read`
+- since: `2.5.0`
+- capability: `manuscript`
+
+读稿件（PPT 的唯一真源）：返回块 id 列表、每块版式与标题、编译产生的问题清单，以及稿件原文。改 PPT 前先读这里；用 ppt_edit 按块 id 改，不要用元素级工具挪坐标。
+
+```json
+{
+  "type": "object",
+  "properties": {
+    "withSource": {
+      "type": "boolean",
+      "description": "是否返回稿件原文（默认 true）；只要块表时可传 false"
+    }
+  },
+  "additionalProperties": false
+}
+```
+
+## `ppt_write`
+
+- kind: `write`
+- since: `2.5.0`
+- capability: `manuscript`
+
+用一份完整稿件成稿（替换当前 deck）。稿件是 markdown 骨架：frontmatter（title/preset）+ 每页 `## 标题 {#id layout=x}` + 条目/表格/引用。首次成稿、大改结构、或用户直接给了文字稿时用它；只改一处请用 ppt_edit。
+
+```json
+{
+  "type": "object",
+  "properties": {
+    "src": {
+      "type": "string",
+      "description": "完整稿件文本（含 frontmatter 与所有 ## 页）"
+    },
+    "force": {
+      "type": "boolean",
+      "description": "稿件与当前 deck 不一致时是否强制覆盖（会丢掉元素级/人工改动）"
+    },
+    "withBlocks": {
+      "type": "boolean",
+      "description": "写完是否回传完整块表（默认 false，只看结果）"
+    }
+  },
+  "required": [
+    "src"
+  ],
+  "additionalProperties": false
+}
+```
+
+## `ppt_edit`
+
+- kind: `write`
+- since: `2.5.0`
+- capability: `manuscript`
+
+按块 id 改稿（surgical patch）：一次提交多条块级操作，服务端合并后重新编译整份 deck。改一条要点 = replace 那一块的 text，不需要重发整稿。id 也可以写序号（「3」）或标题，所以用户点名某一页时可以不先读块表。客户看见的改动只有真正变了的那几页。findings 里 level=error 的条目会让写入被拒绝（wrote:false），warn/info 是提示但已写盘。
+
+```json
+{
+  "type": "object",
+  "properties": {
+    "ops": {
+      "type": "array",
+      "minItems": 1,
+      "maxItems": 40,
+      "description": "块级操作，按顺序执行；单条失败不中断，全部问题一次返回",
+      "items": {
+        "type": "object",
+        "properties": {
+          "op": {
+            "type": "string",
+            "enum": [
+              "replace",
+              "remove",
+              "insert",
+              "move"
+            ]
+          },
+          "id": {
+            "type": "string",
+            "description": "块 id（如 p3）；也接受序号「3」或标题「结论」（唯一定位），这样不必先读一遍块表"
+          },
+          "title": {
+            "type": "string",
+            "description": "replace/insert：新的页标题"
+          },
+          "text": {
+            "type": "string",
+            "description": "块正文（不含 `## ` 标题行）：条目用 `- `，两栏用 `### `，表格用 `| a | b |`"
+          },
+          "after": {
+            "type": "string",
+            "description": "insert/move 的锚点：放到该块之后"
+          },
+          "before": {
+            "type": "string",
+            "description": "insert/move 的锚点：放到该块之前"
+          },
+          "layout": {
+            "type": "string",
+            "enum": [
+              "cover",
+              "section",
+              "bullets",
+              "two",
+              "stat",
+              "table",
+              "chart",
+              "formula",
+              "quote",
+              "end"
+            ],
+            "description": "replace/insert：版式；insert 省略时按内容推断，replace 省略时保持原版式"
+          }
+        },
+        "required": [
+          "op"
+        ],
+        "additionalProperties": false
+      }
+    },
+    "force": {
+      "type": "boolean",
+      "description": "是否以稿件为准重建（画布上的临时改动会丢）。默认 false 就够用——不一致时本来就会按稿件重建并报 deck-rebased"
+    },
+    "withBlocks": {
+      "type": "boolean",
+      "description": "改完是否回传完整块表（默认 false，只看结果）"
+    }
+  },
+  "required": [
+    "ops"
+  ],
+  "additionalProperties": false
+}
+```
+
+## `ppt_check`
+
+- kind: `read`
+- since: `2.5.0`
+- capability: `manuscript`
+
+只编译校验、不写盘：给出会截断/丢弃/推断/结构不匹配的全部问题，以及编译产物的 audit 结论。改稿前想先确认后果时用。
+
+```json
+{
+  "type": "object",
+  "properties": {
+    "src": {
+      "type": "string",
+      "description": "要校验的稿件；省略则校验当前稿件"
+    },
+    "ops": {
+      "type": "array",
+      "minItems": 1,
+      "maxItems": 40,
+      "description": "可选：先在这些块级操作上试算，再校验结果（不会落盘）",
+      "items": {
+        "type": "object",
+        "properties": {
+          "op": {
+            "type": "string",
+            "enum": [
+              "replace",
+              "remove",
+              "insert",
+              "move"
+            ]
+          },
+          "id": {
+            "type": "string",
+            "description": "块 id（如 p3）；也接受序号「3」或标题「结论」（唯一定位），这样不必先读一遍块表"
+          },
+          "title": {
+            "type": "string",
+            "description": "replace/insert：新的页标题"
+          },
+          "text": {
+            "type": "string",
+            "description": "块正文（不含 `## ` 标题行）：条目用 `- `，两栏用 `### `，表格用 `| a | b |`"
+          },
+          "after": {
+            "type": "string",
+            "description": "insert/move 的锚点：放到该块之后"
+          },
+          "before": {
+            "type": "string",
+            "description": "insert/move 的锚点：放到该块之前"
+          },
+          "layout": {
+            "type": "string",
+            "enum": [
+              "cover",
+              "section",
+              "bullets",
+              "two",
+              "stat",
+              "table",
+              "chart",
+              "formula",
+              "quote",
+              "end"
+            ],
+            "description": "replace/insert：版式；insert 省略时按内容推断，replace 省略时保持原版式"
+          }
+        },
+        "required": [
+          "op"
+        ],
+        "additionalProperties": false
+      }
+    }
+  },
+  "additionalProperties": false
+}
+```
 
 ## `ppt_capabilities`
 
@@ -83,6 +307,38 @@
 {
   "type": "object",
   "properties": {},
+  "additionalProperties": false
+}
+```
+
+## `ppt_inspect`
+
+- kind: `read`
+- since: `2.5.53`
+- capability: `inspect`
+
+版面体检（不需要编辑器在线）：逐元素给出位置/尺寸/字号/排了几行/需要多高/盒子多高，标出文字溢出、越界、元素重叠、字号过小，并指出溢出的文字会压住下面哪个元素。用户问「这页布局为什么难看」时先看这里（比截图可靠：不依赖窗口、不缩小、每次结果一样）。
+
+```json
+{
+  "type": "object",
+  "properties": {
+    "slide": {
+      "anyOf": [
+        {
+          "type": "integer"
+        },
+        {
+          "type": "string"
+        }
+      ],
+      "description": "只看某一页：页号 1 起（第 3 页写 3），也可写 #p3 / slide id / 标题片段；省略则体检整份"
+    },
+    "verbose": {
+      "type": "boolean",
+      "description": "连没问题的元素也逐条列出（默认只列有问题的元素；指定 slide 时该页自动全列）"
+    }
+  },
   "additionalProperties": false
 }
 ```
@@ -409,7 +665,7 @@
 - since: `1.0.0`
 - capability: `compose`
 
-从大纲一次成稿：按版式（cover/section/bullets/two/stat/quote/end）+ 设计预设（clean/business/warm/tech）生成整套专业排版 deck，替换当前内容。默认简洁成稿首选（preset: clean）。
+从大纲一次成稿：按版式（cover/section/bullets/two/stat/table/chart/formula/quote/end）+ 设计预设（clean/business/warm/tech）生成整套专业排版 deck，替换当前内容。默认简洁成稿首选（preset: clean）。
 
 ```json
 {
@@ -442,6 +698,9 @@
               "bullets",
               "two",
               "stat",
+              "table",
+              "chart",
+              "formula",
               "quote",
               "end"
             ]
@@ -525,6 +784,9 @@
         "bullets",
         "two",
         "stat",
+        "table",
+        "chart",
+        "formula",
         "quote",
         "end"
       ]
@@ -733,12 +995,39 @@
 - since: `1.0.0`
 - capability: `screenshot`
 
-取右侧编辑器实时画面（全部页拼图）。确认视觉效果时调用。
+看画面：带 slide 时渲染该页大图（编辑器在线走真实像素，不在线自动改用 LibreOffice 离线渲染）；不带 slide 得到整份缩略拼图。离线渲染是排版近似（字体/字距可能不同），够看溢出、重叠、留白与配色。单纯判断「布局哪里不对」请先用 ppt_inspect（确定性数字、几十毫秒）。
 
 ```json
 {
   "type": "object",
-  "properties": {},
+  "properties": {
+    "slide": {
+      "anyOf": [
+        {
+          "type": "integer"
+        },
+        {
+          "type": "string"
+        }
+      ],
+      "description": "只看某一页：页号 1 起（第 3 页写 3），也可写 #p3 / slide id / 标题片段；省略则整份拼图（离线时只渲染第 1 页）"
+    },
+    "width": {
+      "type": "integer",
+      "minimum": 400,
+      "maximum": 2400,
+      "description": "渲染宽度（像素）：编辑器默认 1200，离线默认 1600；越大越清晰、返回的图越大"
+    },
+    "engine": {
+      "type": "string",
+      "enum": [
+        "auto",
+        "editor",
+        "offline"
+      ],
+      "description": "auto（默认）编辑器在线用编辑器、否则离线；editor 强制实时画面；offline 强制离线渲染"
+    }
+  },
   "additionalProperties": false
 }
 ```
