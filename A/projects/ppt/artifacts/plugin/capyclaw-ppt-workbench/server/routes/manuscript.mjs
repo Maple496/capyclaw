@@ -58,7 +58,10 @@ function blockView(pages = []) {
   }))
 }
 
-export function createManuscriptRoutes({ store, jsonP, applyOp, hostDir, basePath = BASE_PATH }) {
+export function createManuscriptRoutes({ store, jsonP, applyOp, hostDir, basePath = BASE_PATH, publicBase = null }) {
+  /* 匹配用 basePath（宿主会把挂载前缀剥掉），生成给浏览器的 URL 用 publicBase
+   * （embedded 形态带 /capyclaw/<ns>，否则编辑器/预览会去请求根路径 404）。 */
+  const urlBase = publicBase || basePath
   if (!store) throw new Error('createManuscriptRoutes 需要 store')
   const statePath = path.join(hostDir || '.', 'manuscript.json')
   const mediaDir = path.join(hostDir || '.', 'media')
@@ -98,7 +101,7 @@ export function createManuscriptRoutes({ store, jsonP, applyOp, hostDir, basePat
   /* deck 里的 `@media/<sha>` 要变成编辑器能加载的地址；比较/落盘前先展开，
    * 否则「稿件 @media/… vs deck /media/…」会被误判成内容不一致。 */
   /* 注意：expandMediaRefs 就地改、返回的是「改了几处」（数字），这里要的是 deck 副本。 */
-  const deckWithUrls = (deck) => expandDeckMediaRefs(deck, basePath)
+  const deckWithUrls = (deck) => expandDeckMediaRefs(deck, urlBase)
   const currentDeck = () => {
     const doc = store.get() || {}
     return doc.deck || { title: '', slides: [] }
@@ -124,6 +127,11 @@ export function createManuscriptRoutes({ store, jsonP, applyOp, hostDir, basePat
 
   return async function manuscriptRoutes(req, res, u) {
     const p = u.pathname
+    /* 稿件状态要在媒体上传之前读到：上传要用它合并 media 元数据。
+     * 曾经这一行写在媒体块之后 → POST /media 抛 TDZ（Cannot access 'state' before
+     * initialization）→ 500 → 客户端（putAsset）逐个试兜底地址，最后报一个无关的
+     * 405，于是「插入图片」就永远失败。 */
+    const state = loadState()
 
     /* 上传：`{ data: base64, contentType }` → 内容寻址存进媒体仓，返回可直出的地址。
      * ppt_image 与稿件里的图片都走这一个口，不再有「资产服务」第二条路。 */
@@ -152,7 +160,7 @@ export function createManuscriptRoutes({ store, jsonP, applyOp, hostDir, basePat
       fs.writeFileSync(path.join(mediaDir, sha), buf)
       const media = { ...state.media, [sha]: { mime: body.contentType || 'image/png', size: buf.length, at: Date.now() } }
       saveState({ src: state.src, media, updatedAt: state.updatedAt })
-      send(req, res, 200, { url: `${basePath}/media/${sha}`, sha, size: buf.length })
+      send(req, res, 200, { url: `${urlBase}/media/${sha}`, sha, size: buf.length })
       return true
     }
 
@@ -181,8 +189,6 @@ export function createManuscriptRoutes({ store, jsonP, applyOp, hostDir, basePat
     }
 
     if (p !== `${basePath}/ms` && p !== `${basePath}/ms/check`) return false
-
-    const state = loadState()
 
     if (req.method === 'GET' && p === `${basePath}/ms`) {
       const r = report(state.src, currentDeck())
@@ -246,7 +252,7 @@ export function createManuscriptRoutes({ store, jsonP, applyOp, hostDir, basePat
     const compiled = compileManuscript(src)
     /* 放进 state 的 deck 里不能留 `@media/…`：编辑器只会当普通字符串，图就不显示。
      * 展开成 `<base>/media/<sha>`，字节由 GET 处理按需吐。 */
-    expandMediaRefs(compiled.deck, basePath)
+    expandMediaRefs(compiled.deck, urlBase)
     /* 一致性以「现有稿件编译出来的 deck」为基准，不依赖上次写入时存的指纹：
      * 编辑器回写 state 会刷新内部字段，用整份字节比对会永远判定漂移。 */
     const prevDeck = String(state.src || '').trim() ? deckWithUrls(compileManuscript(state.src).deck) : null

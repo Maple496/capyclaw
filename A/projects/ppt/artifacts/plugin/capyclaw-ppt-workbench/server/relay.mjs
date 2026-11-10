@@ -77,8 +77,16 @@ export const startRelay = createWorkbench({
       /* 必须先于 bridge 路由：bridge 的主端点会把任意 POST 当 JSON 读取，
        * 原始 pptx 字节不能被它先消费。 */
       ...many(createImportRoutes({ basePath: BASE_PATH, importDir: path.join(ctx.hostDir, 'imports'), store: ctx.store })),
-      /* 稿件端点先于 bridge：bridge 会把任意 POST 当桥协议 JSON 读走。 */
-      createManuscriptRoutes({ store: ctx.store, jsonP, applyOp, hostDir: ctx.hostDir }),
+      /* 稿件端点先于 bridge：bridge 会把任意 POST 当桥协议 JSON 读走。
+       * publicBase：给浏览器/导出用的媒体地址前缀——embedded 形态必须带
+       * `/capyclaw/<ns>`（挂载前缀会被宿主剥掉，但 <img> 请求不会）。 */
+      createManuscriptRoutes({
+        store: ctx.store,
+        jsonP,
+        applyOp,
+        hostDir: ctx.hostDir,
+        publicBase: `${ctx.mountPath || ''}${BASE_PATH}`,
+      }),
       ...many(createBridgeRoutes({ store: ctx.store, jsonP, applyOp })),
     ]
   },

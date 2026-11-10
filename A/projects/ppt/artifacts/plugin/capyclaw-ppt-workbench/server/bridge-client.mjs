@@ -60,10 +60,13 @@ export const getDeckOnly = async () => {
 }
 export const getShot = () => http('GET', baseUrl() + '/shot', undefined, { timeoutMs: 30000 })
 
-/** 把图片写入对象仓库，返回 /assets/<sha256> 引用。
- *  POST 位置在不同宿主形态下不一样：独立 relay 在 `<base>/assets`，
- *  embedded 宿主可能把它挂在编辑器挂载前缀下（或由别的插件先挂走 /assets）。
- *  逐个试，第一次成功的位置记下来，后面的调用直接用。 */
+/** 把图片写入媒体仓，返回 `<base>/media/<sha>`（或旧宿主给的 /assets/<sha>）。
+ *  POST 位置在不同宿主形态下不一样：媒体仓在 `<base>/media`（当前唯一实现），
+ *  老宿主/别的插件也可能占着 `<base>/assets`、编辑器前缀下的 assets、或 origin 的 /assets。
+ *  逐个试，第一次成功的位置记下来，后面的调用直接用。
+ *
+ *  注意：失败时必须把所有候选的失败原因一起报出来。以前只留最后一个——
+ *  真因是 `/media` 500，却让人看到最后的 `/assets` 405，白查一轮。 */
 let assetPostOk = ''
 const assetPostCandidates = () => {
   const base = baseUrl()
@@ -80,7 +83,7 @@ const assetPostCandidates = () => {
 
 export const putAsset = async (bytes, contentType = 'application/octet-stream') => {
   const payload = { data: Buffer.from(bytes).toString('base64'), contentType }
-  let lastError = null
+  const failures = []
   for (const url of assetPostCandidates()) {
     try {
       const out = await http('POST', url, payload, { timeoutMs: 30000 })
@@ -88,11 +91,12 @@ export const putAsset = async (bytes, contentType = 'application/octet-stream') 
         assetPostOk = url
         return out
       }
+      failures.push(`${url} → 返回里没有 url/id`)
     } catch (error) {
-      lastError = error
+      failures.push(`${url} → ${String(error && error.message || error).slice(0, 160)}`)
     }
   }
-  throw lastError || new Error('对象仓库不可用')
+  throw new Error('图片没能写进媒体仓（所有候选地址都失败）：\n- ' + failures.join('\n- '))
 }
 
 /** 上传待导入的 PPTX（原始字节，不走 base64），返回临时下载地址。 */

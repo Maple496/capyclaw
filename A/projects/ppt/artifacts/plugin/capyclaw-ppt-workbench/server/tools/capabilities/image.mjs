@@ -107,13 +107,20 @@ async function insertImage(ctx, spec) {
     throw new Error('图片未真正插入：deck 中目标页没有新增 image 元素。最常见原因是编辑器还是旧 bundle（不支持 image），请按 F5 刷新桌面后重试；不要重复插入。')
   }
   const imgSrc = String(newImg.src || '')
-  if (!/^\/assets\/[a-f0-9]{64}$/i.test(imgSrc) && !/^data:image\//i.test(imgSrc) && !/^https?:/i.test(imgSrc)) {
-    throw new Error('图片元素已创建但 src 无效，请重试或刷新编辑器。')
+  /* 媒体仓引用形如 `<base>/media/<sha>`（新版）或 `/assets/<sha>`（旧宿主兜底），
+   * data URL 只应出现在没有媒体仓的宿主上。三种都算合法，其余的 src 才是真错误。 */
+  const okSrc = /\/media\/[a-f0-9]{8,64}(?:\?.*)?$/i.test(imgSrc)
+    || /^@media\/[a-f0-9]{8,64}$/i.test(imgSrc)
+    || /^\/assets\/[a-f0-9]{64}$/i.test(imgSrc)
+    || /^data:image\//i.test(imgSrc)
+    || /^https?:/i.test(imgSrc)
+  if (!okSrc) {
+    throw new Error('图片元素已创建但 src 无效（' + imgSrc.slice(0, 80) + '）：请重试；若仍失败，把这条错误原样告诉用户。')
   }
   const nat = natW && natH ? `${natW}×${natH}` : '图片'
   if (assetUrl) {
     const assetId = assetUrl.split('/').pop()
-    return { text: `已存入对象仓库并插入：第 ${i} 页新增图片 id=${newImg.id}（${nat} → ${Math.round(newImg.width)}×${Math.round(newImg.height)}，asset=${assetId}）` }
+    return { text: `已存入媒体仓并插入：第 ${i} 页新增图片 id=${newImg.id}（${nat} → ${Math.round(newImg.width)}×${Math.round(newImg.height)}，asset=${assetId}）` }
   }
   return { text: `已插入并校验：第 ${i} 页新增图片 id=${newImg.id}（${nat} → ${Math.round(newImg.width)}×${Math.round(newImg.height)}）` }
 }
@@ -128,7 +135,7 @@ export const imageCapability = defineCapability({
   tools: [
     defineTool({
       name: 'ppt_image',
-      description: '插入图片（一次完成，图片先写入对象仓库，deck 只存 /assets/<sha256> 引用）：attachment_id 取聊天图片附件的 sha256 id；也支持 path/src。src 走远程下载时带浏览器头、25s 超时、自动重试一次，上限 6MB。失败会返回 [错误码]：HOST_BLOCKED / HTTP_403 / TIMEOUT / TOO_LARGE 等——永久性失败不要重试同一链接或域名，改换来源或先用本地 path 下载。不要用 shell 找图，不要截图验证。',
+      description: '插入图片（一次完成，图片先写入媒体仓，deck 只存 <base>/media/<sha256> 引用）：attachment_id 取聊天图片附件的 sha256 id；也支持 path/src。src 走远程下载时带浏览器头、25s 超时、自动重试一次，上限 6MB。失败会返回 [错误码]：HOST_BLOCKED / HTTP_403 / TIMEOUT / TOO_LARGE 等——永久性失败不要重试同一链接或域名，改换来源或先用本地 path 下载。不要用 shell 找图，不要截图验证。',
       inputSchema: {
         type: 'object',
         properties: {

@@ -81,6 +81,62 @@ export function clearBlockedHosts() {
 
 const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms))
 
+/** Node 的 OpenSSL 会拒绝某些站点的证书/公钥（实测 www.sz.gov.cn → ERR_SSL_BAD_ECPOINT），
+ *  而系统 curl（Windows 走 Schannel）能正常取到。这类失败换 curl 再试一次，
+ *  不要直接把「这张图取不到」甩给用户——它其实是能取到的。 */
+export function isTlsFailure(error) {
+  const text = `${error?.message || ''} ${error?.cause?.code || ''} ${error?.cause?.message || ''}`
+  return /ERR_SSL|EPROTO|certificate|SSL routines|TLS|ECPOINT|UNABLE_TO_VERIFY/i.test(text)
+}
+
+/** 用系统 curl 取一次（不占用 Node 的 TLS 栈）。stdio 全 ignore：管道在沙箱里会被拒。 */
+async function fetchViaCurl(url, { timeoutMs, maxBytes, host }) {
+  const { spawn } = await import('node:child_process')
+  const { mkdtempSync, readFileSync, statSync, rmSync } = await import('node:fs')
+  const os = await import('node:os')
+  const path = await import('node:path')
+  const dir = mkdtempSync(path.join(os.tmpdir(), 'ppt-curl-'))
+  const body = path.join(dir, 'body')
+  const headers = path.join(dir, 'headers')
+  const bin = process.platform === 'win32' ? 'curl.exe' : 'curl'
+  const args = [
+    '--fail', '--location', '--silent', '--show-error',
+    '--max-time', String(Math.max(1, Math.round(timeoutMs / 1000))),
+    '--max-filesize', String(maxBytes),
+    '-A', IMAGE_UA,
+    '-H', 'accept: image/png,image/jpeg,image/webp,image/gif,image/*;q=0.8,*/*;q=0.5',
+    '-H', 'accept-language: zh-CN,zh;q=0.9,en;q=0.8',
+    '-H', 'referer: https://www.bing.com/',
+    '-D', headers, '-o', body, url,
+  ]
+  const ok = await new Promise((resolve) => {
+    const child = spawn(bin, args, { stdio: 'ignore', windowsHide: true })
+    const timer = setTimeout(() => { try { child.kill() } catch { /* ignore */ } resolve(false) }, timeoutMs + 5000)
+    child.on('error', () => { clearTimeout(timer); resolve(false) })
+    child.on('exit', (code) => { clearTimeout(timer); resolve(code === 0) })
+  })
+  try {
+    if (!ok) {
+      throw new ImageFetchError('NETWORK', `用 curl 也取不到（Node 侧是 TLS 被拒，curl 侧失败）`, { host, retryable: true })
+    }
+    const size = statSync(body).size
+    if (!size) throw new ImageFetchError('NOT_IMAGE', 'curl 取回空文件', { host, permanent: true })
+    if (size > maxBytes) {
+      throw new ImageFetchError('TOO_LARGE', `图片 ${(size / 1024 / 1024).toFixed(1)}MB 超过上限`, { host, permanent: true })
+    }
+    const head = readFileSync(headers, 'utf8')
+    const typeMatch = /^content-type:\s*([^\r\n]+)/im.exec(head)
+    const type = typeMatch ? typeMatch[1].trim().toLowerCase() : ''
+    if (type && !type.startsWith('image/') && !type.startsWith('application/octet-stream')) {
+      throw new ImageFetchError('NOT_IMAGE', `返回的不是图片（content-type=${type}）`, { host, permanent: true })
+    }
+    noteHostSuccess(host)
+    return { buf: readFileSync(body), contentType: type || 'image/jpeg', host }
+  } finally {
+    try { rmSync(dir, { recursive: true, force: true }) } catch { /* ignore */ }
+  }
+}
+
 function isTimeout(error) {
   const name = String(error?.name || '')
   return name === 'TimeoutError' || name === 'AbortError'
@@ -135,6 +191,9 @@ async function fetchBinary(url, { timeoutMs, maxBytes }) {
       headers: FETCH_HEADERS,
     })
   } catch (error) {
+    /* TLS 被 Node 拒（典型：ERR_SSL_BAD_ECPOINT）时换系统 curl 再取一次；
+     * 其它网络错误仍按原样抛，不动重试/熔断语义。 */
+    if (isTlsFailure(error)) return fetchViaCurl(url, { timeoutMs, maxBytes, host })
     throw networkError(error, host, timeoutMs)
   }
 
