@@ -70,7 +70,6 @@ const WORKBENCH_CFG = {
   pkgName: '@capyclaw/ppt-workbench',
   ns: 'ppt',
   nsLabel: 'PPT',
-  port: 39311,
   envHome: 'PPT_BRIDGE_HOME',
   homeDefault: '.dsh-ppt-bridge',
   journalFile: 'ppt-state.json',
@@ -331,7 +330,7 @@ test('renderSuiteManifest：suite 清单的 path 全部可解析，且能力/端
     { slug: 'api', skill: 'pptist-api', name: '@capyclaw/ppt-skill-api', dir: 'capyclaw-ppt-skill-api', version: '2.3.0' },
   ]
   const suitePkgDir = path.join(REPO_ROOT, 'A/projects', 'ppt', 'artifacts', 'plugin', 'capyclaw-ppt-suite')
-  const cfg = { ns: 'ppt', port: 39311, workbenchDir: 'capyclaw-ppt-workbench', mcp: { id: 'mcp-ppt' } }
+  const cfg = { ns: 'ppt', workbenchDir: 'capyclaw-ppt-workbench', mcp: { id: 'mcp-ppt' } }
 
   const out = renderSuiteManifest({
     cfg, manifest, packageVersion: '2.4.5', contractVersion: '2.4.0', skillPackages, suitePkgDir,

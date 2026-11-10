@@ -41,7 +41,8 @@
       "requires": ["skills"],         // 依赖的其他 capability，先激活（拓扑序）
       "bundles": [{ "name": "@capyclaw/ppt-bridge" }],
       "entries": [{ "entryId": "include:ppt-workbench" }],
-      "services": [{ "id": "ppt-workbench", "cmd": ["node", "server.mjs"], "ports": { "main": 39311 } }]
+      // 端口由 broker 通过 ${PORT} 注入，不写死
+      "services": [{ "id": "ppt-workbench", "cmd": ["node", "server.mjs", "--port", "${PORT}"] }]
     }
   }
 }

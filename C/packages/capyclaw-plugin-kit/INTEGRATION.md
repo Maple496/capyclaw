@@ -93,7 +93,7 @@ ctx.skills.registerProvider(() => provider)
   `ports.content`、`paths.contentState`、`store.root`、`store.token`；
 - 用 `createRuntimeStoreClient(context)` 得到 scoped `WorkspaceClient`；
 - 插件状态用 `WorkspaceBackend` 映射到对象仓库（state/journal/checkpoint）；
-- 不要硬编码 `39311`、`~/.dsh-ppt-bridge` 或全局锁文件；
+- 不要硬编码任何固定端口（历史上有插件写死过，后来端口变了就全线连不上）、`~/.dsh-ppt-bridge` 或全局锁文件；
 - `BlobStore` 只存对象；work 归属、版本 CAS、catalog 和生命周期由
   `WorkspaceManager` 中间层负责；
 - 多 runtime 同时运行时，每个 runtime 的 `harness` / `content` 端口和

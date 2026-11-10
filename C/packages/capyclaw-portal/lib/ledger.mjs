@@ -41,7 +41,7 @@ function emptyLedger() {
   return { version: VERSION, updatedAt: new Date().toISOString(), total: 0, ports: [] }
 }
 
-/** 从 URL 里取端口号（`http://127.0.0.1:39311/` → 39311）。 */
+/** 从 URL 里取端口号（`http://127.0.0.1:<port>/` → `<port>`；取不到返回 0）。 */
 export function servicePort(url) {
   const text = String(url || '')
   const hit = text.match(/^https?:\/\/[^/:]+:(\d+)/i)

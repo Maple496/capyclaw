@@ -24,14 +24,14 @@ my-suite/
       "role": "runtime",
       "version": "^1.0.0",
       "path": "./plugins/my-plugin",
-      "provides": { "tools": ["my_*"], "ports": [39311] }
+      "provides": { "tools": ["my_*"], "ports": ["<port>"] }
     }
   },
   "rows": [
     { "id": "my-host", "name": "my-plugin" }
   ],
   "checks": [
-    { "id": "health", "type": "http", "url": "http://127.0.0.1:39311/healthz", "expectStatus": 200 }
+    { "id": "health", "type": "http", "url": "http://127.0.0.1:<port>/healthz", "expectStatus": 200 }
   ]
 }
 ```
@@ -157,7 +157,7 @@ dsh-runtime stop <runtimeId>
     },
     "ports": {
       "harness": { "preferred": 3080, "range": 100 },
-      "content": { "preferred": 39311, "range": 100 }
+      "content": { "preferred": "<port>", "range": 100 }
     }
   }
 }

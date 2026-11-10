@@ -21,23 +21,23 @@ test('ledgerPath 跟随 DSH_PORTAL_LEDGER', () => {
 })
 
 test('servicePort 从 url 里取端口', () => {
-  assert.equal(servicePort('http://127.0.0.1:39311/'), 39311)
-  assert.equal(servicePort('http://127.0.0.1:39311'), 39311)
+  assert.equal(servicePort('http://127.0.0.1:4567/'), 4567)
+  assert.equal(servicePort('http://127.0.0.1:4567'), 4567)
   assert.equal(servicePort('http://127.0.0.1/'), 0)
   assert.equal(servicePort(''), 0)
 })
 
 test('同一端口累加，不同端口并列', () => {
   resetLedger()
-  recordActivity({ id: 'ppt-workbench', url: 'http://127.0.0.1:39311', title: 'PPT 工作台', kind: 'tool' })
-  recordActivity({ id: 'ppt-workbench', url: 'http://127.0.0.1:39311', title: 'PPT 工作台', kind: 'tool' })
+  recordActivity({ id: 'ppt-workbench', url: 'http://127.0.0.1:4567', title: 'PPT 工作台', kind: 'tool' })
+  recordActivity({ id: 'ppt-workbench', url: 'http://127.0.0.1:4567', title: 'PPT 工作台', kind: 'tool' })
   recordActivity({ id: 'canvas-workbench', url: 'http://127.0.0.1:39313', title: 'Canvas 工作台', kind: 'tool' })
   const ledger = readLedger()
   assert.equal(ledger.total, 3)
   assert.equal(ledger.ports.length, 2)
   const ppt = ledger.ports.find((one) => one.id === 'ppt-workbench')
   assert.equal(ppt.count, 2)
-  assert.equal(ppt.port, 39311)
+  assert.equal(ppt.port, 4567)
 })
 
 test('最近活动的端口排在最前', () => {
@@ -66,7 +66,7 @@ test('坏文件退化成空台账而不是抛异常', () => {
 
 test('写入是 UTF-8 且原子落地（文件可解析、无 BOM）', () => {
   resetLedger()
-  recordActivity({ id: 'ppt-workbench', url: 'http://127.0.0.1:39311', title: 'PPT 工作台' })
+  recordActivity({ id: 'ppt-workbench', url: 'http://127.0.0.1:4567', title: 'PPT 工作台' })
   const raw = readFileSync(process.env.DSH_PORTAL_LEDGER, 'utf8')
   assert.ok(!raw.startsWith('\uFEFF'), '不应该写 BOM')
   const parsed = JSON.parse(raw)

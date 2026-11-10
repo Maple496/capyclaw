@@ -16,7 +16,8 @@
  *   export function apply(ctx, config = {}) {
  *     const cfg = resolveConfig(config, {
  *       envPrefix: 'DSH_PPT',
- *       defaults: { port: 39311, host: '127.0.0.1' },
+ *       /* 不写端口默认值：端口由基建的 runtime.json / env 注入（见 INTEGRATION.md）。 */
+ *       defaults: { host: '127.0.0.1' },
  *       fields: {
  *         port: { env: 'PORT', type: 'port' },
  *         host: { env: 'HOST' },

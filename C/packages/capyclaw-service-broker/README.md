@@ -56,7 +56,7 @@ cordis insert 唯一一行（`cordis.patch.yml`），config：
   "cmd": ["node", "…/server.mjs", "--port", "${PORT}"],
   "env": { "EXAMPLE": "${SOME_VAR}" },
   "cwd": "…",
-  "ports": { "main": 39311, "extra": "auto" },
+  "ports": { "main": "<port>", "extra": "auto" },
   "url": "http://127.0.0.1:${PORT}",
   "healthPath": "/healthz",
   "keepAlive": true,
@@ -91,8 +91,8 @@ token 取 `DSH_BROKER_TOKEN`；没设时自动用 `$DSH_HOME/broker-token`（不
 
 ```json
 { "version": 1, "updatedAt": "…", "services": {
-    "ppt-workbench": { "id": "…", "state": "running", "url": "http://127.0.0.1:39311",
-                       "healthPath": "/healthz", "pid": 1234, "ports": {"main": 39311},
+    "ppt-workbench": { "id": "…", "state": "running", "url": "http://127.0.0.1:<port>",
+                       "healthPath": "/healthz", "pid": 1234, "ports": {"main": "<port>"},
                        "keepAlive": true, "reused": false, "startedAt": "…" } } }
 ```
 

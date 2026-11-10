@@ -431,8 +431,8 @@ ${type === 'ui' ? `启动后浏览器打开：http://127.0.0.1:${options.port}/\
         ports: {
           harness: { preferred: 3080, range: 100 },
           /* 脚手架生成的插件只声明「可接受的端口范围」，不继承任何既有插件的端口：
-           * 曾经这里写死后端 39311（PPT 工作台的老固定端口），生成的插件就会
-           * 一起去抢那个端口。要固定就用 --port（默认 DEFAULT_PORT）。 */
+           * 曾经这里写死过某个工作台的固定端口，于是生成的插件会一起去抢同一个号。
+           * 要固定就用 --port（默认 DEFAULT_PORT）。 */
           content: { preferred: options.port || DEFAULT_PORT, range: 100 },
         },
       },
