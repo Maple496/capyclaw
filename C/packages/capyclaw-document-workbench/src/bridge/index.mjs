@@ -71,6 +71,7 @@ export function createDocumentBridge({
       error: doc.error || '',
       shot_req: doc.shot_req | 0,
       shot: { req: (doc.shot && doc.shot.req) || 0 },
+      shot_opts: doc.shot_opts || null,
       state_seq: doc.state_seq | 0,
       ui_seq: doc.ui_seq | 0,
       owner,
@@ -94,6 +95,8 @@ export function createDocumentBridge({
       error: doc.error || '',
       title: doc.title || '',
       shot_req: doc.shot_req | 0,
+      /* 截图选项要跟 shot_req 同一轮送达：编辑器据此只渲染指定页。 */
+      shot_opts: doc.shot_opts || null,
       ui_seq: doc.ui_seq | 0,
       cmds: Array.isArray(doc.cmds) ? doc.cmds : [],
       ui: Array.isArray(doc.ui) ? doc.ui : [],
@@ -267,7 +270,8 @@ export function createDocumentBridge({
       return true
     }
     if (sub === '/shot-request') {
-      session.shotRequest()
+      /* body 可选：老客户端 POST {} / 空体都按「整份拼图」处理。 */
+      session.shotRequest(parsed.body)
       send(req, res, 200, { ok: true, shot_req: session.get().shot_req | 0 })
       return true
     }

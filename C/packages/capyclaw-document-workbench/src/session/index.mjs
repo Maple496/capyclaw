@@ -289,8 +289,9 @@ export class DocumentSession {
     }
   }
 
-  shotRequest() {
-    applyShotRequest(this.doc)
+  /** 截图请求：opts 是渲染选项（如 {indices:[2], width:1200}），随请求一起给编辑器。 */
+  shotRequest(opts = null) {
+    applyShotRequest(this.doc, opts)
     this._save()
     this._notify()
     return this.doc

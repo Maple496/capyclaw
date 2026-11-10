@@ -119,3 +119,35 @@ test('未过期的批次保留，不会被误作废', () => {
   assert.equal(s.get().cmds.length, 1)
   assert.equal(s.get().seq, seq)
 })
+
+/* ---------------- 截图选项 ---------------- */
+
+test('截图请求可以带渲染选项，随 shot_req 一起存进会话', () => {
+  const s = sessionOf({})
+  s.shotRequest({ indices: [2], width: 1200, quality: 0.8, format: 'jpeg' })
+  const doc = s.get()
+  assert.equal(doc.shot_req, 1)
+  assert.deepEqual(doc.shot_opts, { indices: [2], width: 1200, quality: 0.8, format: 'jpeg' })
+
+  /* 结果回写不动选项：状态里还能看出上一张图是什么请求 */
+  s.shotResult(1, 'data:image/jpeg;base64,AAAA')
+  assert.deepEqual(s.get().shot_opts, { indices: [2], width: 1200, quality: 0.8, format: 'jpeg' })
+})
+
+test('截图选项走白名单：越界宽度被夹紧，未知键与非法值丢弃', () => {
+  const s = sessionOf({})
+  s.shotRequest({
+    indices: [2, 2, -1, 'x', 5], width: 99999, quality: 4, format: 'bmp', danger: 'x',
+  })
+  assert.deepEqual(s.get().shot_opts, { indices: [2, 5], width: 2400 })
+})
+
+test('不带选项的截图请求（老客户端）仍然合法：整份拼图', () => {
+  const s = sessionOf({})
+  s.shotRequest()
+  assert.equal(s.get().shot_req, 1)
+  assert.equal(s.get().shot_opts, null)
+  s.shotRequest({})
+  assert.equal(s.get().shot_opts, null)
+  assert.equal(s.get().shot_req, 2)
+})

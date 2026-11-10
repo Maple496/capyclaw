@@ -19,6 +19,8 @@ export const SESSION_DEFAULTS = Object.freeze({
   ui: [],
   shot_req: 0,
   shot: { req: 0, data: '' },
+  /* 截图渲染选项：跟请求一起送到编辑器（通用渲染参数，不认识就忽略）。 */
+  shot_opts: null,
 })
 
 export function nowSeconds() {
@@ -108,11 +110,36 @@ export function applyUi(doc, cmds, nowOrOptions = {}) {
   return doc
 }
 
-export function applyShotRequest(doc, nowOrOptions = {}) {
-  const opts = optionsOf(nowOrOptions)
+/**
+ * 截图选项白名单：只放行通用渲染参数，其它键一律丢弃。
+ * 协议是「不认识就忽略」——老编辑器收不到也不会坏；新编辑器据此只渲染指定页。
+ */
+export function normalizeShotOpts(raw) {
+  if (!raw || typeof raw !== 'object') return null
+  const out = {}
+  const indices = Array.isArray(raw.indices)
+    ? raw.indices
+      .map((n) => Number(n))
+      .filter((n) => Number.isInteger(n) && n >= 0)
+      .slice(0, 12)
+    : []
+  if (indices.length) out.indices = [...new Set(indices)]
+  const width = Number(raw.width)
+  if (Number.isFinite(width) && width > 0) out.width = Math.min(2400, Math.max(200, Math.round(width)))
+  const quality = Number(raw.quality)
+  if (Number.isFinite(quality) && quality > 0 && quality <= 1) out.quality = quality
+  if (typeof raw.format === 'string' && /^(png|jpe?g|webp)$/i.test(raw.format)) {
+    out.format = raw.format.toLowerCase() === 'jpg' ? 'jpeg' : raw.format.toLowerCase()
+  }
+  return Object.keys(out).length ? out : null
+}
+
+export function applyShotRequest(doc, opts = null, nowOrOptions = {}) {
+  const clock = optionsOf(nowOrOptions)
   doc.shot_req = (doc.shot_req | 0) + 1
   doc.shot = { req: 0, data: '' }
-  doc.updated = opts.now ?? nowSeconds()
+  doc.shot_opts = normalizeShotOpts(opts)
+  doc.updated = clock.now ?? nowSeconds()
   return doc
 }
 

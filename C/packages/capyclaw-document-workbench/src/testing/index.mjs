@@ -68,7 +68,7 @@ export function createFakeEditorAdapter({
       listeners.add(handler)
       return () => listeners.delete(handler)
     },
-    async renderScreenshot() { return renderScreenshot() },
+    async renderScreenshot(opts) { return renderScreenshot(opts) },
     emitChange() { for (const handler of listeners) handler() },
     get document() { return current },
   }

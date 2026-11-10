@@ -61,6 +61,7 @@ export function createEditorClient({
     shotCache: null,
     singletonKey,
     pendingShotReq: null,
+    pendingShotOpts: null,
   }
 
   const note = (message, kind = '') => onNote(message, kind)
@@ -132,7 +133,7 @@ export function createEditorClient({
       if (status && status.shot_req > 0
         && (!status.shot || (status.shot.req | 0) < status.shot_req)) {
         st.lastShotReq = status.shot_req
-        shoot(status.shot_req)
+        shoot(status.shot_req, status.shot_opts)
       }
     } catch { /* 下一轮 pump 兜底 */ }
   }
@@ -210,7 +211,7 @@ export function createEditorClient({
     if ((doc.shot_req | 0) < (st.lastShotReq | 0)) st.lastShotReq = doc.shot_req | 0
     if (doc.shot_req && doc.shot_req > st.lastShotReq) {
       st.lastShotReq = doc.shot_req
-      shoot(doc.shot_req)
+      shoot(doc.shot_req, doc.shot_opts)
     }
 
     if ((doc.seq | 0) !== (st.lastSeq | 0)) {
@@ -254,19 +255,26 @@ export function createEditorClient({
     }
   }
 
-  /** 截图：永远回传新渲染帧，不回旧缓存。 */
-  async function shoot(req) {
-    if (st.shooting) { st.pendingShotReq = req; return }
+  /** 截图：永远回传新渲染帧，不回旧缓存。
+   *  opts 是服务端随请求带来的渲染选项（例如只拍第 N 页、指定宽度），
+   *  adapter 不认识就直接忽略——协议对老适配器透明。 */
+  async function shoot(req, opts = null) {
+    if (st.shooting) {
+      st.pendingShotReq = req
+      st.pendingShotOpts = opts
+      return
+    }
     st.shooting = true
     try {
       const idleDeadline = Date.now() + timing.shotIdleMs
       while (st.busy && Date.now() < idleDeadline) await sleep(100)
 
       let current = req
+      let currentOpts = opts
       for (;;) {
         let data = ''
         for (let attempt = 0; attempt < 2 && !data; attempt++) {
-          try { data = await adapter.renderScreenshot() } catch { await sleep(400) }
+          try { data = await adapter.renderScreenshot(currentOpts || undefined) } catch { await sleep(400) }
         }
         if (!data) {
           try { await post('/shot-result', { req: current, data: '' }) } catch { /* 工具端会快速失败 */ }
@@ -276,7 +284,9 @@ export function createEditorClient({
         await post('/shot-result', { req: current, data })
         if (st.pendingShotReq && st.pendingShotReq !== current) {
           current = st.pendingShotReq
+          currentOpts = st.pendingShotOpts
           st.pendingShotReq = null
+          st.pendingShotOpts = null
           continue
         }
         break
@@ -287,6 +297,7 @@ export function createEditorClient({
     } finally {
       st.shooting = false
       st.pendingShotReq = null
+      st.pendingShotOpts = null
     }
   }
 
