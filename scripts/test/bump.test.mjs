@@ -31,6 +31,29 @@ function componentsWithSelfEntry() {
   return found
 }
 
+test('bump 能改 suiteVersion 的两种写法（内联属性 / 提成的常量）', () => {
+  /* 2026-11-10 实测：ppt 把 suiteVersion 提成 `const SUITE_VERSION = '…'` 之后，
+   * bump 只认 `suiteVersion: '…'`，于是 `bump @capyclaw/ppt-suite` 直接报
+   * 「未找到 suiteVersion 声明」——版本就再也改不动了。这里两种形态都验一遍。 */
+  const suites = [
+    { pkg: '@capyclaw/ppt-suite', file: 'A/projects/ppt/build/build-plugin.mjs', form: /const SUITE_VERSION\s*=\s*'[^']+'/ },
+    { pkg: '@capyclaw/canvas-suite', file: 'A/projects/canvas/build/build-plugin.mjs', form: /suiteVersion:\s*'[^']+'/ },
+  ]
+  for (const suite of suites) {
+    const source = fs.readFileSync(path.join(ROOT, suite.file), 'utf8')
+    assert.match(source, suite.form, `${suite.file} 应有可被 bump 识别的版本声明`)
+    const result = spawnSync(process.execPath, ['scripts/release/bump.mjs', suite.pkg, '--set', '9.9.9'], {
+      cwd: ROOT,
+      encoding: 'utf8',
+      windowsHide: true,
+      timeout: 60_000,
+    })
+    assert.equal(result.status, 0, `${suite.pkg}: ${result.stderr || result.stdout}`)
+    assert.match(`${result.stdout}${result.stderr}`, /suiteVersion /,
+      `${suite.pkg} 的计划里应有 suiteVersion（否则版本源会在 bump 时漏掉）`)
+  }
+})
+
 test('bump 同时改 package.json 与 dsh-suite.json 自条目（dry-run 即可看出计划）', () => {
   const targets = componentsWithSelfEntry()
   assert.ok(targets.length > 0, '应至少有一个带自条目的公共插件')

@@ -4,7 +4,7 @@
   "capabilities": [
     {
       "id": "manuscript",
-      "version": "2.5.53",
+      "version": "2.5.54",
       "title": "稿件（唯一真源）",
       "description": "",
       "tags": [
@@ -37,7 +37,7 @@
     },
     {
       "id": "contract",
-      "version": "2.5.53",
+      "version": "2.5.54",
       "title": "契约探测",
       "description": "",
       "tags": [
@@ -64,7 +64,7 @@
     },
     {
       "id": "deck",
-      "version": "2.5.53",
+      "version": "2.5.54",
       "title": "读取演示文稿",
       "description": "",
       "tags": [
@@ -90,7 +90,7 @@
     },
     {
       "id": "audit",
-      "version": "2.5.53",
+      "version": "2.5.54",
       "title": "确定性审计",
       "description": "",
       "tags": [
@@ -117,7 +117,7 @@
     },
     {
       "id": "inspect",
-      "version": "2.5.53",
+      "version": "2.5.54",
       "title": "版面体检",
       "description": "",
       "tags": [
@@ -145,7 +145,7 @@
     },
     {
       "id": "task",
-      "version": "2.5.53",
+      "version": "2.5.54",
       "title": "任务恢复",
       "description": "",
       "tags": [
@@ -172,7 +172,7 @@
     },
     {
       "id": "text",
-      "version": "2.5.53",
+      "version": "2.5.54",
       "title": "文字与槽位",
       "description": "",
       "tags": [
@@ -200,7 +200,7 @@
     },
     {
       "id": "style",
-      "version": "2.5.53",
+      "version": "2.5.54",
       "title": "主题与背景",
       "description": "",
       "tags": [
@@ -227,7 +227,7 @@
     },
     {
       "id": "element",
-      "version": "2.5.53",
+      "version": "2.5.54",
       "title": "元素编辑",
       "description": "",
       "tags": [
@@ -257,7 +257,7 @@
     },
     {
       "id": "slide",
-      "version": "2.5.53",
+      "version": "2.5.54",
       "title": "页面管理",
       "description": "",
       "tags": [
@@ -284,7 +284,7 @@
     },
     {
       "id": "apply",
-      "version": "2.5.53",
+      "version": "2.5.54",
       "title": "底层指令",
       "description": "",
       "tags": [
@@ -310,7 +310,7 @@
     },
     {
       "id": "compose",
-      "version": "2.5.53",
+      "version": "2.5.54",
       "title": "成稿编排",
       "description": "",
       "tags": [
@@ -338,7 +338,7 @@
     },
     {
       "id": "recolor",
-      "version": "2.5.53",
+      "version": "2.5.54",
       "title": "整体换色",
       "description": "",
       "tags": [
@@ -365,7 +365,7 @@
     },
     {
       "id": "image",
-      "version": "2.5.53",
+      "version": "2.5.54",
       "title": "图片",
       "description": "",
       "tags": [
@@ -393,7 +393,7 @@
     },
     {
       "id": "imagesearch",
-      "version": "2.5.53",
+      "version": "2.5.54",
       "title": "图片检索",
       "description": "",
       "tags": [
@@ -417,7 +417,7 @@
     },
     {
       "id": "screenshot",
-      "version": "2.5.53",
+      "version": "2.5.54",
       "title": "实时画面",
       "description": "",
       "tags": [
@@ -446,7 +446,7 @@
     },
     {
       "id": "present",
-      "version": "2.5.53",
+      "version": "2.5.54",
       "title": "放映",
       "description": "",
       "tags": [
@@ -472,7 +472,7 @@
     },
     {
       "id": "history",
-      "version": "2.5.53",
+      "version": "2.5.54",
       "title": "撤销重做",
       "description": "",
       "tags": [
@@ -498,7 +498,7 @@
     },
     {
       "id": "chart",
-      "version": "2.5.53",
+      "version": "2.5.54",
       "title": "图表",
       "description": "",
       "tags": [
@@ -525,7 +525,7 @@
     },
     {
       "id": "table",
-      "version": "2.5.53",
+      "version": "2.5.54",
       "title": "表格",
       "description": "",
       "tags": [
@@ -553,7 +553,7 @@
     },
     {
       "id": "notes",
-      "version": "2.5.53",
+      "version": "2.5.54",
       "title": "演讲备注",
       "description": "",
       "tags": [
@@ -580,7 +580,7 @@
     },
     {
       "id": "shape",
-      "version": "2.5.53",
+      "version": "2.5.54",
       "title": "形状库",
       "description": "",
       "tags": [
@@ -607,7 +607,7 @@
     },
     {
       "id": "line",
-      "version": "2.5.53",
+      "version": "2.5.54",
       "title": "线条",
       "description": "",
       "tags": [
@@ -634,7 +634,7 @@
     },
     {
       "id": "formula",
-      "version": "2.5.53",
+      "version": "2.5.54",
       "title": "数学公式",
       "description": "",
       "tags": [
@@ -661,7 +661,7 @@
     },
     {
       "id": "import",
-      "version": "2.5.53",
+      "version": "2.5.54",
       "title": "导入 PPTX",
       "description": "",
       "tags": [
@@ -690,7 +690,7 @@
     },
     {
       "id": "export",
-      "version": "2.5.53",
+      "version": "2.5.54",
       "title": "导出 PPTX",
       "description": "",
       "tags": [

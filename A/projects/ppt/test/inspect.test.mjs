@@ -275,6 +275,35 @@ test('行盒留白不算溢出：60px 数字放进 80px 盒（差 10px）不报'
   assert.ok(codes(page).includes('text-overflow'))
 })
 
+test('贴边按字墨判，不按文本框判：宽框 + 短文案不算贴边', () => {
+  /* 真实案例：用户把封面副标题框拖到 x=107、宽 880（右边界 987，离画布只剩 13px），
+     但那一行只写 20 个字、离右边还有 400 多像素。拿框去判会报一条假警报。 */
+  const deck = {
+    title: 't',
+    slides: [{
+      id: 'lt_cover_0',
+      elements: [{
+        type: 'text', id: 'sub', left: 107, top: 319, width: 880, height: 52,
+        content: `<p style="font-size: 21px">${'四'.repeat(20)}</p>`,
+      }],
+    }],
+  }
+  assert.deepEqual(codes(inspectDeck(deck).pages[0]), [])
+
+  /* 真的写满一整行、顶到右边 → 必须报 */
+  const wide = {
+    title: 't',
+    slides: [{
+      id: 'lt_cover_0',
+      elements: [{
+        type: 'text', id: 'sub', left: 60, top: 319, width: 940, height: 52,
+        content: `<p style="font-size: 21px">${'四'.repeat(44)}</p>`,
+      }],
+    }],
+  }
+  assert.ok(codes(inspectDeck(wide).pages[0]).includes('near-edge'))
+})
+
 test('挤出去的文字只报一次「溢出」，不再重复报「重叠」', () => {
   const deck = buildDeck({
     title: 't',

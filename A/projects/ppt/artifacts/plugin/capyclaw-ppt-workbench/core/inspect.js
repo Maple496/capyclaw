@@ -177,6 +177,15 @@ export function inspectSlide(slide, index, page = { W: CANVAS_W, H: CANVAS_H }) 
     const visual = item.holder || item.type === 'image' || item.type === 'chart'
       || item.type === 'table' || item.type === 'latex'
 
+    /* 越界按文本框判、贴边按字墨判——两件事的意思不同：
+     *   越界 = 元素的「框」跑到画布外（框在画布外，改文案/换对齐就会真的被裁），必须是 error；
+     *   贴边 = 看得见的字离边太近，是观感提示；框宽但字短不算（真实反例：用户把封面副标题
+     *          框拖到 x=107、宽 880，右边界 987，可是那行只写 20 个字，离边还有 400 多像素）。
+     * 竖直方向贴边用 max(盒高, 所需高)：文字挤出去的那部分是真的会顶到边。 */
+    const ink = item.holder
+      ? { left: item.glyph.left, top: box.top, width: item.glyph.width, height: Math.max(item.glyph.height, item.need) }
+      : box
+
     if (visual && (box.left < -1 || box.top < -1
       || box.left + box.width > page.W + 1 || box.top + box.height > page.H + 1)) {
       const parts = []
@@ -187,8 +196,8 @@ export function inspectSlide(slide, index, page = { W: CANVAS_W, H: CANVAS_H }) 
       push('error', 'outside', item.id, `${item.id} 越出画布：${parts.join('，')}，会被裁掉`)
     }
 
-    if (visual && (box.left < EDGE || box.top < EDGE
-      || box.left + box.width > page.W - EDGE || box.top + box.height > page.H - EDGE)) {
+    if (visual && (ink.left < EDGE || ink.top < EDGE
+      || ink.left + ink.width > page.W - EDGE || ink.top + ink.height > page.H - EDGE)) {
       push('info', 'near-edge', item.id,
         `${item.id} 距画布边缘不足 ${EDGE}px（版心留白是 60px），贴着边会显得局促`)
     }
