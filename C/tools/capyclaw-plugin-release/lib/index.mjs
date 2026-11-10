@@ -81,7 +81,11 @@ export function publishGateErrors(pkg, srcDir) {
  *  packages/ 里只有基建级插件能过发布闸（纯库无 dsh.bundle/suite/client，private 的被闸拦下），
  *  所以整个目录加进来不会误收 @capyclaw/plugin-kit / @capyclaw/suite-kit 这类库。
  *  项目的生成包（workbench/suite/skill）落位在 projects/<项目>/artifacts/plugin 下。 */
-const PLUGIN_BASES = ['C/packages', 'B/official', 'A/projects']
+/* 包名 → 目录的查找根。A 类是「项目目录 / artifacts/plugin / 包」三层结构，
+ * 必须显式列到 artifacts 一层；只写 A/projects 的话按名字解析全都会落空
+ * （discoverPlugins 是递归扫描，所以打包链一直没暴露这个问题）。
+ * D/ 不进这里：它有自己的 index/发布脚本，混进来会让根索引多出一个 core。 */
+const PLUGIN_BASES = ['C/packages', 'B/official', 'A/projects', 'A/projects/*/artifacts/plugin']
 
 /** 可发布的包名形态：dsh-<name> / @org/dsh-<name> / 已发布作用域 @capyclaw/<name>。 */
 const PUBLISHABLE_NAME = /^((@[\w.-]+\/)?dsh-[\w.-]+|@capyclaw\/[\w.-]+)$/

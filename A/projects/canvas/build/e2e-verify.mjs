@@ -16,8 +16,9 @@ import { setTimeout as sleep } from 'node:timers/promises'
 
 const HERE = dirname(fileURLToPath(import.meta.url))
 const ROOT = resolve(HERE, '..')
-const REPO_ROOT = resolve(ROOT, '..', '..', '..', '..')
-const WORKBENCH = join(ROOT, 'plugin', 'capyclaw-canvas-workbench')
+/* ROOT = A/projects/canvas；仓库根是它的三层上级（A / projects / canvas）。 */
+const REPO_ROOT = resolve(ROOT, '..', '..', '..')
+const WORKBENCH = join(ROOT, 'artifacts', 'plugin', 'capyclaw-canvas-workbench')
 const PORT = Number(process.argv.includes('--port') ? process.argv[process.argv.indexOf('--port') + 1] : 39401)
 const KEEP = process.argv.includes('--keep')
 const BASE = `http://127.0.0.1:${PORT}`

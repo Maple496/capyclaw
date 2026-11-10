@@ -59,7 +59,7 @@ async function loadPortal() {
 
 export async function apply(ctx, config) {
   const packageDir = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..')
-  const { startRelay, DEFAULT_PORT } = await import('./relay.mjs')
+  const { startRelay } = await import('./relay.mjs')
   const runtime = runtimeContextFromConfig(config || {})
   const workId = (config && config.workId) || runtime?.workId || 'main'
   /* 进程内若提供 workspace 服务，优先使用它的 scoped client；
@@ -110,8 +110,9 @@ export async function apply(ctx, config) {
     relayOptions.webServer = webServer
     relayOptions.mountPrefix = mountPath
   } else {
-    /* 仅开发/测试：没有宿主路由时才自己听一个 loopback 端口。 */
-    relayOptions.port = (config && Number(config.port)) || runtime?.ports?.content || DEFAULT_PORT
+    /* 仅开发/测试：没有宿主路由时才自己听一个 loopback 端口。
+       端口写 0 = 交给操作系统分配；真实地址由 relay listen 之后给出。 */
+    relayOptions.port = (config && Number(config.port)) || runtime?.ports?.content || 0
   }
   const relay = await startRelay(relayOptions)
 

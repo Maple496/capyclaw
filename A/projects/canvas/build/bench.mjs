@@ -20,9 +20,10 @@ import { dirname, join, resolve } from 'node:path'
 
 const HERE = dirname(fileURLToPath(import.meta.url))
 const ROOT = resolve(HERE, '..')
-const REPO_ROOT = resolve(ROOT, '..', '..', '..', '..')
+/* ROOT = A/projects/canvas；仓库根是它的三层上级。 */
+const REPO_ROOT = resolve(ROOT, '..', '..', '..')
 const RUNTIME_DIR = join(REPO_ROOT, 'dist', 'runtime', 'canvas-bridge')
-const WORKBENCH = join(ROOT, 'plugin', 'capyclaw-canvas-workbench')
+const WORKBENCH = join(ROOT, 'artifacts', 'plugin', 'capyclaw-canvas-workbench')
 
 const argv = process.argv.slice(2)
 const arg = (name, dflt) => {

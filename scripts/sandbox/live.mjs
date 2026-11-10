@@ -115,9 +115,12 @@ export async function pptLive(rec, { wbDir }) {
     check('ppt relay /healthz + contractsOk', h.ok === true && h.contractsOk === true)
     const rpc = mcpCaller(port)
     const listed = await rpc('tools/list')
-    check('ppt tools/list = 27', (listed?.result?.tools || []).length === 27)
+    /* 期望值从产物清单派生：能力组是唯一真源，工具增删只改一处。 */
+    const expected = JSON.parse(fs.readFileSync(path.join(wbDir, 'capabilities.json'), 'utf8'))
+      .capabilities.flatMap((cap) => cap.provides?.tools || [])
+    check(`ppt tools/list = ${expected.length}`, (listed?.result?.tools || []).length === expected.length)
     const cap = JSON.parse(mcpText(await rpc('tools/call', { name: 'ppt_capabilities', arguments: {} })))
-    check('ppt_capabilities', typeof cap.contractVersion === 'string' && cap.toolCount === 27)
+    check('ppt_capabilities', typeof cap.contractVersion === 'string' && cap.toolCount === expected.length)
     for (const f of ['/index.html', '/app.js']) {
       const r = await fetch(`http://127.0.0.1:${port}${f}`, { signal: AbortSignal.timeout(8000) })
       check(`ppt 编辑器静态 ${f}`, r.status === 200)

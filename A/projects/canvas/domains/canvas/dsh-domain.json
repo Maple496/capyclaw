@@ -1,7 +1,7 @@
 {
   "$schema": "../../../../../C/packages/capyclaw-suite-kit/domain.schema.json",
   "name": "canvas",
-  "version": "0.2.0",
+  "version": "0.2.1",
   "title": "Canvas 文档工作台领域包",
   "description": "只加载 Canvas 文档领域所需的运行时、工具与 4 个独立 skill 包；其他领域的插件不会被注册。",
   "baseBundles": [
@@ -55,11 +55,6 @@
     }
   },
   "removeRows": [
-    "service-host",
-    "tool-host",
-    "asset-service",
-    "editor-host",
-    "mcp-canvas",
     "canvas-skill-canvas",
     "canvas-skill-api",
     "canvas-skill-authoring",

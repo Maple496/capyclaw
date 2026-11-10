@@ -2,7 +2,9 @@
  * 单一真源守卫：同一个事实只允许有一处手写。
  *
  * 这里覆盖的是「已经统一过、但很容易被人手改回去」的四条：
- *   1. 端口 —— `src/server/constants.mjs` 的 DEFAULT_PORT；构建配置与包描述都从它派生，
+ *   1. 端口 —— 工作台不选端口：构建配置里不出现端口，构建产物的宿主插件只在
+ *      「没有宿主路由」的开发兜底里写 0（OS 分配）。`src/server/constants.mjs` 的
+ *      DEFAULT_PORT 只服务 standalone relay 与 bridge-client 的默认地址；
  *      bridge-client 因为要整份拷进 `server/`（不能 import `../server/constants.mjs`），
  *      保留字面量，但必须与常量逐字节一致。
  *   2. 版本 —— workbench 的真源是 `src/mcp/contract.mjs` 的 PACKAGE_VERSION；
@@ -23,25 +25,28 @@ const read = (rel) => fs.readFileSync(path.join(ROOT, rel), 'utf8')
 const exists = (rel) => fs.existsSync(path.join(ROOT, rel))
 
 for (const ns of PROJECTS) {
-  test(`${ns}: 端口只在 src/server/constants.mjs 手写，业务 relay 不选端口`, async () => {
+  test(`${ns}: 端口不进构建配置，业务只消费 relay/宿主给的地址`, async () => {
     const constants = await import(
       pathToFileURL(path.join(ROOT, `A/projects/${ns}/src/server/constants.mjs`)).href
     )
-    assert.equal(typeof constants.DEFAULT_PORT, 'number')
 
-    /* 构建配置仍需要这个值：包描述里的开发地址、以及没有宿主时的独立端口兜底。 */
+    /* 工作台挂宿主路由（/capyclaw/<ns>），端口是基建/OS 的决定。构建配置一旦
+     * 写端口，包描述、开发兜底、用户文档就又被这个数字绑住了。 */
     const build = read(`A/projects/${ns}/build/build-plugin.mjs`)
-    assert.match(
+    assert.doesNotMatch(
       build,
-      /import \{ DEFAULT_PORT \} from '\.\.\/src\/server\/constants\.mjs'/,
-      `${ns} 的构建配置必须从常量模块取端口`,
+      /DEFAULT_PORT/,
+      `${ns} 的构建配置不该再引用端口常量（端口归基建）`,
     )
-    assert.match(build, /\bport: DEFAULT_PORT,/, `${ns} 的构建配置必须写 port: DEFAULT_PORT（开发兜底）`)
-    assert.doesNotMatch(build, /\bport: \d{4,5},/, `${ns} 的构建配置里不许再出现字面量端口`)
+    assert.doesNotMatch(
+      build,
+      /\bport:\s*(?:\d{4,5}|DEFAULT_PORT)/,
+      `${ns} 的构建配置不得声明端口`,
+    )
     assert.doesNotMatch(
       build,
       /127\.0\.0\.1:\d{4,5}/,
-      `${ns} 的包描述里的端口也要用 \${DEFAULT_PORT} 插值`,
+      `${ns} 的包描述不得写死端口（应写「挂在 dsh 的 /capyclaw/<ns>」）`,
     )
 
     /* 依赖倒置的核心：业务 relay 里不许出现 port —— 挂宿主路由还是开端口由
@@ -54,14 +59,23 @@ for (const ns of PROJECTS) {
     )
 
     /* bridge-client 会整份拷进 server/，跨目录 import 在产物里会断，所以它保留字面量；
-     * 但字面量必须与常量一致——漂了就在这里红。 */
+     * 但字面量必须与常量一致——漂了就在这里红。没有端口常量的桥（ppt 已删）则要求
+     * 它干脆不写死地址，只认环境变量给的 bridge URL。 */
     const bridgeClient = `A/projects/${ns}/src/mcp/bridge-client.mjs`
     if (exists(bridgeClient) && constants.BASE_PATH) {
       const text = read(bridgeClient)
-      assert.ok(
-        text.includes(`http://127.0.0.1:${constants.DEFAULT_PORT}${constants.BASE_PATH}`),
-        `${ns} 的 bridge-client 默认地址必须与常量一致：http://127.0.0.1:${constants.DEFAULT_PORT}${constants.BASE_PATH}`,
-      )
+      if (typeof constants.DEFAULT_PORT === 'number') {
+        assert.ok(
+          text.includes(`http://127.0.0.1:${constants.DEFAULT_PORT}${constants.BASE_PATH}`),
+          `${ns} 的 bridge-client 默认地址必须与常量一致：http://127.0.0.1:${constants.DEFAULT_PORT}${constants.BASE_PATH}`,
+        )
+      } else {
+        assert.doesNotMatch(
+          text,
+          /127\.0\.0\.1:\d{4,5}/,
+          `${ns} 已没有端口常量，bridge-client 不得再写死默认地址`,
+        )
+      }
     }
   })
 

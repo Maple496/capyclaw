@@ -58,7 +58,7 @@ async function loadPortal() {
 
 export async function apply(ctx, config) {
   const packageDir = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..')
-  const { startRelay, DEFAULT_PORT } = await import('./relay.mjs')
+  const { startRelay } = await import('./relay.mjs')
   const hostDir = (config && config.hostDir)
     || process.env.BROWSER_BRIDGE_HOME
     || path.join(os.homedir(), '.dsh-browser-bridge')
@@ -91,7 +91,9 @@ export async function apply(ctx, config) {
     relayOptions.webServer = webServer
     relayOptions.mountPrefix = mountPath
   } else {
-    relayOptions.port = (config && Number(config.port)) || DEFAULT_PORT
+    /* 仅开发/测试：没有宿主路由时才自己听一个 loopback 端口。
+       端口写 0 = 交给操作系统分配；真实地址由 relay listen 之后给出。 */
+    relayOptions.port = (config && Number(config.port)) || 0
   }
   const relay = await startRelay(relayOptions)
 

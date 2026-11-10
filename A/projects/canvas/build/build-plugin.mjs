@@ -18,8 +18,6 @@ import { fileURLToPath } from 'node:url'
 
 import { runBridgeBuild } from '../../../build/bridge-build.mjs'
 import { sharedRequiredFiles } from '../../../build/sync-shared.mjs'
-/* 端口只有一个真源：src/server/constants.mjs（relay、plugin.mjs、文档都从它派生）。 */
-import { DEFAULT_PORT } from '../src/server/constants.mjs'
 
 const HERE = fileURLToPath(new URL('.', import.meta.url))
 const ROOT = resolve(HERE, '..')
@@ -64,12 +62,13 @@ await runBridgeBuild({
   config: {
     ns: 'canvas',
     nsLabel: 'Canvas',
-    port: DEFAULT_PORT,
+    /* 不声明端口：embedded 形态挂宿主路由，standalone（仅开发）由 OS 分配。
+     * 端口一旦写进产物，业务/文档/用户就会被这个数字绑住。 */
     /* 声明式弹窗：服务就绪那一刻由基建开一扇置顶小窗（实现见 @capyclaw/portal）。
      * workbench 只负责提供页面，窗口归基建，业务侧零窗口代码。 */
     window: { title: 'Canvas 工作台', width: 880, height: 940, anchor: 'right' },
     /* suite 包的版本源（bump 只改这一处；包外壳与清单都由它派生）。 */
-    suiteVersion: '0.3.38',
+    suiteVersion: '0.3.39',
     contractFile: 'canvas-contract.json',
     contractTitle: 'Canvas Workbench',
     contractCapabilitiesSource: 'raw',
@@ -93,7 +92,7 @@ await runBridgeBuild({
       license: 'MIT',
       meta: {
         title: 'Canvas 文档工作台运行时',
-        description: `AI 生成/编辑长文档：22 个 canvas_* 工具 + 浏览器实时编辑器（http://127.0.0.1:${DEFAULT_PORT}/）`,
+        description: 'AI 生成/编辑长文档：22 个 canvas_* 工具 + 浏览器实时编辑器（挂在 dsh 的 /capyclaw/canvas，端口由 dsh 决定）',
       },
       files: ['plugin.mjs', 'lib/', 'server/', 'core/', '!server/.relay-instance.lock', 'editor/', 'contract/', 'README.md'],
       workspaceDeps: ['@capyclaw/plugin-kit', '@capyclaw/document-workbench', '@capyclaw/foundation', '@capyclaw/service-host', '@capyclaw/tool-host', '@capyclaw/asset-service', '@capyclaw/editor-host'],
@@ -103,7 +102,7 @@ await runBridgeBuild({
     suite: {
       name: 'capyclaw-canvas-suite',
       title: 'Canvas 文档工作台套件',
-      description: 'Canvas 编辑器运行时（独立端口服务，编辑器权威桥）+ 4 个独立 skill 包 + 文档工作台框架 + 底层 kit + 服务中间件（broker）；公共基建（os / toolHost / serviceHost / assets / serviceBroker / editorHost）由 @capyclaw/core 统一提供，需同一 profile 启用它。',
+      description: 'Canvas 宿主内嵌工作台（编辑器挂 dsh 的 /capyclaw/canvas，路由与端口由基建决定）+ 4 个独立 skill 包 + 文档工作台框架 + 底层 kit + 服务中间件（broker）；公共基建（os / toolHost / serviceHost / assets / serviceBroker / editorHost）由 @capyclaw/core 统一提供，需同一 profile 启用它。',
       license: 'MIT',
       components: ['capyclaw-service-host', 'capyclaw-tool-host', 'capyclaw-asset-service', 'capyclaw-editor-host'],
       support: [

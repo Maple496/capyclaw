@@ -24,7 +24,7 @@ const RELAYS = [
   {
     ns: 'ppt',
     dir: path.join(ROOT, 'A/projects/ppt/artifacts/plugin/capyclaw-ppt-workbench'),
-    toolCount: 27,
+    toolCount: 32,
     capTool: 'ppt_capabilities',
     editorFiles: ['/index.html', '/app.js', '/ppt-full-app.js'],
   },

@@ -54,7 +54,8 @@
       stateTimer: null,
       shotCache: null,
       singletonKey,
-      pendingShotReq: null
+      pendingShotReq: null,
+      pendingShotOpts: null
     };
     const note = (message, kind = "") => onNote(message, kind);
     const badge = (text, kind = "") => onStatus(text, kind);
@@ -116,7 +117,7 @@
         const status = await request("/status");
         if (status && status.shot_req > 0 && (!status.shot || (status.shot.req | 0) < status.shot_req)) {
           st.lastShotReq = status.shot_req;
-          shoot(status.shot_req);
+          shoot(status.shot_req, status.shot_opts);
         }
       } catch {
       }
@@ -186,7 +187,7 @@
       if ((doc.shot_req | 0) < (st.lastShotReq | 0)) st.lastShotReq = doc.shot_req | 0;
       if (doc.shot_req && doc.shot_req > st.lastShotReq) {
         st.lastShotReq = doc.shot_req;
-        shoot(doc.shot_req);
+        shoot(doc.shot_req, doc.shot_opts);
       }
       if ((doc.seq | 0) !== (st.lastSeq | 0)) {
         st.lastSeq = doc.seq | 0;
@@ -237,9 +238,10 @@
         st.pumping = false;
       }
     }
-    async function shoot(req) {
+    async function shoot(req, opts = null) {
       if (st.shooting) {
         st.pendingShotReq = req;
+        st.pendingShotOpts = opts;
         return;
       }
       st.shooting = true;
@@ -247,11 +249,12 @@
         const idleDeadline = Date.now() + timing.shotIdleMs;
         while (st.busy && Date.now() < idleDeadline) await sleep(100);
         let current = req;
+        let currentOpts = opts;
         for (; ; ) {
           let data = "";
           for (let attempt = 0; attempt < 2 && !data; attempt++) {
             try {
-              data = await adapter.renderScreenshot();
+              data = await adapter.renderScreenshot(currentOpts || void 0);
             } catch {
               await sleep(400);
             }
@@ -267,7 +270,9 @@
           await post("/shot-result", { req: current, data });
           if (st.pendingShotReq && st.pendingShotReq !== current) {
             current = st.pendingShotReq;
+            currentOpts = st.pendingShotOpts;
             st.pendingShotReq = null;
+            st.pendingShotOpts = null;
             continue;
           }
           break;
@@ -278,6 +283,7 @@
       } finally {
         st.shooting = false;
         st.pendingShotReq = null;
+        st.pendingShotOpts = null;
       }
     }
     function watch() {

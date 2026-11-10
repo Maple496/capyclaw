@@ -59,8 +59,11 @@ DSH 的 `plugin-manager` 卸载 bundle 时有一道守卫：停用并重载之�
 - 六个组件包：各自只有自己那一行（单独装它们时用得上）。
 - A/B 里的功能包：**只有自己那一行**，彼此不共用任何行。
 - workbench（浏览器 / Canvas / PPT）是**成员包**：`dsh.member: true`、不带
-  `cordis.patch.yml`，只随套件分发。`mcp-browser` / `mcp-canvas` / `mcp-ppt` 三行由
-  各自的 suite 唯一声明——套件装齐了就能拉起 relay。历史上套件与 workbench 各声明一次，
+  `cordis.patch.yml`，只随套件分发。它们现在是**宿主进程内插件**：`inject: ['webServer']`，
+  编辑器与桥挂在 `/capyclaw/<ns>`，工具直接注册进 `ctx.tools` —— 没有独立端口、没有
+  relay 子进程，也不再需要 `mcp-*` 行。套件的 patch 只声明 `<ns>-workbench` 一行 + 各
+  skill 行；`service-broker` 行由 core 唯一声明（`config.discover: "suites"` 时替套件
+  拉起仍是独立进程的服务，如 ppt 的 skills-service）。历史上套件与 workbench 各声明一次，
   两包同装时互相锁死卸载（`bundle-in-use`），所以把这个重复彻底删掉了。
 
 ## 命令
@@ -101,7 +104,12 @@ D 根目录也有等价入口：`cd D && npm run check | verify | release`。
 
 ## profile 现状
 
-桌面端 profile 已切到：`@capyclaw/core` + A 的三个套件 + B 的 publisher / skin-aurora /
-skin-clean，全部 link 到 `AppData/Local/dsh-drop-plugins/core-2026-11-08T16-35-00-*`
-（由 A/B/D 的 zip 解出）。重建 zip 后需要重新解包并重指，脚本见
-`dist/runtime/switch-profile-v2.mjs`。
+桌面端 profile 用 `@capyclaw/core` + 需要的套件 + B 的 publisher / skin-*：套件按需加，
+本机当前只启用了 `@capyclaw/ppt-suite`（canvas / browser 未启用）。装套件时把它 link 到
+`A/artifacts/suites/<ns>/package` 或解包后的 `dsh-drop-plugins/...` 均可。重建 zip 后
+需要重新解包并重指，脚本见 `dist/runtime/switch-profile-v2.mjs`。
+
+隔离验收（不改本机 profile）：新建临时 `DSH_HOME`，用 `dsh --profile <新名>
+--from-default-profile web --dump-config` 生成壳，再把 core 与套件 link 进 profile，
+`dsh --profile <新名> --no-open --port <空闲端口>` 起服务后逐个访问
+`/capyclaw/<ns>/__host__`（应报 `mode: embedded`、`errors: []`）。

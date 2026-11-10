@@ -2,9 +2,10 @@
  * 多套件共存（用户的核心要求：装一个能跑，装多个互不影响）。
  *
  * 背景缺陷：cordis loader 用 `tree.store[id] ??= new Entry()` 建节点，**同 id 的
- * insert 会被折叠成一个实例**。三个套件都 insert `service-broker`，如果各自带
+ * insert 会被折叠成一个实例**。历史上三个套件都 insert `service-broker`，如果各自带
  * 自己的 manifest，同时装多个时只有一个 broker 存活、只拉起其中一个套件的服务，
- * 其余套件的 MCP 端口永远没人监听（工具"消失"）。
+ * 其余套件的端口永远没人监听（工具"消失"）。现在 `service-broker` 行只由
+ * `@capyclaw/core` 声明，套件只在 services.json 里列出自己的独立进程服务。
  *
  * 现在的契约：broker 不看自己属于哪个套件，而是合并当前 profile 下所有
  * `node_modules/@capyclaw/*-suite/services.json`。

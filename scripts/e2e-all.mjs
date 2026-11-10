@@ -1,16 +1,17 @@
 #!/usr/bin/env node
 /**
- * 统一 e2e 入口：六层验证一次跑全（重构回归的主力防线）。
+ * 统一 e2e 入口：七层验证一次跑全（重构回归的主力防线）。
  *
  *   L1 静态清单层   scripts/e2e/l1-static.mjs   结构/构建漂移/清单/一致性（离线秒级）
- *   L2 单元层       canvas node --test（55 项）
+ *   L2 单元层       canvas node --test（canvas 全量单测）
  *   L3 服务冒烟层   scripts/e2e/l3-services.mjs 双 relay /mcp + stdio + skills + host 模板 + 12 skill 包
  *   L4 broker 层    scripts/e2e/l4-broker.mjs   services.json 新代规格全链路消费
  *   L5 发布链路层   scripts/e2e/l5-release.mjs  npm run release 全链 + 源标准校验（离线）
  *   L6 真浏览器层   canvas test:e2e（Playwright 全链路 + 性能预算）
+ *   L7 宿主接线层   scripts/e2e/l7-host-wiring.mjs  patch → workbench → /capyclaw/<ns> → ctx.tools
  *
  * 用法：
- *   node scripts/e2e-all.mjs                      # 全部六层
+ *   node scripts/e2e-all.mjs                      # 全部七层
  *   node scripts/e2e-all.mjs --layer l1,l3        # 只跑指定层
  *   node scripts/e2e-all.mjs --skip-browser       # 跳过 L6
  *   node scripts/e2e-all.mjs --skip-network       # 跳过需网络的部分（dry-run / 可安装性）
@@ -53,7 +54,7 @@ await layer('l2', '单元层（canvas node --test）', async () => {
 })
 await layer('l3', '服务/MCP 冒烟层', async () => (await import('./e2e/l3-services.mjs')).runLayer())
 await layer('l4', 'broker 套件链路层', async () => (await import('./e2e/l4-broker.mjs')).runLayer())
-await layer('l7', '套件 broker 接线层（patch → broker → relay → MCP）', async () => (await import('./e2e/l7-broker-wiring.mjs')).runLayer())
+await layer('l7', '套件宿主接线层（patch → workbench → 宿主路由/工具）', async () => (await import('./e2e/l7-host-wiring.mjs')).runLayer())
 await layer('l5', '发布链路层', async () => (await import('./e2e/l5-release.mjs')).runLayer({ skipNetwork }))
 if (!skipBrowser) {
   await layer('l6', '真浏览器层（canvas Playwright e2e）', async () => {

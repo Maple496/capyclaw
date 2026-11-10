@@ -68,9 +68,9 @@
     {
       "id": "browser-suite",
       "name": "@capyclaw/browser-suite",
-      "version": "0.2.33",
+      "version": "0.2.34",
       "title": "浏览器操控工作台套件",
-      "description": "浏览器操控运行时（独立端口服务，Playwright 引擎、有头可见、登录态持久化）+ 3 个独立 skill 包 + 服务中间件（broker）；公共基建（os / toolHost / serviceHost / assets / serviceBroker）由 @capyclaw/core 统一提供，需同一 profile 启用它。",
+      "description": "浏览器操控宿主内嵌工作台（挂在 dsh 的 /capyclaw/browser，路由与端口由基建决定；Playwright 引擎、有头可见、登录态持久化）+ 3 个独立 skill 包 + 服务中间件（broker）；公共基建（os / toolHost / serviceHost / assets / serviceBroker）由 @capyclaw/core 统一提供，需同一 profile 启用它。",
       "category": "service",
       "platform": "both",
       "dsh": "^0.2.0-rc.2",
@@ -84,9 +84,9 @@
     {
       "id": "browser-workbench",
       "name": "@capyclaw/browser-workbench",
-      "version": "0.1.14",
+      "version": "0.1.15",
       "title": "浏览器操控工作台运行时",
-      "description": "AI 直接操控浏览器完成互联网上的点击/打字工作：17 个 browser_* 工具 + 可视化工作台（http://127.0.0.1:39315/）",
+      "description": "AI 直接操控浏览器完成互联网上的点击/打字工作：17 个 browser_* 工具 + 可视化工作台（挂在 dsh 的 /capyclaw/browser，端口由 dsh 决定）",
       "category": "service",
       "platform": "both",
       "dsh": "^0.2.0-rc.2",
@@ -164,9 +164,9 @@
     {
       "id": "canvas-suite",
       "name": "@capyclaw/canvas-suite",
-      "version": "0.3.38",
+      "version": "0.3.39",
       "title": "Canvas 文档工作台套件",
-      "description": "Canvas 编辑器运行时（独立端口服务，编辑器权威桥）+ 4 个独立 skill 包 + 文档工作台框架 + 底层 kit + 服务中间件（broker）；公共基建（os / toolHost / serviceHost / assets / serviceBroker / editorHost）由 @capyclaw/core 统一提供，需同一 profile 启用它。",
+      "description": "Canvas 宿主内嵌工作台（编辑器挂 dsh 的 /capyclaw/canvas，路由与端口由基建决定）+ 4 个独立 skill 包 + 文档工作台框架 + 底层 kit + 服务中间件（broker）；公共基建（os / toolHost / serviceHost / assets / serviceBroker / editorHost）由 @capyclaw/core 统一提供，需同一 profile 启用它。",
       "category": "service",
       "platform": "both",
       "dsh": "^0.2.0-rc.2",
@@ -180,9 +180,9 @@
     {
       "id": "canvas-workbench",
       "name": "@capyclaw/canvas-workbench",
-      "version": "0.2.17",
+      "version": "0.2.18",
       "title": "Canvas 文档工作台运行时",
-      "description": "AI 生成/编辑长文档：22 个 canvas_* 工具 + 浏览器实时编辑器（http://127.0.0.1:39313/）",
+      "description": "AI 生成/编辑长文档：22 个 canvas_* 工具 + 浏览器实时编辑器（挂在 dsh 的 /capyclaw/canvas，端口由 dsh 决定）",
       "category": "service",
       "platform": "both",
       "dsh": "^0.2.0-rc.2",
@@ -516,7 +516,7 @@
     {
       "id": "ppt-suite",
       "name": "@capyclaw/ppt-suite",
-      "version": "2.5.38",
+      "version": "2.5.53",
       "title": "PPT 工作台套件",
       "description": "PPT 工作台套件：workbench + 8 个独立 skill 包 + 文档工作台框架 + 底层 kit + 服务中间件（broker）与技能服务；公共基建（os / toolHost / serviceHost / assets / serviceBroker / editorHost）由 @capyclaw/core 统一提供，需同一 profile 启用它。",
       "category": "service",
@@ -532,9 +532,9 @@
     {
       "id": "ppt-workbench",
       "name": "@capyclaw/ppt-workbench",
-      "version": "2.4.21",
+      "version": "2.5.53",
       "title": "PPT 工作台运行时",
-      "description": "AI 生成/编辑 PPT：27 个 ppt_* 工具 + 浏览器实时编辑器（http://127.0.0.1:39311/）",
+      "description": "AI 生成/编辑 PPT：32 个 ppt_* 工具 + 浏览器实时编辑器（挂在 dsh 的 /capyclaw/ppt，端口由 dsh 决定）",
       "category": "service",
       "platform": "both",
       "dsh": "^0.2.0-rc.2",
@@ -695,6 +695,6 @@
     "discord": "https://discord.gg/capyclaw",
     "email": "support@capyclaw.dev"
   },
-  "generatedAt": "2026-11-09T08:32:08.945Z",
+  "generatedAt": "2026-11-09T16:32:14.766Z",
   "generatedBy": "scripts/release/gen-registry.mjs"
 }

@@ -1,6 +1,6 @@
 {
   "suite": "capyclaw-browser-suite",
-  "suiteVersion": "0.2.33",
+  "suiteVersion": "0.2.34",
   "packages": {
     "@capyclaw/asset-service": {
       "version": "0.1.3",
@@ -27,10 +27,10 @@
       "sha256": "7544378dfc2f3f9bc125cd47bb42c72002433f2819e8457d8a0c29e6701e520a"
     },
     "@capyclaw/browser-workbench": {
-      "version": "0.1.14",
+      "version": "0.1.15",
       "apiVersion": null,
       "path": "../capyclaw-browser-workbench",
-      "sha256": "86027955147fd11071cdc19c47fc00398fe838c31b096d74b827a446c4176b42"
+      "sha256": "f6a54d016d2688d487cb79e470991eefc452b9360561d05d67cfe1a9b00622d4"
     },
     "@capyclaw/foundation": {
       "version": "0.1.6",

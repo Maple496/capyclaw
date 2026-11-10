@@ -8,8 +8,8 @@
  *
  * 现在只剩一种形态：插件在宿主进程内，编辑器挂 `ctx.webServer` 的前缀、工具走
  * `ctx.tools.register`。端口从「业务声明」变成「基建决定」，于是这里断言的东西
- * 也跟着换：入口必须是薄转发、插件必须等宿主路由、独立端口只作为开发兜底，
- * 且兜底值必须来自 relay 的 DEFAULT_PORT（不得另写字面量）。
+ * 也跟着换：入口必须是薄转发、插件必须等宿主路由、开发兜底写 0（交给 OS 分配），
+ * 不得另写死端口。
  *
  * 全部为静态断言，不起进程（真起进程由 `.proto/embedded-smoke.mjs` 与 l3 e2e 覆盖）。
  */
@@ -80,7 +80,7 @@ test('宿主插件契约：声明 name / inject webServer，不再走 runtimeDri
 // 承载层：默认挂宿主前缀，端口只是开发兜底且与 relay 同源
 // ---------------------------------------------------------------------------
 
-test('挂载：有 webServer 时挂前缀，没有才退回 relay 的 DEFAULT_PORT', () => {
+test('挂载：有 webServer 时挂前缀，没有才退回 OS 分配的 loopback 端口', () => {
   for (const bridge of BRIDGES) {
     const src = read(workbenchDir(bridge.id), 'server', 'embedded-host.mjs')
     const mount = `/capyclaw/${bridge.id}`
@@ -90,8 +90,17 @@ test('挂载：有 webServer 时挂前缀，没有才退回 relay 的 DEFAULT_PO
     assert.ok(src.includes('relayOptions.mountPrefix = mountPath'), `${bridge.id}: 必须显式传挂载前缀`)
     assert.ok(src.includes(mount), `${bridge.id}: 默认挂载前缀应为 ${mount}`)
     assert.match(src, /await import\('\.\/relay\.mjs'\)/, `${bridge.id}: relay 必须同源导入`)
-    assert.match(src, /const \{ startRelay, DEFAULT_PORT \} = await import\('\.\/relay\.mjs'\)/,
-      `${bridge.id}: 开发兜底端口必须取自 relay 的 DEFAULT_PORT，不得另写字面量`)
+    /* 开发兜底不能写死端口：写 0 让操作系统分配，真实地址以 relay listen 结果为准。 */
+    assert.match(
+      src,
+      /relayOptions\.port = \(config && Number\(config\.port\)\) \|\| (?:runtime\?\.ports\?\.content \|\| )?0/,
+      `${bridge.id}: 开发兜底端口必须写 0（OS 分配），不得写死`,
+    )
+    assert.doesNotMatch(
+      src,
+      /relayOptions\.port = .*DEFAULT_PORT/,
+      `${bridge.id}: 不得再从 relay 取固定兜底端口`,
+    )
   }
 })
 

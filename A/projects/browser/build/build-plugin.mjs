@@ -16,8 +16,6 @@ import { fileURLToPath } from 'node:url'
 
 import { runBridgeBuild } from '../../../build/bridge-build.mjs'
 import { sharedRequiredFiles } from '../../../build/sync-shared.mjs'
-/* 端口只有一个真源：src/server/constants.mjs（relay、plugin.mjs、文档都从它派生）。 */
-import { DEFAULT_PORT } from '../src/server/constants.mjs'
 
 const HERE = fileURLToPath(new URL('.', import.meta.url))
 const ROOT = resolve(HERE, '..')
@@ -58,14 +56,15 @@ await runBridgeBuild({
   config: {
     ns: 'browser',
     nsLabel: 'Browser',
-    port: DEFAULT_PORT,
+    /* 不声明端口：embedded 形态挂宿主路由，standalone（仅开发）由 OS 分配。
+     * 端口一旦写进产物，业务/文档/用户就会被这个数字绑住。 */
     /* 声明式弹窗：服务就绪那一刻由基建开一扇置顶小窗（实现见 @capyclaw/portal）。
      * workbench 只负责提供页面，窗口归基建，业务侧零窗口代码。 */
     window: { title: '浏览器工作台', width: 900, height: 940, anchor: 'right' },
     /* 浏览器工作台是桥，但不提供文档模型（无稳定元素寻址需求）。 */
     bridge: { model: null },
     /* suite 包的版本源（bump 只改这一处；包外壳与清单都由它派生）。 */
-    suiteVersion: '0.2.33',
+    suiteVersion: '0.2.34',
     contractFile: 'browser-contract.json',
     contractTitle: 'Browser Workbench',
     contractCapabilitiesSource: 'raw',
@@ -83,7 +82,7 @@ await runBridgeBuild({
       license: 'MIT',
       meta: {
         title: '浏览器操控工作台运行时',
-        description: `AI 直接操控浏览器完成互联网上的点击/打字工作：17 个 browser_* 工具 + 可视化工作台（http://127.0.0.1:${DEFAULT_PORT}/）`,
+        description: 'AI 直接操控浏览器完成互联网上的点击/打字工作：17 个 browser_* 工具 + 可视化工作台（挂在 dsh 的 /capyclaw/browser，端口由 dsh 决定）',
       },
       files: ['plugin.mjs', 'lib/', 'server/', 'ui/', 'demo/', '!server/.relay-instance.lock', 'contract/', 'README.md'],
       dependencies: { playwright: '^1.64.0' },
@@ -93,7 +92,7 @@ await runBridgeBuild({
     suite: {
       name: 'capyclaw-browser-suite',
       title: '浏览器操控工作台套件',
-      description: '浏览器操控运行时（独立端口服务，Playwright 引擎、有头可见、登录态持久化）+ 3 个独立 skill 包 + 服务中间件（broker）；公共基建（os / toolHost / serviceHost / assets / serviceBroker）由 @capyclaw/core 统一提供，需同一 profile 启用它。',
+      description: '浏览器操控宿主内嵌工作台（挂在 dsh 的 /capyclaw/browser，路由与端口由基建决定；Playwright 引擎、有头可见、登录态持久化）+ 3 个独立 skill 包 + 服务中间件（broker）；公共基建（os / toolHost / serviceHost / assets / serviceBroker）由 @capyclaw/core 统一提供，需同一 profile 启用它。',
       license: 'MIT',
       components: ['capyclaw-service-host', 'capyclaw-tool-host', 'capyclaw-asset-service'],
       support: [
