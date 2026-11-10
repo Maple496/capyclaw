@@ -440,11 +440,12 @@ export function verifySkillPackages(skillPackages, { pluginRoot, ctx, contractFi
 // ---------------------------------------------------------------------------
 
 /**
- * 生成 workbench 的 lib/host.mjs。
+ * 生成 workbench 的 server/embedded-host.mjs（宿主插件入口）。
  *
- * 政策口径：relay 是独立端口服务（server/relay.mjs 即 standalone 入口），由
- * dsh-service-broker 按套件 services.json 以独立进程拉起；本模块只在被
- * insert 时以同样装配拉起 relay 并返回 disposer（兼容入口，生产路径走 broker）。
+ * 政策口径：承载形态由**宿主**决定 —— 有 ctx.webServer 就把编辑器/桥/健康挂到
+ * 宿主路由前缀（`/capyclaw/<ns>`，无端口、无子进程）；没有宿主路由时（开发/测试）
+ * 才退回落环端口，且端口写 0 交给操作系统分配。业务包不声明端口，也不拉 relay
+ * 子进程（server/relay.mjs 仍是 standalone 调试入口，由脚本直接调用）。
  *
  * cfg:
  *   pkgName    '@capyclaw/ppt-workbench' | '@capyclaw/canvas-workbench'
@@ -519,7 +520,7 @@ async function loadPortal() {
 
 export async function apply(ctx, config) {
   const packageDir = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..')
-  const { startRelay, DEFAULT_PORT } = await import('./relay.mjs')
+  const { startRelay } = await import('./relay.mjs')
   const runtime = runtimeContextFromConfig(config || {})
   const workId = (config && config.workId) || runtime?.workId || 'main'
   /* 进程内若提供 workspace 服务，优先使用它的 scoped client；
@@ -570,8 +571,9 @@ export async function apply(ctx, config) {
     relayOptions.webServer = webServer
     relayOptions.mountPrefix = mountPath
   } else {
-    /* 仅开发/测试：没有宿主路由时才自己听一个 loopback 端口。 */
-    relayOptions.port = (config && Number(config.port)) || runtime?.ports?.content || DEFAULT_PORT
+    /* 仅开发/测试：没有宿主路由时才自己听一个 loopback 端口。
+       端口写 0 = 交给操作系统分配；真实地址由 relay listen 之后给出。 */
+    relayOptions.port = (config && Number(config.port)) || runtime?.ports?.content || 0
   }
   const relay = await startRelay(relayOptions)
 
@@ -1221,11 +1223,10 @@ export async function runBridgeBuild({ root, config, checkOnly = process.argv.in
       ...workbench,
       ns: config.ns,
       nsLabel,
-      port: Number(config.port),
+      /* 端口不再进壳：工作台要么挂宿主路由（无端口），要么由基建/OS 分配。
+       * 只在开发时允许显式传一个（写进日志用，不进产物）。 */
+      ...(Number(config.port) > 0 ? { port: Number(config.port) } : {}),
       mcp: config.mcp || null,
-    }
-    if (!Number.isInteger(shellCfg.port) || shellCfg.port <= 0) {
-      throw new Error('config.port 必填（workbench / suite 的端口声明）')
     }
     ctx.writeChecked(join(WORKBENCH, 'package.json'), renderWorkbenchPackage({ cfg: shellCfg, pkgDir: WORKBENCH, version: PACKAGE_VERSION }), `${workbenchDir}/package.json`)
     ctx.writeChecked(join(WORKBENCH, 'plugin.mjs'), renderWorkbenchEntry({ cfg: shellCfg }), `${workbenchDir}/plugin.mjs`)

@@ -28,10 +28,13 @@
 import fs from 'node:fs'
 import path from 'node:path'
 
-/** 拷贝依赖时跳过的目录（运行时状态、VCS、测试与非分发内容）。 */
+/** 拷贝依赖时跳过的目录（运行时状态、VCS、测试与非分发内容）。
+ *  注意：**不能跳 `dist`**。我们自己的包把源码放 src/，但第三方依赖常常只有 dist/
+ *  （pptxgenjs 的 main 就是 `dist/pptxgen.cjs.js`）——跳过它等于把依赖拷成一个空壳，
+ *  装出来的包里 `ppt_export_pptx` 会报「没有安装 pptxgenjs」，而目录明明存在。 */
 const VENDOR_SKIP_DIRS = new Set([
   'node_modules', '.git', '.github', 'test', 'tests', '__tests__',
-  'coverage', 'dist', '.host', '__pycache__', '.cache', '.temp-pack',
+  'coverage', '.host', '__pycache__', '.cache', '.temp-pack',
 ])
 
 function readJson(file) {
@@ -40,6 +43,43 @@ function readJson(file) {
 
 function hasPackage(dir) {
   return Boolean(dir) && fs.existsSync(path.join(dir, 'package.json'))
+}
+
+/**
+ * 目录里的包是否**真的可用**：package.json 声明的入口文件必须存在。
+ *
+ * 为什么不能只看 package.json：曾经 `dist` 被当成「非分发内容」跳过，
+ * 于是 pptxgenjs 拷进来只有 package.json + types，`hasPackage()` 为真、
+ * 拼装闸放行，安装后 `import('pptxgenjs')` 才炸。空壳包必须能被识别出来重拷。
+ */
+export function isUsablePackage(dir) {
+  if (!hasPackage(dir)) return false
+  let pkg
+  try { pkg = readJson(path.join(dir, 'package.json')) } catch { return false }
+  const entries = []
+  const exportsField = pkg.exports
+  if (typeof exportsField === 'string') entries.push(exportsField)
+  else if (exportsField && typeof exportsField === 'object') {
+    const root = exportsField['.'] ?? exportsField
+    if (typeof root === 'string') entries.push(root)
+    else if (root && typeof root === 'object') {
+      for (const value of Object.values(root)) {
+        if (typeof value === 'string') entries.push(value)
+        else if (value && typeof value === 'object') {
+          for (const deep of Object.values(value)) if (typeof deep === 'string') entries.push(deep)
+        }
+      }
+    }
+  }
+  if (typeof pkg.main === 'string') entries.push(pkg.main)
+  if (typeof pkg.module === 'string') entries.push(pkg.module)
+  /* 没有入口声明（纯资源包）：只要目录里有文件就算可用。 */
+  if (!entries.length) {
+    try {
+      return fs.readdirSync(dir).some((name) => name !== 'package.json')
+    } catch { return false }
+  }
+  return entries.some((rel) => fs.existsSync(path.join(dir, rel.replace(/^\.\//, ''))))
 }
 
 /**
@@ -185,18 +225,28 @@ export function makeSelfContained({ stagingDir, root, verbose = false }) {
   const closure = computeDependencyClosure(pkg, resolve)
 
   const modulesDir = path.join(stagingDir, 'node_modules')
+  /* 重拷空壳时不能再解析到 staging 自己（解析器优先 staging，删掉后就 ENOENT）。 */
+  const resolveOutside = createWorkspaceResolver({ root, stagingDir: path.join(stagingDir, '__not_a_staging__') })
   let copied = 0
+  let repaired = 0
   for (const name of closure.present) {
     const dest = path.join(modulesDir, name)
-    if (hasPackage(dest)) continue
-    const src = resolve(name)
+    /* 已存在且入口完整 → 跳过；存在但缺入口（历史空壳）→ 删掉重拷。 */
+    if (isUsablePackage(dest)) continue
+    let src = resolve(name)
+    if (hasPackage(dest)) {
+      fs.rmSync(dest, { recursive: true, force: true })
+      repaired++
+      if (verbose) console.log(`    ~ 重拷空壳依赖 ${name}`)
+      src = resolveOutside(name)
+    }
     if (!src) continue
     copied += copyDirContents(src, dest)
     if (verbose) console.log(`    + vendor ${name} ← ${path.relative(root, src).replace(/\\/g, '/')}`)
   }
 
   const bundled = writeBundledDependencies(pkgFile, closure.present)
-  return { bundled, missing: closure.missing, copied }
+  return { bundled, missing: closure.missing, copied, repaired }
 }
 
 /**
@@ -236,6 +286,15 @@ export function selfContainedErrors({ stagingDir, root }) {
   )
   if (missingInPackage.length) {
     errors.push(`依赖未随包携带（安装后需从 registry 拉取）: ${missingInPackage.join(', ')}`)
+  }
+
+  /* 有目录但没入口 = 空壳：比缺目录更隐蔽，必须单独报。 */
+  const hollow = closure.present.filter((name) => {
+    const dir = path.join(stagingDir, 'node_modules', name)
+    return hasPackage(dir) && !isUsablePackage(dir)
+  })
+  if (hollow.length) {
+    errors.push(`依赖是空壳（package.json 在、入口文件缺）: ${hollow.join(', ')}`)
   }
 
   /* bundledDependencies 必须覆盖闭包。 */

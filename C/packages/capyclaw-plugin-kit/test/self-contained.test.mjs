@@ -21,12 +21,12 @@ function makeFixture() {
   }
   const pkgJson = (obj) => JSON.stringify(obj, null, 2)
 
-  // 工作区包：@capyclaw/dep-b（目录名 capyclaw-dep-b），依赖第三方 dep-c
-  write('packages/capyclaw-dep-b/package.json', pkgJson({
+  // 工作区包：@capyclaw/dep-b（目录名 capyclaw-dep-b，位于 C/packages），依赖第三方 dep-c
+  write('C/packages/capyclaw-dep-b/package.json', pkgJson({
     name: '@capyclaw/dep-b', version: '1.0.0', main: 'index.js',
     dependencies: { 'dep-c': '^1.0.0' },
   }))
-  write('packages/capyclaw-dep-b/index.js', 'module.exports = "b"\n')
+  write('C/packages/capyclaw-dep-b/index.js', 'module.exports = "b"\n')
 
   // 第三方包：dep-c 依赖 dep-d
   write('node_modules/dep-c/package.json', pkgJson({
@@ -162,6 +162,69 @@ test('selfContainedErrors：没有运行时依赖的包天然自包含', () => {
     fs.mkdirSync(dir, { recursive: true })
     fs.writeFileSync(path.join(dir, 'package.json'), JSON.stringify({ name: 'pure', version: '1.0.0' }))
     assert.deepEqual(selfContainedErrors({ stagingDir: dir, root }), [])
+  } finally {
+    fs.rmSync(root, { recursive: true, force: true })
+  }
+})
+
+/* ---------- 空壳依赖回归（pptxgenjs 事故）---------- */
+
+function addDistOnlyDep(root) {
+  const write = (rel, content) => {
+    const p = path.join(root, rel)
+    fs.mkdirSync(path.dirname(p), { recursive: true })
+    fs.writeFileSync(p, content)
+  }
+  write('node_modules/dep-dist/package.json', JSON.stringify({
+    name: 'dep-dist', version: '1.0.0', main: 'dist/main.cjs.js',
+    exports: { '.': { require: './dist/main.cjs.js', import: './dist/main.es.js' } },
+  }))
+  write('node_modules/dep-dist/dist/main.cjs.js', 'module.exports = 1\n')
+  write('node_modules/dep-dist/dist/main.es.js', 'export default 1\n')
+  write('node_modules/dep-dist/README.md', 'readme\n')
+}
+
+test('只发布 dist/ 的依赖必须连 dist 一起拷：入口文件不在等于空壳', () => {
+  const { root, staging } = makeFixture()
+  try {
+    addDistOnlyDep(root)
+    const pkgFile = path.join(staging, 'package.json')
+    const pkg = JSON.parse(fs.readFileSync(pkgFile, 'utf8'))
+    pkg.dependencies['dep-dist'] = '^1.0.0'
+    fs.writeFileSync(pkgFile, JSON.stringify(pkg, null, 2))
+
+    const result = makeSelfContained({ stagingDir: staging, root })
+    const entry = path.join(staging, 'node_modules', 'dep-dist', 'dist', 'main.cjs.js')
+    assert.ok(fs.existsSync(entry), 'dist 里的入口文件必须被拷进来')
+    assert.ok(result.bundled.includes('dep-dist'))
+    assert.deepEqual(selfContainedErrors({ stagingDir: staging, root }), [])
+  } finally {
+    fs.rmSync(root, { recursive: true, force: true })
+  }
+})
+
+test('历史空壳（有 package.json 没有入口）会被识别并重拷', () => {
+  const { root, staging } = makeFixture()
+  try {
+    addDistOnlyDep(root)
+    const pkgFile = path.join(staging, 'package.json')
+    const pkg = JSON.parse(fs.readFileSync(pkgFile, 'utf8'))
+    pkg.dependencies['dep-dist'] = '^1.0.0'
+    fs.writeFileSync(pkgFile, JSON.stringify(pkg, null, 2))
+
+    /* 先正常拼一次，再模拟旧产物：把 dist 删掉，只剩 package.json */
+    makeSelfContained({ stagingDir: staging, root })
+    const hollow = path.join(staging, 'node_modules', 'dep-dist')
+    fs.rmSync(path.join(hollow, 'dist'), { recursive: true, force: true })
+    assert.ok(
+      selfContainedErrors({ stagingDir: staging, root }).some((e) => e.includes('空壳')),
+      '空壳必须被拼装闸报出来',
+    )
+
+    const result = makeSelfContained({ stagingDir: staging, root })
+    assert.equal(result.repaired, 1)
+    assert.ok(fs.existsSync(path.join(hollow, 'dist', 'main.cjs.js')))
+    assert.deepEqual(selfContainedErrors({ stagingDir: staging, root }), [])
   } finally {
     fs.rmSync(root, { recursive: true, force: true })
   }

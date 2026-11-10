@@ -15,7 +15,11 @@ enforceRunInForeground({
   allowCI: false,      // 不允许在 CI 环境运行（这是桌面服务）
 });
 
-const PORTS_TO_CHECK = [3080, 3081, 39311]; // dsh upstream, proxy, ppt-bridge
+/* 只检查 dsh 自己的上游与代理端口。
+ * 工作台（ppt/canvas/browser）的端口由基建动态分配、embedded 形态根本不监听端口，
+ * 所以这里**不再列 39311**：写死一个已经没有归属的端口，只会在别人正常占用它时
+ * 误杀一个无关进程。 */
+const PORTS_TO_CHECK = [3080, 3081]; // dsh upstream, proxy
 
 async function findProcessOnPort(port) {
   try {
