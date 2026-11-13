@@ -3,9 +3,11 @@ import { makeChartElement } from './chart.js'
 import { makeTableElement } from './table.js'
 import { makeFormulaElement, renderFormula } from './formula.js'
 /* 强调色也要满足对比度：换底色后 accent 可能不够看（见 withOverrides）。 */
-import { ensureContrast } from './color.js'
+import { ensureContrast, parseColor, relativeLuminance } from './color.js'
 /* 数字要多大才排得下一行：和体检/审计同一把尺子，避免「版式按 60px 排、体检按另一套算」。 */
 import { emUnits } from './measure.js'
+/* HTML 转义全仓只留一份（core/text.js）；本文件原先自带一份没有 null 保护的实现。 */
+import { escapeHtml } from './text.js'
 /* ===================== 设计系统与排版引擎（2026-10-21） =====================
  * 目标：一次 ppt_deck 调用产出「结构完整、版式统一、对比度正确」的 deck。
  * 约束内置：60px 网格边距、标题/正文/注释三级字号、要点数自适应、
@@ -38,22 +40,15 @@ const imageEl = (id, x, y, w, h, src, fit = 'cover') => ({
   src: String(src || ''), clip: { type: fit }, fixedRatio: false, rotate: 0,
 })
 /** 页级 background / accent 覆盖：一张 deck 里允许单页换底色，但仍出自同一份预设。
- *  换底色必须连带换字色，否则深底配深字——审计会判对比度不足，模型也看不出来。 */
-const luminance = (hex) => {
-  const m = String(hex || '').match(/^#([0-9a-fA-F]{6})$/)
-  if (!m) return null
-  const n = parseInt(m[1], 16)
-  const ch = [(n >> 16) & 255, (n >> 8) & 255, n & 255].map((v) => {
-    const s = v / 255
-    return s <= 0.03928 ? s / 12.92 : ((s + 0.055) / 1.055) ** 2.4
-  })
-  return 0.2126 * ch[0] + 0.7152 * ch[1] + 0.0722 * ch[2]
-}
+ *  换底色必须连带换字色，否则深底配深字——审计会判对比度不足，模型也看不出来。
+ *  亮度统一走 core/color.js：之前这里自带一份只认 #rrggbb 的实现，遇到 `black`
+ *  这类具名色返回 null，整个深底分支被跳过（黑底上留着深蓝标题和浅灰卡片）。 */
+const bgLuminance = (c) => (parseColor(c) ? relativeLuminance(c) : null)
 const withOverrides = (P, o = {}) => {
   const out = { ...P }
   if (o.background) {
     out.bg = o.background
-    const l = luminance(o.background)
+    const l = bgLuminance(o.background)
     if (l != null) {
       const dark = l < 0.45
       out.fg = dark ? '#ffffff' : '#1f2d3d'
@@ -66,7 +61,11 @@ const withOverrides = (P, o = {}) => {
    * 字色跟着底色换，强调色也必须跟着——否则 kicker/大数字全被审计判 contrast。
    * 已经在门限之上的保持原样（幂等，不改变预设观感）。 */
   out.accent = ensureContrast(out.accent, out.bg, 4.5)
+  /* 卡片上的强调色（两栏标题等）实际压在 card 上，不是 bg 上：深底换色后
+   * card 比 bg 亮，只按 bg 求对比度仍会被审计判 3.2:1。取更亮的那层为准。 */
+  out.accent = ensureContrast(out.accent, out.card, 4.5)
   out.accent2 = ensureContrast(out.accent2, out.bg, 3)
+  out.accent2 = ensureContrast(out.accent2, out.card, 3)
   return out
 }
 const bgOf = (P, override) => ({ type: 'solid', color: override || P.bg })
@@ -373,6 +372,4 @@ export function buildSlide(P, spec, index) {
   return withNotes(slide, spec)
 }
 
-export function escapeHtml(s) {
-  return String(s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]))
-}
+export { escapeHtml } from './text.js'

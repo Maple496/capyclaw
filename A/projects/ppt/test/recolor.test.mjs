@@ -73,13 +73,26 @@ test('换深底：卡片用深表面色、文字变白，审计仍 pass', () => 
   assert.deepEqual(contrastIssues, [], `不该有对比度问题：${JSON.stringify(contrastIssues)}`)
 })
 
-test('显式 shapes：调用方要「所有形状同一色」时照办', () => {
+test('显式 shapes：装饰形状照办；卡片压不住字色时退回表面色', () => {
   const deck = statDeck()
   const app = fakeApp(deck)
   applyOp(app, { op: 'recolor', background: '#ffffff', shapes: '#ff0000' })
   const els = deck.slides[0].elements
-  assert.equal(els.find((e) => e.id === 'card').fill, '#ff0000')
-  assert.equal(els.find((e) => e.id === 'bar').fill, '#ff0000')
+  assert.equal(els.find((e) => e.id === 'bar').fill, '#ff0000', '装饰形状按调用方要求')
+  /* 卡片是文字的背景：#1f2d3d 压在 #ff0000 上只有 2.8:1，刷上去审计必拦 */
+  assert.equal(els.find((e) => e.id === 'card').fill, '#f3f4f6', '压不住字色 → 退回表面色')
+
+  const audit = auditDeck(deck)
+  assert.deepEqual(audit.issues.filter((i) => i.code === 'contrast'), [], '不该留下对比度问题')
+})
+
+test('显式 shapes：卡片上压得住字色时照办（不夺走调用方的意图）', () => {
+  const deck = statDeck()
+  const app = fakeApp(deck)
+  applyOp(app, { op: 'recolor', background: '#ffffff', shapes: '#fde68a' })
+  const els = deck.slides[0].elements
+  assert.equal(els.find((e) => e.id === 'card').fill, '#fde68a', '可读的卡片色原样保留')
+  assert.equal(els.find((e) => e.id === 'bar').fill, '#fde68a')
 })
 
 test('shapes:null：不动装饰形状，但文字的背景（卡片）仍要跟着背景明暗走', () => {
