@@ -1,12 +1,12 @@
 /**
- * dsh-portal-hud 浏览器半。
+ * portal-hud 浏览器半。
  *
  * 装载协议与其它 dsh 客户端插件一致：`window.__ModuleLoader__.load({ id, factory })`，
  * factory 里用 CJS 组装 Cordis 插件并返回 module.exports。
  *
  * 两半：
- *   - `Hud`            挂 `shell.overlay`：右下角浮标 + 端口活动面板（形态不变）；
- *   - `PortalWindows`  挂 `conversation.input.dock`：端口窗口**跟着会话窗口走**，
+ *   - `Hud`            挂 `shell.overlay`：右下角浮标 + 界面清单（这个工作区有哪些页面）；
+ *   - `PortalWindows`  挂 `shell.overlay`：点一行就在这里开一扇浮窗，跟着窗口层走，
  *     和 `dsh-univer-office` 的浮窗同一套方案（常量见 W）。
  *
  * 窗口方案照搬 univer-office 的 `uvf_*`（其 `lib/client.js:22788` 起）：
@@ -44,7 +44,12 @@ window.__ModuleLoader__.load({ id: '@capyclaw/portal-hud', factory: (require) =>
   var PREFIX = '/__portal_hud__'
   var POLL_MS = 1500
   var MAX_BADGE = 99
-  var STORE_KEY = 'capyclaw.portalHud.v4'
+  /*
+   * v5：窗口键从「服务 id」变成「会话/条目」（例如
+   * `session-6624299d…/f/report.html`）。v4 记的是老式直连地址的几何，
+   * 与现在的同源路径键对不上，直接丢弃比留下一堆错位的空窗口干净。
+   */
+  var STORE_KEY = 'capyclaw.portalHud.v5'
 
   /** 窗口几何常量：与 univer-office 的浮窗一致。 */
   var W = {
@@ -83,10 +88,185 @@ window.__ModuleLoader__.load({ id: '@capyclaw/portal-hud', factory: (require) =>
     return value > MAX_BADGE ? MAX_BADGE + '+' : String(value)
   }
 
+  /*
+   * 面板上给「这一扇窗到底是什么」的一行地址。
+   *
+   * 所有地址都是同源相对路径（`/s/<会话id>/…`、`/capyclaw/<名字>/`），
+   * 所以直接显示路径本身就是最准的说法；会话产物前面加上短会话号，
+   * 一眼能看出是哪个会话的东西。
+   */
   function endpointLabel(one) {
-    if (one.port) return '127.0.0.1:' + one.port
-    var hit = String(one.url || '').match(/^https?:\/\/([^/]+)/i)
-    return hit ? hit[1] : String(one.url || '')
+    if (!one) return ''
+    var label = ''
+    var path = String(one.path || '').trim()
+    var url = String(one.url || '').trim()
+    /* 带会话段的工作台地址就显示地址本身：这是窗口真正打开的位置，用户能一眼
+     * 核对「我以为在这个会话，实际打开的是哪个会话」。网关产物仍按「短号 · 名字」说，
+     * 它本来就在会话分组下，没必要展开成长路径。 */
+    var shownStage = one.kind === 'surface' && url && url.indexOf('/s/') >= 0 ? url : ''
+    if (shownStage) {
+      label = shownStage
+    } else if (path) {
+      label = path
+    } else {
+      var short = String(one.sessionShort || '').trim()
+      var name = String(one.name || '').trim()
+      if (short && name) label = short + ' · ' + name
+      else if (short) label = short
+      else if (name) label = name
+      else label = String(one.url || '')
+    }
+    /* 工作台行是「按会话归属」的：地址后面缀一个短会话号，一眼看出这扇窗属于谁。
+     * 会话产物行本来就在会话分组下，不用重复。 */
+    if (label && one.kind === 'surface' && one.sessionId) {
+      label += ' · 会话 ' + shortSessionId(one.sessionId)
+    }
+    return label
+  }
+
+  /** 网关条目的地址是相对的，开窗前补成绝对地址（iframe/窗口都需要完整 URL）。 */
+  function absoluteUrl(value) {
+    var text = String(value || '')
+    if (!text) return ''
+    if (/^[a-z]+:\/\//i.test(text)) return text
+    try {
+      var base = (window && window.location && window.location.href) || ''
+      if (!base) return text
+      return new URL(text, base).href
+    } catch (error) {
+      return text
+    }
+  }
+
+  /*
+   * 「一扇窗 = 当前会话的舞台」。
+   *
+   * 工作台窗口不是「每个会话各留一扇、谁也不动」，而是跟着会话走的**同一个舞台**：
+   *   - 窗键就是工作台 id（`ppt-workbench`），永远只有一扇；
+   *   - 地址是 `<路径>/s/<会话id>/`，会话换了就把地址换掉，iframe 重新加载到新会话；
+   *   - 内容在服务端按会话持久化（`<sessionsHome>/<会话id>/deck.json`），重载不丢，
+   *     切回去还是上次那份。
+   *
+   * 这就是会话窗口本身的体验：切到哪个会话，眼前就是哪个会话的舞台。
+   */
+  /*
+   * 「当前会话」的快照有两种形状：侧栏给字符串，聊天视图给 Session 绑定对象
+   * （`{ key: sessionId, ... }`，absent 时 key 是 undefined）。统一在这里认。
+   */
+  function sessionIdOfSnapshot(value) {
+    if (typeof value === 'string') return value
+    if (value && typeof value === 'object' && typeof value.key === 'string') return value.key
+    return ''
+  }
+
+  function shortSessionId(sid) {
+    var text = String(sid || '').trim()
+    if (!text) return ''
+    var match = text.match(/([0-9a-f]{8})-[0-9a-f]{4}/i)
+    if (match) return match[1]
+    return text.slice(0, 8)
+  }
+
+  /*
+   * 窗口的稳定键：工作台 id（或路径）。**不带会话**——会话写在地址里（见
+   * surfaceWindowUrl），所以换会话只会换地址，不会多出一扇窗。
+   */
+  function surfaceWindowId(one, sid) {
+    if (!one) return ''
+    return String(one.id || one.path || one.url || '')
+  }
+
+  /*
+   * 会话写在地址里，不写在 query 里：`/capyclaw/ppt/s/<会话id>/`。
+   *
+   * 服务宿主（service-host）在挂载前缀之后允许再挂一层 `/s/<会话id>`，会把它剥掉
+   * 再交给工作台自己的路由，所以相对资源（`./app.js`）和相对 API（`api/...`）
+   * 一行都不用改；页面只要读自己的 pathname 就知道「我属于哪个会话」。
+   * 复制链接、刷新、在新标签页打开，会话归属都还在——query 形式做不到这点，
+   * 它只在地址本来就没法拼路径段时（例如带 query 的第三方地址）才退回。
+   */
+  function surfaceWindowUrl(one, sid) {
+    if (!one) return ''
+    var text = String(one.path || one.url || '')
+    if (!text) return ''
+    var raw = text
+    var query = ''
+    var hash = ''
+    var cut = text.indexOf('#')
+    if (cut >= 0) { hash = text.slice(cut); text = text.slice(0, cut) }
+    cut = text.indexOf('?')
+    if (cut >= 0) { query = text.slice(cut); text = text.slice(0, cut) }
+    /* 已经带了会话段就先摘掉：换会话时这个函数会被重新调用，必须能反复收敛，
+     * 否则会拼成 `/s/A/s/B/`。 */
+    var base = text.replace(/\/s\/[A-Za-z0-9][A-Za-z0-9._~-]{0,127}(?=\/|$)/, '').replace(/\/+$/, '')
+    var session = String(sid || '').trim()
+    /* 不知道会话就原样返回：尾斜杠、query、hash 都是宿主给的地址，不要去动它。 */
+    if (!session) return raw
+    return base + '/s/' + encodeURIComponent(session) + '/' + query + hash
+  }
+
+  /*
+   * 换会话：把已经在开的工作台窗**指向新会话**（窗还是那一扇，地址换掉）。
+   *
+   * 键不变、只换 `meta.sessionId` 与 `meta.url`，所以不会多出一扇窗；iframe 会重新
+   * 加载到 `/capyclaw/<名字>/s/<新会话id>/`。内容是服务端按会话存的，重载不丢。
+   *
+   * 旧窗（改动前开的、meta 里没有 kind/sessionId）也一起指过来：路径与某个工作台
+   * 对上就算它。会话产物窗走网关路径（`/s/<会话id>/f/…`），对不上，不会被动到。
+   */
+  function retargetSurfaces(state, sid, surfaces) {
+    if (!state || !state.panels) return null
+    var session = String(sid || '').trim()
+    if (!session) return null
+    var surfacePaths = (Array.isArray(surfaces) ? surfaces : []).map(function (one) {
+      return String((one && one.path) || '').replace(/\/+$/, '')
+    }).filter(Boolean)
+    function isSurface(meta) {
+      if (meta.kind) return meta.kind === 'surface'
+      var tray = String(meta.path || '').replace(/\/+$/, '')
+      return !!tray && surfacePaths.indexOf(tray) >= 0
+    }
+    var changed = false
+    var panels = {}
+    Object.keys(state.panels).forEach(function (id) {
+      var panel = state.panels[id]
+      var meta = (panel && panel.meta) || {}
+      if (!isSurface(meta)) { panels[id] = panel; return }
+      var url = surfaceWindowUrl({ path: meta.path || meta.url, url: meta.url }, session)
+      if (String(meta.sessionId || '') === session && String(meta.url || '') === url) {
+        panels[id] = panel
+        return
+      }
+      changed = true
+      panels[id] = Object.assign({}, panel, {
+        meta: Object.assign({}, meta, { sessionId: session, url: url }),
+      })
+    })
+    if (!changed) return null
+    return Object.assign({}, state, { panels: panels })
+  }
+
+  /*
+   * iframe 的 sandbox 分档。
+   *
+   * 以前窗口指 `http://127.0.0.1:<port>` 是**跨源**的，浏览器白送一层隔离。
+   * 统一入口把地址搬到 `/s/<会话id>/` 之后变成**同源**：托管的 HTML 里
+   * 一行 `parent.localStorage` 就能摸到主界面的登录态。所以：
+   *   - 静态产物 / 目录 / 第三方页面：只给 `allow-scripts`，**绝不给
+   *     allow-same-origin**（给了就等于没沙箱）；
+   *   - 自家工作台（`path` 行，或 app 条目）：**根本不要 sandbox 属性**。
+   *     工作台和宿主同源，启动时就要读自己的 localStorage / cookie；
+   *     套一个不带 allow-same-origin 的沙箱，它第一行就读崩
+   *     （SecurityError: The document is sandboxed and lacks the 'allow-same-origin' flag），
+   *     页面永远停在「正在装载编辑器…」。
+   */
+  function sandboxFor(one) {
+    if (!one) return ''
+    if (one.path) return ''
+    if (one.itemKind === 'app') {
+      return 'allow-scripts allow-same-origin allow-forms allow-downloads allow-popups'
+    }
+    return 'allow-scripts allow-forms allow-popups'
   }
 
   function timeLabel(iso) {
@@ -101,30 +281,24 @@ window.__ModuleLoader__.load({ id: '@capyclaw/portal-hud', factory: (require) =>
     return Math.floor(delta / 86400) + ' 天前'
   }
 
-  function post(path, body) {
-    return fetch(PREFIX + path, {
-      method: 'POST',
-      headers: { 'content-type': 'application/json' },
-      body: JSON.stringify(body || {}),
-    }).then(function (res) {
-      return res.json().catch(function () { return {} }).then(function (json) {
-        if (!res.ok || (json && json.ok === false)) {
-          var error = new Error((json && json.error) || ('HTTP ' + res.status))
-          error.body = json
-          throw error
-        }
-        return json
-      })
-    })
-  }
-
   /** 把 /state 归一成三种视图状态；宿主报错必须透出，不能伪装成空列表。 */
   function stateView(data) {
     var error = data && data.ok === false ? String(data.error || '宿主半不可用') : ''
-    var ports = data && Array.isArray(data.ports) ? data.ports : []
-    if (error) return { kind: 'error', error: error, ports: [] }
-    if (ports.length === 0) return { kind: 'empty', error: '', ports: [] }
-    return { kind: 'list', error: '', ports: ports }
+    var sessions = data && Array.isArray(data.sessions) ? data.sessions : []
+    var surfaces = data && Array.isArray(data.surfaces) ? data.surfaces : []
+    if (error) return { kind: 'error', error: error, sessions: [], surfaces: [] }
+    if (sessions.length === 0 && surfaces.length === 0) {
+      return { kind: 'empty', error: '', sessions: [], surfaces: [] }
+    }
+    return { kind: 'list', error: '', sessions: sessions, surfaces: surfaces }
+  }
+
+  /** 徽标上的数字：会话页 + 它的产物 + 工作台，都是「能点开的东西」。 */
+  function surfaceCount(view) {
+    if (!view || view.kind !== 'list') return 0
+    var total = view.surfaces.length
+    for (var i = 0; i < view.sessions.length; i += 1) total += 1 + view.sessions[i].items.length
+    return total
   }
 
   /* ---------------- 视口与几何（univer 的算法规格） ---------------- */
@@ -484,21 +658,26 @@ window.__ModuleLoader__.load({ id: '@capyclaw/portal-hud', factory: (require) =>
           fontSize: '13px', fontWeight: 600, whiteSpace: 'nowrap',
           overflow: 'hidden', textOverflow: 'ellipsis',
         },
-      }, one.title || one.id || '端口'),
+      }, one.title || one.path || one.id || '界面'),
       e('span', { style: { fontSize: '11px', color: C.muted, whiteSpace: 'nowrap' } }, endpointLabel(one))),
     e('span', { style: { display: 'flex', alignItems: 'center', gap: '2px', flex: '0 0 auto' } },
       controlButton('fold', 'fold', box.folded ? '展开' : '折叠', box.folded ? '▾' : '▬'),
       controlButton('max', 'maximize', box.max ? '还原大小' : '最大化', box.max ? '❐' : '□'),
       controlButton('close', 'close', '关闭', '✕', true)))
 
+    /* 工作台不套沙箱（它要读自己的存储），静态产物才套 —— 见 sandboxFor。 */
+    var sandbox = sandboxFor(one)
+    var frameProps = {
+      src: absoluteUrl(one.url),
+      referrerPolicy: 'no-referrer',
+      title: (one.title || one.path || one.id || 'surface') + ' 预览',
+      style: { width: '100%', height: '100%', border: '0', display: 'block', background: C.base },
+    }
+    if (sandbox) frameProps.sandbox = sandbox
     var body = box.folded
       ? null
       : e('div', { style: { position: 'relative', flex: '1 1 auto', minHeight: 0, background: C.base } },
-        e('iframe', {
-          src: one.url,
-          title: (one.title || one.id || 'port') + ' 预览',
-          style: { width: '100%', height: '100%', border: '0', display: 'block', background: C.base },
-        }))
+        e('iframe', frameProps))
 
     /* 交互期间盖一层透明遮罩：iframe 拿不到指针，鼠标怎么划都不会中断拖动。 */
     var shield = interaction
@@ -555,7 +734,7 @@ window.__ModuleLoader__.load({ id: '@capyclaw/portal-hud', factory: (require) =>
     return e('section', {
       'data-capyclaw-portal-card': one.id || one.url || '',
       'data-interaction': interaction || undefined,
-      'aria-label': (one.title || one.id || '端口') + ' · ' + endpointLabel(one),
+      'aria-label': (one.title || one.path || one.id || '界面') + ' · ' + endpointLabel(one),
       style: Object.assign({}, style, {
         pointerEvents: 'auto',
         display: 'flex', flexDirection: 'column',
@@ -667,23 +846,153 @@ window.__ModuleLoader__.load({ id: '@capyclaw/portal-hud', factory: (require) =>
 
   /* ---------------- 浮标（整帧浮层） ---------------- */
 
-  function Hud() {
+  /*
+   * 当前会话 id。
+   *
+   * 宿主把「现在在看哪个会话」放在两个地方：`uiSession.adapter.current`（聊天视图
+   * 当前绑定的 Session，快照的 `key` 就是会话 id）和 `sidebarRight.mounted`
+   * （侧栏认为在屏上的会话，右栏有活动面板时会被置空）。先读前者，读不到再读后者，
+   * 两个都没有才返回空串——工作台退回「全局一扇窗」，不能让一块可选能力把整个
+   * 浮标拖下水。
+   *
+   * 走 `ctx.get()` 而不是 `ctx.sidebarRight`：Cordis 的 ctx 是 Proxy，没在
+   * `inject` 里声明过的服务直接点属性会抛错（docs/reports/real-dsh-verification.md
+   * §3.2），而 `ctx.get()` 对没装配的服务只返回 undefined。
+   */
+  function useActiveSession(ctx) {
+    var pair = React.useState('')
+    var sid = pair[0]
+    var setSid = pair[1]
+    React.useEffect(function () {
+      function service(name) {
+        try {
+          return ctx && typeof ctx.get === 'function' ? ctx.get(name) : null
+        } catch (error) {
+          return null
+        }
+      }
+      /* 第一优先：`uiSession.adapter.current` —— 聊天视图当前绑定的那个会话。
+       * 它的快照是 Session 绑定对象，`key` 就是会话 id（absent 时 key 为 undefined）。
+       *
+       * 第二优先：`sidebarRight.mounted`。它**不能单独用**：宿主的同步逻辑是
+       * `show(panelInfo.activePanelId === null ? selected?.sessionId : void 0)`，
+       * 右栏有活动面板时会被置成 undefined —— 只看它，浮标会以为「不知道在哪个会话」，
+       * 舞台就一直停在旧会话那一页。 */
+      var sources = []
+      var ui = service('uiSession')
+      var current = ui && ui.adapter && ui.adapter.current
+      if (current && typeof current.getSnapshot === 'function') sources.push(current)
+      var sidebar = service('sidebarRight')
+      var mounted = sidebar && sidebar.mounted
+      if (mounted && typeof mounted.getSnapshot === 'function') sources.push(mounted)
+      if (!sources.length) return undefined
+      function pick(source) {
+        var value
+        try { value = source.getSnapshot() } catch (error) { return '' }
+        return sessionIdOfSnapshot(value)
+      }
+      function read() {
+        var chosen = ''
+        for (var index = 0; index < sources.length; index += 1) {
+          chosen = pick(sources[index])
+          if (chosen) break
+        }
+        setSid(chosen)
+      }
+      read()
+      var unsubscribes = []
+      for (var index = 0; index < sources.length; index += 1) {
+        if (typeof sources[index].subscribe === 'function') unsubscribes.push(sources[index].subscribe(read))
+      }
+      return function () {
+        for (var at = 0; at < unsubscribes.length; at += 1) {
+          if (typeof unsubscribes[at] === 'function') unsubscribes[at]()
+        }
+      }
+    }, [])
+    return sid
+  }
+
+  /* 自诊：浮标住在本会话的窗口里，用户看到的和它知道的不一致时，光靠截图猜不动。
+     把「我这半读到了什么」上报给宿主半的 /__portal_hud__/diag，排障时能直接读。 */
+  function diagPost(payload) {
+    try {
+      var body = JSON.stringify(payload || {})
+      if (typeof fetch !== 'function') return
+      fetch('/__portal_hud__/diag', {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body: body,
+        keepalive: true,
+      }).catch(function () {})
+    } catch (error) {
+      /* 自诊失败不能影响浮标本身 */
+    }
+  }
+
+  /* 把「当前会话」的几种可能来源都读一遍：谁有值、谁为空，一眼能看出是哪一层没接上。 */
+  function probeSessionSources(ctx) {
+    var out = {}
+    function service(name) {
+      try {
+        return ctx && typeof ctx.get === 'function' ? ctx.get(name) : null
+      } catch (error) {
+        out[name + 'Error'] = String((error && error.message) || error)
+        return null
+      }
+    }
+    try {
+      var sidebar = service('sidebarRight')
+      var mounted = sidebar && sidebar.mounted
+      out.mounted = mounted && typeof mounted.getSnapshot === 'function' ? String(mounted.getSnapshot() || '') : ''
+    } catch (error) {
+      out.mountedError = String((error && error.message) || error)
+    }
+    try {
+      var ui = service('uiSession')
+      var current = ui && ui.adapter && ui.adapter.current
+      var snapshot = current && typeof current.getSnapshot === 'function' ? current.getSnapshot() : null
+      out.uiSessionKey = snapshot ? String(snapshot.key || '') : ''
+    } catch (error) {
+      out.uiSessionError = String((error && error.message) || error)
+    }
+    try {
+      var layout = service('layout')
+      var panel = layout && layout.panelInfo
+      var info = panel && typeof panel.getSnapshot === 'function' ? panel.getSnapshot() : null
+      out.activePanelId = info && info.activePanelId ? String(info.activePanelId) : ''
+    } catch (error) {
+      out.panelError = String((error && error.message) || error)
+    }
+    return out
+  }
+
+  function Hud(props) {
+    var ctx = props && props.ctx
     var state = useStore()
+    var sid = useActiveSession(ctx)
     var open = !!state.open
-    var dataState = React.useState({ ok: true, total: 0, ports: [] })
+    var dataState = React.useState({ ok: true, sessions: [], surfaces: [] })
     var data = dataState[0]; var setData = dataState[1]
-    var flashState = React.useState('')
-    var flash = flashState[0]; var setFlash = flashState[1]
+
+    /* 会话一换，舞台就换：把已开的工作台窗指向新会话（见 retargetSurfaces）。
+     * 第一次拿到会话 id 时也走这里，把改动前开的旧窗一起指过来。 */
+    React.useEffect(function () {
+      var current = store.get()
+      /* surfaces 只用来认出「改动前开的旧窗」（meta 里还没 kind），拿宿主给的那份就够。 */
+      var next = retargetSurfaces(current, sid, data && data.surfaces)
+      if (next) store.set(next)
+      var probe = probeSessionSources(ctx)
+      probe.from = 'hud'
+      probe.sid = sid
+      probe.href = String(location.href || '')
+      probe.panels = Object.keys((current && current.panels) || {}).join(',')
+      diagPost(probe)
+    }, [sid])
 
     function setOpen(next) {
       store.set(Object.assign({}, store.get(), { open: next }))
     }
-
-    React.useEffect(function () {
-      if (!flash) return
-      var timer = setTimeout(function () { setFlash('') }, 2200)
-      return function () { clearTimeout(timer) }
-    }, [flash])
 
     React.useEffect(function () {
       var stopped = false
@@ -709,37 +1018,59 @@ window.__ModuleLoader__.load({ id: '@capyclaw/portal-hud', factory: (require) =>
       return function () { stopped = true; if (timer) clearTimeout(timer) }
     }, [])
 
-    function openPanel(one) {
-      var id = one.id || one.url
+    function openPanel(one, surface) {
+      /* 工作台窗的键就是工作台 id：一扇窗、跟着会话换地址（见表面注释）。 */
+      var id = surface ? surfaceWindowId(one) : (one.id || one.path || one.url)
       if (!id) return
       var current = store.get()
       var panels = Object.assign({}, current.panels)
+      var order = current.order.slice()
+      /*
+       * 表面之间**共用一扇窗**：ppt 工作台与会话小窗是同一个窗口资源，不是两扇。
+       * 点开一个新的表面，就把它前面那扇表面关掉，只保留几何位置 —— 用户看到的是
+       * 「同一扇窗换了内容」，而不是越来越多的小窗。
+       */
+      var inherited = null
+      if (surface) {
+        order.forEach(function (other) {
+          if (other === id) return
+          var otherMeta = (panels[other] && panels[other].meta) || {}
+          if (otherMeta.kind !== 'surface') return
+          inherited = inherited || {
+            left: panels[other].left, top: panels[other].top,
+            width: panels[other].width, height: panels[other].height,
+          }
+          delete panels[other]
+        })
+        if (inherited) order = order.filter(function (x) { return panels[x] !== undefined || x === id })
+      }
       var existing = panels[id]
       panels[id] = existing
         ? Object.assign({}, existing, { folded: false })
-        : Object.assign(initialRect(current.order.length, viewport()), {
+        : Object.assign(inherited || initialRect(order.length, viewport()), {
           folded: false,
           max: false,
-          meta: { id: id, title: one.title || '', url: one.url, port: one.port },
+          /* meta 里带上 path/itemKind：窗口标题、iframe 地址与 sandbox 档位都要靠它。
+           * 工作台行再带 kind/baseId/sessionId，换会话时才知道该把哪扇窗搬走。 */
+          meta: {
+            id: id,
+            kind: surface ? 'surface' : '',
+            baseId: surface ? String(one.id || one.path || '') : '',
+            sessionId: surface ? sid : String(one.sessionId || ''),
+            title: one.title || '',
+            url: surface ? surfaceWindowUrl(one, sid) : (one.url || one.path || ''),
+            path: one.path || '',
+            itemKind: one.itemKind || '',
+            sessionShort: one.sessionShort || '',
+            name: one.name || '',
+          },
         })
-      var order = current.order.filter(function (x) { return x !== id })
+      var order = current.order.filter(function (x) { return x !== id && panels[x] !== undefined })
       order.push(id)
-      store.set({ panels: panels, order: order, open: false })
-    }
-
-    function clearCounts() {
-      post('/clear', {})
-        .then(function (body) {
-          if (!body || body.ok !== true) { setFlash('清空失败'); return }
-          setFlash('计数已清空')
-          setData({ ok: true, total: 0, ports: [] })
-        })
-        .catch(function (error) { setFlash('清空失败：' + (error && error.message ? error.message : error)) })
-    }
+      store.set({ panels: panels, order: order, open: false })    }
 
     var view = stateView(data)
-    var ports = view.ports
-    var total = Number(data.total) || 0
+    var total = surfaceCount(view)
 
     var badge = e('span', {
       style: {
@@ -753,7 +1084,7 @@ window.__ModuleLoader__.load({ id: '@capyclaw/portal-hud', factory: (require) =>
 
     var button = e('button', {
       type: 'button',
-      title: '端口活动（点开查看最近被操作的端口）',
+      title: '界面（这个工作区现在有哪些页面）',
       onClick: function () { setOpen(!open) },
       style: {
         position: 'relative', width: '46px', height: '46px', borderRadius: '50%',
@@ -765,42 +1096,88 @@ window.__ModuleLoader__.load({ id: '@capyclaw/portal-hud', factory: (require) =>
     e('span', { style: { fontSize: '18px', lineHeight: 1 } }, '⧉'),
     total > 0 ? badge : null)
 
+    function rowOf(one, surface) {
+      var key = surface ? surfaceWindowId(one) : (one.id || one.path || one.url)
+      var opened = !!state.panels[key]
+      var folded = opened && state.panels[key].folded
+      /* 工作台行按「当前会话」显示：标签里带短会话号，开窗也开在这个会话下。 */
+      var shown = surface && sid ? Object.assign({}, one, { kind: 'surface', sessionId: sid }) : one
+      var trailing = Number(one.itemCount) > 0
+        ? e('span', {
+          style: {
+            flex: '0 0 auto', minWidth: '26px', padding: '1px 6px', borderRadius: '9px',
+            background: C.layer2, color: C.text, fontSize: '11px', fontWeight: 600, textAlign: 'center',
+          },
+        }, badgeText(one.itemCount))
+        : null
+      return e('button', {
+        key: key,
+        type: 'button',
+        onClick: function () { openPanel(one, surface) },
+        title: endpointLabel(shown) + '\n点一下打开/还原窗口',
+        style: {
+          display: 'flex', alignItems: 'center', gap: '10px', width: '100%',
+          padding: '8px 10px', margin: '0 0 4px 0', borderRadius: '8px',
+          border: '1px solid ' + (opened ? C.border2 : 'transparent'),
+          background: opened ? C.layer2 : 'transparent',
+          color: C.text, textAlign: 'left', cursor: 'pointer',
+        },
+      },
+      e('div', { style: { flex: '1 1 auto', minWidth: 0 } },
+        e('div', {
+          style: { fontSize: '13px', fontWeight: 500, whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' },
+        }, one.title || endpointLabel(shown) || key),
+        e('div', {
+          style: { fontSize: '11px', color: C.muted, marginTop: '2px', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' },
+        }, endpointLabel(shown) + (one.lastAt ? ' · ' + timeLabel(one.lastAt) : '') +
+           (folded ? ' · 已折叠' : opened ? ' · 已打开' : ''))),
+      trailing)
+    }
+
+    var groups = []
+    if (view.kind === 'list') {
+      /* 工作台排在最前，并且标题写明「属于哪个会话」：切会话时这一行会立刻变，
+       * 不再是「一个和会话无关的全局入口」。 */
+      if (view.surfaces.length) {
+        groups.push({
+          key: 'surface',
+          title: sid ? '工作台 · 会话 ' + shortSessionId(sid) : '工作台（未识别会话）',
+          rows: view.surfaces,
+          surface: true,
+        })
+      }
+      view.sessions.forEach(function (session) {
+        var pageRow = {
+          id: session.sessionId + '/page',
+          title: session.label || ('会话 ' + session.sessionShort),
+          url: session.pageUrl,
+          itemKind: 'file',
+          sessionShort: session.sessionShort,
+          itemCount: Number(session.itemCount) || 0,
+          lastAt: session.updatedAt,
+          name: '这一页',
+        }
+        /* 「当前」只认真正的当前会话（客户端侧栏），不认服务端按 updatedAt 的猜测。 */
+        var current = sid ? session.sessionId === sid : !!session.current
+        groups.push({
+          key: 'session:' + session.sessionId,
+          title: session.sessionShort + (current ? ' · 当前' : ''),
+          rows: [pageRow].concat(session.items),
+        })
+      })
+    }
+
     var rows = view.kind === 'error'
       ? e('div', { style: { padding: '14px 12px', color: 'var(--dsw-alias-state-error-primary)', fontSize: '12px', lineHeight: 1.5 } }, view.error)
       : view.kind === 'empty'
-      ? e('div', { style: { padding: '18px 12px', color: C.muted, fontSize: '12px', textAlign: 'center' } }, '还没有端口活动')
-      : ports.map(function (one) {
-        var key = one.id || one.url
-        var opened = !!state.panels[key]
-        var folded = opened && state.panels[key].folded
-        return e('button', {
-          key: key,
-          type: 'button',
-          onClick: function () { openPanel(one) },
-          title: (one.url || '') + '\n点一下打开/还原窗口',
-          style: {
-            display: 'flex', alignItems: 'center', gap: '10px', width: '100%',
-            padding: '8px 10px', margin: '0 0 4px 0', borderRadius: '8px',
-            border: '1px solid ' + (opened ? C.border2 : 'transparent'),
-            background: opened ? C.layer2 : 'transparent',
-            color: C.text, textAlign: 'left', cursor: 'pointer',
-          },
-        },
-        e('div', { style: { flex: '1 1 auto', minWidth: 0 } },
+      ? e('div', { style: { padding: '18px 12px', color: C.muted, fontSize: '12px', textAlign: 'center', lineHeight: 1.6 } },
+        '这个工作区还没有界面。发一次产物、或打开一次工作台，这里就会出现。')
+      : groups.map(function (group) {
+        return e('div', { key: group.key },
           e('div', {
-            style: { fontSize: '13px', fontWeight: 500, whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' },
-          }, one.title || key),
-          e('div', {
-            style: { fontSize: '11px', color: C.muted, marginTop: '2px', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' },
-          }, endpointLabel(one) + (one.lastAt ? ' · ' + timeLabel(one.lastAt) : '') +
-             (folded ? ' · 已折叠' : opened ? ' · 已打开' : ''))),
-        e('span', {
-          style: {
-            flex: '0 0 auto', minWidth: '26px', padding: '1px 6px', borderRadius: '9px',
-            background: C.layer2, color: opened ? C.brand : C.text,
-            fontSize: '11px', fontWeight: 600, textAlign: 'center',
-          },
-        }, badgeText(one.count)))
+            style: { fontSize: '10px', color: C.muted, padding: '6px 4px 2px', letterSpacing: '.04em' },
+          }, group.title),
+          group.rows.map(function (one) { return rowOf(one, group.surface) }))
       })
 
     var openedCount = state.order.length
@@ -818,20 +1195,15 @@ window.__ModuleLoader__.load({ id: '@capyclaw/portal-hud', factory: (require) =>
       e('div', {
         style: { display: 'flex', alignItems: 'center', gap: '8px', padding: '10px 12px', borderBottom: '1px solid ' + C.border },
       },
-      e('span', { style: { fontSize: '13px', fontWeight: 600 } }, '端口活动'),
+      e('span', { style: { fontSize: '13px', fontWeight: 600 } }, '界面'),
       e('span', {
         style: { fontSize: '11px', color: C.muted, padding: '1px 6px', borderRadius: '9px', background: C.layer2 },
-      }, '共 ' + total + ' 次' + (openedCount > 0 ? ' · ' + openedCount + ' 扇窗口' : '')),
-      e('span', { style: { flex: '1 1 auto' } }),
-      e('button', {
-        type: 'button',
-        onClick: clearCounts,
-        style: { border: 'none', background: 'transparent', color: C.muted, fontSize: '11px', cursor: 'pointer', padding: '2px 4px' },
-      }, '清空')),
+      }, '共 ' + total + ' 个' + (openedCount > 0 ? ' · ' + openedCount + ' 扇窗口' : '')),
+      e('span', { style: { flex: '1 1 auto' } })),
       e('div', { style: { padding: '8px', overflowY: 'auto', flex: '1 1 auto' } }, rows),
       e('div', {
         style: { padding: '7px 12px', borderTop: '1px solid ' + C.border, fontSize: '11px', color: C.muted, minHeight: '14px' },
-      }, flash || '点端口在会话窗口里开一扇窗口'))
+      }, '点一行在这里开一扇窗口'))
       : null
 
     return e('div', {
@@ -850,10 +1222,12 @@ window.__ModuleLoader__.load({ id: '@capyclaw/portal-hud', factory: (require) =>
     inject: ['slots'],
     apply: function (ctx) {
       /* 浮标（order 90）+ 窗口层（order 91）都挂整帧浮层，窗口层自己 portal 到 body。 */
+      /* 浮标要知道当前会话，才能把工作台窗口挂到会话名下；这里只多传一个 ctx。 */
+      function HudWithContext() { return e(Hud, { ctx: ctx }) }
       try {
         ctx.slots.inject(SLOT, function () {
           var disposers = [
-            ctx.slots.register({ name: SLOT, id: 'capyclaw-portal-hud', order: 90 }, Hud),
+            ctx.slots.register({ name: SLOT, id: 'capyclaw-portal-hud', order: 90 }, HudWithContext),
             ctx.slots.register({ name: SLOT, id: 'capyclaw-portal-windows', order: 91 }, PortalWindows),
           ]
           return function () {
@@ -871,6 +1245,19 @@ window.__ModuleLoader__.load({ id: '@capyclaw/portal-hud', factory: (require) =>
       STORE_KEY: STORE_KEY,
       badgeText: badgeText,
       endpointLabel: endpointLabel,
+      surfaceCount: surfaceCount,
+      /* 网关条目的是相对地址，且同源之后要靠 sandbox 把隔离要回来 —— 这两件事
+       * 都是纯函数，单独暴露出来以便渲染测试直接断言。 */
+      absoluteUrl: absoluteUrl,
+      sandboxFor: sandboxFor,
+      /* 「一扇窗 = 当前会话的舞台」的三件套：短名、窗口键（不含会话）、窗口地址
+       * （会话写在地址里）；换会话时靠 retargetSurfaces 把地址指过去。 */
+      shortSessionId: shortSessionId,
+      /* 「当前会话」的两种快照形状（字符串 / Session 绑定对象）都在这里认。 */
+      sessionIdOfSnapshot: sessionIdOfSnapshot,
+      surfaceWindowId: surfaceWindowId,
+      surfaceWindowUrl: surfaceWindowUrl,
+      retargetSurfaces: retargetSurfaces,
       stateView: stateView,
       viewport: viewport,
       fitRect: fitRect,

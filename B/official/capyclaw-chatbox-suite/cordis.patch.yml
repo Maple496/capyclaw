@@ -1,0 +1,11 @@
+# dsh-chatbox-suite bundle patch：把「会话小窗」挂进 Harness。
+#
+# 只有一个宿主半（index.js）：
+#   1. 在宿主源下挂 /capyclaw/chatbox/ —— 这既是页面，也是它作为一个「表面」的地址；
+#   2. 记一条工作台活动（portal-ledger.json），右下角浮标（portal-hud）就会把它列出来；
+#   3. 页面用 /capyclaw/chatbox/api/{state,send} 读当前会话、发消息。
+#
+# 窗口本身不归它管：浮窗层只有一扇，ppt 工作台和会话小窗抢这一扇。
+- insert:
+    - id: chatbox-suite
+      name: "@capyclaw/chatbox-suite"
