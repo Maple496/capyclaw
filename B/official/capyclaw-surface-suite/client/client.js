@@ -214,6 +214,246 @@ window.__ModuleLoader__.load({ id: '@capyclaw/surface-suite', factory: (require)
     )
   }
 
+  /* ── 原生会话进浮窗 ─────────────────────────────────────────────
+   * 这里不做「另造一个聊天页」，而是把 dsh 自己的会话窗口（标题行、对话/轨迹/上下文三个页签、
+   * 消息流、输入框、模型选择）整块搬到浮窗的位置上。
+   *
+   * 做法：那棵 DOM 仍然留在 React 树里（移动 DOM 会让合成事件失效），
+   * 只把它的定位改成 position:fixed，钉在浮窗的矩形上；浮窗的边框、拖拽手柄由浮层画。
+   * 关掉时把原来的 style 还原。
+   *
+   * 锚点：`[data-conversation-content]` 是会话正文（含滚动区与输入框），
+   * 它的父节点就是「标题 + 三个页签 + 正文」这一整块 —— 也就是截图里要搬的那一区。
+   */
+
+  var NATIVE = { open: false, rect: null, el: null, saved: '', watching: false }
+  var NATIVE_KEY = 'capyclaw.surface.nativeRect.v1'
+  var nativeListeners = []
+
+  function nativeNotify() {
+    for (var i = 0; i < nativeListeners.length; i++) {
+      try { nativeListeners[i]() } catch (error) { /* 单个订阅者出错不影响别人 */ }
+    }
+  }
+
+  function nativeSubscribe(fn) {
+    nativeListeners.push(fn)
+    return function () {
+      var index = nativeListeners.indexOf(fn)
+      if (index >= 0) nativeListeners.splice(index, 1)
+    }
+  }
+
+  function readRect() {
+    try {
+      var raw = window.localStorage.getItem(NATIVE_KEY)
+      if (!raw) return null
+      var parsed = JSON.parse(raw)
+      if (!parsed || !Number.isFinite(parsed.x) || !Number.isFinite(parsed.w)) return null
+      return parsed
+    } catch (error) { return null }
+  }
+
+  function defaultRect() {
+    var w = Math.min(600, Math.max(420, Math.round(window.innerWidth * 0.42)))
+    var h = Math.min(820, Math.max(520, Math.round(window.innerHeight * 0.78)))
+    return { x: Math.max(24, window.innerWidth - w - 120), y: 92, w: w, h: h }
+  }
+
+  function findConversationRoot() {
+    var body = document.querySelector('[data-conversation-content]')
+    if (!body) return null
+    return body.parentElement || body
+  }
+
+  function paintNative() {
+    var el = NATIVE.el
+    if (!el || !NATIVE.rect) return
+    var rect = NATIVE.rect
+    el.style.setProperty('position', 'fixed', 'important')
+    el.style.setProperty('left', rect.x + 'px', 'important')
+    el.style.setProperty('top', rect.y + 'px', 'important')
+    el.style.setProperty('width', rect.w + 'px', 'important')
+    el.style.setProperty('height', rect.h + 'px', 'important')
+    el.style.setProperty('margin', '0', 'important')
+    el.style.setProperty('z-index', '1146', 'important')
+    el.style.setProperty('border-radius', '12px', 'important')
+    el.style.setProperty('overflow', 'hidden', 'important')
+    el.style.setProperty('box-shadow', '0 24px 64px rgba(0,0,0,.55)', 'important')
+    el.style.setProperty('background', '#161b22', 'important')
+    NATIVE.painted = el.getAttribute('style') || ''
+  }
+
+  function nativeOpen() {
+    if (NATIVE.open) return true
+    var el = findConversationRoot()
+    if (!el) return false
+    NATIVE.el = el
+    NATIVE.saved = el.getAttribute('style') || ''
+    NATIVE.rect = readRect() || defaultRect()
+    NATIVE.open = true
+    paintNative()
+    if (!NATIVE.watching && typeof MutationObserver === 'function') {
+      NATIVE.watching = true
+      NATIVE.observer = new MutationObserver(function () {
+        if (!NATIVE.open) return
+        var live = document.querySelector('[data-conversation-content]')
+        if (!live) return
+        var root = live.parentElement || live
+        if (root !== NATIVE.el) {
+          /* 会话重挂载过：把这个新节点接着钉住 */
+          NATIVE.el = root
+          NATIVE.saved = root.getAttribute('style') || ''
+          NATIVE.rect = NATIVE.rect || defaultRect()
+          paintNative()
+          nativeNotify()
+          return
+        }
+        if (NATIVE.el.getAttribute('style') !== NATIVE.painted) paintNative()
+      })
+      NATIVE.observer.observe(document.body, { childList: true, subtree: true, attributes: true, attributeFilter: ['style'] })
+    }
+    nativeNotify()
+    return true
+  }
+
+  function nativeClose() {
+    if (!NATIVE.open) return
+    var el = NATIVE.el
+    NATIVE.open = false
+    if (el) {
+      if (NATIVE.saved) el.setAttribute('style', NATIVE.saved)
+      else el.removeAttribute('style')
+    }
+    NATIVE.el = null
+    NATIVE.saved = ''
+    if (NATIVE.observer) { NATIVE.observer.disconnect(); NATIVE.watching = false }
+    nativeNotify()
+  }
+
+  function nativeToggle() {
+    if (NATIVE.open) nativeClose()
+    else nativeOpen()
+  }
+
+  function setRect(next) {
+    NATIVE.rect = next
+    try { window.localStorage.setItem(NATIVE_KEY, JSON.stringify(next)) } catch (error) { /* 忽略 */ }
+    paintNative()
+    nativeNotify()
+  }
+
+  function NativeLayer() {
+    var pair = React.useState(0)
+    var tick = pair[0]; var bump = pair[1]
+    React.useEffect(function () {
+      return nativeSubscribe(function () { bump(function (n) { return n + 1 }) })
+    }, [])
+    if (!NATIVE.open || !NATIVE.rect) return null
+    var rect = NATIVE.rect
+
+    function startDrag(event, mode) {
+      event.preventDefault()
+      var startX = event.clientX
+      var startY = event.clientY
+      var base = { x: rect.x, y: rect.y, w: rect.w, h: rect.h }
+      function move(ev) {
+        var dx = ev.clientX - startX
+        var dy = ev.clientY - startY
+        var next = { x: base.x, y: base.y, w: base.w, h: base.h }
+        if (mode === 'move') {
+          next.x = Math.max(-rect.w + 160, Math.min(window.innerWidth - 120, base.x + dx))
+          next.y = Math.max(0, Math.min(window.innerHeight - 80, base.y + dy))
+        } else {
+          next.w = Math.max(360, base.w + dx)
+          next.h = Math.max(280, base.h + dy)
+        }
+        setRect(next)
+      }
+      function up() {
+        window.removeEventListener('pointermove', move)
+        window.removeEventListener('pointerup', up)
+      }
+      window.addEventListener('pointermove', move)
+      window.addEventListener('pointerup', up)
+    }
+
+    return e('div', {
+      style: {
+        position: 'fixed',
+        left: rect.x,
+        top: rect.y,
+        width: rect.w,
+        height: rect.h,
+        zIndex: 1147,
+        pointerEvents: 'none',
+        borderRadius: 12,
+        border: '1px solid rgba(255,255,255,0.14)',
+        boxShadow: '0 24px 64px rgba(0,0,0,.55)'
+      }
+    },
+      e('div', {
+        onPointerDown: function (event) { startDrag(event, 'move') },
+        style: {
+          position: 'absolute',
+          left: 0,
+          top: -36,
+          height: 32,
+          display: 'flex',
+          alignItems: 'center',
+          gap: 8,
+          padding: '0 10px',
+          borderRadius: 8,
+          background: '#11161d',
+          border: '1px solid rgba(255,255,255,0.14)',
+          color: '#e6edf3',
+          fontSize: 12,
+          cursor: 'move',
+          pointerEvents: 'auto',
+          userSelect: 'none',
+          whiteSpace: 'nowrap'
+        }
+      },
+        e('span', { style: { opacity: 0.55 } }, '浮窗'),
+        e('strong', { style: { fontWeight: 600 } }, '原生会话'),
+        e('span', { style: { flex: 1 } }),
+        e('span', {
+          role: 'button',
+          title: '回到主窗',
+          onClick: nativeClose,
+          style: { cursor: 'pointer', padding: '2px 8px', borderRadius: 6, border: '1px solid rgba(255,255,255,0.16)' }
+        }, '回主窗'),
+        e('span', {
+          role: 'button',
+          title: '关闭浮窗（会话回主窗）',
+          onClick: nativeClose,
+          style: { cursor: 'pointer', padding: '2px 8px', borderRadius: 6, border: '1px solid rgba(255,255,255,0.16)' }
+        }, '×')
+      ),
+      e('div', {
+        onPointerDown: function (event) { startDrag(event, 'resize') },
+        style: {
+          position: 'absolute',
+          right: 0,
+          bottom: 0,
+          width: 18,
+          height: 18,
+          cursor: 'nwse-resize',
+          pointerEvents: 'auto',
+          background: 'linear-gradient(135deg, transparent 50%, rgba(255,255,255,0.28) 50%)',
+          borderBottomRightRadius: 12
+        }
+      })
+    )
+  }
+
+  function NativePortal() {
+    var host = React.useState(0)
+    host[1]
+    if (!ReactDOM || typeof ReactDOM.createPortal !== 'function') return e(NativeLayer, null)
+    return ReactDOM.createPortal(e(NativeLayer, null), document.body)
+  }
+
   function SheetLayer() {
     if (!ReactDOM || typeof ReactDOM.createPortal !== 'function') return e(MainSheet, null)
     return ReactDOM.createPortal(e(MainSheet, null), document.body)
@@ -223,12 +463,20 @@ window.__ModuleLoader__.load({ id: '@capyclaw/surface-suite', factory: (require)
     inject: ['slots'],
     apply: function (ctx) {
       ctx.slots.register({ name: SLOT, id: 'capyclaw-surface-main', order: 92 }, SheetLayer)
+      ctx.slots.register({ name: SLOT, id: 'capyclaw-surface-native', order: 93 }, NativePortal)
       window.__CAPYCLAW_SURFACE_UI__ = {
         promote: promote,
         demote: demote,
         current: function () { return state.mainId },
         catalog: function () { return loadCatalog() },
         subscribe: subscribe
+      }
+      /* 原生会话搬到浮窗：别的入口（浮标、控制台、快捷键）都从这里进。 */
+      window.__CAPYCLAW_NATIVE_CHAT__ = {
+        open: nativeOpen,
+        close: nativeClose,
+        toggle: nativeToggle,
+        isOpen: function () { return NATIVE.open }
       }
     }
   }

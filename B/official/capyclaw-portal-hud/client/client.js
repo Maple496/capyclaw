@@ -1132,6 +1132,25 @@ window.__ModuleLoader__.load({ id: '@capyclaw/portal-hud', factory: (require) =>
           },
         }, '主窗')
         : null
+      /* 会话行多一个入口：把 dsh 自己的会话窗口整块搬进浮窗（surface-suite 提供）。 */
+      var nativeButton = !surface && (one.sessionId || sid)
+        ? e('span', {
+          role: 'button',
+          tabIndex: 0,
+          title: '把原生会话窗口搬进浮窗（标题、页签、消息、输入框都是原生的）',
+          onClick: function (event) {
+            event.stopPropagation()
+            var api = window.__CAPYCLAW_NATIVE_CHAT__
+            if (!api) return
+            api.open()
+            setOpen(false)
+          },
+          style: {
+            flex: '0 0 auto', padding: '2px 7px', borderRadius: '9px', border: '1px solid ' + C.border2,
+            color: C.muted, fontSize: '11px', cursor: 'pointer', userSelect: 'none',
+          },
+        }, '浮窗')
+        : null
       return e('button', {
         key: key,
         type: 'button',
@@ -1154,6 +1173,7 @@ window.__ModuleLoader__.load({ id: '@capyclaw/portal-hud', factory: (require) =>
         }, endpointLabel(shown) + (one.lastAt ? ' · ' + timeLabel(one.lastAt) : '') +
            (folded ? ' · 已折叠' : opened ? ' · 已打开' : ''))),
       mainButton,
+      nativeButton,
       trailing)
     }
 
