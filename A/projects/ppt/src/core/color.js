@@ -133,6 +133,14 @@ export function contrastColor(bg) {
 
 const toHex = (rgb) => '#' + rgb.map((v) => Math.max(0, Math.min(255, Math.round(v))).toString(16).padStart(2, '0')).join('')
 
+/** 任意可解析的色（#rgb/#rrggbb、rgb()、英文名、中文名）→ #rrggbb；认不出返回 null。
+ *  稿件里 background/accent 允许写「黑色」「navy」这类名字，落进 deck 前统一成 hex：
+ *  CSS 只认 hex/rgb()，名字留在 deck 里等于编辑器不认（页面还是白底），审计也解析不了。 */
+export function normalizeColor(v) {
+  const rgb = parseColor(resolveColor(v))
+  return rgb ? toHex(rgb) : null
+}
+
 /**
  * 把前景色往黑/白方向推到「对 bg 至少 min:1」为止，返回可用的 hex。
  *

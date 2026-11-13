@@ -6,6 +6,7 @@
  * 没有这一条，稿件真源就退化成一个更隐蔽的猜谜游戏。
  */
 import { buildDeck, buildSlide } from '../deck-layout.js'
+import { normalizeColor } from '../color.js'
 import { parseManuscript } from './parse.mjs'
 
 /**
@@ -149,8 +150,11 @@ function pageSpec(page, findings) {
     const v = f[key]
     if (!v) return
     used.add(key)
-    if (/^#[0-9a-fA-F]{3,8}$/.test(v)) spec[key] = v
-    else findings.push({ level: 'warn', kind: 'bad-color', where, message: `${key} 需要 #rrggbb 形式：「${v}」` })
+    /* 色名也收：「navy」「黑色」都归一成 hex，deck 里只留 CSS 认得的写法。
+       认不出的值不静默吞掉——说出来，否则调用方以为改了色。 */
+    const hex = normalizeColor(v)
+    if (hex) spec[key] = hex
+    else findings.push({ level: 'warn', kind: 'bad-color', where, message: `${key} 不是可识别的颜色：「${v}」` })
   }
   color('background')
   color('accent')
@@ -255,9 +259,24 @@ export function compileManuscript(src, options = {}) {
   let deck = EMPTY_DECK
   if (specs.length) {
     try {
+      /* frontmatter 的 background/accent 同样归一成 hex：'black' / '白色' 这类名字
+         原样塞进 deck，编辑器不认（页面还是白底），审计也解析不了（深底分支不触发）。 */
+      const metaColor = (key) => {
+        const v = meta[key]
+        if (!v) return undefined
+        const hex = normalizeColor(v)
+        if (!hex) {
+          findings.push({
+            level: 'warn', kind: 'bad-color', where: 'doc',
+            message: `${key} 不是可识别的颜色：「${v}」，已回退到预设配色`,
+          })
+          return undefined
+        }
+        return hex
+      }
       deck = buildDeck({
         title: meta.title, preset: meta.preset, slides: specs,
-        background: meta.background, accent: meta.accent,
+        background: metaColor('background'), accent: metaColor('accent'),
       })
     } catch (err) {
       /* 构建器对「数据不成立」是抛错的（图表 series 为空、公式 TeX 写错）。
