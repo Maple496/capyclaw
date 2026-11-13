@@ -1110,6 +1110,28 @@ window.__ModuleLoader__.load({ id: '@capyclaw/portal-hud', factory: (require) =>
           },
         }, badgeText(one.itemCount))
         : null
+      /* 会话页和工作台都是「表面」：点这里把它换到主窗那块大区域上（surface-suite 提供）。 */
+      var surfaceSheetId = surface
+        ? 'workbench:' + String(one.id || '').replace(/-workbench$/i, '')
+        : (one.sessionId || sid ? 'conversation:' + (one.sessionId || sid) : '')
+      var mainButton = surfaceSheetId
+        ? e('span', {
+          role: 'button',
+          tabIndex: 0,
+          title: '放到主窗（主窗和浮窗只是载体，可以互相搬）',
+          onClick: function (event) {
+            event.stopPropagation()
+            var ui = window.__CAPYCLAW_SURFACE_UI__
+            if (!ui) { setHint('表面层还没就绪：请确认 @capyclaw/surface-suite 已启用'); return }
+            ui.promote(surfaceSheetId)
+            setOpen(false)
+          },
+          style: {
+            flex: '0 0 auto', padding: '2px 7px', borderRadius: '9px', border: '1px solid ' + C.border2,
+            color: C.muted, fontSize: '11px', cursor: 'pointer', userSelect: 'none',
+          },
+        }, '主窗')
+        : null
       return e('button', {
         key: key,
         type: 'button',
@@ -1131,6 +1153,7 @@ window.__ModuleLoader__.load({ id: '@capyclaw/portal-hud', factory: (require) =>
           style: { fontSize: '11px', color: C.muted, marginTop: '2px', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' },
         }, endpointLabel(shown) + (one.lastAt ? ' · ' + timeLabel(one.lastAt) : '') +
            (folded ? ' · 已折叠' : opened ? ' · 已打开' : ''))),
+      mainButton,
       trailing)
     }
 
