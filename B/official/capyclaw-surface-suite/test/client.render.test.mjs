@@ -185,6 +185,23 @@ test('外壳自己不吃溢出：胶囊挂在窗口上沿外面，不能被裁�
   assert.match(html, /inset:0;overflow:hidden/, '内容层自己收边，圆角不外溢')
 })
 
+test('折叠成一条时胶囊常驻：标题与按钮还看得见', () => {
+  const { render, window, loaded } = boot()
+  const React = loaded.React
+  const html = render(React.createElement(window.__CAPYCLAW_WINDOW_FRAME__, {
+    variant: 'frame',
+    rect: { x: 40, y: 60, w: 500, h: 400 },
+    title: 'PPT 工作台',
+    folded: true,
+    foldedHeight: 48,
+    pinned: true,
+    onClose: () => {},
+  }))
+  assert.match(html, /data-capyclaw-window-chrome="1"/, '折叠时胶囊不再等悬停')
+  assert.match(html, /PPT 工作台/)
+  assert.match(html, /height:48px/)
+})
+
 test('外壳接受 portal-hud 的几何规则与动作列表（回主窗 / 收起 / 最大化 / 关闭）', () => {
   const { render, window, loaded } = boot()
   const React = loaded.React

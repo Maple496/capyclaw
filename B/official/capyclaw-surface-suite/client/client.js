@@ -559,7 +559,7 @@ window.__ModuleLoader__.load({ id: '@capyclaw/surface-suite', factory: (require)
       actions.push(actionButton({ key: 'close', label: '✕', title: '关闭', onClick: props.onClose, danger: props.dangerClose !== false }))
     }
 
-    var pill = hotRef.current ? e('div', {
+    var pill = (hotRef.current || props.pinned) ? e('div', {
       'data-capyclaw-window-chrome': '1',
       onPointerDown: function (event) { begin(event, 'move') },
       style: {

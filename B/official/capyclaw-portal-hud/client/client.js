@@ -880,6 +880,8 @@ window.__ModuleLoader__.load({ id: '@capyclaw/portal-hud', factory: (require) =>
         radius: 16,
         folded: box.folded,
         foldedHeight: W.foldedHeight,
+        /* 折叠成一指高的条时没有内容可认，胶囊常驻，标题和按钮都还看得见。 */
+        pinned: box.folded,
         maximized: box.max,
         onFocus: onFocus,
         onCommit: onCommit,
