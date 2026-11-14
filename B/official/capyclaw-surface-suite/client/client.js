@@ -216,17 +216,22 @@ window.__ModuleLoader__.load({ id: '@capyclaw/surface-suite', factory: (require)
 
   /* ── 原生会话进浮窗 ─────────────────────────────────────────────
    * 这里不做「另造一个聊天页」，而是把 dsh 自己的会话窗口（标题行、对话/轨迹/上下文三个页签、
-   * 消息流、输入框、模型选择）整块搬到浮窗的位置上。
+   * 消息流、输入框、模型选择）整块搬到浮窗的位置上 —— 里面那部分是原样的 React 节点，
+   * 所以外观、交互、主题都跟主窗完全一致。
    *
    * 做法：那棵 DOM 仍然留在 React 树里（移动 DOM 会让合成事件失效），
-   * 只把它的定位改成 position:fixed，钉在浮窗的矩形上；浮窗的边框、拖拽手柄由浮层画。
+   * 只把它的定位改成 position:fixed，钉在浮窗的矩形上；窗口标题条、拖拽、缩放手柄由浮层画。
    * 关掉时把原来的 style 还原。
+   *
+   * 重要：**不要给会话面板刷背景色**。它自己带着当前主题的底色（浅色=白、深色=深），
+   * 之前写死 #161b22 会让浅色主题下的深色文字变成「黑底黑字」，整块看起来是坏的。
    *
    * 锚点：`[data-conversation-content]` 是会话正文（含滚动区与输入框），
    * 它的父节点就是「标题 + 三个页签 + 正文」这一整块 —— 也就是截图里要搬的那一区。
    */
 
-  var NATIVE = { open: false, rect: null, el: null, saved: '', watching: false }
+  var NATIVE = { open: false, rect: null, el: null, saved: '', surface: '', watching: false }
+  var NATIVE_BAR = 34
   var NATIVE_KEY = 'capyclaw.surface.nativeRect.v1'
   var nativeListeners = []
 
@@ -266,21 +271,34 @@ window.__ModuleLoader__.load({ id: '@capyclaw/surface-suite', factory: (require)
     return body.parentElement || body
   }
 
+  /* 取会话面板所处位置的底色：面板自己通常有主题底色（浅色白/深色深），
+   * 拿不到就沿祖先链找第一个不透明的背景，再退回 body。窗口外壳用它来打底。 */
+  function nativeSurfaceColor(el) {
+    var node = el
+    while (node && node !== document.documentElement) {
+      var bg = window.getComputedStyle(node).backgroundColor
+      if (bg && bg !== 'transparent' && bg !== 'rgba(0, 0, 0, 0)') return bg
+      node = node.parentElement
+    }
+    return window.getComputedStyle(document.body).backgroundColor || '#ffffff'
+  }
+
   function paintNative() {
     var el = NATIVE.el
     if (!el || !NATIVE.rect) return
     var rect = NATIVE.rect
     el.style.setProperty('position', 'fixed', 'important')
     el.style.setProperty('left', rect.x + 'px', 'important')
-    el.style.setProperty('top', rect.y + 'px', 'important')
+    el.style.setProperty('top', (rect.y + NATIVE_BAR) + 'px', 'important')
     el.style.setProperty('width', rect.w + 'px', 'important')
-    el.style.setProperty('height', rect.h + 'px', 'important')
+    el.style.setProperty('height', Math.max(180, rect.h - NATIVE_BAR) + 'px', 'important')
     el.style.setProperty('margin', '0', 'important')
     el.style.setProperty('z-index', '1146', 'important')
-    el.style.setProperty('border-radius', '12px', 'important')
+    el.style.setProperty('border-radius', '0 0 10px 10px', 'important')
     el.style.setProperty('overflow', 'hidden', 'important')
-    el.style.setProperty('box-shadow', '0 24px 64px rgba(0,0,0,.55)', 'important')
-    el.style.setProperty('background', '#161b22', 'important')
+    el.style.setProperty('box-shadow', 'none', 'important')
+    /* 不设 background：面板自带主题底色，盖掉它就会出现黑底黑字 */
+    el.style.removeProperty('background')
     NATIVE.painted = el.getAttribute('style') || ''
   }
 
@@ -290,6 +308,7 @@ window.__ModuleLoader__.load({ id: '@capyclaw/surface-suite', factory: (require)
     if (!el) return false
     NATIVE.el = el
     NATIVE.saved = el.getAttribute('style') || ''
+    NATIVE.surface = nativeSurfaceColor(el)
     NATIVE.rect = readRect() || defaultRect()
     NATIVE.open = true
     paintNative()
@@ -304,6 +323,7 @@ window.__ModuleLoader__.load({ id: '@capyclaw/surface-suite', factory: (require)
           /* 会话重挂载过：把这个新节点接着钉住 */
           NATIVE.el = root
           NATIVE.saved = root.getAttribute('style') || ''
+          NATIVE.surface = nativeSurfaceColor(root)
           NATIVE.rect = NATIVE.rect || defaultRect()
           paintNative()
           nativeNotify()
@@ -327,6 +347,7 @@ window.__ModuleLoader__.load({ id: '@capyclaw/surface-suite', factory: (require)
     }
     NATIVE.el = null
     NATIVE.saved = ''
+    NATIVE.surface = ''
     if (NATIVE.observer) { NATIVE.observer.disconnect(); NATIVE.watching = false }
     nativeNotify()
   }
@@ -387,9 +408,12 @@ window.__ModuleLoader__.load({ id: '@capyclaw/surface-suite', factory: (require)
         height: rect.h,
         zIndex: 1147,
         pointerEvents: 'none',
-        borderRadius: 12,
-        border: '1px solid rgba(255,255,255,0.14)',
-        boxShadow: '0 24px 64px rgba(0,0,0,.55)'
+        borderRadius: 10,
+        /* 边框/阴影跟随当前主题，不再写死深色；底色只铺在不盖住会话的标题条上 */
+        border: '1px solid rgba(127,127,127,0.22)',
+        boxShadow: '0 18px 48px rgba(0,0,0,0.22)',
+        background: 'transparent',
+        color: 'inherit'
       }
     },
       e('div', {
@@ -397,16 +421,17 @@ window.__ModuleLoader__.load({ id: '@capyclaw/surface-suite', factory: (require)
         style: {
           position: 'absolute',
           left: 0,
-          top: -36,
-          height: 32,
+          top: 0,
+          right: 0,
+          height: NATIVE_BAR,
           display: 'flex',
           alignItems: 'center',
           gap: 8,
           padding: '0 10px',
-          borderRadius: 8,
-          background: '#11161d',
-          border: '1px solid rgba(255,255,255,0.14)',
-          color: '#e6edf3',
+          borderRadius: '10px 10px 0 0',
+          borderBottom: '1px solid rgba(127,127,127,0.18)',
+          background: NATIVE.surface || '#ffffff',
+          color: 'inherit',
           fontSize: 12,
           cursor: 'move',
           pointerEvents: 'auto',
@@ -421,15 +446,19 @@ window.__ModuleLoader__.load({ id: '@capyclaw/surface-suite', factory: (require)
           role: 'button',
           title: '回到主窗',
           onClick: nativeClose,
-          style: { cursor: 'pointer', padding: '2px 8px', borderRadius: 6, border: '1px solid rgba(255,255,255,0.16)' }
+          onPointerDown: function (event) { event.stopPropagation() },
+          style: actionStyle()
         }, '回主窗'),
         e('span', {
           role: 'button',
           title: '关闭浮窗（会话回主窗）',
           onClick: nativeClose,
-          style: { cursor: 'pointer', padding: '2px 8px', borderRadius: 6, border: '1px solid rgba(255,255,255,0.16)' }
+          onPointerDown: function (event) { event.stopPropagation() },
+          style: actionStyle()
         }, '×')
       ),
+      /* 会话搬走后主区会空着，给一个能点回来的落点，别让用户以为界面坏了 */
+      hintTile(rect),
       e('div', {
         onPointerDown: function (event) { startDrag(event, 'resize') },
         style: {
@@ -440,11 +469,54 @@ window.__ModuleLoader__.load({ id: '@capyclaw/surface-suite', factory: (require)
           height: 18,
           cursor: 'nwse-resize',
           pointerEvents: 'auto',
-          background: 'linear-gradient(135deg, transparent 50%, rgba(255,255,255,0.28) 50%)',
-          borderBottomRightRadius: 12
+          background: 'linear-gradient(135deg, transparent 50%, rgba(127,127,127,0.35) 50%)',
+          borderBottomRightRadius: 10
         }
       })
     )
+  }
+
+  function actionStyle() {
+    return {
+      cursor: 'pointer',
+      padding: '2px 8px',
+      borderRadius: 6,
+      fontSize: 12,
+      color: 'inherit',
+      border: '1px solid rgba(127,127,127,0.35)',
+      background: 'rgba(127,127,127,0.08)'
+    }
+  }
+
+  /* 浮窗盖不到的那块主区中央，放一句「会话在浮窗里 · 点这里收回」 */
+  function hintTile(rect) {
+    var host = document.querySelector('[class*="_mainPanel"]')
+    if (!host) return null
+    var area = host.getBoundingClientRect()
+    if (area.width < 160 || area.height < 120) return null
+    var visible = Math.min(rect.x, area.x + area.width) - area.x
+    if (visible < 140) return null
+    return e('div', {
+      onClick: nativeClose,
+      title: '会话现在只显示在浮窗里，点这里收回主窗',
+      style: {
+        position: 'fixed',
+        left: Math.round(area.x + visible / 2),
+        top: Math.round(area.y + area.height / 2),
+        transform: 'translate(-50%, -50%)',
+        padding: '10px 14px',
+        borderRadius: 10,
+        fontSize: 12,
+        color: 'inherit',
+        opacity: 0.65,
+        cursor: 'pointer',
+        pointerEvents: 'auto',
+        border: '1px dashed rgba(127,127,127,0.4)',
+        background: 'transparent',
+        whiteSpace: 'nowrap',
+        zIndex: 1147
+      }
+    }, '会话在浮窗里 · 点这里收回')
   }
 
   function NativePortal() {
@@ -462,8 +534,27 @@ window.__ModuleLoader__.load({ id: '@capyclaw/surface-suite', factory: (require)
   var context = {
     inject: ['slots'],
     apply: function (ctx) {
-      ctx.slots.register({ name: SLOT, id: 'capyclaw-surface-main', order: 92 }, SheetLayer)
-      ctx.slots.register({ name: SLOT, id: 'capyclaw-surface-native', order: 93 }, NativePortal)
+      /* 挂载必须等「声明方」把 shell.overlay 的 children 表注册出来，不能直接 register：
+       * 本插件的客户端条目比 ui-layout 先激活（third-party 条目排在官方 bundle 之后启动，
+       * 但 register 是同步校验的），此时 ctx.slots.register 会抛
+       * `slot "shell.overlay" is not declared`，而客户端条目 apply 抛错 = 整页 web boot 失败。
+       * 用 ctx.slots.inject 等声明出现再注册，回调里的登记随声明塌陷一起回收。 */
+      try {
+        ctx.slots.inject(SLOT, function () {
+          var disposers = [
+            ctx.slots.register({ name: SLOT, id: 'capyclaw-surface-main', order: 92 }, SheetLayer),
+            ctx.slots.register({ name: SLOT, id: 'capyclaw-surface-native', order: 93 }, NativePortal),
+          ]
+          return function () {
+            for (var index = 0; index < disposers.length; index += 1) {
+              if (typeof disposers[index] === 'function') disposers[index]()
+            }
+          }
+        })
+      } catch (error) {
+        /* 插槽不可用只应让这块浮层缺席，不该把整个应用带崩。 */
+        console.warn('[surface-suite] 浮层插槽不可用：', error && error.message)
+      }
       window.__CAPYCLAW_SURFACE_UI__ = {
         promote: promote,
         demote: demote,
