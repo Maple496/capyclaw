@@ -676,4 +676,5 @@ test('装了统一窗口外壳时，子窗交给同一套窗：描边/胶囊/回
   assert.ok(captured.actions.some((one) => one.key === 'main'), '表面窗要能「回主窗」')
   assert.equal(typeof captured.onClose, 'function')
   assert.match(html, /<iframe/, '内容仍是这条路径的 iframe，只是壳换了')
+  assert.match(html, /data-capyclaw-portal-card="ppt-workbench"/, '换成统一外壳后，认窗用的标记还在')
 })

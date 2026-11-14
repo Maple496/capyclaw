@@ -889,7 +889,12 @@ window.__ModuleLoader__.load({ id: '@capyclaw/portal-hud', factory: (require) =>
         resizeRect: function (start, dx, dy) { return resizeRect(start, 'se', dx, dy, viewport(), box.folded) },
         actions: frameActions,
         onClose: onClose,
-        children: box.folded ? null : e('iframe', frameProps),
+        children: box.folded ? null : e('div', {
+          /* 外壳换了，这枚标记不能丢：调试、截图与自动化都靠它认「这扇是 portal-hud 的窗」。 */
+          'data-capyclaw-portal-card': one.id || one.url || '',
+          'aria-label': (one.title || one.path || one.id || '界面') + ' · ' + endpointLabel(one),
+          style: { position: 'absolute', inset: 0, display: 'flex', flexDirection: 'column' },
+        }, e('iframe', frameProps)),
       })
     }
 
