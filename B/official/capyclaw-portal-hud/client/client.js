@@ -371,6 +371,16 @@ window.__ModuleLoader__.load({ id: '@capyclaw/portal-hud', factory: (require) =>
     }
   }
 
+  /* 面板里可能存着半残几何（旧版本把 undefined 的字段写丢了）：四个数不全是有限数，就当它没有。 */
+  function finiteRect(panel) {
+    if (!panel) return null
+    var keys = ['x', 'y', 'w', 'h']
+    for (var i = 0; i < keys.length; i++) {
+      if (typeof panel[keys[i]] !== 'number' || !isFinite(panel[keys[i]])) return null
+    }
+    return { x: panel.x, y: panel.y, w: panel.w, h: panel.h }
+  }
+
   function initialRect(index, vp) {
     var areaW = Math.max(1, vp.width - W.gutter * 2)
     var areaH = Math.max(1, vp.height - vp.top - W.gutter)
@@ -411,9 +421,37 @@ window.__ModuleLoader__.load({ id: '@capyclaw/portal-hud', factory: (require) =>
       if (!raw) return { panels: {}, order: [], open: false }
       var parsed = JSON.parse(raw)
       if (!parsed || typeof parsed !== 'object') return { panels: {}, order: [], open: false }
+      var panels = parsed.panels && typeof parsed.panels === 'object' ? parsed.panels : {}
+      var order = Array.isArray(parsed.order) ? parsed.order : []
+      /*
+       * 自愈：0.1.12 的 openPanel 会把没有 x/y/w/h 的面板写进 localStorage（undefined 被
+       * JSON.stringify 丢掉）。这种面板在 fitRect 里会变成 NaNpx：窗口掉到左上角、正好压在
+       * dsh 的标题栏拖拽条里，✕ 点不动，刷新也回不来。读回来时补回默认落位。
+       */
+      var vp = null
+      order.forEach(function (id, index) {
+        var one = panels[id]
+        if (!one || finiteRect(one)) return
+        vp = vp || viewport()
+        panels[id] = Object.assign({}, one, initialRect(index, vp))
+      })
+      /*
+       * 会话窗不再用 iframe 复刻页：surface-suite 能把 dsh 自己的会话面板整块搬进浮窗
+       * （`__CAPYCLAW_NATIVE_CHAT__`），那才是「完全照搬 dsh 自己的会话窗口」——同一个
+       * React 节点、同一套消息渲染、同一套主题。旧版本开过的 chatbox iframe 窗读回来时
+       * 直接丢掉，别让它每次刷新都重新张开；点那一行会重开（宿主没装 surface-suite 时
+       * 仍退回 iframe 窗）。
+       */
+      order = order.filter(function (id) {
+        var meta = (panels[id] && panels[id].meta) || {}
+        var path = String(meta.path || meta.url || '')
+        var legacy = String(meta.id || '') === 'chatbox' || path.indexOf('/capyclaw/chatbox') >= 0
+        if (legacy) delete panels[id]
+        return !legacy
+      })
       return {
-        panels: parsed.panels && typeof parsed.panels === 'object' ? parsed.panels : {},
-        order: Array.isArray(parsed.order) ? parsed.order : [],
+        panels: panels,
+        order: order,
         open: parsed.open === true,
       }
     } catch (error) {
@@ -494,6 +532,15 @@ window.__ModuleLoader__.load({ id: '@capyclaw/portal-hud', factory: (require) =>
     })
   }
 
+  /* 「回主窗」：把浮窗里的这块内容交回主区（surface-suite 把它铺满主窗），再关掉浮窗。
+   * 主区和浮窗只是载体 —— 同一份内容、同一套存储，换的只是它现在画在哪。 */
+  function sendToMain(one, id) {
+    var ui = typeof window !== 'undefined' ? window.__CAPYCLAW_SURFACE_UI__ : null
+    var target = String((one && (one.baseId || one.id)) || '')
+    if (target && ui && typeof ui.promote === 'function') ui.promote(target)
+    removePanel(id)
+  }
+
   function toggleFolded(id) {
     var state = store.get()
     var one = state.panels[id]
@@ -528,6 +575,67 @@ window.__ModuleLoader__.load({ id: '@capyclaw/portal-hud', factory: (require) =>
     var state = store.get()
     if (!state.panels[id]) return
     store.set(patchPanel(state, id, { x: rect.x, y: rect.y, w: rect.w, h: rect.h }))
+  }
+
+  /**
+   * 打开（或提到最上面）一扇窗。放在模块作用域是为了能单测：
+   * 它以前长在 Hud 里，几何继承那段写错了字段名也没人测得到（0.1.12 的左上角回归）。
+   */
+  function openPanelWith(one, surface, sid) {
+    /* 工作台窗的键就是工作台 id：一扇窗、跟着会话换地址（见表面注释）。 */
+    var id = surface ? surfaceWindowId(one) : (one.id || one.path || one.url)
+    if (!id) return null
+    var current = store.get()
+    var panels = Object.assign({}, current.panels)
+    var order = current.order.slice()
+    /*
+     * 表面之间**共用一扇窗**：ppt 工作台与会话小窗是同一个窗口资源，不是两扇。
+     * 点开一个新的表面，就把它前面那扇表面关掉，只保留几何位置 —— 用户看到的是
+     * 「同一扇窗换了内容」，而不是越来越多的小窗。
+     */
+    var inherited = null
+    if (surface) {
+      order.forEach(function (other) {
+        if (other === id) return
+        var otherMeta = (panels[other] && panels[other].meta) || {}
+        if (otherMeta.kind !== 'surface') return
+        /* 几何按面板真实的字段名（x/y/w/h）继承；以前写成了 left/top/width/height，
+         * 拿到四个 undefined 却仍是真值，反而把 initialRect 的兜底整个跳过。 */
+        var box = finiteRect(panels[other])
+        if (!inherited && box) inherited = box
+        delete panels[other]
+      })
+      order = order.filter(function (x) { return panels[x] !== undefined || x === id })
+    }
+    var existing = panels[id]
+    panels[id] = existing
+      ? Object.assign({}, existing, { folded: false })
+      : Object.assign(inherited || initialRect(order.length, viewport()), {
+        folded: false,
+        max: false,
+        /* meta 里带上 path/itemKind：窗口标题、iframe 地址与 sandbox 档位都要靠它。
+         * 工作台行再带 kind/baseId/sessionId，换会话时才知道该把哪扇窗搬走。 */
+        meta: {
+          id: id,
+          kind: surface ? 'surface' : '',
+          baseId: surface ? String(one.id || one.path || '') : '',
+          sessionId: surface ? sid : String(one.sessionId || ''),
+          title: one.title || '',
+          url: surface ? surfaceWindowUrl(one, sid) : (one.url || one.path || ''),
+          path: one.path || '',
+          itemKind: one.itemKind || '',
+          sessionShort: one.sessionShort || '',
+          name: one.name || '',
+        },
+      })
+    /* order 上面已按表面的合并规则过滤过，这里只保证 id 排在最后（最上面一扇）：
+     * 以前又写了一次 `var order = current.order.filter(...)`，用同名 var 覆盖掉前面
+     * 已经算好的结果（见 git 里的 b836a875）。 */
+    order = order.filter(function (x) { return x !== id && panels[x] !== undefined })
+    order.push(id)
+    var next = { panels: panels, order: order, open: false }
+    store.set(next)
+    return next
   }
 
   /* ---------------- 单个窗口 ---------------- */
@@ -731,6 +839,58 @@ window.__ModuleLoader__.load({ id: '@capyclaw/portal-hud', factory: (require) =>
         zIndex: z,
       }
 
+    /* 统一的窗口外壳（surface-suite 提供，`window.__CAPYCLAW_WINDOW_FRAME__`）：
+     * 会话原生浮窗、PPT 工作台浮窗、以后任何子窗都是同一套 —— 同一圈描边和投影、
+     * 同一条「指针贴上沿才浮出」的胶囊（⠿ 拖动 / 回主窗 / 收起 / 最大化 / ✕）、
+     * 同一个右下角缩放手柄。没有它（没装 surface-suite）才退回下面那套自带表头的窗。 */
+    var Frame = typeof window !== 'undefined' ? window.__CAPYCLAW_WINDOW_FRAME__ : null
+    if (Frame) {
+      var frameActions = []
+      if (one.kind === 'surface' && (one.baseId || one.id)) {
+        frameActions.push({
+          key: 'main',
+          label: '回主窗',
+          title: '把这块内容送回主区：同一份内容，只换载体',
+          onClick: function () { sendToMain(one, one.id) },
+        })
+      }
+      frameActions.push({
+        key: 'fold',
+        label: box.folded ? '展开' : '收起',
+        title: box.folded ? '展开' : '收起',
+        onClick: onFold,
+      })
+      if (!box.folded) {
+        frameActions.push({
+          key: 'maximize',
+          label: box.max ? '还原' : '最大化',
+          title: box.max ? '还原大小' : '最大化',
+          onClick: onMax,
+        })
+      }
+      return e(Frame, {
+        variant: 'frame',
+        rect: { x: rect.x, y: rect.y, w: rect.w, h: rect.h },
+        title: one.title || one.path || one.id || '界面',
+        subtitle: endpointLabel(one),
+        z: z,
+        background: C.base,
+        surfaceColor: C.layer,
+        surfaceTextColor: C.text,
+        radius: 16,
+        folded: box.folded,
+        foldedHeight: W.foldedHeight,
+        maximized: box.max,
+        onFocus: onFocus,
+        onCommit: onCommit,
+        moveRect: function (start, dx, dy) { return moveRect(start, dx, dy, viewport(), box.folded) },
+        resizeRect: function (start, dx, dy) { return resizeRect(start, 'se', dx, dy, viewport(), box.folded) },
+        actions: frameActions,
+        onClose: onClose,
+        children: box.folded ? null : e('iframe', frameProps),
+      })
+    }
+
     return e('section', {
       'data-capyclaw-portal-card': one.id || one.url || '',
       'data-interaction': interaction || undefined,
@@ -817,7 +977,8 @@ window.__ModuleLoader__.load({ id: '@capyclaw/portal-hud', factory: (require) =>
       if (!box) return null
       var fitted = box.max
         ? { x: W.gutter, y: vp.top, w: vp.width - W.gutter * 2, h: vp.height - vp.top - W.gutter }
-        : fitRect(box, vp, box.folded)
+        /* 最后一层兜底：几何不全就不 fit 它，退回默认落位。宁可错位，也不出 NaNpx。 */
+        : fitRect(finiteRect(box) || initialRect(order.indexOf(id), vp), vp, box.folded)
       return e(PortalWindow, {
         key: id,
         one: box.meta || { id: id, title: id, url: '' },
@@ -967,6 +1128,47 @@ window.__ModuleLoader__.load({ id: '@capyclaw/portal-hud', factory: (require) =>
     return out
   }
 
+  /*
+   * 「会话小窗」这一行进哪条路？
+   *
+   * 以前是开一扇 iframe 窗，指到 `/capyclaw/chatbox/` —— 那是 chatbox-suite 另画的
+   * 一个聊天页：自己的标题行、自己的气泡、自己的输入框。长得像，但**不是** dsh 自己的
+   * 渲染（工具卡、思考块、markdown、模型选择全不一样），用户一眼就看出「不是复刻」。
+   *
+   * surface-suite 提供了另一条路：把 dsh 正在渲染的那块会话面板（标题 + 页签 + 消息 +
+   * 输入框）整块 `position:fixed` 钉到浮窗位置上，内容是**原样的 React 节点**。
+   * 只要它在，会话行就走这条；不在（没装/被禁用）就退回 iframe 窗，至少还能看。
+   */
+  function nativeChatFor(one, surface) {
+    if (!surface || !one) return null
+    var path = String(one.path || one.url || '')
+    var conversation = String(one.id || '') === 'chatbox' || path.indexOf('/capyclaw/chatbox') === 0
+    if (!conversation) return null
+    var api = typeof window !== 'undefined' ? window.__CAPYCLAW_NATIVE_CHAT__ : null
+    if (!api || typeof api.open !== 'function') return null
+    return api
+  }
+
+  /* 当前会话 id 的副本：主区「收进浮窗」从一个异步点击里进来，拿不到 Hook 的闭包。 */
+  var hudSid = ''
+
+  /*
+   * 主区「收进浮窗」的入口（surface-suite 的主窗工具条调的）：把手上的表面交给窗口层，
+   * 按同一条规则开窗 —— 工作台之间共用一扇窗，地址跟着当前会话走。
+   */
+  function openSurfaceWindow(surfaceLike) {
+    if (!surfaceLike) return null
+    var id = String(surfaceLike.id || surfaceLike.path || '')
+    if (!id) return null
+    var one = {
+      id: id,
+      title: String(surfaceLike.label || surfaceLike.title || id),
+      path: String(surfaceLike.route || surfaceLike.path || ''),
+    }
+    var surface = { id: id, label: one.title, route: one.path, kind: String(surfaceLike.kind || 'workbench') }
+    return openPanelWith(one, surface, hudSid)
+  }
+
   function Hud(props) {
     var ctx = props && props.ctx
     var state = useStore()
@@ -978,6 +1180,7 @@ window.__ModuleLoader__.load({ id: '@capyclaw/portal-hud', factory: (require) =>
     /* 会话一换，舞台就换：把已开的工作台窗指向新会话（见 retargetSurfaces）。
      * 第一次拿到会话 id 时也走这里，把改动前开的旧窗一起指过来。 */
     React.useEffect(function () {
+      hudSid = sid
       var current = store.get()
       /* surfaces 只用来认出「改动前开的旧窗」（meta 里还没 kind），拿宿主给的那份就够。 */
       var next = retargetSurfaces(current, sid, data && data.surfaces)
@@ -1019,55 +1222,24 @@ window.__ModuleLoader__.load({ id: '@capyclaw/portal-hud', factory: (require) =>
     }, [])
 
     function openPanel(one, surface) {
-      /* 工作台窗的键就是工作台 id：一扇窗、跟着会话换地址（见表面注释）。 */
-      var id = surface ? surfaceWindowId(one) : (one.id || one.path || one.url)
-      if (!id) return
-      var current = store.get()
-      var panels = Object.assign({}, current.panels)
-      var order = current.order.slice()
-      /*
-       * 表面之间**共用一扇窗**：ppt 工作台与会话小窗是同一个窗口资源，不是两扇。
-       * 点开一个新的表面，就把它前面那扇表面关掉，只保留几何位置 —— 用户看到的是
-       * 「同一扇窗换了内容」，而不是越来越多的小窗。
-       */
-      var inherited = null
-      if (surface) {
-        order.forEach(function (other) {
-          if (other === id) return
-          var otherMeta = (panels[other] && panels[other].meta) || {}
-          if (otherMeta.kind !== 'surface') return
-          inherited = inherited || {
-            left: panels[other].left, top: panels[other].top,
-            width: panels[other].width, height: panels[other].height,
-          }
-          delete panels[other]
-        })
-        if (inherited) order = order.filter(function (x) { return panels[x] !== undefined || x === id })
+      /* 会话行：把 dsh 自己的会话面板搬进浮窗，而不是开一扇复刻页。再点一次收回去。 */
+      var native = nativeChatFor(one, surface)
+      if (native) {
+        var already = typeof native.isOpen === 'function' && native.isOpen()
+        if (already && typeof native.close === 'function') {
+          native.close()
+          setOpen(false)
+          return
+        }
+        /* 现场没有会话面板（比如停在别的页面）时 open() 会返回 false：那时退回 iframe 窗，
+         * 至少点得开，而不是「点了没反应」。 */
+        if (native.open() !== false) {
+          setOpen(false)
+          return
+        }
       }
-      var existing = panels[id]
-      panels[id] = existing
-        ? Object.assign({}, existing, { folded: false })
-        : Object.assign(inherited || initialRect(order.length, viewport()), {
-          folded: false,
-          max: false,
-          /* meta 里带上 path/itemKind：窗口标题、iframe 地址与 sandbox 档位都要靠它。
-           * 工作台行再带 kind/baseId/sessionId，换会话时才知道该把哪扇窗搬走。 */
-          meta: {
-            id: id,
-            kind: surface ? 'surface' : '',
-            baseId: surface ? String(one.id || one.path || '') : '',
-            sessionId: surface ? sid : String(one.sessionId || ''),
-            title: one.title || '',
-            url: surface ? surfaceWindowUrl(one, sid) : (one.url || one.path || ''),
-            path: one.path || '',
-            itemKind: one.itemKind || '',
-            sessionShort: one.sessionShort || '',
-            name: one.name || '',
-          },
-        })
-      var order = current.order.filter(function (x) { return x !== id && panels[x] !== undefined })
-      order.push(id)
-      store.set({ panels: panels, order: order, open: false })    }
+      openPanelWith(one, surface, sid)
+    }
 
     var view = stateView(data)
     var total = surfaceCount(view)
@@ -1282,6 +1454,13 @@ window.__ModuleLoader__.load({ id: '@capyclaw/portal-hud', factory: (require) =>
       } catch (error) {
         console.warn('[portal-hud] 浮层插槽不可用:', error && error.message)
       }
+      /* 给同一页里的其它插件（主窗工具条的「收进浮窗」、快捷键、控制台）一个入口：
+       * 打开/关闭的是同一批窗口，走的是同一套几何与合窗规则。 */
+      window.__CAPYCLAW_PORTAL_HUD__ = {
+        open: function (surfaceLike) { return openSurfaceWindow(surfaceLike) },
+        close: function (id) { if (id) removePanel(id) },
+        list: function () { return store.get().order.slice() },
+      }
     },
     __internals: {
       W: W,
@@ -1304,11 +1483,19 @@ window.__ModuleLoader__.load({ id: '@capyclaw/portal-hud', factory: (require) =>
       stateView: stateView,
       viewport: viewport,
       fitRect: fitRect,
+      finiteRect: finiteRect,
       initialRect: initialRect,
       moveRect: moveRect,
       resizeRect: resizeRect,
       readStored: readStored,
       store: store,
+      /* 开窗的状态迁移（几何继承 + 表面合窗 + order 提顶），单测直接调它。 */
+      openPanel: openPanelWith,
+      /* 会话行该不该走「原生搬入」而不是 iframe 复刻页（宿主装了 surface-suite 才走）。 */
+      nativeChatFor: nativeChatFor,
+      /* 主区 ↔ 浮窗的换位：回主窗（promote + 关窗）与「收进浮窗」（按表面开窗）。 */
+      sendToMain: sendToMain,
+      openSurfaceWindow: openSurfaceWindow,
       /* 窗口层本体（不含 portal 外壳）：SSR 里 portal 不渲染，测试直接渲染这一层。 */
       WindowsLayer: WindowsLayer,
       PortalLayer: PortalLayer,

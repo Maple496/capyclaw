@@ -196,8 +196,18 @@ window.__ModuleLoader__.load({ id: '@capyclaw/surface-suite', factory: (require)
         e('span', { style: { flex: 1 } }),
         e('button', { style: buttonStyle(), onClick: function () { setNonce(nonce + 1) } }, '刷新'),
         e('button', {
-          style: buttonStyle({ cursor: 'default', opacity: 0.6 }),
-          title: '主窗和浮窗只是载体：收进浮窗后，同一份内容还在同一套存储里'
+          style: buttonStyle(),
+          title: '主窗和浮窗只是载体：同一份内容换成浮窗看你，存储不变',
+          onClick: function () {
+            var hud = window.__CAPYCLAW_PORTAL_HUD__
+            var opened = false
+            if (hud && typeof hud.open === 'function') {
+              /* 交给 portal-hud 开窗：窗壳、几何、z 序都由它管，这里只交出「谁的哪一页」。 */
+              opened = !!hud.open({ id: mainId, label: title, route: route, kind: kind })
+            }
+            /* 窗口没开成（portal-hud 被禁 / 没注册）就别把主区让空，否则内容凭空消失。 */
+            if (opened) demote()
+          }
         }, '收进浮窗'),
         e('button', {
           style: buttonStyle({ background: 'rgba(91,155,213,0.22)', borderColor: 'rgba(91,155,213,0.5)' }),
@@ -374,122 +384,243 @@ window.__ModuleLoader__.load({ id: '@capyclaw/surface-suite', factory: (require)
     React.useEffect(function () {
       return nativeSubscribe(function () { bump(function (n) { return n + 1 }) })
     }, [])
+    /* 手柄的浮出/隐藏由统一的窗口外壳负责（见 WindowFrame），这里只管内容与几何。 */
+    if (!NATIVE.open || !NATIVE.rect) return null
+    var rect = NATIVE.rect
+
+    /* 窗口本身就是 dsh 那份会话面板；拖动/缩放/回主窗/关闭全部由统一外壳提供。 */
+    return e(WindowFrame, {
+      variant: 'native',
+      rect: rect,
+      title: '原生会话',
+      surfaceColor: NATIVE.surface,
+      z: 1147,
+      resizeRect: function (start, dx, dy) { return frameResize(start, dx, dy) },
+      onCommit: setRect,
+      actions: [
+        { key: 'main', label: '回主窗', title: '会话回到主区', onClick: nativeClose }
+      ],
+      onClose: nativeClose
+    },
+      /* 会话搬走后主区会空着，给一个能点回来的落点，别让用户以为界面坏了 */
+      hintTile(rect)
+    )
+  }
+
+  function actionStyle(extra) {
+    return Object.assign({
+      cursor: 'pointer',
+      padding: '2px 8px',
+      borderRadius: 6,
+      fontSize: 12,
+      color: 'inherit',
+      border: '1px solid rgba(127,127,127,0.35)',
+      background: 'rgba(127,127,127,0.08)'
+    }, extra || {})
+  }
+
+  /* ── 统一的窗口外壳（原生浮窗与 iframe 子窗共用这一份） ─────────────
+   * 用户的原话：「他和子窗口 副窗口 应该用一样的实现」。所以窗口长什么样，不再由每个
+   * 插件各画一套标题栏决定，只剩这一份：
+   *   - 一圈极淡的描边 + 投影 + 圆角，让内容看得出是浮起来的窗口；
+   *   - 平时没有标题栏，指针贴到窗口上沿才浮出胶囊（⠿ 拖动 / 回主窗 / 收起 / 关闭）；
+   *   - 右下角一个缩放手柄。
+   * 两种载体只差内容：
+   *   variant 'native' —— 内容在下面那层 DOM 里（dsh 自己的会话面板），外壳透明、不吃指针；
+   *   variant 'frame'  —— 内容就是 children（iframe 工作台），外壳是实心容器。
+   * portal-hud 的子窗也走这里（`window.__CAPYCLAW_WINDOW_FRAME__`），于是「会话浮窗」和
+   * 「工作台浮窗」从手感、描边到拖拽/回主窗都是同一套。
+   */
+  function frameMove(start, dx, dy) {
+    return {
+      x: Math.max(-start.w + 160, Math.min(window.innerWidth - 120, start.x + dx)),
+      y: Math.max(0, Math.min(window.innerHeight - 80, start.y + dy)),
+      w: start.w,
+      h: start.h
+    }
+  }
+
+  function frameResize(start, dx, dy) {
+    return {
+      x: start.x,
+      y: start.y,
+      w: Math.max(360, start.w + dx),
+      h: Math.max(280, start.h + dy)
+    }
+  }
+
+  function actionButton(spec) {
+    if (!spec) return null
+    return e('span', {
+      key: spec.key || spec.label,
+      role: 'button',
+      title: spec.title || spec.label,
+      'data-window-action': spec.key || '',
+      onClick: spec.onClick,
+      onPointerDown: function (event) { event.stopPropagation() },
+      style: actionStyle(spec.danger ? { color: 'var(--dsw-alias-state-error-primary)' } : null)
+    }, spec.label)
+  }
+
+  function WindowFrame(props) {
+    var box = props.rect || { x: 0, y: 0, w: 480, h: 320 }
+    var liveValue = React.useState(null)
+    var live = liveValue[0]
+    var setLive = liveValue[1]
+    var liveRef = React.useRef(null)
+    var cancelRef = React.useRef(function () {})
+    var hotValue = React.useState(0)
+    var bumpHot = hotValue[1]
+    var hotRef = React.useRef(false)
+    var dragValue = React.useState(false)
+    var dragging = dragValue[0]
+    var setDragging = dragValue[1]
+
+    React.useEffect(function () { return function () { cancelRef.current() } }, [])
+
+    var rect = live || box
+    var maximized = !!props.maximized
+    var folded = !!props.folded
+    var radius = props.radius == null ? 10 : props.radius
+    var z = props.z || 1147
+
+    /* 拖动/缩放：指针在哪一层按下由外壳决定，矩形怎么夹由调用方给（原生浮窗与
+     * portal-hud 的规则不一样：前者按视口夹，后者还要让出顶栏拖拽条）。 */
+    function begin(event, mode) {
+      if (event.button !== 0 || maximized) return
+      event.preventDefault()
+      event.stopPropagation()
+      if (typeof props.onFocus === 'function') props.onFocus()
+      cancelRef.current()
+      var view = event.currentTarget.ownerDocument && event.currentTarget.ownerDocument.defaultView
+      if (!view) return
+      var pointerId = event.pointerId
+      var originX = event.clientX
+      var originY = event.clientY
+      var start = { x: box.x, y: box.y, w: box.w, h: box.h }
+      var element = event.currentTarget
+      setDragging(true)
+      try { element.setPointerCapture(pointerId) } catch (error) { /* 忽略 */ }
+      function move(ev) {
+        if (ev.pointerId !== pointerId) return
+        var dx = ev.clientX - originX
+        var dy = ev.clientY - originY
+        var next = mode === 'move'
+          ? (props.moveRect || frameMove)(start, dx, dy)
+          : (props.resizeRect || frameResize)(start, dx, dy)
+        liveRef.current = next
+        setLive(next)
+      }
+      function finish(ev) {
+        if (ev.pointerId !== pointerId) return
+        cleanup()
+        setDragging(false)
+        var final = liveRef.current
+        liveRef.current = null
+        setLive(null)
+        if (final && typeof props.onCommit === 'function') props.onCommit(final)
+      }
+      function cleanup() {
+        view.removeEventListener('pointermove', move)
+        view.removeEventListener('pointerup', finish)
+        view.removeEventListener('pointercancel', finish)
+        cancelRef.current = function () {}
+        try { element.releasePointerCapture(pointerId) } catch (error) { /* 忽略 */ }
+      }
+      cancelRef.current = cleanup
+      view.addEventListener('pointermove', move)
+      view.addEventListener('pointerup', finish)
+      view.addEventListener('pointercancel', finish)
+    }
+
     React.useEffect(function () {
-      /* 窗口上沿是「隐藏手柄」：指针贴过去才浮出拖动/收回条，平时窗口里只有会话本身 */
       function onMove(event) {
-        if (!NATIVE.open || !NATIVE.rect) return
-        /* 拖动过程中不要因为指针离开上沿就把手柄收掉，否则手会「滑脱」 */
-        if (NATIVE.dragging) return
-        var box = NATIVE.rect
-        var near = event.clientY >= box.y - 26 && event.clientY <= box.y + 16 &&
-          event.clientX >= box.x && event.clientX <= box.x + box.w
-        var onPill = !!(event.target && event.target.closest && event.target.closest('[data-capyclaw-chrome]'))
+        if (dragging) return
+        var near = !maximized && event.clientY >= rect.y - 26 && event.clientY <= rect.y + 16 &&
+          event.clientX >= rect.x - 8 && event.clientX <= rect.x + rect.w + 8
+        var onPill = !!(event.target && event.target.closest && event.target.closest('[data-capyclaw-window-chrome]'))
         var next = near || onPill
-        if (next !== NATIVE.chrome) {
-          NATIVE.chrome = next
-          bump(function (n) { return n + 1 })
+        if (next !== hotRef.current) {
+          hotRef.current = next
+          bumpHot(function (n) { return n + 1 })
         }
       }
       window.addEventListener('pointermove', onMove)
       return function () { window.removeEventListener('pointermove', onMove) }
-    }, [])
-    if (!NATIVE.open || !NATIVE.rect) return null
-    var rect = NATIVE.rect
+    }, [dragging, rect.x, rect.y, rect.w, rect.h, maximized])
 
-    function startDrag(event, mode) {
-      event.preventDefault()
-      NATIVE.dragging = true
-      var startX = event.clientX
-      var startY = event.clientY
-      var base = { x: rect.x, y: rect.y, w: rect.w, h: rect.h }
-      function move(ev) {
-        var dx = ev.clientX - startX
-        var dy = ev.clientY - startY
-        var next = { x: base.x, y: base.y, w: base.w, h: base.h }
-        if (mode === 'move') {
-          next.x = Math.max(-rect.w + 160, Math.min(window.innerWidth - 120, base.x + dx))
-          next.y = Math.max(0, Math.min(window.innerHeight - 80, base.y + dy))
-        } else {
-          next.w = Math.max(360, base.w + dx)
-          next.h = Math.max(280, base.h + dy)
-        }
-        setRect(next)
+    var actions = []
+    if (Array.isArray(props.actions)) {
+      for (var index = 0; index < props.actions.length; index += 1) {
+        actions.push(actionButton(props.actions[index]))
       }
-      function up() {
-        NATIVE.dragging = false
-        window.removeEventListener('pointermove', move)
-        window.removeEventListener('pointerup', up)
-      }
-      window.addEventListener('pointermove', move)
-      window.addEventListener('pointerup', up)
+    }
+    if (typeof props.onClose === 'function') {
+      actions.push(actionButton({ key: 'close', label: '✕', title: '关闭', onClick: props.onClose, danger: props.dangerClose !== false }))
     }
 
+    var pill = hotRef.current ? e('div', {
+      'data-capyclaw-window-chrome': '1',
+      onPointerDown: function (event) { begin(event, 'move') },
+      style: {
+        position: 'absolute',
+        left: '50%',
+        top: -13,
+        transform: 'translateX(-50%)',
+        height: 26,
+        display: 'flex',
+        alignItems: 'center',
+        gap: 6,
+        padding: '0 8px',
+        borderRadius: 13,
+        border: '1px solid rgba(127,127,127,0.35)',
+        background: props.surfaceColor || 'rgba(22,24,28,0.94)',
+        boxShadow: '0 6px 18px rgba(0,0,0,0.25)',
+        color: props.surfaceTextColor || 'inherit',
+        fontSize: 12,
+        cursor: maximized ? 'default' : 'move',
+        pointerEvents: 'auto',
+        userSelect: 'none',
+        whiteSpace: 'nowrap',
+        zIndex: z + 1
+      }
+    },
+      e('span', { style: { opacity: 0.45, fontSize: 13 } }, '⠿'),
+      e('span', { style: { opacity: 0.72, maxWidth: 240, overflow: 'hidden', textOverflow: 'ellipsis' } }, props.title || '窗口'),
+      /* 第二行信息（「哪个会话 / 哪个地址」）并进同一枚胶囊，别为它再造一条标题栏。 */
+      props.subtitle ? e('span', {
+        style: { opacity: 0.42, maxWidth: 260, overflow: 'hidden', textOverflow: 'ellipsis', fontVariantNumeric: 'tabular-nums' }
+      }, props.subtitle) : null,
+      actions
+    ) : null
+
     return e('div', {
-      'data-capyclaw-native-shell': '1',
+      'data-capyclaw-window-frame': props.variant || 'frame',
       style: {
         position: 'fixed',
         left: rect.x,
         top: rect.y,
         width: rect.w,
-        height: rect.h,
-        zIndex: 1147,
-        pointerEvents: 'none',
+        height: folded && props.foldedHeight ? props.foldedHeight : rect.h,
+        zIndex: z,
         boxSizing: 'border-box',
-        borderRadius: 10,
-        /* 只剩一圈极淡的描边和投影，让这块会话看得出是浮起来的窗口 */
-        border: '1px solid rgba(127,127,127,0.22)',
-        boxShadow: '0 18px 48px rgba(0,0,0,0.22)',
-        background: 'transparent',
+        borderRadius: radius,
+        border: '1px solid ' + (props.borderColor || 'rgba(127,127,127,0.22)'),
+        boxShadow: props.shadow === false ? 'none' : '0 18px 48px rgba(0,0,0,0.22)',
+        background: props.variant === 'native' ? 'transparent' : (props.background || '#ffffff'),
+        pointerEvents: props.variant === 'native' ? 'none' : 'auto',
+        /* 外壳自己不能裁：胶囊挂在 top:-13，裁了就等于把「回主窗 / 关闭」一起剪掉。
+         * 内容由里面那层 inset:0 + overflow:hidden 收边，圆角靠 borderRadius 管。 */
+        overflow: 'visible',
         color: 'inherit'
       }
     },
-      NATIVE.chrome ? e('div', {
-        'data-capyclaw-chrome': '1',
-        onPointerDown: function (event) { startDrag(event, 'move') },
-        style: {
-          position: 'absolute',
-          left: '50%',
-          top: -13,
-          transform: 'translateX(-50%)',
-          height: 26,
-          display: 'flex',
-          alignItems: 'center',
-          gap: 6,
-          padding: '0 8px',
-          borderRadius: 13,
-          border: '1px solid rgba(127,127,127,0.35)',
-          background: NATIVE.surface || '#ffffff',
-          boxShadow: '0 6px 18px rgba(0,0,0,0.25)',
-          color: 'inherit',
-          fontSize: 12,
-          cursor: 'move',
-          pointerEvents: 'auto',
-          userSelect: 'none',
-          whiteSpace: 'nowrap',
-          zIndex: 1148
-        }
-      },
-        e('span', { style: { opacity: 0.45, fontSize: 13 } }, '⠿'),
-        e('span', { style: { opacity: 0.7 } }, '原生会话'),
-        e('span', {
-          role: 'button',
-          title: '回到主窗',
-          onClick: nativeClose,
-          onPointerDown: function (event) { event.stopPropagation() },
-          style: actionStyle()
-        }, '回主窗'),
-        e('span', {
-          role: 'button',
-          title: '关闭浮窗（会话回主窗）',
-          onClick: nativeClose,
-          onPointerDown: function (event) { event.stopPropagation() },
-          style: actionStyle()
-        }, '×')
-      ) : null,
-      /* 会话搬走后主区会空着，给一个能点回来的落点，别让用户以为界面坏了 */
-      hintTile(rect),
-      e('div', {
-        onPointerDown: function (event) { startDrag(event, 'resize') },
+      props.variant === 'native' ? null : e('div', {
+        style: { position: 'absolute', inset: 0, overflow: 'hidden', borderRadius: 'inherit' }
+      }, props.children),
+      pill,
+      props.resizable === false || maximized || folded ? null : e('div', {
+        onPointerDown: function (event) { begin(event, 'resize') },
         style: {
           position: 'absolute',
           right: 0,
@@ -498,24 +629,13 @@ window.__ModuleLoader__.load({ id: '@capyclaw/surface-suite', factory: (require)
           height: 16,
           cursor: 'nwse-resize',
           pointerEvents: 'auto',
-          opacity: NATIVE.chrome ? 0.9 : 0.35,
+          opacity: hotRef.current ? 0.9 : 0.35,
           background: 'linear-gradient(135deg, transparent 50%, rgba(127,127,127,0.35) 50%)',
-          borderBottomRightRadius: 10
+          borderBottomRightRadius: radius
         }
-      })
+      }),
+      props.variant === 'native' ? props.children : null
     )
-  }
-
-  function actionStyle() {
-    return {
-      cursor: 'pointer',
-      padding: '2px 8px',
-      borderRadius: 6,
-      fontSize: 12,
-      color: 'inherit',
-      border: '1px solid rgba(127,127,127,0.35)',
-      background: 'rgba(127,127,127,0.08)'
-    }
   }
 
   /* 浮窗盖不到的那块主区中央，放一句「会话在浮窗里 · 点这里收回」 */
@@ -562,6 +682,7 @@ window.__ModuleLoader__.load({ id: '@capyclaw/surface-suite', factory: (require)
   }
 
   var context = {
+    name: 'surface-suite',
     inject: ['slots'],
     apply: function (ctx) {
       /* 挂载必须等「声明方」把 shell.overlay 的 children 表注册出来，不能直接 register：
@@ -585,6 +706,8 @@ window.__ModuleLoader__.load({ id: '@capyclaw/surface-suite', factory: (require)
         /* 插槽不可用只应让这块浮层缺席，不该把整个应用带崩。 */
         console.warn('[surface-suite] 浮层插槽不可用：', error && error.message)
       }
+      /* 统一的窗口外壳：portal-hud 的子窗也用它，两处窗口从此不是两套实现。 */
+      window.__CAPYCLAW_WINDOW_FRAME__ = WindowFrame
       window.__CAPYCLAW_SURFACE_UI__ = {
         promote: promote,
         demote: demote,
