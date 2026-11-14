@@ -41,13 +41,19 @@ const opened = await page.evaluate(async () => {
   const root = body.parentElement || body
   const ok = api.open()
   await new Promise((r) => setTimeout(r, 800))
+  const findHeader = () => document.querySelector('[data-capyclaw-chrome]')
+  /* 手柄默认必须不可见：窗口里只有会话本身，不能多出一条自己的标题栏 */
+  const chromeBefore = !!findHeader()
   const style = getComputedStyle(root)
   const rootRect = root.getBoundingClientRect()
-  const headerEl = [...document.querySelectorAll('div')]
-    .find((el) => {
-      const text = (el.innerText || '').trim()
-      return text.includes('原生会话') && text.includes('回主窗') && el.getBoundingClientRect().width > 0
-    })
+  const shellEl = document.querySelector('[data-capyclaw-native-shell]')
+  const shellRect = shellEl ? shellEl.getBoundingClientRect() : null
+  /* 指针贴到窗口上沿才浮出手柄 */
+  window.dispatchEvent(new PointerEvent('pointermove', {
+    bubbles: true, clientX: rootRect.left + rootRect.width / 2, clientY: rootRect.top + 4, pointerId: 1, isPrimary: true,
+  }))
+  await new Promise((r) => setTimeout(r, 400))
+  const headerEl = findHeader()
   const headerRect = headerEl ? headerEl.getBoundingClientRect() : null
   return {
     ok,
@@ -59,8 +65,12 @@ const opened = await page.evaluate(async () => {
     height: style.height,
     background: style.backgroundColor,
     bodyBackground: getComputedStyle(document.body).backgroundColor,
+    chromeBefore,
     headerFound: !!headerEl,
     headerText: headerEl ? headerEl.innerText.replace(/\s+/g, ' ').slice(0, 60) : '',
+    rootTop: Math.round(rootRect.top),
+    rootHeight: Math.round(rootRect.height),
+    shell: shellRect ? { x: Math.round(shellRect.x), y: Math.round(shellRect.y), w: Math.round(shellRect.width), h: Math.round(shellRect.height) } : null,
     headerOffset: headerRect ? Math.round(rootRect.top - headerRect.top) : null,
     headerInside: headerRect ? Math.round(headerRect.left - rootRect.left) : null,
   }
@@ -68,18 +78,26 @@ const opened = await page.evaluate(async () => {
 record('open() 返回成功', opened.ok === true)
 record('isOpen() 变为 true', opened.isOpen === true)
 record('会话区被钉成 fixed 浮窗', opened.position === 'fixed', `left=${opened.left} top=${opened.top} w=${opened.width} h=${opened.height}`)
-record('浮窗手柄/按钮出现', opened.headerFound, opened.headerText)
 /* 之前把面板刷成硬编码 #161b22，浅色主题下变成黑底黑字；这里守住「不覆盖主题底色」 */
 record('会话面板保留自身主题底色', opened.background !== 'rgb(22, 27, 34)', `panel=${opened.background} body=${opened.bodyBackground}`)
-record('标题条贴在窗口内顶部', opened.headerInside === 0 && opened.headerOffset !== null && Math.abs(opened.headerOffset - 34) <= 4, `dx=${opened.headerInside} dy=${opened.headerOffset}`)
+record(
+  '会话面板铺满整个窗口（没有额外标题栏）',
+  !!opened.shell &&
+    Math.abs(opened.rootTop - opened.shell.y) <= 1 &&
+    Math.abs(opened.rootHeight - opened.shell.h) <= 1 &&
+    Math.abs(opened.rootTop - parseFloat(opened.top)) <= 1,
+  `panel=${opened.rootTop}+${opened.rootHeight} shell=${JSON.stringify(opened.shell)}`,
+)
+record('手柄平时不占位', opened.chromeBefore === false)
+record(
+  '指针贴上沿浮现拖动/收回手柄',
+  opened.headerFound && opened.headerOffset !== null && opened.headerOffset >= 8 && opened.headerOffset <= 20,
+  `dx=${opened.headerInside} dy=${opened.headerOffset} text=${opened.headerText}`,
+)
 
 /* 拖动后几何应当落盘（用真实 PointerEvent 走 React 的 onPointerDown） */
 const dragResult = await page.evaluate(async () => {
-  const bars = [...document.querySelectorAll('div')].filter((el) => {
-    const text = (el.innerText || '').trim()
-    return text.includes('原生会话') && text.includes('回主窗') && getComputedStyle(el).pointerEvents === 'auto'
-  })
-  const bar = bars[bars.length - 1]
+  const bar = document.querySelector('[data-capyclaw-chrome]')
   if (!bar) return { stored: false, rect: null }
   const r = bar.getBoundingClientRect()
   const fire = (target, type, x, y) =>

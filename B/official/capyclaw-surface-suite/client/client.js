@@ -230,8 +230,10 @@ window.__ModuleLoader__.load({ id: '@capyclaw/surface-suite', factory: (require)
    * 它的父节点就是「标题 + 三个页签 + 正文」这一整块 —— 也就是截图里要搬的那一区。
    */
 
-  var NATIVE = { open: false, rect: null, el: null, saved: '', surface: '', watching: false }
-  var NATIVE_BAR = 34
+  var NATIVE = { open: false, rect: null, el: null, saved: '', surface: '', watching: false, chrome: false, dragging: false }
+  /* 不给窗口加任何自己的标题条：会话面板就是窗口本身（完全等同 dsh 主窗里那份），
+   * 拖动/关闭手柄只在指针贴到窗口上沿时浮出来。 */
+  var NATIVE_REVEAL = 18
   var NATIVE_KEY = 'capyclaw.surface.nativeRect.v1'
   var nativeListeners = []
 
@@ -289,12 +291,12 @@ window.__ModuleLoader__.load({ id: '@capyclaw/surface-suite', factory: (require)
     var rect = NATIVE.rect
     el.style.setProperty('position', 'fixed', 'important')
     el.style.setProperty('left', rect.x + 'px', 'important')
-    el.style.setProperty('top', (rect.y + NATIVE_BAR) + 'px', 'important')
+    el.style.setProperty('top', rect.y + 'px', 'important')
     el.style.setProperty('width', rect.w + 'px', 'important')
-    el.style.setProperty('height', Math.max(180, rect.h - NATIVE_BAR) + 'px', 'important')
+    el.style.setProperty('height', Math.max(180, rect.h) + 'px', 'important')
     el.style.setProperty('margin', '0', 'important')
     el.style.setProperty('z-index', '1146', 'important')
-    el.style.setProperty('border-radius', '0 0 10px 10px', 'important')
+    el.style.setProperty('border-radius', '10px', 'important')
     el.style.setProperty('overflow', 'hidden', 'important')
     el.style.setProperty('box-shadow', 'none', 'important')
     /* 不设 background：面板自带主题底色，盖掉它就会出现黑底黑字 */
@@ -311,6 +313,7 @@ window.__ModuleLoader__.load({ id: '@capyclaw/surface-suite', factory: (require)
     NATIVE.surface = nativeSurfaceColor(el)
     NATIVE.rect = readRect() || defaultRect()
     NATIVE.open = true
+    NATIVE.chrome = false
     paintNative()
     if (!NATIVE.watching && typeof MutationObserver === 'function') {
       NATIVE.watching = true
@@ -341,6 +344,7 @@ window.__ModuleLoader__.load({ id: '@capyclaw/surface-suite', factory: (require)
     if (!NATIVE.open) return
     var el = NATIVE.el
     NATIVE.open = false
+    NATIVE.chrome = false
     if (el) {
       if (NATIVE.saved) el.setAttribute('style', NATIVE.saved)
       else el.removeAttribute('style')
@@ -370,11 +374,31 @@ window.__ModuleLoader__.load({ id: '@capyclaw/surface-suite', factory: (require)
     React.useEffect(function () {
       return nativeSubscribe(function () { bump(function (n) { return n + 1 }) })
     }, [])
+    React.useEffect(function () {
+      /* 窗口上沿是「隐藏手柄」：指针贴过去才浮出拖动/收回条，平时窗口里只有会话本身 */
+      function onMove(event) {
+        if (!NATIVE.open || !NATIVE.rect) return
+        /* 拖动过程中不要因为指针离开上沿就把手柄收掉，否则手会「滑脱」 */
+        if (NATIVE.dragging) return
+        var box = NATIVE.rect
+        var near = event.clientY >= box.y - 26 && event.clientY <= box.y + 16 &&
+          event.clientX >= box.x && event.clientX <= box.x + box.w
+        var onPill = !!(event.target && event.target.closest && event.target.closest('[data-capyclaw-chrome]'))
+        var next = near || onPill
+        if (next !== NATIVE.chrome) {
+          NATIVE.chrome = next
+          bump(function (n) { return n + 1 })
+        }
+      }
+      window.addEventListener('pointermove', onMove)
+      return function () { window.removeEventListener('pointermove', onMove) }
+    }, [])
     if (!NATIVE.open || !NATIVE.rect) return null
     var rect = NATIVE.rect
 
     function startDrag(event, mode) {
       event.preventDefault()
+      NATIVE.dragging = true
       var startX = event.clientX
       var startY = event.clientY
       var base = { x: rect.x, y: rect.y, w: rect.w, h: rect.h }
@@ -392,6 +416,7 @@ window.__ModuleLoader__.load({ id: '@capyclaw/surface-suite', factory: (require)
         setRect(next)
       }
       function up() {
+        NATIVE.dragging = false
         window.removeEventListener('pointermove', move)
         window.removeEventListener('pointerup', up)
       }
@@ -400,6 +425,7 @@ window.__ModuleLoader__.load({ id: '@capyclaw/surface-suite', factory: (require)
     }
 
     return e('div', {
+      'data-capyclaw-native-shell': '1',
       style: {
         position: 'fixed',
         left: rect.x,
@@ -408,40 +434,43 @@ window.__ModuleLoader__.load({ id: '@capyclaw/surface-suite', factory: (require)
         height: rect.h,
         zIndex: 1147,
         pointerEvents: 'none',
+        boxSizing: 'border-box',
         borderRadius: 10,
-        /* 边框/阴影跟随当前主题，不再写死深色；底色只铺在不盖住会话的标题条上 */
+        /* 只剩一圈极淡的描边和投影，让这块会话看得出是浮起来的窗口 */
         border: '1px solid rgba(127,127,127,0.22)',
         boxShadow: '0 18px 48px rgba(0,0,0,0.22)',
         background: 'transparent',
         color: 'inherit'
       }
     },
-      e('div', {
+      NATIVE.chrome ? e('div', {
+        'data-capyclaw-chrome': '1',
         onPointerDown: function (event) { startDrag(event, 'move') },
         style: {
           position: 'absolute',
-          left: 0,
-          top: 0,
-          right: 0,
-          height: NATIVE_BAR,
+          left: '50%',
+          top: -13,
+          transform: 'translateX(-50%)',
+          height: 26,
           display: 'flex',
           alignItems: 'center',
-          gap: 8,
-          padding: '0 10px',
-          borderRadius: '10px 10px 0 0',
-          borderBottom: '1px solid rgba(127,127,127,0.18)',
+          gap: 6,
+          padding: '0 8px',
+          borderRadius: 13,
+          border: '1px solid rgba(127,127,127,0.35)',
           background: NATIVE.surface || '#ffffff',
+          boxShadow: '0 6px 18px rgba(0,0,0,0.25)',
           color: 'inherit',
           fontSize: 12,
           cursor: 'move',
           pointerEvents: 'auto',
           userSelect: 'none',
-          whiteSpace: 'nowrap'
+          whiteSpace: 'nowrap',
+          zIndex: 1148
         }
       },
-        e('span', { style: { opacity: 0.55 } }, '浮窗'),
-        e('strong', { style: { fontWeight: 600 } }, '原生会话'),
-        e('span', { style: { flex: 1 } }),
+        e('span', { style: { opacity: 0.45, fontSize: 13 } }, '⠿'),
+        e('span', { style: { opacity: 0.7 } }, '原生会话'),
         e('span', {
           role: 'button',
           title: '回到主窗',
@@ -456,7 +485,7 @@ window.__ModuleLoader__.load({ id: '@capyclaw/surface-suite', factory: (require)
           onPointerDown: function (event) { event.stopPropagation() },
           style: actionStyle()
         }, '×')
-      ),
+      ) : null,
       /* 会话搬走后主区会空着，给一个能点回来的落点，别让用户以为界面坏了 */
       hintTile(rect),
       e('div', {
@@ -465,10 +494,11 @@ window.__ModuleLoader__.load({ id: '@capyclaw/surface-suite', factory: (require)
           position: 'absolute',
           right: 0,
           bottom: 0,
-          width: 18,
-          height: 18,
+          width: 16,
+          height: 16,
           cursor: 'nwse-resize',
           pointerEvents: 'auto',
+          opacity: NATIVE.chrome ? 0.9 : 0.35,
           background: 'linear-gradient(135deg, transparent 50%, rgba(127,127,127,0.35) 50%)',
           borderBottomRightRadius: 10
         }
