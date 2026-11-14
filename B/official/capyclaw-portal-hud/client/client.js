@@ -541,6 +541,14 @@ window.__ModuleLoader__.load({ id: '@capyclaw/portal-hud', factory: (require) =>
     removePanel(id)
   }
 
+  /* 「⇄ 互换」：整体换位交给 surface-suite（它同时够得着会话与主窗），
+   * 它不在（没装）时退回「把这一页交回主区」这套老行为，至少不会点了没反应。 */
+  function swapCarrier(one, id) {
+    var ui = typeof window !== 'undefined' ? window.__CAPYCLAW_SURFACE_UI__ : null
+    if (ui && typeof ui.swap === 'function' && ui.swap()) return
+    sendToMain(one, id)
+  }
+
   function toggleFolded(id) {
     var state = store.get()
     var one = state.panels[id]
@@ -581,7 +589,7 @@ window.__ModuleLoader__.load({ id: '@capyclaw/portal-hud', factory: (require) =>
    * 打开（或提到最上面）一扇窗。放在模块作用域是为了能单测：
    * 它以前长在 Hud 里，几何继承那段写错了字段名也没人测得到（0.1.12 的左上角回归）。
    */
-  function openPanelWith(one, surface, sid) {
+  function openPanelWith(one, surface, sid, rect) {
     /* 工作台窗的键就是工作台 id：一扇窗、跟着会话换地址（见表面注释）。 */
     var id = surface ? surfaceWindowId(one) : (one.id || one.path || one.url)
     if (!id) return null
@@ -608,9 +616,10 @@ window.__ModuleLoader__.load({ id: '@capyclaw/portal-hud', factory: (require) =>
       order = order.filter(function (x) { return panels[x] !== undefined || x === id })
     }
     var existing = panels[id]
+    var placed = finiteRect(rect) || inherited || initialRect(order.length, viewport())
     panels[id] = existing
-      ? Object.assign({}, existing, { folded: false })
-      : Object.assign(inherited || initialRect(order.length, viewport()), {
+      ? Object.assign({}, existing, { folded: false }, finiteRect(rect) || {})
+      : Object.assign(placed, {
         folded: false,
         max: false,
         /* meta 里带上 path/itemKind：窗口标题、iframe 地址与 sandbox 档位都要靠它。
@@ -848,10 +857,10 @@ window.__ModuleLoader__.load({ id: '@capyclaw/portal-hud', factory: (require) =>
       var frameActions = []
       if (one.kind === 'surface' && (one.baseId || one.id)) {
         frameActions.push({
-          key: 'main',
-          label: '回主窗',
-          title: '把这块内容送回主区：同一份内容，只换载体',
-          onClick: function () { sendToMain(one, one.id) },
+          key: 'swap',
+          label: '⇄ 互换',
+          title: '和主窗（聊天区里的会话）互换位置',
+          onClick: function () { swapCarrier(one, one.id) },
         })
       }
       frameActions.push({
@@ -1173,7 +1182,26 @@ window.__ModuleLoader__.load({ id: '@capyclaw/portal-hud', factory: (require) =>
       path: String(surfaceLike.route || surfaceLike.path || ''),
     }
     var surface = { id: id, label: one.title, route: one.path, kind: String(surfaceLike.kind || 'workbench') }
-    return openPanelWith(one, surface, hudSid)
+    /* rect 是互换位置时给的落点：会话腾出来的那块地方，开着就是它。 */
+    return openPanelWith(one, surface, hudSid, finiteRect(surfaceLike.rect))
+  }
+
+  /* 最上面那扇表面窗：互换位置时要知道「副窗现在是谁、占着哪儿」。 */
+  function currentSurfaceWindow() {
+    var state = store.get()
+    var order = (state && state.order) || []
+    for (var i = order.length - 1; i >= 0; i--) {
+      var id = order[i]
+      var box = state.panels && state.panels[id]
+      if (!box || !box.meta || box.meta.kind !== 'surface') continue
+      return {
+        id: id,
+        title: box.meta.title || id,
+        route: box.meta.path || box.meta.url || '',
+        rect: finiteRect(box),
+      }
+    }
+    return null
   }
 
   function Hud(props) {
@@ -1467,6 +1495,8 @@ window.__ModuleLoader__.load({ id: '@capyclaw/portal-hud', factory: (require) =>
         open: function (surfaceLike) { return openSurfaceWindow(surfaceLike) },
         close: function (id) { if (id) removePanel(id) },
         list: function () { return store.get().order.slice() },
+        current: function () { return currentSurfaceWindow() },
+        swap: function (one) { swapCarrier(one || currentSurfaceWindow(), null) },
       }
     },
     __internals: {
@@ -1500,8 +1530,10 @@ window.__ModuleLoader__.load({ id: '@capyclaw/portal-hud', factory: (require) =>
       openPanel: openPanelWith,
       /* 会话行该不该走「原生搬入」而不是 iframe 复刻页（宿主装了 surface-suite 才走）。 */
       nativeChatFor: nativeChatFor,
-      /* 主区 ↔ 浮窗的换位：回主窗（promote + 关窗）与「收进浮窗」（按表面开窗）。 */
+      /* 主区 ↔ 浮窗的换位：互换（交给 surface-suite 整体搬）与「收进浮窗」（按表面开窗）。 */
       sendToMain: sendToMain,
+      swapCarrier: swapCarrier,
+      currentSurfaceWindow: currentSurfaceWindow,
       openSurfaceWindow: openSurfaceWindow,
       /* 窗口层本体（不含 portal 外壳）：SSR 里 portal 不渲染，测试直接渲染这一层。 */
       WindowsLayer: WindowsLayer,

@@ -673,8 +673,44 @@ test('装了统一窗口外壳时，子窗交给同一套窗：描边/胶囊/回
   assert.equal(captured.variant, 'frame')
   assert.deepEqual(captured.rect, { x: 600, y: 120, w: 560, h: 420 })
   assert.equal(captured.title, 'PPT 工作台')
-  assert.ok(captured.actions.some((one) => one.key === 'main'), '表面窗要能「回主窗」')
+  assert.ok(captured.actions.some((one) => one.key === 'swap'), '表面窗要能「⇄ 互换」位置')
   assert.equal(typeof captured.onClose, 'function')
   assert.match(html, /<iframe/, '内容仍是这条路径的 iframe，只是壳换了')
   assert.match(html, /data-capyclaw-portal-card="ppt-workbench"/, '换成统一外壳后，认窗用的标记还在')
+})
+
+/* ---------------- 主窗 ↔ 副窗互换 ---------------- */
+
+test('current()：报出最上面那扇表面窗和它现在占的矩形', () => {
+  const gw = '/s/' + SID + '/f/report.html'
+  const booted = boot({
+    store: {
+      panels: {
+        [PPT.id]: surfacePanel({ x: 300, y: 90, w: 500, h: 380 }),
+        [gw]: { x: 10, y: 10, w: 200, h: 150, folded: false, max: false, meta: { id: gw, url: gw } },
+      },
+      order: [gw, PPT.id],
+      open: false,
+    },
+  })
+  const one = booted.internals.currentSurfaceWindow()
+  assert.equal(one.id, PPT.id)
+  assert.equal(one.route, PPT.path)
+  assert.deepEqual(one.rect, { x: 300, y: 90, w: 500, h: 380 })
+})
+
+test('open({ rect })：互换时按指定的落点开窗，不用自己另挑位置', () => {
+  const booted = boot()
+  const rect = { x: 120, y: 80, w: 640, h: 480 }
+  booted.internals.openSurfaceWindow({ id: PPT.id, label: PPT.title, route: PPT.path, kind: 'workbench', rect })
+  const box = booted.internals.store.get().panels[PPT.id]
+  assert.ok(box, '窗口开出来了')
+  assert.deepEqual({ x: box.x, y: box.y, w: box.w, h: box.h }, rect)
+})
+
+test('open({ rect }) 给的是坏矩形就退回常规落位，不出 NaN', () => {
+  const booted = boot()
+  booted.internals.openSurfaceWindow({ id: PPT.id, label: PPT.title, route: PPT.path, rect: { x: NaN, y: 80, w: 640, h: 480 } })
+  const box = booted.internals.store.get().panels[PPT.id]
+  for (const key of ['x', 'y', 'w', 'h']) assert.ok(Number.isFinite(box[key]), `${key} 必须是有限数`)
 })

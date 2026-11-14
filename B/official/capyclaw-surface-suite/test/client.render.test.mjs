@@ -59,6 +59,13 @@ function loadPlugin(options = {}) {
     addEventListener() {},
     removeEventListener() {},
   }
+  /* 互换位置要搬真实会话面板：给它一颗假节点，能记下被钉在哪儿。 */
+  if (options.conversationRoot) {
+    const root = options.conversationRoot
+    g.document.querySelector = (selector) => (selector === '[data-conversation-content]' ? root.body : null)
+    g.MutationObserver = class MutationObserver { observe() {} disconnect() {} }
+    g.window.MutationObserver = g.MutationObserver
+  }
   g.__ModuleLoader__ = { load({ id, factory }) { captured = { id, factory } } }
   g.window.__ModuleLoader__ = g.__ModuleLoader__
   g.fetch = () => Promise.resolve({ ok: true, status: 200, json: () => Promise.resolve({ ok: true, surfaces: [] }) })
@@ -220,4 +227,60 @@ test('外壳接受 portal-hud 的几何规则与动作列表（回主窗 / 收�
   assert.match(html, /left:40px/)
   assert.match(html, /border-radius:10px/)
   assert.equal(seen.length, 0)
+})
+
+/* ---------------- 主窗 ↔ 副窗互换（那个只有一个功能的按钮） ---------------- */
+
+/** 一颗假会话面板：记下被钉在哪儿、原始 style 是什么。 */
+function conversationRoot() {
+  const panel = {
+    written: {},
+    raw: '',
+    style: {
+      setProperty(key, value) { panel.written[key] = String(value) },
+      removeProperty(key) { delete panel.written[key] },
+    },
+    getAttribute(name) { return name === 'style' ? panel.raw : null },
+    setAttribute(name, value) { if (name === 'style') panel.raw = String(value) },
+    removeAttribute(name) { if (name === 'style') panel.raw = '' },
+    parentElement: null,
+  }
+  return { body: { parentElement: panel }, panel }
+}
+
+test('互换：会话搬到副窗那块矩形上，副窗内容提到主区', () => {
+  const root = conversationRoot()
+  const { window } = boot({ conversationRoot: root })
+  let closed = null
+  let opened = null
+  window.__CAPYCLAW_PORTAL_HUD__ = {
+    current: () => ({
+      id: 'ppt-workbench',
+      title: 'PPT 工作台',
+      route: '/capyclaw/ppt/',
+      rect: { x: 900, y: 120, w: 560, h: 420 },
+    }),
+    close: (id) => { closed = id },
+    open: (arg) => { opened = arg; return true },
+  }
+
+  assert.equal(window.__CAPYCLAW_SURFACE_UI__.swap(), true)
+  assert.equal(window.__CAPYCLAW_NATIVE_CHAT__.isOpen(), true, '会话进浮窗')
+  assert.equal(root.panel.written.left, '900px', '就落在副窗原来的位置上')
+  assert.equal(root.panel.written.top, '120px')
+  assert.equal(closed, 'ppt-workbench', '副窗让位')
+  assert.equal(window.__CAPYCLAW_SURFACE_UI__.current(), 'ppt-workbench', '副窗内容提到主区')
+  assert.equal(opened, null, '这一趟不开新窗')
+
+  assert.equal(window.__CAPYCLAW_SURFACE_UI__.swap(), true)
+  assert.equal(window.__CAPYCLAW_NATIVE_CHAT__.isOpen(), false, '会话回聊天区')
+  assert.equal(opened && opened.id, 'ppt-workbench', '副窗在工作台腾出的地方重新开出来')
+  assert.deepEqual(opened.rect, { x: 900, y: 120, w: 560, h: 420 })
+})
+
+test('互换：没有可搬的会话面板时返回 false，不炸也不假装成功', () => {
+  const { window } = boot()
+  assert.equal(typeof window.__CAPYCLAW_SURFACE_UI__.swap, 'function')
+  assert.equal(window.__CAPYCLAW_SURFACE_UI__.swap(), false)
+  assert.equal(window.__CAPYCLAW_NATIVE_CHAT__.isOpen(), false)
 })

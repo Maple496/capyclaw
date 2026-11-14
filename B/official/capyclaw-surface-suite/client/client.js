@@ -11,6 +11,7 @@
  *   window.__CAPYCLAW_SURFACE_UI__.promote(id)   把表面铺到主窗
  *   window.__CAPYCLAW_SURFACE_UI__.demote()      撤掉，回到原来的会话视图
  *   window.__CAPYCLAW_SURFACE_UI__.current()     当前占主窗的表面 id
+ *   window.__CAPYCLAW_SURFACE_UI__.swap()        主窗（会话）↔ 副窗（工作台浮窗）互换位置
  * 事件：`capyclaw:surface-changed`（detail: { mainId }），浮窗那边可以跟着联动。
  */
 
@@ -146,6 +147,30 @@ window.__ModuleLoader__.load({ id: '@capyclaw/surface-suite', factory: (require)
     var surface = useSurface(mainId)
     var frame = React.useState(0)
     var nonce = frame[0]; var setNonce = frame[1]
+    /* 主窗 = 聊天区那块地方：量出来再贴上去，别整屏盖住侧栏（互换时用户要看见「换了个位置」）。 */
+    var areaState = React.useState(null)
+    var area = areaState[0]; var setArea = areaState[1]
+
+    React.useEffect(function () {
+      if (!mainId) return undefined
+      function measure() {
+        /* 会话已经钉成浮窗时，主区那块容器可能被摘空 —— 用它钉住之前量下的原位。 */
+        var native = typeof window !== 'undefined' ? window.__CAPYCLAW_NATIVE_CHAT__ : null
+        var home = native && typeof native.homeRect === 'function' ? native.homeRect() : null
+        if (home && home.w > 160 && home.h > 120) { setArea(home); return }
+        var host = document.querySelector('[class*="_mainPanel"]')
+        if (!host || typeof host.getBoundingClientRect !== 'function') { setArea(null); return }
+        var box = host.getBoundingClientRect()
+        if (box.width < 160 || box.height < 120) { setArea(null); return }
+        setArea({
+          x: Math.round(box.left), y: Math.round(box.top),
+          w: Math.round(box.width), h: Math.round(box.height)
+        })
+      }
+      measure()
+      window.addEventListener('resize', measure)
+      return function () { window.removeEventListener('resize', measure) }
+    }, [mainId])
 
     if (!mainId) return null
 
@@ -155,7 +180,18 @@ window.__ModuleLoader__.load({ id: '@capyclaw/surface-suite', factory: (require)
     var src = route ? route + (route.indexOf('?') >= 0 ? '&' : '?') + 'surface=main&n=' + nonce : ''
 
     return e('div', {
-      style: {
+      style: area ? {
+        position: 'fixed',
+        top: area.y,
+        left: area.x,
+        width: area.w,
+        height: area.h,
+        zIndex: 1150,
+        display: 'flex',
+        flexDirection: 'column',
+        background: '#0d1117',
+        pointerEvents: 'auto'
+      } : {
         position: 'fixed',
         top: frameTopClearance(),
         left: 0,
@@ -196,23 +232,13 @@ window.__ModuleLoader__.load({ id: '@capyclaw/surface-suite', factory: (require)
         e('span', { style: { flex: 1 } }),
         e('button', { style: buttonStyle(), onClick: function () { setNonce(nonce + 1) } }, '刷新'),
         e('button', {
-          style: buttonStyle(),
-          title: '主窗和浮窗只是载体：同一份内容换成浮窗看你，存储不变',
-          onClick: function () {
-            var hud = window.__CAPYCLAW_PORTAL_HUD__
-            var opened = false
-            if (hud && typeof hud.open === 'function') {
-              /* 交给 portal-hud 开窗：窗壳、几何、z 序都由它管，这里只交出「谁的哪一页」。 */
-              opened = !!hud.open({ id: mainId, label: title, route: route, kind: kind })
-            }
-            /* 窗口没开成（portal-hud 被禁 / 没注册）就别把主区让空，否则内容凭空消失。 */
-            if (opened) demote()
-          }
-        }, '收进浮窗'),
-        e('button', {
           style: buttonStyle({ background: 'rgba(91,155,213,0.22)', borderColor: 'rgba(91,155,213,0.5)' }),
-          onClick: demote
-        }, '回到会话')
+          title: '会话回聊天区，这一页换到浮窗（同一个位置来回换）',
+          onClick: function () {
+            /* 按钮只有一个功能：主窗 ↔ 副窗互换位置。换不成（没有会话可搬）就退回撤掉主窗。 */
+            if (!swapCarriers()) demote()
+          }
+        }, '⇄ 互换')
       ),
       route
         ? e('iframe', {
@@ -240,7 +266,7 @@ window.__ModuleLoader__.load({ id: '@capyclaw/surface-suite', factory: (require)
    * 它的父节点就是「标题 + 三个页签 + 正文」这一整块 —— 也就是截图里要搬的那一区。
    */
 
-  var NATIVE = { open: false, rect: null, el: null, saved: '', surface: '', watching: false, chrome: false, dragging: false }
+  var NATIVE = { open: false, rect: null, home: null, el: null, saved: '', surface: '', watching: false, chrome: false, dragging: false }
   /* 不给窗口加任何自己的标题条：会话面板就是窗口本身（完全等同 dsh 主窗里那份），
    * 拖动/关闭手柄只在指针贴到窗口上沿时浮出来。 */
   var NATIVE_REVEAL = 18
@@ -305,7 +331,9 @@ window.__ModuleLoader__.load({ id: '@capyclaw/surface-suite', factory: (require)
     el.style.setProperty('width', rect.w + 'px', 'important')
     el.style.setProperty('height', Math.max(180, rect.h) + 'px', 'important')
     el.style.setProperty('margin', '0', 'important')
-    el.style.setProperty('z-index', '1146', 'important')
+    /* 1151：压住主窗画布（1150），否则互换后会话浮窗会被工作台那一整块盖住；
+     * 外壳本身在 1152，胶囊 1153 —— 面板在壳里，壳的按钮才点得到。 */
+    el.style.setProperty('z-index', '1151', 'important')
     el.style.setProperty('border-radius', '10px', 'important')
     el.style.setProperty('overflow', 'hidden', 'important')
     el.style.setProperty('box-shadow', 'none', 'important')
@@ -314,14 +342,28 @@ window.__ModuleLoader__.load({ id: '@capyclaw/surface-suite', factory: (require)
     NATIVE.painted = el.getAttribute('style') || ''
   }
 
-  function nativeOpen() {
+  function nativeOpen(rectOverride) {
     if (NATIVE.open) return true
     var el = findConversationRoot()
     if (!el) return false
     NATIVE.el = el
     NATIVE.saved = el.getAttribute('style') || ''
     NATIVE.surface = nativeSurfaceColor(el)
-    NATIVE.rect = readRect() || defaultRect()
+    /* 互换位置时由调用方指定落点（副窗现在那块地方），否则用记着的/默认的。 */
+    NATIVE.rect = (rectOverride && Number.isFinite(rectOverride.x) && Number.isFinite(rectOverride.w))
+      ? { x: rectOverride.x, y: rectOverride.y, w: rectOverride.w, h: rectOverride.h }
+      : (readRect() || defaultRect())
+    /* 会话原来占的那块地方：它一旦 position:fixed 就被摘出文档流，主区可能塌成 0；
+     * 互换后要把工作台铺回这块地方，所以钉住之前先量一次。 */
+    if (!NATIVE.home) {
+      try {
+        var host = document.querySelector('[class*="_mainPanel"]')
+        var box = (host || el).getBoundingClientRect()
+        if (box && box.width > 160 && box.height > 120) {
+          NATIVE.home = { x: Math.round(box.left), y: Math.round(box.top), w: Math.round(box.width), h: Math.round(box.height) }
+        }
+      } catch (error) { NATIVE.home = null }
+    }
     NATIVE.open = true
     NATIVE.chrome = false
     paintNative()
@@ -371,6 +413,40 @@ window.__ModuleLoader__.load({ id: '@capyclaw/surface-suite', factory: (require)
     else nativeOpen()
   }
 
+  /*
+   * 主窗 ↔ 副窗互换位置（用户要的那个按钮，就这一个功能）：
+   *   主窗 = 聊天区里那份会话面板；副窗 = 工作台（ppt-suite 之类）的浮窗。
+   * 互换 = 会话搬到浮窗那块矩形上，工作台搬到聊天区；再按一次换回来，位置也跟着换。
+   *
+   * 谁在浮窗、矩形是多少，只有 portal-hud 知道（它管窗口层），所以这里向它要
+   * `current()`，并通过它的 `open({rect})` / `close(id)` 搬动那扇副窗。
+   */
+  function swapCarriers() {
+    var hud = typeof window !== 'undefined' ? window.__CAPYCLAW_PORTAL_HUD__ : null
+    var sub = hud && typeof hud.current === 'function' ? hud.current() : null
+
+    if (NATIVE.open) {
+      /* 会话在浮窗：会话回聊天区；原本占着聊天区的那扇表面落到会话腾出的位置上。 */
+      var back = state.mainId ? String(state.mainId) : ''
+      var here = NATIVE.rect ? { x: NATIVE.rect.x, y: NATIVE.rect.y, w: NATIVE.rect.w, h: NATIVE.rect.h } : null
+      demote()
+      nativeClose()
+      if (back && here && hud && typeof hud.open === 'function') {
+        hud.open({ id: back, rect: here })
+      }
+      return true
+    }
+
+    /* 会话在聊天区：先把它钉到副窗那块矩形上，再把副窗的内容提到聊天区。 */
+    var target = (sub && sub.rect) ? sub.rect : (readRect() || defaultRect())
+    if (!nativeOpen(target)) return false
+    if (sub && sub.id) {
+      if (typeof hud.close === 'function') hud.close(String(sub.id))
+      promote(String(sub.id))
+    }
+    return true
+  }
+
   function setRect(next) {
     NATIVE.rect = next
     try { window.localStorage.setItem(NATIVE_KEY, JSON.stringify(next)) } catch (error) { /* 忽略 */ }
@@ -388,17 +464,17 @@ window.__ModuleLoader__.load({ id: '@capyclaw/surface-suite', factory: (require)
     if (!NATIVE.open || !NATIVE.rect) return null
     var rect = NATIVE.rect
 
-    /* 窗口本身就是 dsh 那份会话面板；拖动/缩放/回主窗/关闭全部由统一外壳提供。 */
+    /* 窗口本身就是 dsh 那份会话面板；拖动/缩放/互换/关闭全部由统一外壳提供。 */
     return e(WindowFrame, {
       variant: 'native',
       rect: rect,
-      title: '原生会话',
+      title: '会话',
       surfaceColor: NATIVE.surface,
-      z: 1147,
+      z: 1152,
       resizeRect: function (start, dx, dy) { return frameResize(start, dx, dy) },
       onCommit: setRect,
       actions: [
-        { key: 'main', label: '回主窗', title: '会话回到主区', onClick: nativeClose }
+        { key: 'swap', label: '⇄ 互换', title: '和主窗（聊天区里的工作台）互换位置', onClick: swapCarriers }
       ],
       onClose: nativeClose
     },
@@ -713,14 +789,18 @@ window.__ModuleLoader__.load({ id: '@capyclaw/surface-suite', factory: (require)
         demote: demote,
         current: function () { return state.mainId },
         catalog: function () { return loadCatalog() },
-        subscribe: subscribe
+        subscribe: subscribe,
+        swap: swapCarriers
       }
       /* 原生会话搬到浮窗：别的入口（浮标、控制台、快捷键）都从这里进。 */
       window.__CAPYCLAW_NATIVE_CHAT__ = {
         open: nativeOpen,
         close: nativeClose,
         toggle: nativeToggle,
-        isOpen: function () { return NATIVE.open }
+        isOpen: function () { return NATIVE.open },
+        swap: swapCarriers,
+        /* 会话被钉走之前占的那块地方（互换后工作台要铺回这儿）。 */
+        homeRect: function () { return NATIVE.home || null }
       }
     }
   }
