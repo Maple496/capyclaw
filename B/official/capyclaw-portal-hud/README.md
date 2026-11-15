@@ -475,6 +475,9 @@ node.style.zIndex = HOST_Z            // '9'
   （浮标轮询到的那份）；`swapCarriers()` 直接调 `currentSurfaceWindow()` / `placePanel()`，
   不再经 `window.__CAPYCLAW_PORTAL_HUD__` 绕一圈再回来；`nativeNotify()` 那声
   `capyclaw:native-chat` 事件也删了 —— 没有监听者。
+- 自诊上报只剩 `diagPost()` 一个助手：临时诊断 `probeOverlay` 以前自带一份 `probePost()`，
+  同一件事（POST 到 `/diag`）写了两遍、地址还一份用 `PREFIX` 一份硬编码 —— 已删掉前者，
+  地址统一从 `PREFIX` 推导。
 
 **互换只有一个落点真源。** 互换的语义是「两扇窗换矩形」，所以「对面该落到哪儿」不能有两份记忆：
 换过去读的是账本里那扇窗**此刻**的矩形，换回来以前却读 `SWAP_SUB` 里互换开始时抄下的一份快照 ——

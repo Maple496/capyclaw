@@ -1623,17 +1623,6 @@ window.__ModuleLoader__.load({ id: '@capyclaw/portal-hud', factory: (require) =>
     return { alpha: alpha, dark: lum < 0.35 }
   }
 
-  function probePost(payload) {
-    try {
-      if (typeof fetch !== 'function') return
-      fetch(PREFIX + '/diag', {
-        method: 'POST',
-        headers: { 'content-type': 'application/json' },
-        body: JSON.stringify(payload),
-      }).catch(function () {})
-    } catch (error) { /* 诊断发不出去不影响这一页 */ }
-  }
-
   function probeOverlay(host) {
     if (!OVERLAY_PROBE || probeDone || !host) return
     probeDone = true
@@ -1697,9 +1686,9 @@ window.__ModuleLoader__.load({ id: '@capyclaw/portal-hud', factory: (require) =>
         var src = String(frames[f].getAttribute('src') || '').slice(0, 80)
         out.iframes.push({ src: src, same: !!doc, nodes: doc ? doc.querySelectorAll('*').length : -1 })
       }
-      probePost(out)
+      diagPost(out)
     } catch (error) {
-      probePost({ tag: PROBE_TAG, error: String((error && error.message) || error) })
+      diagPost({ tag: PROBE_TAG, error: String((error && error.message) || error) })
     }
   }
 
@@ -2036,7 +2025,7 @@ window.__ModuleLoader__.load({ id: '@capyclaw/portal-hud', factory: (require) =>
     try {
       var body = JSON.stringify(payload || {})
       if (typeof fetch !== 'function') return
-      fetch('/__portal_hud__/diag', {
+      fetch(PREFIX + '/diag', {
         method: 'POST',
         headers: { 'content-type': 'application/json' },
         body: body,

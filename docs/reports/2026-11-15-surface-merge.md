@@ -142,6 +142,32 @@ node scripts/e2e/client-boot-probe.mjs "<url>?token=<token>"
 新测试「谁拖都是同一份真源：两个方向的 ⋮⋮ 都传到对面，来回不漂」两个方向各走一遍，
 并断言账本键仍然只有 `['h','meta','w','x','y']` —— 没有长出第二份落点。
 
+## 再查一遍：还有没有第二份实现（2026-11-15）
+
+用户要求「请看看还有没有类似的多重实现的情况」。把合并后的客户端 128 个函数与宿主半逐个过了一遍：
+
+**又抓到一处，已修**：`probePost()` 与 `diagPost()` 是同一件事（POST JSON 到 `/__portal_hud__/diag`）
+写了两遍 —— 前者给临时诊断 `probeOverlay` 用，后者给浮标自诊用，连地址都是一份用 `PREFIX`、
+一份硬编码。删掉 `probePost`，`probeOverlay` 改走 `diagPost`（函数声明提升，前后位置无碍），
+`diagPost` 的地址也从 `PREFIX + '/diag'` 推导。现在客户端运行时只有 `PREFIX` 一个地址来源。
+
+**查过、确认不是重复的**（都是「一份算法 + 薄转发」或「两个状态各一条规则」）：
+
+- `fitRect` / `moveRect` / `resizeRect` / `clampToViewport` 全是 `WINDOW_KIT` 的转发，算式只有一份；
+- `onScreenRect` 包 `paintedRect`（主区那扇不夹视口），不是第二份夹取；
+- 本地 `conversationShown()` 转发 `WINDOW_KIT.conversationShown`，判据一份；
+- 输入框座位两条 CSS（`SEAT_CSS` 给嵌进主区的工作台抬层号、`chatWindowCss` 给钉成浮窗的会话
+  改固定定位）作用于不同状态、属性不冲突；几何只有 `applyComposerGeometry()` 一个写手、
+  比例只有 `composerHomeOf()` 一个来源；
+- 两份 localStorage（`capyclaw.portalHud.v5` 账本 / `capyclaw.surface.nativeRect.v1` 会话自己的
+  位置记忆）记的是两扇不同的窗，不是同一事实的两份；互换落点的真源只有账本（见上一节）；
+- 宿主半 `readLedger` / `workbenchPath` / `sameOriginPath` / `send` / `readBody` 在合并后只剩一份，
+  `check:duplicates` 通过（580 个源文件、4 类职责各一份、登记豁免 1 处）。
+
+**留档不动的**：`finiteRect`（校验）与 `rectOf`（照抄）语义不同；`mainAreaOf`（取整 + 门槛）与
+`mainRectOf`（原始 DOMRect）形状与用途不同；`OVERLAY_PROBE` 那段临时诊断（注释写明「定位完就删」）
+还在每次嵌入时扫最多 8000 个节点 —— 深色横条问题确认解决后可以整段删掉，这次只收敛了它的 POST 助手。
+
 ## 后续（未做，留档）
 
 - `index.json` 里 `@capyclaw/portal-hud` 仍是 0.1.12；0.2.0 需要重新打包发布才会生效。
