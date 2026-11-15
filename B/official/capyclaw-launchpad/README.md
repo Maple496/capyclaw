@@ -22,10 +22,10 @@
 
 ## 管理界面
 
-启动独立服务后打开：
+启动独立服务后，打开管理界面：
 
-- **dev 本机：<http://127.0.0.1:13596/>**
-- DSH 13594 刷新后，左侧「启动清单」入口打开同一个页面
+- 地址不写死：端口由 broker 分配，调用方从 `status`（或 discovery）里读 `url`；
+- 刷新 DSH 后，左侧「启动清单」入口打开同一个页面。
 
 页面能力：
 
@@ -44,9 +44,9 @@
 - **DSL 声明**：当前 DSL `plugins.bundles`，可移除；
 - **Profile 实际**：`<home>/profiles/<profile>/package.json` 实际 bundles，
   以及 `missing/extra` 漂移；
-- **仓库可用**：扫描 `B/**` 与 `plugin-development/my-plugins/**` 中带
-  `dsh.bundle.patch` 的包（本仓 19 个，含 `dsh-port-sidebar`、`dsh-llm-tempkey`、
-  `dsh-ppt-suite` 等），点「添加」即写入 DSL。
+- **仓库可用**：扫描仓库根下（`A/**`、`B/**`、`C/**`，以及脚手架默认输出目录
+  `./my-plugins/**`）带 `dsh.bundle.patch` 的包（本仓 24 个，含 `@capyclaw/port-sidebar`、
+  `@capyclaw/llm-tempkey`、`@capyclaw/launchpad` 等），点「添加」即写入 DSL。
 
 插件面板只改 DSL 的 `plugins` 块（保留 `dependencies`/`overrides`/`install`
 和块外注释）；添加本地插件时若包声明了 `@capyclaw/plugin-kit`，会自动补依赖。
@@ -54,7 +54,7 @@
 
 - 停着的 launchpad：点 Plan / 启动才会物化到 profile；
 - 运行中的 launchpad：需要 stop → start 才生效；
-- `HOST` 栈（当前 13594）：请从外部 `dshd stop/start --stack` 重启。
+- `HOST` 栈（本页所在的那一个）：请从外部 `dshd stop/start --stack` 重启。
 - **3016 的插件属于另一个 DSH_HOME/profile，不会出现在这里**；catalog 只列本仓库
   可安装 bundle。要让 launchpad 复用某个 profile，把 DSL 的 `home/profile` 指过去
   （注意 HOST/单例锁边界）。
@@ -146,14 +146,15 @@ stack "ppt" {
 - 服务端口是否与生成清单一致。
 
 生成物不要手改；改 stack 后重新 `dshd stack apply`。完整 schema 见
-[`C/packages/capyclaw-stack-kit`](../../../C/packages/capyclaw-suite-kit/README.md)。
+[`C/packages/capyclaw-suite-kit`](../../../C/packages/capyclaw-suite-kit/README.md)。
 
 ## 快速开始
 
 管理界面（dev 栈已在跑）：
 
 ```text
-http://127.0.0.1:13596/
+# 端口由 broker 分配；地址从 `launchpad status` / discovery 的 url 里读
+# 也可以直接点 DSH 侧边栏的「启动清单」
 ```
 
 或手动起服务：
@@ -169,16 +170,16 @@ node B/official/capyclaw-launchpad/server.mjs \
 
 ```bash
 # 盘点：四类清单 + 服务 + 问题
-node B/official/dsh-launchpad/bin/launchpad.mjs scan
+node B/official/capyclaw-launchpad/bin/launchpad.mjs scan
 
 # 校验：有 error 时退出码 1，适合 CI
-node B/official/dsh-launchpad/bin/launchpad.mjs validate
+node B/official/capyclaw-launchpad/bin/launchpad.mjs validate
 
 # 运行态：读 discovery，可选探测 /healthz
-node B/official/dsh-launchpad/bin/launchpad.mjs status --probe
+node B/official/capyclaw-launchpad/bin/launchpad.mjs status --probe
 
 # 体检：roots / discovery / broker / launcher / 清单错误
-node B/official/dsh-launchpad/bin/launchpad.mjs doctor
+node B/official/capyclaw-launchpad/bin/launchpad.mjs doctor
 ```
 
 安装为可执行命令后（`npm link` 或 profile 安装）：
@@ -234,7 +235,7 @@ launchpad serve     [--port 39700] [--host 127.0.0.1] [--roots a,b] [--token <t>
 独立服务（含管理界面 `/`）：
 
 ```bash
-node server.mjs --port 39700 --roots . --broker-url http://127.0.0.1:39610 \
+node server.mjs --port 39700 --roots . --broker-url "$DSH_BROKER_URL" \
   --launchpads launchpads --dshd C/tools/dsh-launcher/bin/dshd.mjs
 ```
 
@@ -273,9 +274,10 @@ GET  /api/launchpads/:id/status      运行态
 示例：
 
 ```bash
-curl -s http://127.0.0.1:39700/api/inventory | jq '.summary'
-curl -s "http://127.0.0.1:39700/api/status?probe=1" | jq '.services'
-curl -s -X POST http://127.0.0.1:39700/api/services/ppt-workbench/start \
+# HOST 是宿主 origin（由调用方传入）；地址里不出现端口
+curl -s "$HOST/api/inventory" | jq '.summary'
+curl -s "$HOST/api/status?probe=1" | jq '.services'
+curl -s -X POST "$HOST/api/services/ppt-workbench/start" \
   -H 'content-type: application/json' \
   -d '{"manifestId":"broker-0816f7aaf9","dryRun":true}' | jq
 ```
@@ -283,14 +285,14 @@ curl -s -X POST http://127.0.0.1:39700/api/services/ppt-workbench/start \
 启动/停止示例：
 
 ```bash
-curl -s -X POST http://127.0.0.1:13596/api/launchpads/example/start | jq '{ok, state: .status.state, url: .status.dsh.url}'
-curl -s -X POST http://127.0.0.1:13596/api/launchpads/example/stop  | jq '{ok, state: .status.state}'
+curl -s -X POST "$HOST/api/launchpads/example/start" | jq '{ok, state: .status.state, url: .status.dsh.url}'
+curl -s -X POST "$HOST/api/launchpads/example/stop"  | jq '{ok, state: .status.state}'
 ```
 
 设置 `--token` / `LAUNCHPAD_TOKEN` 后，`/api/*` 都要带（`/` 静态界面与 `/healthz` 不拦）：
 
 ```bash
-curl -H "x-launchpad-token: $LAUNCHPAD_TOKEN" http://127.0.0.1:39700/api/inventory
+curl -H "x-launchpad-token: $LAUNCHPAD_TOKEN" "$HOST/api/inventory"
 ```
 
 CORS 只放行回环 Origin（`127.0.0.1` / `localhost` / `::1`），方便本机其他工具页调用。
@@ -378,7 +380,7 @@ CLI/API 返回 `AMBIGUOUS`（409）。
   这类条目在源码树会报缺失命令路径，装进 bundle 后再扫描即正常。
 - 识别「形状优先、文件名辅助」：先看 JSON 结构，避免把 discovery、suite、
   package-lock 等误判成启动清单。
-- 解析器自包含（不 deep-import `@capyclaw/suite-kit` / `dsh-service-broker` 的
+- 解析器自包含（不 deep-import `@capyclaw/suite-kit` / `@capyclaw/service-broker` 的
   lib 深路径），保证插件可独立分发；深度语义校验仍以
   `dsh-deploy validate` / `dsh-domain validate` 为准。
 
@@ -391,9 +393,9 @@ CLI/API 返回 `AMBIGUOUS`（409）。
 ## 开发与测试
 
 ```bash
-cd B/official/dsh-launchpad
+cd B/official/capyclaw-launchpad
 npm test
-node ../../../tools/capyclaw-plugin-validator/bin/cli.mjs .
+node ../../../C/tools/capyclaw-plugin-validator/bin/cli.mjs .
 ```
 
 测试覆盖：DSL 解析/发射/错误、plugins 块重写、launchpad 管理器 CRUD/校验/

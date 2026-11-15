@@ -13,6 +13,7 @@ import path from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { createRequire } from 'node:module'
 import { isMain, parseArgs } from '@capyclaw/plugin-kit'
+import { mimeFor } from '@capyclaw/plugin-kit/util/http'
 import { installServiceSignalHandlers, startStandaloneService } from '@capyclaw/plugin-kit/service/server'
 
 import { createCrawler } from '../lib/crawler.mjs'
@@ -23,15 +24,6 @@ const { version: PKG_VERSION } = requireFromHere('../package.json')
 
 export const DEFAULT_PORT = 39640
 export const CONTRACT_VERSION = '1'
-
-const MIME = {
-  '.html': 'text/html; charset=utf-8',
-  '.js': 'text/javascript; charset=utf-8',
-  '.css': 'text/css; charset=utf-8',
-  '.json': 'application/json; charset=utf-8',
-  '.svg': 'image/svg+xml',
-  '.png': 'image/png',
-}
 
 /** 静态文件白名单（路径 → 磁盘相对路径），杜绝路径穿越。 */
 function staticFiles(uiDir, demoDir) {
@@ -209,7 +201,7 @@ export async function startWorkbenchServer(options = {}) {
       }
       const content = await readFile(file)
       res.writeHead(200, {
-        'content-type': MIME[path.extname(file)] || 'application/octet-stream',
+        'content-type': mimeFor(file),
         'cache-control': 'no-store',
         'x-content-type-options': 'nosniff',
       })

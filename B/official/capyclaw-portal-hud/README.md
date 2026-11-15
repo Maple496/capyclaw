@@ -457,6 +457,7 @@ node.style.zIndex = HOST_Z            // '9'
 | 「哪一份节点是看得见的那个」/「会话根是谁」/「会话还在屏幕上吗」 | `WINDOW_KIT.largestVisible` / `conversationRoot` / `conversationShown` | 两处都调它：以前一处按 `parentElement` 取、一处按尺寸判，「会话还在不在」会有两种答案 |
 | 浮层注册的样板（等声明再 `register`，失败只缺席） | `WINDOW_KIT.mountOverlay(ctx, slot, entries)` | `apply` 里三条注册都走它 |
 | 层号（会话面板 1151 / 窗壳 1152） | `WINDOW_KIT.Z` | 同上 |
+| 互换的落点（"对面该落到哪块矩形"） | 账本里那扇窗自己的记录（`store`） | 会话被拖动 / 缩放 / 开在别处时由 `rememberSwapSlot()` 当场写回；`swapCarriers()` 两个方向都只读这一条 |
 
 **调用方只交回调，不再自己拼按钮表** —— 以前两边各拼一份，结果会话窗少了两颗按钮，
 这就是「看起来相似的功能各写一遍」必然的结局。同理，判「会话还在不在」「哪块是主区」
@@ -474,6 +475,14 @@ node.style.zIndex = HOST_Z            // '9'
   （浮标轮询到的那份）；`swapCarriers()` 直接调 `currentSurfaceWindow()` / `placePanel()`，
   不再经 `window.__CAPYCLAW_PORTAL_HUD__` 绕一圈再回来；`nativeNotify()` 那声
   `capyclaw:native-chat` 事件也删了 —— 没有监听者。
+
+**互换只有一个落点真源。** 互换的语义是「两扇窗换矩形」，所以「对面该落到哪儿」不能有两份记忆：
+换过去读的是账本里那扇窗**此刻**的矩形，换回来以前却读 `SWAP_SUB` 里互换开始时抄下的一份快照 ——
+会话在互换态被拖到别处，那一趟拖拽谁都看不见。用户的原话：「在聊天窗口作为主窗口的时候 ⋮⋮ 的移动
+可以影响 ppt-suite 作为主屏的 ⋮⋮ 的位置，但是 ppt-suite 作为主窗口的时候的 ⋮⋮ 的位置 无法影响
+聊天窗口 作为主窗口的位置」。现在 `SWAP_SUB` 只记 id，一个字节的矩形都不记；会话每次被拖动、缩放、
+或者重新开在别处，都由 `rememberSwapSlot()` 写进账本里那扇窗的记录 —— 不管是谁移动，动的都是同一份真源，
+两个方向读到的自然是同一个落点。
 
 **只读的承诺没变**：宿主半仍然只读 `gateway.json` / `portal-ledger.json`，不写文件。
 
@@ -588,7 +597,7 @@ GET  /__portal_hud__/diag   → { ok: true, entries: [ { at, ...收到的那条 
 ## 开发
 
 ```bash
-node --test "test/*.test.mjs"     # 87 项（client.render 52 / routes 7 / surfaces 6 / native-chat 9 / swap-contract 4）：几何、沙箱、/state 与 /diag 契约、探活缓存、会话排序、面板分组、舞台跟随会话、两种形态的切换与层次、浮标一击切换、默认摆窗但只挑工作台、把手单击收起与展开、收起状态跨形态与刷新都记得、进主区时把会话钉成副窗、互换做不成时不装作做成、会话面板真的被钉住与放开、输入框三个几何变量、互换契约（换过去 / 换回来 / 三次来回不漂）、清单不跨刷新
+node --test "test/*.test.mjs"     # 88 项（client.render 52 / routes 7 / surfaces 6 / native-chat 9 / swap-contract 5）：几何、沙箱、/state 与 /diag 契约、探活缓存、会话排序、面板分组、舞台跟随会话、两种形态的切换与层次、浮标一击切换、默认摆窗但只挑工作台、把手单击收起与展开、收起状态跨形态与刷新都记得、进主区时把会话钉成副窗、互换做不成时不装作做成、会话面板真的被钉住与放开、输入框三个几何变量、互换契约（换过去 / 换回来 / 三次来回不漂 / 两个方向的 ⋮⋮ 写同一份落点真源）、清单不跨刷新
 ```
 
 > 在受限环境里跑不动 `node --test`（每个测试文件一个子进程，`spawn EPERM`）时，用

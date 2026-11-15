@@ -7,6 +7,9 @@ import { after, before, test } from 'node:test'
 
 const home = mkdtempSync(join(tmpdir(), 'my-works-test-'))
 process.env.DSH_HOME = home
+// 前半段测「没装网关」的老行为：显式关掉，否则 workspace 里装了 gateway 会把
+// /my-works/works/... 301 走，本文件的假服务器没有 /s 那条路由。
+process.env.DSH_MYWORKS_GATEWAY = 'off'
 
 const { addWork, listWorks, removeWork } = await import('../lib/library.js')
 const { addTool, listTool, removeTool } = await import('../lib/tools.js')

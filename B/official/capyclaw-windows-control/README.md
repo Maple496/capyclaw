@@ -65,12 +65,14 @@ dsh ── runtime-driver ──> relay(node, :39660) ──proxy──> windows
       config:
         serverName: windows
         transport: streamable-http
-        url: "http://127.0.0.1:39660/mcp"
+        # 值形如 http://<relay 地址>/mcp；真实值以本包 cordis.patch.yml 为准
+        url: "<relay 地址>/mcp"
         failOnStartupError: false
         toolCallTimeoutMs: 180000
 ```
 
-端口固定 `39660`：`dsh-mcp-client` 的 URL 在 profile 注入时已确定，不能用 `auto`。
+端点固定（`dsh-mcp-client` 的 URL 在 profile 注入时已确定，不能用 `auto`）：具体值以本包
+`cordis.patch.yml` 为准，改要两处一起改。
 
 ## 配置
 
@@ -120,7 +122,7 @@ config:
 |---|---|
 | `uvx` 不存在 | 安装 uv，或用 `uvxPath` 指到 `uvx.exe` 绝对路径 |
 | 首次启动卡住 | 配 `mirror`；日志见 `<logDir>/relay.log` |
-| 端口 39660 被占 | 释放端口；端口写死在 patch 与 dsh-mcp-client URL 两处，改要一起改 |
+| relay 端点被占 | 释放占用端口；端口写死在 patch 与 dsh-mcp-client 的 `url` 两处，改要一起改 |
 | 工具列表为空 | 看 `/healthz` 的 `upstream.lastError`；上游未就绪时 dsh 客户端会重连 |
 | 调用返回 `USER_CONTROL` | 人不在操作键鼠时重试；或改用 `--tools` 排除输入类工具 |
 | 截图返回大图 | `toolCallTimeoutMs` 已设 180s；模型不支持图片时 dsh 会给诊断文本 |

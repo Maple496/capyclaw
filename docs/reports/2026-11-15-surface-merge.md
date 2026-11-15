@@ -119,10 +119,28 @@ portal-hud（再读回来，做互换/开窗） → __CAPYCLAW_PORTAL_HUD__
 ## 验收
 
 ```bash
-npm --prefix B/official/capyclaw-portal-hud test   # 87 项
+npm --prefix B/official/capyclaw-portal-hud test   # 88 项
 npm run check                                      # 导出/补丁/端口/重复实现/地址/输出 一排闸门
 node scripts/e2e/client-boot-probe.mjs "<url>?token=<token>"
 ```
+
+## 后补：互换的落点也收成一份（2026-11-15，同一轮）
+
+合并之后用户又报了一条不对称：「在聊天窗口作为主窗口的时候 ⋮⋮ 的移动 可以影响 ppt-suite 作为主屏的
+⋮⋮ 的位置，但是 ppt-suite 作为主窗口的时候的 ⋮⋮ 的位置 无法影响 聊天窗口 作为主窗口的位置」，
+并要求「不管是谁移动都应该是移动真源」「确保单一真源」。
+
+病根是这一对窗的落点有两份记忆：
+
+- 换过去（工作台在浮窗）读的是账本里那扇窗**此刻**的矩形 —— 通的；
+- 换回来读的却是 `SWAP_SUB.rect`，那是互换开始时抄下的一份快照。会话在互换态被拖动只写
+  `localStorage['capyclaw.surface.nativeRect.v1']`，账本一动不动 —— 于是这一趟拖拽谁都看不见。
+
+改法：`SWAP_SUB` 只留 `id`，矩形一个字节都不记；新增 `rememberSwapSlot(rect)`，会话每次被拖动、
+缩放、或重新开在别处（`setRect()` / `nativeOpen()`）都当场把矩形写进账本里那扇窗的记录；
+`swapCarriers()` 两个方向都只读这一条（换回来时 `store.get().panels[SWAP_SUB.id]`）。
+新测试「谁拖都是同一份真源：两个方向的 ⋮⋮ 都传到对面，来回不漂」两个方向各走一遍，
+并断言账本键仍然只有 `['h','meta','w','x','y']` —— 没有长出第二份落点。
 
 ## 后续（未做，留档）
 

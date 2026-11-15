@@ -1,6 +1,6 @@
 {
   "name": "@capyclaw/scrapling",
-  "version": "1.1.6",
+  "version": "1.1.7",
   "description": "Scrapling 网页抓取集成：HTTP 抓取 + 纯 Node CSS 选择器提取 + 可视化爬虫工作台（浏览器打开即用）",
   "type": "module",
   "main": "./plugin.mjs",

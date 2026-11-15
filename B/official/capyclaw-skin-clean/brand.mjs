@@ -51,18 +51,18 @@ export const LIMITS = {
 }
 
 /**
- * 视觉常量：只影响品牌字标与 logo 底板，不参与主题配色。
+ * 视觉常量：只影响品牌字标与侧栏前置图形，不参与主题配色。
  *
  * 字标用渐变字（background-clip:text）排版，颜色取主题 token，
- * 所以深浅色主题都成立；markFrom / markTo 只给侧栏前置小徽标用；
- * logoTile 是 logo（src/logo.svg，水豚抱橘子）下面的圆角底板颜色 ——
- * 图形本身是深棕+赭石，直接压在深色侧栏上会糊，垫一层原本的米蓝才读得出来。
+ * 所以深浅色主题都成立；markFrom / markTo 只给侧栏前置小徽标用。
+ *
+ * logo（src/logo.svg，水豚头）自带赭石 + 深棕两色，背景是透明通道，
+ * 直接压在页面底色上，不再垫底板 —— 底板是旧版深色图形才需要的。
  */
 export const STYLE = {
   font: 'ui-sans-serif,system-ui,"Segoe UI Variable Display","Segoe UI",sans-serif',
   markFrom: '#5eead4',
   markTo: '#818cf8',
-  logoTile: '#EEF3FA',
 }
 
 /**

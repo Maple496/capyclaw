@@ -2,23 +2,26 @@
  * @capyclaw/ddr0-account — 用插件接管 DSH「设置 → 账号与余额」的账号提供者。
  *
  * 做法：本包提供 `deepseekAccount` 服务（与内置 deepseek-account 插件同名的
- * 服务键），把内置那一行关掉即可。登录走一个只监听 127.0.0.1 的小页面，
- * 用户名+密码直接调 ddr0 现有的 `POST /api/auth/login`（含 ALTCHA PoW），
- * 资料/余额读 `/api/auth/me`，不碰任何系统文件、也不要求 ddr0 加端点。
+ * 服务键），把内置那一行关掉即可。登录页挂在 DSH 自带 Web 服务的 `/ddr0-account`
+ * 前缀下（不再自己监听端口），用户名+密码直接调 ddr0 现有的 `POST /api/auth/login`
+ * （含 ALTCHA PoW），资料/余额读 `/api/auth/me`，不碰任何系统文件、也不要求 ddr0
+ * 加端点。
  */
-import { createServer } from 'node:http'
 import { createHash, randomBytes, randomUUID } from 'node:crypto'
 import { mkdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { dirname, join } from 'node:path'
 import { arch, platform, release } from 'node:os'
+import { escapeHtml } from '@capyclaw/plugin-kit/util/http'
 
 const ATTEMPT_TTL_MS = 10 * 60 * 1000
 const REQUEST_TIMEOUT_MS = 15000
 const MAX_POW_NUMBER = 2_000_000
+/** 登录页在宿主网页端口上的挂载前缀。 */
+const MOUNT = '/ddr0-account'
 
 export const name = 'ddr0-account'
-/** 只依赖 Node 标准库与全局 fetch，不注入其它服务。 */
-export const inject = []
+/** 登录页挂在宿主网页端口（ctx.webServer）的前缀下，不自行监听端口。 */
+export const inject = ['webServer']
 
 /* 下面三个函数导出仅为本包自测用（loader 只取 apply / inject / name）。 */
 export { solveCaptcha, ddr0Login, ddr0Me }
@@ -117,12 +120,6 @@ async function ddr0Logout(origin, session) {
 /* 小工具                                                              */
 /* ------------------------------------------------------------------ */
 
-function escapeHtml(value) {
-  return String(value ?? '').replace(/[&<>"']/g, (ch) => (
-    { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[ch]
-  ))
-}
-
 function htmlPage(title, body) {
   return `<!doctype html><html lang="zh-CN"><head><meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
@@ -152,9 +149,19 @@ function htmlPage(title, body) {
 /* ------------------------------------------------------------------ */
 
 export function apply(ctx, config = {}) {
-  const port = Number(process.env.DDR0_ACCOUNT_PORT) || Number(config.port) || 41117
   const origin = String(process.env.DDR0_ACCOUNT_ORIGIN || config.origin || 'https://ddr0.com').replace(/\/+$/, '')
-  const baseUrl = `http://127.0.0.1:${port}`
+  const webServer = ctx.webServer
+  if (!webServer || typeof webServer.register !== 'function') {
+    throw new Error('ddr0-account 需要 ctx.webServer：登录页挂在 DSH 自带 Web 服务的前缀下，不再自行监听端口')
+  }
+
+  /** 登录页的绝对地址（宿主 origin + 前缀）；端口由宿主分配，所以每次现读。 */
+  function baseUrl() {
+    const root = typeof webServer.getOrigin === 'function'
+      ? webServer.getOrigin()
+      : `http://127.0.0.1:${webServer.port}`
+    return `${root}${MOUNT}`
+  }
 
   const profileDir = process.env.DSH_PROFILE_DIR || process.env.DSH_HOME || process.cwd()
   const stateDir = join(profileDir, 'plugin-data', 'ddr0-account')
@@ -301,7 +308,7 @@ export function apply(ctx, config = {}) {
         phase: 'initializing',
         createdAt: Date.now(),
         expiresAt: Date.now() + ATTEMPT_TTL_MS,
-        authorizeUrl: `${baseUrl}/login?attempt=${encodeURIComponent(id)}`,
+        authorizeUrl: `${baseUrl()}/login?attempt=${encodeURIComponent(id)}`,
         errorCode: undefined,
       }
       notify()
@@ -404,8 +411,11 @@ export function apply(ctx, config = {}) {
     }
   }
 
-  const server = createServer(async (req, res) => {
-    const url = new URL(req.url || '/', baseUrl)
+  /* 宿主按最长前缀匹配后仍把完整 URL 交过来，所以这里自己裁 MOUNT。 */
+  async function handler(req, res) {
+    const url = new URL(req.url || '/', 'http://127.0.0.1')
+    let pathname = url.pathname
+    if (pathname === MOUNT || pathname.startsWith(`${MOUNT}/`)) pathname = pathname.slice(MOUNT.length) || '/'
     const sendHtml = (status, body) => {
       res.writeHead(status, {
         'content-type': 'text/html; charset=utf-8',
@@ -415,19 +425,19 @@ export function apply(ctx, config = {}) {
       res.end(body)
     }
 
-    if (req.method === 'GET' && url.pathname === '/health') {
+    if (req.method === 'GET' && pathname === '/health') {
       res.writeHead(200, { 'content-type': 'application/json' })
       res.end(JSON.stringify({ ok: true, signedIn: state.account !== null }))
       return
     }
 
-    if (req.method === 'GET' && url.pathname === '/last-error') {
+    if (req.method === 'GET' && pathname === '/last-error') {
       res.writeHead(200, { 'content-type': 'application/json' })
       res.end(JSON.stringify({ lastError, attempt: attemptView() }))
       return
     }
 
-    if (req.method === 'GET' && url.pathname === '/login') {
+    if (req.method === 'GET' && pathname === '/login') {
       const id = url.searchParams.get('attempt') || ''
       if (attempt === null || attempt.id !== id || isSettled(attempt) || Date.now() > attempt.expiresAt) {
         sendHtml(410, htmlPage('登录已失效', '<h1>登录已失效</h1><p class="sub">回到 DSH 设置页重新点「登录」。</p>'))
@@ -437,7 +447,7 @@ export function apply(ctx, config = {}) {
       return
     }
 
-    if (req.method === 'POST' && url.pathname === '/login') {
+    if (req.method === 'POST' && pathname === '/login') {
       let raw = ''
       for await (const chunk of req) {
         raw += chunk
@@ -488,14 +498,14 @@ export function apply(ctx, config = {}) {
 
     res.writeHead(404, { 'content-type': 'text/plain; charset=utf-8' })
     res.end('not found')
-  })
+  }
 
   function loginForm({ id, message, username }) {
     return htmlPage('登录 ddr0', `
       <h1>登录 ddr0</h1>
       <p class="sub">DSH 的「账号与余额」使用 ddr0.com 账号。凭据只在本机换取会话，不会保存密码。</p>
       ${message ? `<div class="err">${escapeHtml(message)}</div>` : ''}
-      <form method="post" action="/login" autocomplete="on">
+      <form method="post" action="${MOUNT}/login" autocomplete="on">
         <input type="hidden" name="attempt" value="${escapeHtml(id)}">
         <label for="u">账号或邮箱</label>
         <input id="u" name="username" value="${escapeHtml(username)}" autocomplete="username" autofocus>
@@ -506,15 +516,8 @@ export function apply(ctx, config = {}) {
       <div class="foot">首次登录会先做一次人机验证计算（约 1 秒）。</div>`)
   }
 
-  ctx.effect(() => {
-    server.on('error', (error) => {
-      console.error('[ddr0-account] 登录页监听失败', error && error.message)
-    })
-    server.listen(port, '127.0.0.1')
-    return () => {
-      server.close()
-    }
-  }, 'ddr0-account: loopback login page')
+  /* 登录页挂在宿主网页端口的前缀下：不新起端口，也就没有占用冲突与端口发现。 */
+  ctx.effect(() => webServer.register({ kind: 'prefix', path: MOUNT, handler }), 'ddr0-account: 登录页（宿主同源前缀）')
 
   const dispose = ctx.provide('deepseekAccount', service)
   ctx.effect(() => () => {
@@ -522,5 +525,5 @@ export function apply(ctx, config = {}) {
     if (typeof dispose === 'function') return dispose()
   }, 'ddr0-account: service')
 
-  console.log(`[ddr0-account] ready (origin=${origin}, login page=${baseUrl}/login)`)
+  console.log(`[ddr0-account] ready (origin=${origin}, login page=${baseUrl()}/login)`)
 }

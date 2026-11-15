@@ -7,10 +7,14 @@
  */
 import { existsSync, readFileSync } from 'node:fs'
 import path from 'node:path'
-import { timingSafeEqual } from 'node:crypto'
 import { pathToFileURL } from 'node:url'
 
 import { readBody, send, sendText } from '@capyclaw/plugin-kit/service/http'
+import {
+  isLoopbackAddress,
+  isLoopbackOrigin,
+  timingSafeEqualText,
+} from '@capyclaw/plugin-kit/util/http'
 
 import {
   applyManifest,
@@ -34,15 +38,8 @@ function installerModuleUrl(root) {
 }
 function pathModuleIsAbsolute(value) { return path.isAbsolute(value) }
 
-function isLoopbackAddress(address) {
-  return address === '::1' || address === '127.0.0.1' || address === '::ffff:127.0.0.1'
-}
-
-function equalToken(actual, expected) {
-  const a = Buffer.from(typeof actual === 'string' ? actual : '')
-  const b = Buffer.from(expected)
-  return a.length === b.length && timingSafeEqual(a, b)
-}
+/** 常量时间比较；长度不等直接 false（不放宽成抛异常，安装令牌是安全边界）。 */
+const equalToken = timingSafeEqualText
 
 async function readArchive(req) {
   const length = req.headers['content-length']
@@ -106,15 +103,6 @@ function createCache(options) {
   return {
     get,
     clear() { cached = null; cachedAt = 0 },
-  }
-}
-
-function isLoopbackOrigin(origin) {
-  try {
-    const url = new URL(origin)
-    return ['127.0.0.1', 'localhost', '::1', '[::1]'].includes(url.hostname)
-  } catch {
-    return false
   }
 }
 

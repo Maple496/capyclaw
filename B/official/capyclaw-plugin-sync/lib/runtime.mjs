@@ -5,6 +5,7 @@
  * HTTP 由 http-router 适配器挂载，本模块只提供 app.use 处理器。
  */
 import { resolveConfig } from '@capyclaw/plugin-kit/config'
+import { isLoopbackRequest } from '@capyclaw/plugin-kit/util/http'
 
 import { createSource } from './sources/index.mjs'
 import { readActual, buildReport } from './report.mjs'
@@ -16,10 +17,7 @@ const ROUTES = {
   apply: '/apply',
 }
 
-function isLoopback(req) {
-  const address = req.socket?.remoteAddress || ''
-  return address === '127.0.0.1' || address === '::1' || address === '::ffff:127.0.0.1'
-}
+const isLoopback = isLoopbackRequest
 
 function sendJson(res, status, value) {
   const body = `${JSON.stringify(value, null, 2)}\n`

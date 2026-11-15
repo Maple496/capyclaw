@@ -1,6 +1,6 @@
 {
   "name": "@capyclaw/my-works",
-  "version": "0.1.0",
+  "version": "0.1.1",
   "description": "我的作品：DSH 侧边栏里的作品库。把做完的网页、PPT、图文卡片、图片登记进来，搜索、按专栏归集、点开预览，一键「做同款」开新对话。",
   "type": "module",
   "main": "./lib/index.js",
@@ -37,7 +37,16 @@
     "LICENSE"
   ],
   "dependencies": {
-    "@capyclaw/foundation": "^0.1.1"
+    "@capyclaw/foundation": "^0.1.1",
+    "@capyclaw/plugin-kit": "^0.2.5"
+  },
+  "peerDependencies": {
+    "@capyclaw/gateway": "^0.1.0"
+  },
+  "peerDependenciesMeta": {
+    "@capyclaw/gateway": {
+      "optional": true
+    }
   },
   "engines": {
     "node": ">=18",

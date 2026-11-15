@@ -2,7 +2,7 @@
  * broker 控制端点客户端。
  *
  * 只发结构化命令（up/stop），不 spawn、不 kill——真正拉起/回收进程的是
- * dsh-service-broker（服务解耦标准：清单只产生命令，中间件执行）。
+ * @capyclaw/service-broker（服务解耦标准：清单只产生命令，中间件执行）。
  */
 
 import { maskEnv } from './parse.mjs'

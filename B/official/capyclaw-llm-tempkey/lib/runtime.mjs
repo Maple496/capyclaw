@@ -198,7 +198,12 @@ export function createTempkeyRuntime({ config = {}, log } = {}) {
     return false
   }
 
-  function proxyToUpstream(req, res, attempt = 0) {
+  /**
+   * 转发到上游。
+   * @param {string} [urlPath] 已裁掉挂载前缀的请求路径（挂宿主前缀时 req.url 带前缀，
+   *   直接拿它拼上游会变成 /plugins/llm-tempkey-relay/v2/...）。
+   */
+  function proxyToUpstream(req, res, attempt = 0, urlPath = req.url) {
     try {
       state.relayRequests += 1
       if (!state.apiKey) {
@@ -206,7 +211,7 @@ export function createTempkeyRuntime({ config = {}, log } = {}) {
         res.end(JSON.stringify({ error: 'temp key not ready', login: state.login, lastError: state.lastError }))
         return
       }
-      const upstream = new URL(state.upstreamBase + req.url.replace(/^\/v2/, ''))
+      const upstream = new URL(state.upstreamBase + String(urlPath || '/').replace(/^\/v2/, ''))
       const transport = upstream.protocol === 'https:' ? https : http
       const headers = { ...req.headers }
       delete headers.host
@@ -215,7 +220,7 @@ export function createTempkeyRuntime({ config = {}, log } = {}) {
       try {
         info(`forward → ${req.method} ${upstream.href} (attempt ${attempt})`)
         upstreamReq = transport.request(upstream, { method: req.method, headers }, (upstreamRes) => {
-          info(`← upstream ${upstreamRes.statusCode} (${req.url})`)
+          info(`← upstream ${upstreamRes.statusCode} (${urlPath})`)
           if (upstreamRes.statusCode === 401 && attempt === 0) {
             upstreamRes.resume()
             if (!shouldForceRefreshOn401(state.lastIssueAt, Date.now(), propagationMs)) {
@@ -226,7 +231,7 @@ export function createTempkeyRuntime({ config = {}, log } = {}) {
               return
             }
             void ensureKey('relay-401', true).then((ok) => {
-              if (ok) proxyToUpstream(req, res, 1)
+              if (ok) proxyToUpstream(req, res, 1, urlPath)
               else {
                 res.writeHead(502, { 'content-type': 'application/json' })
                 res.end(JSON.stringify({ error: 'upstream 401 and re-issue failed', login: state.login }))
@@ -259,19 +264,23 @@ export function createTempkeyRuntime({ config = {}, log } = {}) {
     }
   }
 
-  function handler(req, res) {
+  function handler(req, res, api) {
     try {
-      if (req.url === '/__status') {
+      /* 宿主（service-host）已经把挂载前缀裁掉了，用裁过的 URL；没给就用原始 req.url
+       * （独立 origin 形态下本来就等于完整路径）。 */
+      const mounted = api && api.url instanceof URL ? api.url : null
+      const pathname = mounted ? mounted.pathname : String(req.url || '/').split('?')[0]
+      if (pathname === '/__status') {
         res.writeHead(200, { 'content-type': 'application/json' })
         res.end(JSON.stringify(status()))
         return
       }
-      if (!req.url.startsWith('/v2/')) {
+      if (!pathname.startsWith('/v2/')) {
         res.writeHead(404, { 'content-type': 'application/json' })
         res.end(JSON.stringify({ error: 'not found' }))
         return
       }
-      proxyToUpstream(req, res)
+      proxyToUpstream(req, res, 0, mounted ? mounted.pathname + (mounted.search || '') : req.url)
     } catch (error) {
       try {
         if (!res.headersSent) res.writeHead(500, { 'content-type': 'application/json' })
@@ -279,6 +288,9 @@ export function createTempkeyRuntime({ config = {}, log } = {}) {
       } catch { /* 连接已断 */ }
     }
   }
+
+  /** 对外可用的中转地址：挂宿主前缀时是宿主给的绝对 URL，否则是自己的 loopback origin。 */
+  let relayUrl = `http://127.0.0.1:${relayPort}`
 
   function status() {
     return {
@@ -294,6 +306,7 @@ export function createTempkeyRuntime({ config = {}, log } = {}) {
       credentialRef: ref,
       serverBase,
       ttlSeconds: ttl,
+      relayUrl,
       relayPort,
       upstreamBase: state.upstreamBase,
       upstreamSource: state.upstreamSource,
@@ -315,7 +328,16 @@ export function createTempkeyRuntime({ config = {}, log } = {}) {
     status,
     state,
     config: resolved,
-    async start() {
+    /** 当前中转地址（own-server start 后由宿主填入）。 */
+    get relayUrl() {
+      return relayUrl
+    },
+    async start(api) {
+      /* 宿主（own-server）在 start 时把实际地址交过来：挂前缀时是
+       * http://127.0.0.1:<宿主端口>/plugins/llm-tempkey-relay。 */
+      if (api && api.info && typeof api.info.url === 'string' && api.info.url) {
+        relayUrl = api.info.url.replace(/\/+$/, '')
+      }
       void (async () => {
         await ensureKey('boot').catch((error) => {
           state.lastError = String(error)
@@ -330,7 +352,7 @@ export function createTempkeyRuntime({ config = {}, log } = {}) {
         }, tickMs)
         if (typeof timer.unref === 'function') timer.unref()
       })()
-      info(`客户端就绪 server=${serverBase} ttl=${ttl}s margin=${margin}s ref=${ref} 中转=127.0.0.1:${relayPort} 登录态=${state.login}`)
+      info(`客户端就绪 server=${serverBase} ttl=${ttl}s margin=${margin}s ref=${ref} 中转=${relayUrl} 登录态=${state.login}`)
     },
     stop() {
       stopped = true

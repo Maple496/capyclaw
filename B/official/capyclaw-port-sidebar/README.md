@@ -5,7 +5,7 @@
 ## 结构
 
 ```text
-dsh-port-sidebar/
+capyclaw-port-sidebar/
 ├── package.json        # dsh.client（浏览器半声明）+ exports["./client"] + bundle patch
 ├── cordis.patch.yml    # 挂载宿主半；config 里改端口
 ├── plugin.mjs          # 宿主半入口：foundation host-event + lifecycleHook
@@ -34,10 +34,10 @@ dsh plugin --profile web add <本目录绝对路径>
 
 | 方式 | 示例 |
 |---|---|
-| 环境变量（完整地址） | `DSH_PORT_SIDEBAR_URL=http://127.0.0.1:39500/workbench` |
+| 环境变量（完整地址） | `DSH_PORT_SIDEBAR_URL=<页面地址>`（由调用方传入，插件只接受 http/https） |
 | 环境变量（端口） | `DSH_PORT_SIDEBAR_PORT=39500` |
 | cordis.patch.yml 的 `config` | `port: 39600` / `url: …` / `path: /` / `restoreOnBoot: true` |
-| 默认 | `http://127.0.0.1:39600/` |
+| 默认 | 本机回环 + `/`（端口取上面的 `port`，真实地址由插件现算，不写死） |
 
 改完 `cordis.patch.yml` 或环境变量后重启 dsh 并刷新页面即可。
 
@@ -56,6 +56,6 @@ dsh plugin --profile web add <本目录绝对路径>
 ## 测试
 
 ```bash
-cd plugins/dsh-port-sidebar
+cd B/official/capyclaw-port-sidebar
 npm test
 ```

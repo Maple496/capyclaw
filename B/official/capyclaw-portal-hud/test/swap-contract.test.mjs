@@ -244,6 +244,38 @@ test('互换只换矩形：收起 / 最大化这套状态不再参与，也不�
   assert.deepEqual(rectOf(back), { x: 820, y: 120, w: 560, h: 420 })
 })
 
+test('谁拖都是同一份真源：两个方向的 ⋮⋮ 都传到对面，来回不漂', () => {
+  const booted = boot()
+  const hud = booted.window.__CAPYCLAW_PORTAL_HUD__
+  const ui = booted.window.__CAPYCLAW_SURFACE_UI__
+  const chat = booted.window.__CAPYCLAW_NATIVE_CHAT__
+  const internals = booted.modules['@capyclaw/portal-hud'].__internals
+
+  /* 方向一：工作台在浮窗里被拖到 (300, 90) —— 换过去，会话就落在那块地方。
+   * 这条以前就通：换过去时读的是账本里那扇窗**此刻**的矩形。 */
+  hud.place('ppt-workbench', { x: 300, y: 90, w: 500, h: 380 }, { layer: 'normal' })
+  assert.equal(ui.swap(), true)
+  assert.deepEqual(chat.rect(), { x: 300, y: 90, w: 500, h: 380 }, '工作台的 ⋮⋮ 把会话带到了自己这儿')
+
+  /* 方向二：会话在浮窗里被拖到 (100, 200) —— 这就是同一份真源被改写，
+   * 不是另存一份快照；换回来时工作台读到的就是它。 */
+  internals.setRect({ x: 100, y: 200, w: 480, h: 360 })
+  assert.deepEqual(rectOf(windowBox(booted)), { x: 100, y: 200, w: 480, h: 360 }, '拖动当场写进账本（唯一真源）')
+  assert.equal(hud.current().layer, 'main', '还在聊天区，只是落点变了')
+
+  assert.equal(ui.swap(), true)
+  assert.equal(chat.isOpen(), false, '会话回聊天区')
+  assert.equal(hud.current().layer, '', '工作台重新是一扇浮窗')
+  assert.deepEqual(rectOf(windowBox(booted)), { x: 100, y: 200, w: 480, h: 360 }, '会话的 ⋮⋮ 把工作台带到了自己这儿')
+
+  /* 再换过去、再换回来：还是那一组矩形，谁也不多记一份。 */
+  assert.equal(ui.swap(), true)
+  assert.deepEqual(chat.rect(), { x: 100, y: 200, w: 480, h: 360 })
+  assert.equal(ui.swap(), true)
+  assert.deepEqual(rectOf(windowBox(booted)), { x: 100, y: 200, w: 480, h: 360 })
+  assert.deepEqual(Object.keys(windowBox(booted)).sort(), ['h', 'meta', 'w', 'x', 'y'], '账本里没有第二份落点')
+})
+
 test('互换态按关闭：只关会话小窗，聊天区那页继续满屏（ppt 不被赶走）', () => {
   const booted = boot()
   const hud = booted.window.__CAPYCLAW_PORTAL_HUD__
@@ -263,11 +295,11 @@ test('互换态按关闭：只关会话小窗，聊天区那页继续满屏（pp
   assert.equal(hud.current().layer, 'main', '还嵌在聊天区，没有被打回浮窗')
   assert.deepEqual(rectOf(windowBox(booted)), before, '矩形也没被改写')
 
-  /* 还能走回来：重新打开会话小窗，按 ⇄ 互换，那一页回到它原来的位置。 */
+  /* 还能走回来：重新打开会话小窗（开在别处也算移动），按 ⇄ 互换，那一页落到会话此刻那块地方。 */
   booted.window.__CAPYCLAW_NATIVE_CHAT__.open({ x: 700, y: 120, w: 560, h: 420 })
   assert.equal(chat.isOpen(), true)
   assert.equal(ui.swap(), true)
   assert.equal(hud.current().layer, '', '换回来：重新是一扇浮窗')
-  assert.deepEqual(rectOf(windowBox(booted)), { x: 820, y: 120, w: 560, h: 420 })
+  assert.deepEqual(rectOf(windowBox(booted)), { x: 700, y: 120, w: 560, h: 420 }, '落点是会话此刻的位置')
   assert.equal(chat.isOpen(), false, '会话回聊天区')
 })

@@ -1,0 +1,4 @@
+# 统一入口网关：挂 /s/<会话id>/ 与 /__gateway__/*（同源，端口隐身）
+- insert:
+    - id: gateway
+      name: "@capyclaw/gateway"

@@ -2893,6 +2893,8 @@ window.__ModuleLoader__.load({ id: '@capyclaw/portal-hud', factory: (require) =>
     NATIVE.rect = clampToViewport((rectOverride && Number.isFinite(rectOverride.x) && Number.isFinite(rectOverride.w))
       ? { x: rectOverride.x, y: rectOverride.y, w: rectOverride.w, h: rectOverride.h }
       : (NATIVE.rect || readRect() || defaultRect()))
+    /* 「开在这儿」也是一次移动：互换态下它就是这一对窗的落点，照样写进账本。 */
+    rememberSwapSlot(NATIVE.rect)
     /* 会话原来占的那块地方：它一旦 position:fixed 就被摘出文档流，主区可能塌成 0，
      * 所以钉住之前先量一次（`homeRect()` 把它报出去，换回来时回得到原位）。 */
     NATIVE.home = mainAreaOf(el) || NATIVE.home
@@ -3082,7 +3084,9 @@ window.__ModuleLoader__.load({ id: '@capyclaw/portal-hud', factory: (require) =>
    * 那看起来是「换了一页」，不是「这扇窗挪过去了」。那块画布连同它的状态整个删掉了
    * （用户原话：「不是说这个中间态窗口已经删除了吗 怎么又出现了」）。
    */
-  /* 换过去的那扇窗：id 与它原来的矩形（换回来要原样放回去）。 */
+  /* 换过去的那扇窗：只记 id，矩形一个字节都不记。
+   * 「它原来在哪儿」就是账本里那条记录本身（`from` 还额外记着铺满之前的位置），
+   * 再抄一份快照出来就又长出第二个真源 —— 会话被拖过之后两边就会各说各话。 */
   var SWAP_SUB = null
 
   function sameRect(a, b) {
@@ -3103,10 +3107,13 @@ window.__ModuleLoader__.load({ id: '@capyclaw/portal-hud', factory: (require) =>
     var sub = currentSurfaceWindow()
 
     if (NATIVE.open && SWAP_SUB) {
-      /* 换回来：先把工作台窗挪回它原来的矩形，再把会话放回聊天区。 */
-      if (SWAP_SUB.id) {
+      /* 换回来：工作台窗落到「会话此刻」那块矩形上，再把会话放回聊天区。
+       * 会话在互换态被拖过的话，那块矩形已经由 `rememberSwapSlot` 写进账本了，
+       * 所以这里读账本 —— 那扇窗自己的记录就是唯一真源。 */
+      var back = SWAP_SUB.id ? store.get().panels[SWAP_SUB.id] : null
+      if (back) {
         /* 回到普通窗口层：它不再嵌在聊天区，也就重新是一扇浮窗。 */
-        placePanel(SWAP_SUB.id, SWAP_SUB.rect, { layer: 'normal' })
+        placePanel(String(SWAP_SUB.id), rectOf(back), { layer: 'normal' })
       }
       SWAP_SUB = null
       nativeClose()
@@ -3123,7 +3130,9 @@ window.__ModuleLoader__.load({ id: '@capyclaw/portal-hud', factory: (require) =>
      * 认身份不用内存，用账本里那扇窗的 `layer`。
      */
     if (sub && sub.layer === 'main') {
-      var backRect = rectOf(sub.from) || rectOf(sub.rect)
+      /* 会话还钉在屏上：它在哪儿，那扇窗就该回哪儿（账本里这会儿没有这条真源，
+       * 因为 `SWAP_SUB` 已经丢了）。会话也没了，才退回「铺满之前 / 记着的矩形」。 */
+      var backRect = (NATIVE.open ? clampToViewport(NATIVE.rect) : null) || rectOf(sub.rect) || rectOf(sub.from)
       if (backRect) placePanel(String(sub.id), backRect, { layer: 'normal' })
       SWAP_SUB = null
       nativeClose()
@@ -3142,14 +3151,28 @@ window.__ModuleLoader__.load({ id: '@capyclaw/portal-hud', factory: (require) =>
      * 具体挂在哪、多大，由主区自己决定 —— 布局、裁剪、层叠都归它，所以这里不用量矩形，
      * 也不需要在窗口缩放时跟着重铺。矩形只作为「换回来时回哪儿」记着。 */
     placePanel(String(sub.id), target, { layer: 'main' })
-    SWAP_SUB = { id: String(sub.id), rect: target }
+    SWAP_SUB = { id: String(sub.id) }
     return true
+  }
+
+  /*
+   * 互换期间会话被拖动 / 缩放：当场写进账本里那扇窗。
+   *
+   * 窗口位置只有一个真源（账本），会话这一半不另存快照 —— 不管谁被拖，
+   * 换回来时另一扇读到的都是这同一条记录。
+   */
+  function rememberSwapSlot(rect) {
+    if (!SWAP_SUB || !SWAP_SUB.id || !rect) return
+    var state = store.get()
+    if (!state.panels[SWAP_SUB.id]) return
+    store.set(patchPanel(state, SWAP_SUB.id, { x: rect.x, y: rect.y, w: rect.w, h: rect.h }))
   }
 
   function setRect(next) {
     /* 提交前再夹一次：拖动路径已经夹过，这里兜住「别处直接调 setRect」的入口。 */
     var fitted = clampToViewport(next) || next
     NATIVE.rect = fitted
+    rememberSwapSlot(fitted)
     try { window.localStorage.setItem(NATIVE_KEY, JSON.stringify(fitted)) } catch (error) { /* 忽略 */ }
     paintNative()
     nativeNotify()
@@ -3394,6 +3417,8 @@ window.__ModuleLoader__.load({ id: '@capyclaw/portal-hud', factory: (require) =>
       nativeToggle: nativeToggle,
       healStalePin: healStalePin,
       swapCarriers: swapCarriers,
+      /* 拖完 / 缩完提交矩形的那一步（NativeLayer 的 `onCommit`）：互换态下它写账本。 */
+      setRect: setRect,
       NativeLayer: NativeLayer,
       NativePortal: NativePortal,
     },

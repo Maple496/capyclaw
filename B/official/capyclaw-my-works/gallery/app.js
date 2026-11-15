@@ -201,6 +201,12 @@ function gridHtml(list) {
   return `<div class="grid">${list.map(cardHtml).join('')}</div>`
 }
 
+// 装了统一入口网关时 catalog 会带 gatewayUrl，优先用它：地址里没有端口、也没有
+// /my-works 插件前缀，和会话产物是同一种形状。没装网关就退回老地址。
+function workHref(w) {
+  return w.gatewayUrl || w.url
+}
+
 function thumbHtml(w) {
   if (w.missing) return `<div class="thumb missing">${esc(t().missing)}</div>`
   if (w.kind === 'image') {
@@ -208,7 +214,7 @@ function thumbHtml(w) {
     if (imgs.length === 1) return `<div class="thumb"><img src="${esc(imgs[0])}" alt="" loading="lazy"></div>`
     return `<div class="thumb stack">${imgs.map((f) => `<img src="${esc(f)}" alt="" loading="lazy">`).join('')}</div>`
   }
-  if (w.kind === 'html') return `<div class="thumb" data-live="${esc(w.url)}"></div>`
+  if (w.kind === 'html') return `<div class="thumb" data-live="${esc(workHref(w))}"></div>`
   if (w.kind === 'pdf') return `<div class="thumb plain">PDF</div>`
   return `<div class="thumb plain">${esc((w.entry.split('.').pop() || 'FILE').toUpperCase())}</div>`
 }
@@ -225,7 +231,7 @@ function cardHtml(w) {
 
   const open = w.missing
     ? `<div class="work-open">${thumbHtml(w)}</div>`
-    : `<a class="work-open" href="${esc(w.url)}" target="_blank" rel="noopener" data-open="${esc(w.id)}" title="${esc(w.title)}">${thumbHtml(w)}</a>`
+    : `<a class="work-open" href="${esc(workHref(w))}" target="_blank" rel="noopener" data-open="${esc(w.id)}" title="${esc(w.title)}">${thumbHtml(w)}</a>`
 
   return `<article class="work" data-id="${esc(w.id)}">
     ${open}
@@ -278,7 +284,7 @@ function openViewer(id) {
   body.className = 'viewer-body'
 
   if (!w.missing && (w.kind === 'html' || w.kind === 'pdf')) {
-    body.innerHTML = `<iframe src="${esc(w.url)}" title="${esc(w.title)}" allow="fullscreen"></iframe>`
+    body.innerHTML = `<iframe src="${esc(workHref(w))}" title="${esc(w.title)}" allow="fullscreen"></iframe>`
   } else if (!w.missing && w.kind === 'image') {
     body.classList.add('images')
     body.innerHTML = (w.files && w.files.length ? w.files : [w.url]).map((f) => `<img src="${esc(f)}" alt="">`).join('')
@@ -403,7 +409,7 @@ $('#content').addEventListener('click', (e) => {
 $('#viewerClose').addEventListener('click', closeViewer)
 $('#viewerFull').addEventListener('click', toggleFullscreen)
 $('#viewerNext').addEventListener('click', () => state.viewer && makeNext(state.viewer.id))
-$('#viewerNewTab').addEventListener('click', () => state.viewer && window.open(state.viewer.url, '_blank', 'noopener'))
+$('#viewerNewTab').addEventListener('click', () => state.viewer && window.open(workHref(state.viewer), '_blank', 'noopener'))
 
 document.addEventListener('keydown', (e) => {
   if (e.key !== 'Escape') return

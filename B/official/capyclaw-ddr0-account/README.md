@@ -29,7 +29,7 @@ DSH 的账号面板只认一个 Host 服务键 `deepseekAccount`，内置
 设置里未登录时没有「账号与余额」这一节（内置 UI 的规则），入口在
 **左下角「账号菜单」→ 登录**：
 
-1. 插件在 `127.0.0.1:41117` 起一个只监听本机的登录页，并把它给 UI；
+1. 插件把登录页挂在 DSH 自带 Web 服务的 `/ddr0-account` 前缀下（不新起端口），并把它给 UI；
 2. 页面收账号密码 → 自动求 ALTCHA PoW → 调 ddr0 登录；
 3. 拿到的 `session_token` 存在
    `~/.dsh/profiles/<profile>/plugin-data/ddr0-account/state.json`（0600），
@@ -57,18 +57,19 @@ plugin_manager({ action: 'remove_bundle', target: '@capyclaw/ddr0-account' })
 
 ## 配置
 
-`cordis.patch.yml` 里两行：
+`cordis.patch.yml` 里一行：
 
 ```yaml
 - id: ddr0-account
   name: '@capyclaw/ddr0-account'
   config:
-    port: 41117                      # 本地登录页端口（仅 127.0.0.1）
     origin: 'https://ddr0.com'       # ddr0 站点来源
 ```
 
-调试时可用环境变量临时覆盖：`DDR0_ACCOUNT_PORT`、`DDR0_ACCOUNT_ORIGIN`
-（用于对着本地 mock 跑端到端）。
+登录页没有端口可配：它挂在 DSH 自带 Web 服务的 `/ddr0-account` 前缀下，
+地址由宿主现算，是宿主 origin 下的同源相对路径 `/ddr0-account/login`，不含端口。
+
+调试时可用环境变量临时覆盖 `DDR0_ACCOUNT_ORIGIN`（用于对着本地 mock 跑端到端）。
 
 ## 自测
 
@@ -85,4 +86,5 @@ npm run build   # 生成 B/official/capyclaw-ddr0-account
 - 这是 **P1**：身份 + 钱包 + 充值/用量入口；模型调用仍走 API Key，**不扣 ddr0 余额**。
 - 账号模式的模型路由不可用：`resolveToken()` 恒返回 `undefined`，不把 ddr0 会话
   发给任何模型端点。
-- 端口固定 41117；被占用时插件仍能读已有会话，但登录页不可用（日志会写明）。
+- 不占端口：登录页是宿主 Web 服务上的一个前缀，端口冲突这种事不存在。
+  宿主没提供 `ctx.webServer` 时插件直接报错，不退回自己监听。

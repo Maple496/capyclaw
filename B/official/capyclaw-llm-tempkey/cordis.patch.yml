@@ -7,7 +7,9 @@
 # 可调项（插件内 resolveConfig：ctx config → 环境变量 → 默认值）：
 #
 #   serverBase   签发/查询服务基址     DSH_TEMPKEY_SERVER_BASE    默认 https://ddr0.com/apps/port/8217
-#   relayPort    本地中转端口          DSH_TEMPKEY_RELAY_PORT     默认 39610
+#   relayPort    兜底中转端口          DSH_TEMPKEY_RELAY_PORT     默认 39610
+#                （只在宿主没有网页端口时才会用到；正常情况下中转挂在 DSH 自带端口上的
+#                  /plugins/llm-tempkey-relay 前缀下，不新起端口）
 #   upstreamBase 上游 LLM 基址         DSH_TEMPKEY_UPSTREAM_BASE  默认 https://qianfan.baidubce.com/v2
 #   tokenEnv     会话 token 环境变量名  DSH_TEMPKEY_TOKEN_ENV      默认 DDR0_SESSION_TOKEN
 #

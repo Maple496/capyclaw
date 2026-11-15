@@ -1,6 +1,6 @@
 {
   "name": "@capyclaw/ddr0-account",
-  "version": "0.1.0",
+  "version": "0.1.1",
   "description": "把「账号与余额」接到 ddr0.com：用 ddr0 账号登录，显示 points 余额，用量与充值跳 ddr0。",
   "type": "module",
   "main": "./index.js",
@@ -11,7 +11,8 @@
     "./package.json": "./package.json"
   },
   "dependencies": {
-    "@capyclaw/foundation": "^0.1.1"
+    "@capyclaw/foundation": "^0.1.1",
+    "@capyclaw/plugin-kit": "^0.2.5"
   },
   "dsh": {
     "bundle": {

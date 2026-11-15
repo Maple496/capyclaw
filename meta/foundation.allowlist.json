@@ -2,6 +2,10 @@
   "$comment": "基石层准入表。raw 登记需要宿主 ctx 的逃生舱；drivers 是 defineDriver 驱动层（6 个基建插件），按 Host v1 与 defineDriver 合同校验；grandfathered 是历史上没走 foundation ABI 的插件，必须带 until + reason 逐条登记，阶段推进到 until 后自动变红。",
   "phase": "P0",
   "raw": {
+    "@capyclaw/gateway": {
+      "until": "P5",
+      "reason": "统一入口必须挂在与 GUI 同源的 ctx.webServer 前缀上（/s/<会话id>/ 与 /__gateway__/*）；foundation 的 http-router/own-server 走 os.net，会另起 origin + 端口，正好是要消灭的东西。工具面在同一 apply 内经 ctx.tools.register 注册，会话 id 取自 exec.agent.session.id"
+    },
     "@capyclaw/publisher": {
       "until": "P5",
       "reason": "拖拽发布必须挂在与 GUI 同源的 ctx.webServer 上（foundation 的 http-router/own-server 只能另起 origin，浏览器侧要跨域+CORS）；raw@1 又不能与 tool-provider@1 混用，所以整个入口走 raw@1，工具面在 apply 内经 toolHost.registerWithDsh 注册，行为与适配器一致"

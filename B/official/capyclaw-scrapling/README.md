@@ -14,7 +14,7 @@ Scrapling 网页抓取插件 —— 为 DeepSeek Harness 提供网页数据爬�
   - `:first-child` / `:last-child` / `:nth-child(k)`
   - 逗号分组按文档序合并去重（XPath union 语义）
   - 支持中文类名/属性值
-- **爬虫工作台**（默认 `http://127.0.0.1:39640/`，端口由 broker 管理）—— 浏览器打开即用：
+- **爬虫工作台**（挂在宿主前缀 `/plugins/scrapling/`，同源，地址里不含端口）—— 浏览器打开即用：
   - 三步引导：选目标 → 观察流程 → 取数据
   - 爬取流程逐步回放（每步真实耗时：解析 URL → 发请求 → 收响应 → 读内容 → 建文档树 → 提取 → 完成）
   - 选择器试玩（随时改随时提取，不重新请求）
@@ -33,7 +33,7 @@ Scrapling 网页抓取插件 —— 为 DeepSeek Harness 提供网页数据爬�
 ```bash
 # 方式一：独立启动工作台（推荐，浏览器打开即用）
 cd B/official/capyclaw-scrapling
-node server/server.mjs            # 默认 http://127.0.0.1:39640/
+node server/server.mjs            # 启动后日志会打印当前绑定地址
 # 或指定端口
 node server/server.mjs --port 39641
 
@@ -144,7 +144,7 @@ node C/tools/capyclaw-plugin-validator/bin/cli.mjs B/official/capyclaw-scrapling
 
 | 症状 | 处理 |
 |---|---|
-| 打不开 39640 | `node server/server.mjs` 看启动日志；端口被占时用 `--port` 换一个 |
+| 打不开工作台 | `node server/server.mjs` 看启动日志（里面有当前绑定地址）；端口被占时用 `--port` 换一个 |
 | 爬取报「无法连接到目标网址」 | 先在浏览器里确认目标网址能打开；内网地址确认服务已启动 |
 | 提取 0 条数据 | 展开页面上的「原始 HTML」对照选择器写法；从演示目标开始学 |
 | 想要浏览器渲染 / XPath | 当前版本未实现，需要外部 Python scrapling 运行时 |
@@ -162,7 +162,7 @@ MIT License
 ## 版本历史
 
 ### 1.1.0 (2026-11-05)
-- 🆕 可视化爬虫工作台（`http://127.0.0.1:39640/`）：流程回放、选择器试玩、JSON/CSV 导出、历史回看、三个内置离线演示页
+- 🆕 可视化爬虫工作台（宿主前缀 `/plugins/scrapling/`）：流程回放、选择器试玩、JSON/CSV 导出、历史回看、三个内置离线演示页
 - 🆕 `parse()` 真实实现：自研容错 HTML 解析器 + CSS 选择器引擎（`::text` / `::attr` / 组合器 / 伪类 / 中文标识符）
 - 🆕 爬取流水线 `crawler.crawl()`：步骤计时、结构化错误（含「下一步」提示）、20 条历史
 - 🆕 服务契约 `/healthz` + `/metrics`，浏览器半挂 DSH 右侧边栏

@@ -3,40 +3,24 @@
 //   /my-works/                    作品库页面（gallery/）
 //   /my-works/api/catalog         作品清单 + 专栏（卡片、搜索、筛选都读它）
 //   /my-works/api/remove          从作品库移出（POST，只删登记，不删文件）
-//   /my-works/works/<id>/<file>   作品文件（只放行登记过的目录）
+//   /my-works/works/<id>/<file>   作品文件 —— 装了网关时 301 到 /s/my-works/f/<id>/<file>
 //
 // 浏览器半边由 lib/client.js 提供：侧栏「我的作品」入口 + 主区域 iframe。
+//
+// 地址收敛：网关（@capyclaw/gateway）可用时，作品会被登记成 `/s/my-works/f/<id>/`，
+// catalog 里每份作品多一个 `gatewayUrl` 字段，老的 `/my-works/works/...` 只做 301。
+// 网关是可选的：没装就完全回退到老行为，见 lib/gateway-bridge.js。
 import { createReadStream, existsSync, readFileSync, realpathSync, statSync } from 'node:fs'
-import { extname, join, normalize, sep } from 'node:path'
+import { join, normalize, sep } from 'node:path'
 import { fileURLToPath } from 'node:url'
+import { mimeFor } from '@capyclaw/plugin-kit/util/http'
 import { listWorks, removeWork } from './library.js'
 import { TOOLS } from './tools.js'
+import { ensureAll, ensurePublished, gatewayUrl, unpublish } from './gateway-bridge.js'
 
 const ROOT = fileURLToPath(new URL('..', import.meta.url))
 const BASE = '/my-works'
 const VERSION = JSON.parse(readFileSync(join(ROOT, 'package.json'), 'utf8')).version
-
-const MIME = {
-  '.html': 'text/html; charset=utf-8',
-  '.htm': 'text/html; charset=utf-8',
-  '.js': 'text/javascript; charset=utf-8',
-  '.mjs': 'text/javascript; charset=utf-8',
-  '.css': 'text/css; charset=utf-8',
-  '.json': 'application/json; charset=utf-8',
-  '.svg': 'image/svg+xml',
-  '.png': 'image/png',
-  '.jpg': 'image/jpeg',
-  '.jpeg': 'image/jpeg',
-  '.webp': 'image/webp',
-  '.avif': 'image/avif',
-  '.gif': 'image/gif',
-  '.woff2': 'font/woff2',
-  '.woff': 'font/woff',
-  '.pdf': 'application/pdf',
-  '.mp4': 'video/mp4',
-  '.webm': 'video/webm',
-  '.txt': 'text/plain; charset=utf-8',
-}
 
 export const name = 'my-works'
 export const inject = ['webServer', 'tools']
@@ -71,7 +55,7 @@ function safeFile(dir, rel) {
 }
 
 function serveFile(req, res, file) {
-  const type = MIME[extname(file).toLowerCase()] || 'application/octet-stream'
+  const type = mimeFor(file)
   res.writeHead(200, {
     'content-type': type,
     'content-length': statSync(file).size,
@@ -114,8 +98,12 @@ function readJson(req, max = 16 * 1024) {
 const fileUrl = (work, rel = work.entry) =>
   `${BASE}/works/${encodeURIComponent(work.id)}/${String(rel).split('/').map(encodeURIComponent).join('/')}`
 
-function catalog() {
+async function catalog() {
   const works = listWorks()
+  // 先把作品都登记进网关（没装网关时 ensureAll 直接返回 false，不做事）。
+  // 这里 await 是为了让 gatewayUrl 字段一定有值——地址在响应里出现一次，
+  // 界面就不需要自己拼路径，也就不会拼错。
+  const hasGateway = await ensureAll(works)
   const byColumn = new Map()
   for (const w of works) {
     if (!w.column) continue
@@ -125,9 +113,13 @@ function catalog() {
   return {
     version: VERSION,
     generatedAt: new Date().toISOString(),
+    gateway: hasGateway,
     works: works.map((w) => ({
       ...w,
+      // url 保持老形状：外部代码和旧测试都在按 /my-works/works/... 判断，
+      // 改成网关地址会让它们全部失配。新地址单独放 gatewayUrl。
       url: fileUrl(w),
+      gatewayUrl: hasGateway ? gatewayUrl(w) : '',
       path: join(w.root, w.entry),
       files: (w.files || []).map((f) => fileUrl(w, f)),
     })),
@@ -159,11 +151,14 @@ export function apply(ctx) {
           return sendJson(res, 400, { ok: false, error: 'bad path' })
         }
 
-        if (rest === '/api/catalog') return sendJson(res, 200, catalog())
+        if (rest === '/api/catalog') return sendJson(res, 200, await catalog())
         if (rest === '/api/remove') {
           try {
             const body = await readJson(req)
-            return sendJson(res, 200, { ok: removeWork(String(body.id || '')) })
+            const id = String(body.id || '')
+            const ok = removeWork(id)
+            if (ok) await unpublish(id)
+            return sendJson(res, 200, { ok })
           } catch (e) {
             return sendJson(res, e.status || 400, { ok: false, error: e.message })
           }
@@ -175,7 +170,17 @@ export function apply(ctx) {
         let m = rest.match(/^\/works\/([\w-]+)\/(.+)$/)
         if (m) {
           const work = listWorks().find((w) => w.id === m[1])
-          const file = work && safeFile(work.root, m[2])
+          if (!work) return notFound(res)
+          // 装了网关就把老地址 301 到网关：地址栏收敛成 /s/my-works/f/<id>/<file>。
+          // 网关不可用（或登记失败）时继续用老路径发文件，绝不因为可选依赖而 404。
+          if (await ensurePublished(work)) {
+            const target = gatewayUrl(work, m[2])
+            if (target) {
+              res.writeHead(301, { location: target, 'cache-control': 'no-store' })
+              return res.end()
+            }
+          }
+          const file = safeFile(work.root, m[2])
           return file ? serveFile(req, res, file) : notFound(res)
         }
 

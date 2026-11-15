@@ -37,8 +37,8 @@ dsh 插件 ──1. GET /api/me──▶ ddr0 (port-8217)      登录态校验 +
 # web profile（或任意 profile）
 # 1) node_modules 链接（junction/symlink 均可）
 # 2) profile package.json:
-#    "dependencies": { "dsh-llm-tempkey": "link:<本目录绝对路径>" }
-#    "dsh": { "profile": { "bundles": [ ..., "dsh-llm-tempkey" ] } }
+#    "dependencies": { "@capyclaw/llm-tempkey": "link:<本目录绝对路径>" }
+#    "dsh": { "profile": { "bundles": [ ..., "@capyclaw/llm-tempkey" ] } }
 # 3) pnpm install / dsh plugin install
 ```
 
@@ -55,12 +55,22 @@ dsh 插件 ──1. GET /api/me──▶ ddr0 (port-8217)      登录态校验 +
 | `serverBase` | `https://ddr0.com/apps/port/8217` | 临时 Key 服务公网入口 |
 | `tokenEnv` | `DDR0_SESSION_TOKEN` | 主站会话 token 的环境变量名 |
 | `sessionToken` | （空） | 直接写死 token（优先级高于 tokenEnv；不建议提交） |
-| `tokenUrl` | `http://127.0.0.1:3310/api/desktop/account/session-token` | 会话快照端点（**端口口径**：开发态网关 3310；8850 为前端由 vite 托管的部署态口径，按实际部署改） |
+| `tokenUrl` | `{HOST}/api/desktop/account/session-token` | 会话快照端点；`HOST` 是本机网关 origin，由部署方传入，地址里不含端口 |
 | `ttlSeconds` | 300 | 签发 TTL（300–3600） |
 | `refreshMarginSeconds` | 60 | 到期前多少秒开始轮换 |
 | `apiKeyEnvRef` | `DSH_TEMPKEY_LLM_KEY` | 与 pi-ai 路由 apiKeyEnv 保持一致 |
+| `relayPort` | `39610` | **兜底**端口：只在宿主没有网页端口（`os.web` 不可用）时才用；正常情况下中转挂在 DSH 自带端口的 `/plugins/llm-tempkey-relay` 前缀下 |
 | `upstreamBase` | `https://qianfan.baidubce.com/v2` | 回退上游；平台 `/api/llm/config` 下发成功后自动覆盖 |
 | `models` | （空） | 静态声明的模型 id 数组，与平台下发做对账告警 |
+
+## 中转地址
+
+中转不再固定占一个端口：宿主提供网页服务时，把它挂在宿主前缀
+`/plugins/llm-tempkey-relay` 下（同源，地址里不含端口），
+`ctx.llmTempkey.status().relayUrl` 会给出实际地址（也打印在启动日志里）。
+宿主缺少 `ctx.webServer` 时，foundation 退回 service-host 的独立 loopback origin，才用 `relayPort`。
+
+pi-ai 路由的 `baseURL` 需要指向这个地址（挂前缀时是带前缀的绝对 URL）。
 
 ## 登录态（三级解析，解耦标准）
 

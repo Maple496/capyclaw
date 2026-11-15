@@ -59,7 +59,7 @@ function buildPlan(registry, name, intent) {
  * - bundle：listBundles 里 enabled === 目标值 → 跳过；找不到 → 保留
  *   （让 pluginManager 诚实报 unknown-plugin，而不是这里静默吞掉）
  * - entry：listPlugins 里 enabled === 目标值 → 跳过；找不到 → 保留（理由同上）
- * - services：不裁剪（broker 的 up 语义幂等、复用优先，见 dsh-service-broker）
+ * - services：不裁剪（broker 的 up 语义幂等、复用优先，见 @capyclaw/service-broker）
  *
  * @param {object} actual { bundles: [{name, enabled}], plugins: [{entryId, enabled}] }
  */
