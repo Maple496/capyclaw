@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 /**
- * 「原生会话搬进浮窗」验收探针（surface-suite 的 __CAPYCLAW_NATIVE_CHAT__）。
+ * 「原生会话搬进浮窗」验收探针（这份 API 现在由 @capyclaw/portal-hud 自己发：surface-suite 并进来之后见 docs/reports/2026-11-15-surface-merge.md）。
  *
  * 用法:
  *   node scripts/e2e/native-chat-probe.mjs "http://127.0.0.1:<port>/?token=<token>"

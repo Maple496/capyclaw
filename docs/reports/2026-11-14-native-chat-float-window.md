@@ -1,5 +1,10 @@
 # 原生会话浮窗：改成「就是 dsh 自己的会话窗口」
 
+> **后记（2026-11-15）**：@capyclaw/surface-suite 已整体并进 @capyclaw/portal-hud 0.2.0 ——
+> 一个包、一份客户端文件、一次 pply，跨包的 window.__CAPYCLAW_* 握手全部删掉。
+> 本文记的是合并**之前**「两个包各干一半」的状态；现在的结构与取舍见
+> [2026-11-15-surface-merge.md](./2026-11-15-surface-merge.md)。
+
 日期：2026-11-14　范围：`B/official/capyclaw-surface-suite/client/client.js`（NATIVE 段）、`scripts/e2e/native-chat-probe.mjs`
 
 ## 用户看到的问题
@@ -61,6 +66,6 @@ el.style.setProperty('box-shadow', '0 24px 64px rgba(0,0,0,.55)', 'important')
 
 ## 生效方式
 
-代码在 `B/official/capyclaw-surface-suite/`（真实 profile 的 `node_modules/@capyclaw/surface-suite` 是指向它的 Junction），客户端 bundle 每次加载页面时从磁盘读：**重启桌面端或刷新窗口即生效**，不需要重新安装插件。
+代码当时在 `B/official/capyclaw-surface-suite/`（真实 profile 的 `node_modules/@capyclaw/surface-suite` 是指向它的 Junction）—— 那个包已于 2026-11-15 整体并入 `@capyclaw/portal-hud`，路径不再存在，见 [2026-11-15-surface-merge.md](./2026-11-15-surface-merge.md)。客户端 bundle 仍是每次加载页面时从磁盘读：**重启桌面端或刷新窗口即生效**，不需要重新安装插件。
 
 同时这个文件里还带着 2026-11-14 早间的崩溃修复（`slots.inject` 等待 `shell.overlay` 声明 + try/catch），见 `docs/reports/2026-11-14-surface-suite-crash-restore.md`。

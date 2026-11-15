@@ -1,63 +1,122 @@
 /**
  * @capyclaw/portal-hud —— 宿主半。
  *
- * 职责很小：把「基建监听到的端口活动」变成三个 HTTP 接口，供浏览器里的浮动图标用。
+ * 只做一件事：回答「这个工作区现在有哪些界面」，交给右下角浮标去列。
  *
- *   GET  /__portal_hud__/state   → 台账快照（最近端口 + 每个端口的操作次数 + 总计）
- *   POST /__portal_hud__/open    → { id } 打开/复用该端口的窗口（同一 URL 只一扇）
- *   POST /__portal_hud__/close   → { id } 收起该端口的窗口
- *   POST /__portal_hud__/clear   → 清空计数
+ *   GET /__portal_hud__/state  →  { ok, updatedAt, sessions, surfaces }
  *
- * 数据来源是 `@capyclaw/portal` 的台账（`$DSH_HOME/portal-ledger.json`）：
- * MCP 桥每转发一次工具调用记一笔，service-broker 拉起服务时也记一笔。
- * 窗口本身仍由 `@capyclaw/portal` 托管（Edge app 窗口 + Win32 置顶/几何）。
+ * 两类行都只给**同源相对地址**，端口不进任何一行：
  *
- * 边界：这里不开窗、不管端口、不管进程；只做「读台账 + 转发一次开窗请求」。
+ *   sessions  统一入口网关（`$DSH_HOME/gateway.json`）：每个会话一页
+ *             `/s/<会话id>/`，外加它发布的每个产物 `/s/<会话id>/f|app/<名字>`。
+ *   surfaces  同源工作台，例如 `/capyclaw/ppt/`：台账（`portal-ledger.json`）
+ *             只用来认出「用户用过哪些工作台」，地址一律重新算成宿主源下的
+ *             相对路径，并且**探一次才算数** —— 探不通的直接不出现，所以
+ *             重启前的旧地址不会再被画成一扇点不开的窗口。
+ *
+ * 边界：不开系统窗口、不记调用次数、不写任何文件；只有 GET。
  */
 
 import fs from 'node:fs'
 import http from 'node:http'
 import os from 'node:os'
 import path from 'node:path'
-import { pathToFileURL } from 'node:url'
 
 export const name = 'portal-hud'
 export const inject = ['webServer']
 
 const PREFIX = '/__portal_hud__'
 const HOME = String(process.env.DSH_HOME || '').trim() || path.join(os.homedir(), '.dsh')
+const GATEWAY_BASE = '/s'
+/** 工作台探活结果缓存：`/state` 每 1.5s 轮询一次，不能每次都真打过去。 */
+const SURFACE_TTL_MS = 15_000
+const PROBE_TIMEOUT_MS = 1200
 
-/** 服务注册表：broker / MCP 桥每次拉起服务都会写它，是「这个 id 现在在哪个端口」的当前事实。 */
-function readRegistry() {
+function readJsonFile(file, fallback) {
   try {
-    const parsed = JSON.parse(fs.readFileSync(path.join(HOME, 'services.json'), 'utf8'))
-    const services = parsed && typeof parsed.services === 'object' && parsed.services ? parsed.services : parsed
-    return services && typeof services === 'object' ? services : {}
+    return JSON.parse(fs.readFileSync(file, 'utf8'))
   } catch {
-    return {}
+    return fallback
   }
 }
 
-function registryUrl(id) {
-  const entry = readRegistry()[String(id || '')]
-  if (!entry || String(entry.state || '') === 'stopped') return ''
-  const url = String(entry.url || '').trim()
-  return url ? url.replace(/\/+$/, '') : ''
+/** 统一入口的注册表：`{ entries: { [sid]: { label, updatedAt, items } } }`。 */
+function readGateway() {
+  const parsed = readJsonFile(path.join(HOME, 'gateway.json'), null)
+  const entries = parsed && typeof parsed.entries === 'object' && parsed.entries ? parsed.entries : {}
+  return entries && typeof entries === 'object' ? entries : {}
 }
 
 /**
- * 开窗前先确认「这个端口真的在服务」。
- *
- * 用户的坑：台账里记的是 `127.0.0.1:13209`，可那个 relay 实例后来被重启成了 `:8608`，
- * 点旧端口就是「给的端口是错的，打不开」。所以这里优先用注册表里的当前地址，
- * 并且两个候选都要过 `/healthz` 才开窗；一个都不通就明确报错，不把死端口画成窗口。
+ * 界面台账：只取「用户用过哪个工作台」，`url` 仅作线索，不当地址用。
+ * 老版本记的 `count`（工具调用次数）在这里丢掉 —— 面板不再显示次数。
  */
-function probeHealth(base, timeoutMs = 1500) {
+function readLedger() {
+  const parsed = readJsonFile(path.join(HOME, 'portal-ledger.json'), null)
+  const list = parsed && Array.isArray(parsed.ports) ? parsed.ports : []
+  return {
+    updatedAt: String((parsed && parsed.updatedAt) || ''),
+    entries: list
+      .map((one) => ({
+        id: String((one && one.id) || ''),
+        title: String((one && one.title) || ''),
+        url: String((one && one.url) || ''),
+        lastAt: String((one && one.lastAt) || ''),
+      }))
+      .filter((one) => one.id || one.url),
+  }
+}
+
+/* 宿主源在 apply 时拿到；懒取是为了 `getOrigin()` 之后才可用。 */
+let getOrigin = () => ''
+
+function origin() {
+  try {
+    return String(getOrigin() || '').replace(/\/+$/, '')
+  } catch {
+    return ''
+  }
+}
+
+/**
+ * 把一条地址收敛成「宿主源下的相对路径」；不同源就返回空串。
+ * 目录式入口统一补尾斜杠：少了它，页面里的 `./app-v*.js` 会解析到上一级。
+ */
+function sameOriginPath(value) {
+  const text = String(value || '').trim()
+  if (!text) return ''
+  const base = origin()
+  try {
+    const url = new URL(text, base || 'http://127.0.0.1')
+    if (!base || url.origin !== base) return ''
+    return url.pathname.endsWith('/') ? url.pathname : `${url.pathname}/`
+  } catch {
+    return ''
+  }
+}
+
+/**
+ * 台账条目 → 同源工作台路径。
+ *
+ * 迁移前台账里是 `http://127.0.0.1:<独立端口>/`；现在工作台都挂在宿主源下
+ * `/capyclaw/<名字>/`，所以不同源时按 id 去 `-workbench` 推出候选路径。
+ */
+function workbenchPath(entry) {
+  const same = sameOriginPath(entry && entry.url)
+  if (same) return same
+  const slug = String((entry && entry.id) || '').replace(/-workbench$/i, '').trim().toLowerCase()
+  return /^[a-z0-9][a-z0-9._-]*$/.test(slug) ? `/capyclaw/${slug}/` : ''
+}
+
+/** 探一次「这个相对路径在宿主源下还通不通」。 */
+function probePath(pathname, timeoutMs = PROBE_TIMEOUT_MS) {
+  const base = origin()
+  if (!base || !pathname) return Promise.resolve(false)
   return new Promise((resolve) => {
-    const target = `${String(base).replace(/\/+$/, '')}/healthz`
-    const req = http.get(target, { timeout: timeoutMs }, (res) => {
+    const req = http.get(`${base}${pathname}`, { timeout: timeoutMs }, (res) => {
       res.resume()
-      resolve(Number(res.statusCode) >= 200 && Number(res.statusCode) < 500)
+      const status = Number(res.statusCode)
+      resolve(status >= 200 && status < 400)
     })
     req.on('timeout', () => {
       req.destroy()
@@ -67,72 +126,86 @@ function probeHealth(base, timeoutMs = 1500) {
   })
 }
 
-async function resolveTarget(entry) {
-  const ledgerUrl = String(entry.url || '').replace(/\/+$/, '')
-  const liveUrl = registryUrl(entry.id)
+let probe = probePath
+let surfaceCache = { at: 0, key: '', rows: [] }
+
+/** 工作台行：候选先去重，再逐个探活；活的才留下。 */
+async function surfaceRows() {
   const candidates = []
-  if (liveUrl) candidates.push(liveUrl)
-  if (ledgerUrl && ledgerUrl !== liveUrl) candidates.push(ledgerUrl)
-  for (const url of candidates) {
-    if (await probeHealth(url)) return { url, live: url === liveUrl }
+  for (const entry of readLedger().entries) {
+    const target = workbenchPath(entry)
+    if (!target) continue
+    if (candidates.some((one) => one.path === target)) continue
+    candidates.push({
+      id: entry.id || target,
+      title: entry.title || target,
+      path: target,
+      lastAt: entry.lastAt,
+    })
   }
-  if (candidates.length) {
-    const error = new Error(`端口没在服务：${candidates.join(' / ')}（服务可能已重启；调一次工具或稍后重试）`)
-    error.status = 502
-    throw error
+  const key = candidates.map((one) => one.path).join('|')
+  if (key === surfaceCache.key && Date.now() - surfaceCache.at < SURFACE_TTL_MS) return surfaceCache.rows
+  const rows = []
+  for (const one of candidates) {
+    if (await probe(one.path)) rows.push(one)
   }
-  return { url: ledgerUrl, live: false }
+  surfaceCache = { at: Date.now(), key, rows }
+  return rows
 }
 
-function readdirSafe(dir) {
-  try {
-    return fs.readdirSync(dir)
-  } catch {
-    return []
-  }
+/** `session-6624299d-89cb-...` → `6624299d`：面板上只留够认出人的一段。 */
+function shortSession(sid) {
+  const text = String(sid || '')
+  const hit = text.match(/([0-9a-f]{8})-[0-9a-f]{4}/i)
+  return hit ? hit[1] : text.slice(0, 8)
 }
 
-/**
- * `@capyclaw/portal` 是纯库包，没进 npm，也不在 profile 的顶层依赖里：
- * 它被 vendor 在各套件 / core 的 `node_modules` 下。这里按「裸名 → profile 内
- * 各套件 → dsh-drop-plugins 快照」的顺序找第一份能 import 的。
- */
-function portalCandidates() {
-  const list = ['@capyclaw/portal']
-  const file = (...base) => pathToFileURL(path.join(...base, 'node_modules', '@capyclaw', 'portal', 'lib', 'index.mjs')).href
-  for (const profile of readdirSafe(path.join(HOME, 'profiles'))) {
-    for (const suite of ['core', 'ppt-suite', 'canvas-suite', 'browser-suite']) {
-      list.push(file(path.join(HOME, 'profiles', profile, 'node_modules', '@capyclaw', suite)))
-    }
-  }
-  const drop = String(process.env.LOCALAPPDATA || '').trim()
-  if (drop) {
-    for (const snapshot of readdirSafe(path.join(drop, 'dsh-drop-plugins'))) {
-      list.push(file(path.join(drop, 'dsh-drop-plugins', snapshot)))
-    }
-  }
-  return list
+function encodePath(value) {
+  return String(value)
+    .split('/')
+    .filter(Boolean)
+    .map(encodeURIComponent)
+    .join('/')
 }
 
-let portalModule = null
-let portalError = null
-
-async function loadPortal(fresh = false) {
-  if (portalModule && !fresh) return portalModule
-  let lastError = null
-  for (const candidate of portalCandidates()) {
-    try {
-      /* `fresh` re-imports with a cache-busting query: ESM caches by URL, so this is the
-       * only way to pick up a package that was reinstalled while the harness was running. */
-      portalModule = await import(fresh ? `${candidate}?v=${Date.now()}` : candidate)
-      portalError = null
-      return portalModule
-    } catch (error) {
-      lastError = error
+/** 会话行：按 `updatedAt` 倒序，最近动过的那一页排第一并标 `current`。 */
+function sessionRows(now = Date.now()) {
+  const rows = []
+  for (const [sid, entry] of Object.entries(readGateway())) {
+    if (!sid) continue
+    const items = entry && typeof entry.items === 'object' && entry.items ? entry.items : {}
+    const list = []
+    for (const [key, item] of Object.entries(items)) {
+      const kind = String((item && item.kind) || 'static')
+      const bucket = kind === 'upstream' ? 'app' : 'f'
+      const segments = String(key).split('/')
+      if (segments[0] !== bucket) continue
+      const itemName = segments.slice(1).join('/')
+      if (!itemName) continue
+      const expiresAt = Number((item && item.expiresAt) || 0) || 0
+      if (expiresAt && expiresAt <= now) continue
+      list.push({
+        id: `${sid}/${bucket}/${itemName}`,
+        name: itemName,
+        title: (item && item.label) || itemName,
+        url: `${GATEWAY_BASE}/${encodeURIComponent(sid)}/${bucket}/${encodePath(itemName)}${kind === 'dir' ? '/' : ''}`,
+        itemKind: kind === 'upstream' ? 'app' : kind === 'dir' ? 'dir' : 'file',
+        lastAt: String((item && item.addedAt) || (entry && entry.updatedAt) || ''),
+      })
     }
+    rows.push({
+      sessionId: sid,
+      sessionShort: shortSession(sid),
+      label: String((entry && entry.label) || ''),
+      updatedAt: String((entry && entry.updatedAt) || ''),
+      pageUrl: `${GATEWAY_BASE}/${encodeURIComponent(sid)}/`,
+      itemCount: list.length,
+      items: list,
+    })
   }
-  portalError = lastError
-  throw new Error(`找不到可用的 @capyclaw/portal：${lastError?.message || '没有候选路径'}`)
+  rows.sort((left, right) => String(right.updatedAt).localeCompare(String(left.updatedAt)))
+  for (let index = 0; index < rows.length; index += 1) rows[index].current = index === 0
+  return rows
 }
 
 function send(res, status, body) {
@@ -145,228 +218,107 @@ function send(res, status, body) {
   res.end(text)
 }
 
-async function readJson(req, limit = 64 * 1024) {
-  let size = 0
-  const chunks = []
-  for await (const chunk of req) {
-    size += chunk.length
-    if (size > limit) {
-      const error = new Error('请求体过大')
-      error.status = 413
-      throw error
-    }
-    chunks.push(chunk)
-  }
-  const text = Buffer.concat(chunks).toString('utf8').trim()
-  if (!text) return {}
-  try {
-    return JSON.parse(text)
-  } catch {
-    const error = new Error('请求体不是合法 JSON')
-    error.status = 400
-    throw error
-  }
-}
-
-/* 宿主半的对外源（apply 时从 webServer 取），用于把「同源」判死而不是「任意 localhost 端口」。 */
-let hudOrigin = ''
-
-const LOOPBACK_ORIGIN = /^https?:\/\/(127\.0\.0\.1|localhost|\[::1\])(:\d+)?$/i
-
-/**
- * 写接口的同源判定（`/state` 是只读，不设门槛）：
- *  - 带了 Origin：必须是我们自己的源（`webServer.getOrigin()`，取不到时退化为 loopback）；
- *  - 没带 Origin：只接受 `content-type: application/json`。浏览器跨站表单发不出这个
- *    content-type，而带它的跨站 fetch 会先发预检，我们不应答 CORS ⇒ 依旧打不进来。
- * 缺 Origin 的 `<img src=…/clear>` 因此被挡住。
- */
-function sameOrigin(req, { write }) {
-  const origin = String(req.headers.origin || '')
-  if (origin) {
-    if (hudOrigin && origin === hudOrigin) return true
-    return LOOPBACK_ORIGIN.test(origin)
-  }
-  if (!write) return true
-  const type = String(req.headers['content-type'] || '').toLowerCase()
-  return type.startsWith('application/json')
-}
-
-function methodAllowed(req, allowed) {
-  return allowed.includes(String(req.method || '').toUpperCase())
-}
-
 async function handleState(req, res) {
-  if (!methodAllowed(req, ['GET', 'HEAD'])) return send(res, 405, { ok: false, error: '只接受 GET' })
+  const method = String(req.method || '').toUpperCase()
+  if (method !== 'GET' && method !== 'HEAD') return send(res, 405, { ok: false, error: '只接受 GET' })
   try {
-    const portal = await loadPortal()
-    const ledger = portal.readLedger()
-    send(res, 200, {
-      ok: true,
-      updatedAt: ledger.updatedAt,
-      total: ledger.total,
-      ports: ledger.ports.map((one) => ({
-        id: one.id,
-        title: one.title,
-        url: one.url,
-        port: one.port,
-        count: one.count,
-        lastAt: one.lastAt,
-        /* 面板上「这个端口现在还能不能开」的线索：注册表里该 id 的当前地址。 */
-        liveUrl: registryUrl(one.id),
-      })),
+    const sessions = sessionRows()
+    const surfaces = await surfaceRows()
+    const updatedAt = readLedger().updatedAt || (sessions[0] && sessions[0].updatedAt) || ''
+    send(res, 200, { ok: true, updatedAt, sessions, surfaces })
+  } catch (error) {
+    /* 读盘出错就如实说，别伪装成「还没有界面」。 */
+    send(res, 503, { ok: false, error: String((error && error.message) || error), sessions: [], surfaces: [] })
+  }
+}
+
+/* 客户端自诊：页面里读到了什么（主题是「浮标到底知道不知道当前会话」），留最近 40 条。
+   没有这口井，插件在别人的窗口里，报错只能靠用户截图来回猜。 */
+const DIAG_LIMIT = 40
+const diagRows = []
+
+function readBody(req, limit) {
+  return new Promise((resolve) => {
+    let size = 0
+    const chunks = []
+    req.on('data', (chunk) => {
+      size += chunk.length
+      if (size > limit) {
+        chunks.length = 0
+        req.destroy()
+        resolve('')
+        return
+      }
+      chunks.push(chunk)
     })
-  } catch (error) {
-    /* 真出错就别伪装成"还没有端口活动"：503 + 明确原因，客户端据此显示错误而不是空态。 */
-    send(res, 503, {
-      ok: false,
-      error: String(error?.message || error),
-      total: 0,
-      ports: [],
-    })
-  }
-}
-
-function pickEntry(ledger, id) {
-  const key = String(id || '')
-  if (!key) return null
-  return ledger.ports.find((one) => one.id === key || one.url === key) || null
-}
-
-async function handleOpen(req, res) {
-  if (!methodAllowed(req, ['POST'])) return send(res, 405, { ok: false, error: '只接受 POST' })
-  if (!sameOrigin(req, { write: true })) return send(res, 403, { ok: false, error: '跨源写入被拒绝' })
-  let body
-  try {
-    body = await readJson(req)
-  } catch (error) {
-    return send(res, error.status || 400, { ok: false, error: String(error.message || error) })
-  }
-  try {
-    const result = await openOnce(body)
-    return send(res, 200, result)
-  } catch (error) {
-    /* 4xx 是业务判定（台账里没这个端口、请求不合法），重试也不会变。
-     * 只有模块级失败（旧 portal 实例钉死、安装后未重载）才值得丢掉缓存重来。 */
-    if (error?.status) {
-      return send(res, error.status, { ok: false, error: String(error.message || error) })
-    }
-    /* A portal module that was imported at boot keeps its own agent instance; after the
-     * agent has been replaced (upgrade, crash) that instance is stuck and every call fails.
-     * Dropping the cache and re-resolving means "install the new package" is enough - the
-     * next click picks up the current code instead of demanding a Harness restart. */
-    portalModule = null
-    try {
-      const result = await openOnce(body, true)
-      return send(res, 200, result)
-    } catch (retryError) {
-      const status = retryError?.status || 500
-      return send(res, status, {
-        ok: false,
-        error: String(retryError?.message || retryError),
-        firstError: String(error?.message || error),
-      })
-    }
-  }
-}
-
-async function openOnce(body, fresh = false) {
-  const portal = await loadPortal(fresh)
-  const entry = pickEntry(portal.readLedger(), body.id || body.url)
-  if (!entry) {
-    const error = new Error('台账里没有这个端口')
-    error.status = 404
-    throw error
-  }
-  /* 台账里的端口是「上次被操作时」的端口；服务重启会换端口，这里以注册表为准并探活。 */
-  const target = await resolveTarget(entry)
-  const result = await portal.openServiceWindow({
-    id: entry.id || entry.url,
-    url: target.url,
-    window: entry.window || undefined,
+    req.on('end', () => resolve(Buffer.concat(chunks).toString('utf8')))
+    req.on('error', () => resolve(''))
   })
-  return {
-    ok: !result?.skipped,
-    skipped: result?.skipped || '',
-    hwnd: result?.hwnd || null,
-    reused: !!result?.reused,
-    activated: !!result?.activated,
-    url: target.url,
-    repointed: target.url !== String(entry.url || '').replace(/\/+$/, ''),
-  }
 }
 
-async function handleClose(req, res) {
-  if (!methodAllowed(req, ['POST'])) return send(res, 405, { ok: false, error: '只接受 POST' })
-  if (!sameOrigin(req, { write: true })) return send(res, 403, { ok: false, error: '跨源写入被拒绝' })
-  let body
+async function handleDiag(req, res) {
+  const method = String(req.method || '').toUpperCase()
+  if (method === 'GET' || method === 'HEAD') return send(res, 200, { ok: true, entries: diagRows })
+  if (method !== 'POST') return send(res, 405, { ok: false, error: '只接受 GET/POST' })
+  const text = await readBody(req, 32 * 1024)
+  let payload = null
   try {
-    body = await readJson(req)
-  } catch (error) {
-    return send(res, error.status || 400, { ok: false, error: String(error.message || error) })
+    payload = text ? JSON.parse(text) : null
+  } catch {
+    payload = { raw: text.slice(0, 400) }
   }
-  try {
-    const portal = await loadPortal()
-    const entry = pickEntry(portal.readLedger(), body.id || body.url)
-    const key = entry?.id || entry?.url || String(body.id || '')
-    if (!key) return send(res, 400, { ok: false, error: '缺少 id' })
-    await portal.closeServiceWindow(key)
-    return send(res, 200, { ok: true })
-  } catch (error) {
-    return send(res, 500, { ok: false, error: String(error?.message || error) })
+  if (payload && typeof payload === 'object' && !Array.isArray(payload)) {
+    diagRows.push({ at: new Date().toISOString(), ...payload })
+    while (diagRows.length > DIAG_LIMIT) diagRows.shift()
   }
-}
-
-async function handleClear(req, res) {
-  if (!methodAllowed(req, ['POST'])) return send(res, 405, { ok: false, error: '只接受 POST' })
-  if (!sameOrigin(req, { write: true })) return send(res, 403, { ok: false, error: '跨源写入被拒绝' })
-  try {
-    const portal = await loadPortal()
-    portal.resetLedger()
-    return send(res, 200, { ok: true })
-  } catch (error) {
-    return send(res, 500, { ok: false, error: String(error?.message || error) })
-  }
+  send(res, 200, { ok: true, count: diagRows.length })
 }
 
 export function apply(ctx) {
-  try {
-    hudOrigin = String(ctx.webServer.getOrigin?.() || '')
-  } catch {
-    hudOrigin = ''
-  }
-  const routes = [
-    { path: `${PREFIX}/state`, handler: handleState },
-    { path: `${PREFIX}/open`, handler: handleOpen },
-    { path: `${PREFIX}/close`, handler: handleClose },
-    { path: `${PREFIX}/clear`, handler: handleClear },
-  ]
-  const disposers = routes.map((one) => ctx.webServer.register({ kind: 'exact', path: one.path, handler: one.handler }))
+  getOrigin =
+    ctx && ctx.webServer && typeof ctx.webServer.getOrigin === 'function'
+      ? () => String(ctx.webServer.getOrigin() || '')
+      : () => ''
+  const dispose = ctx.webServer.register({ kind: 'exact', path: `${PREFIX}/state`, handler: handleState })
+  const disposeDiag = ctx.webServer.register({ kind: 'exact', path: `${PREFIX}/diag`, handler: handleDiag })
   ctx.effect(() => () => {
-    for (const dispose of disposers) {
-      try {
-        dispose()
-      } catch {
-        /* 卸载期重复释放忽略 */
-      }
+    try {
+      dispose()
+    } catch {
+      /* 卸载期重复释放忽略 */
+    }
+    try {
+      disposeDiag()
+    } catch {
+      /* 同上 */
     }
   })
-  /* 诊断出口：控制台里 `__DSH_PORTAL_HUD__` 能看到宿主半状态。 */
+  /* 诊断出口：控制台里 `__DSH_PORTAL_HUD__` 能看到宿主半当前读到的行。 */
   globalThis.__DSH_PORTAL_HUD__ = {
     prefix: PREFIX,
-    origin: hudOrigin,
+    origin: () => origin(),
+    gateway: path.join(HOME, 'gateway.json'),
     ledger: path.join(HOME, 'portal-ledger.json'),
-    registry: path.join(HOME, 'services.json'),
-    candidates: () => portalCandidates(),
-    error: () => (portalError ? String(portalError.message || portalError) : ''),
-    loaded: () => !!portalModule,
+    sessions: () => sessionRows(),
+    surfaces: () => surfaceRows(),
   }
 }
 
-/* 测试用：验证「台账端口已死 → 用注册表里的当前端口」这条判定链，不必真的开窗。 */
+/* 测试用：探活可以注入（真探活只认宿主源）。 */
 export const __hudInternals = {
   PREFIX,
-  readRegistry,
-  registryUrl,
-  probeHealth,
-  resolveTarget,
+  readGateway,
+  readLedger,
+  sessionRows,
+  workbenchPath,
+  sameOriginPath,
+  probePath,
+  surfaceRows,
+  setProbe(next) {
+    probe = typeof next === 'function' ? next : probePath
+    surfaceCache = { at: 0, key: '', rows: [] }
+  },
+  resetCache() {
+    surfaceCache = { at: 0, key: '', rows: [] }
+  },
 }
