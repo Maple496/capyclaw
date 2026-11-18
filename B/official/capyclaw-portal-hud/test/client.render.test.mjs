@@ -4,8 +4,8 @@
  * 客户端插件是 `window.__ModuleLoader__.load({ id, factory })` 形态的 CJS bundle，
  * 正常只有 dsh 的 web 端会加载它。这里用最小宿主把它跑起来：喂一个假的
  * `__ModuleLoader__`、一个把 `react` / `react-dom` 映射过去的 `require`，再用
- * renderToStaticMarkup 证明「模块能装载、浮标与窗口层都注册上、窗口能按记下的
- * 状态渲染成视口浮窗」——改 UI 后不必起整个 dsh 就能发现语法/结构倒退。
+ * renderToStaticMarkup 证明「模块能装载、浮标与窗口层都注册上、页面能按记下的
+ * 状态嵌进主区」——改 UI 后不必起整个 dsh 就能发现语法/结构倒退。
  *
  * 窗口层走 createPortal，而 SSR 不执行 effect、也不支持 portal，所以窗口的
  * 标记断言直接渲染 `__internals.WindowsLayer`（portal 里面的那一层）；
@@ -22,8 +22,24 @@ import fs from 'node:fs'
 const require_ = createRequire(import.meta.url)
 const HERE = path.dirname(new URL(import.meta.url).pathname.replace(/^\/([A-Za-z]:)/, '$1'))
 const CLIENT = path.join(HERE, '..', 'client', 'client.js')
+/** 几何底座：与 client.js require 的同一个 @capyclaw/window-kit。 */
+const KIT_CLIENT = path.join(HERE, '..', '..', '..', '..', 'C', 'packages', 'capyclaw-window-kit', 'client', 'client.js')
 /** 与 client.js 里的 STORE_KEY 保持一致。 */
 const STORE_KEY = 'capyclaw.portalHud.v5'
+
+/** 装载 window-kit（无 react 依赖的叶子模块），返回 WINDOW_KIT 对象。 */
+function loadWindowKit() {
+  let kitCaptured = null
+  const prevLoader = globalThis.__ModuleLoader__
+  globalThis.__ModuleLoader__ = { load({ id, factory }) { kitCaptured = { id, factory } } }
+  const src = fs.readFileSync(KIT_CLIENT, 'utf8')
+  // eslint-disable-next-line no-new-func
+  new Function('window', src)({ __ModuleLoader__: globalThis.__ModuleLoader__ })
+  globalThis.__ModuleLoader__ = prevLoader
+  assert.ok(kitCaptured && kitCaptured.id === '@capyclaw/window-kit', 'window-kit 应经 __ModuleLoader__.load 注册')
+  return kitCaptured.factory(() => { throw new Error('window-kit 不应有依赖') })
+}
+const WINDOW_KIT_MODULE = loadWindowKit()
 
 const PPT = {
   id: 'ppt-workbench',
@@ -48,6 +64,7 @@ function loadPlugin(options = {}) {
     removeItem(key) { this._v.delete(key) },
   }
   if (options.store) storage.setItem(STORE_KEY, JSON.stringify(options.store))
+  if (options.seed) for (const [key, value] of Object.entries(options.seed)) storage.setItem(key, value)
 
   const appended = []
   g.window = {
@@ -57,6 +74,7 @@ function loadPlugin(options = {}) {
     location: { href: 'http://127.0.0.1:10170/' },
     addEventListener() {},
     removeEventListener() {},
+    localStorage: storage,
   }
   g.localStorage = storage
   g.getComputedStyle = () => ({ getPropertyValue: () => (options.clearance == null ? '' : String(options.clearance)) })
@@ -123,6 +141,7 @@ function loadPlugin(options = {}) {
       if (options.withoutReactDom) throw new Error('未安装 react-dom')
       return ReactDOM
     }
+    if (name === '@capyclaw/window-kit') return WINDOW_KIT_MODULE
     throw new Error(`未预期的依赖: ${name}`)
   }
 
@@ -192,6 +211,15 @@ function renderWindows(options = {}) {
   return { html: booted.render(booted.internals.WindowsLayer), ...booted }
 }
 
+/** 直接渲染嵌进主区的那一页：SSR 不跑 effect，EmbeddedPanel 的宿主要等 effect
+ * 才挂得上，所以页面内容（iframe / 沙箱 / 无地址文案）的断言走 PortalWindow 本体。 */
+function renderPage(options = {}, one) {
+  const booted = boot(options)
+  const html = booted.loaded.server.renderToStaticMarkup(
+    booted.loaded.React.createElement(booted.internals.PortalWindow, { one: one || PPT, box: { embedded: true } }))
+  return { html, ...booted }
+}
+
 test('bundle 以 __ModuleLoader__ 协议装载并声明 name/inject', () => {
   const { moduleExports, id } = loadPlugin()
   assert.equal(id, '@capyclaw/portal-hud')
@@ -199,15 +227,14 @@ test('bundle 以 __ModuleLoader__ 协议装载并声明 name/inject', () => {
   assert.deepEqual(moduleExports.inject, ['slots'])
 })
 
-test('浮标、窗口层、会话浮窗都注册在整帧浮层，且是三条独立注册', () => {
+test('浮标、窗口层注册在整帧浮层，两条独立注册（会话副窗归 chat-dock）', () => {
   const { registered } = boot()
   const hud = entryOf(registered, HUD, 'capyclaw-portal-hud')
   const windows = entryOf(registered, WINDOWS, 'capyclaw-portal-windows')
-  const native = entryOf(registered, HUD, 'capyclaw-portal-native')
   assert.equal(hud.options.order, 90)
   assert.equal(windows.options.order, 91, '窗口层压在浮标之上')
-  assert.equal(native.options.order, 93, '会话浮窗压在最上面')
-  assert.equal((registered[HUD] || []).length, 3, '同一插槽三条注册，不互相覆盖')
+  assert.equal((registered[HUD] || []).length, 2, '同一插槽两条注册，不互相覆盖')
+  assert.equal((registered[HUD] || []).find((one) => one.options.id === 'capyclaw-portal-native'), undefined, '会话副窗不在本包注册')
 })
 
 test('窗口不再画在插槽里：插槽渲染为空，只在 body 上画', () => {
@@ -216,85 +243,108 @@ test('窗口不再画在插槽里：插槽渲染为空，只在 body 上画', ()
   assert.equal(render(windows.Component), '', '插槽里渲染不出东西（否则就会回到插槽坐标系，卡在屏幕底部）')
 })
 
-test('浮标仍是整帧 fixed，徽标 99+ 封顶', () => {
-  const { registered, render, internals } = boot()
+test('舞台大脑无界面：注册仍在，但渲染返回空（浮标整套删了）', () => {
+  const { registered, render } = boot()
   const html = render(entryOf(registered, HUD, 'capyclaw-portal-hud').Component)
-  assert.match(html, /⤢/, '浮标图标应在')
-  assert.doesNotMatch(html, /⧉/, '「一扇窗都没有」不再是独立一态（用户：只有两种形态）')
-  assert.match(html, /position:fixed/)
-  assert.equal(internals.badgeText(0), '0')
-  assert.equal(internals.badgeText(99), '99')
-  assert.equal(internals.badgeText(100), '99+')
+  assert.equal(html, '', 'StageDriver 不画任何东西：界面只有窗口层')
+  assert.doesNotMatch(html, /▦|data-capyclaw-hud-ball|页面清单/, '球 / 清单 / 徽标都不在了')
 })
 
-test('只有两种形态：球的图标只有 ⤢ / ⇲，没有第三种（⧉）', () => {
-  /* 一扇都没开（只可能是外部 close 之后）：图标仍然是 ⤢，标题说的也是「铺满主区」——
-   * 因为点它就是把工作台直接开成主区那一态。不再是一枚「⧉ 一扇窗都没有」。 */
-  const empty = boot({ store: { panels: {}, order: [], open: false } })
+test('只有一种形态：没有球、没有清单，舞台大脑只管摆窗', () => {
+  /* 一扇都没开（只可能是外部 close 之后）：不再有任何浮标 UI。 */
+  const empty = boot({ store: { panels: {}, order: [] } })
   const idle = empty.render(entryOf(empty.registered, HUD, 'capyclaw-portal-hud').Component)
-  assert.match(idle, /data-capyclaw-hud-ball="window"/)
-  assert.doesNotMatch(idle, /data-capyclaw-hud-stowed|data-capyclaw-hud-stow=/, '会话不再收进浮标')
-  assert.doesNotMatch(idle, /收在浮标里/)
-  assert.match(idle, /⤢/)
-  assert.doesNotMatch(idle, /⧉/, '「一扇窗都没有」这一态已经删了')
-  assert.match(idle, /铺满主区：这一页盖住对话/)
-  assert.match(idle, /右键：换一页/)
-  /* 列表默认不摊开：点球是「翻形态」，不是「打开清单」。 */
-  assert.doesNotMatch(idle, /共 \d+ 个/)
+  assert.equal(idle, '')
+  assert.doesNotMatch(idle, /data-capyclaw-hud-ball|data-capyclaw-hud-stowed|▦|⤢|⇲|⧉/)
 
-  /* 有页面在右上角：球直接铺满主区（⤢），标题写明这一下做什么。 */
-  const floated = boot({ store: { panels: { [PPT.id]: surfacePanel() }, order: [PPT.id], open: false } })
-  const floatHtml = floated.render(entryOf(floated.registered, HUD, 'capyclaw-portal-hud').Component)
-  assert.match(floatHtml, /data-capyclaw-hud-ball="window"/)
-  assert.match(floatHtml, /⤢/)
-  assert.match(floatHtml, /铺满主区：这一页盖住对话，只留底部输入框/)
-  assert.match(floatHtml, /右键：换一页/)
-
-  /* 有页面正铺满主区：球是唯一的回程（⇲），点它就是收回那扇窗。
-   * 不能直接往 store 里塞 layer:'main'：readStored 会把「铺满」还原成 from（刷新语义），
-   * 所以这里照真实路径走一次 placePanel。 */
-  const full = boot({ store: { panels: { [PPT.id]: surfacePanel() }, order: [PPT.id], open: false } })
-  full.internals.placePanel(PPT.id, { x: 600, y: 64, w: 560, h: 420 }, { layer: 'main' })
+  /* 有页面在主区：舞台大脑照样无界面（窗口由窗口层画）。 */
+  const full = boot({ store: { panels: { [PPT.id]: surfacePanel() }, order: [PPT.id] } })
   const html = full.render(entryOf(full.registered, HUD, 'capyclaw-portal-hud').Component)
-  assert.match(html, /data-capyclaw-hud-ball="main"/)
-  assert.match(html, /⇲/)
-  assert.match(html, /收回窗口：这一页回右上角，对话回到主区/)
+  assert.equal(html, '')
 })
 
-test('默认就是浮窗：挑来先摆好的那一页只认工作台，没有工作台就不自己弹窗', () => {
+test('默认就是主窗：只认会话绑定模式对应、且注册了的工作台；没绑定/没注册就不自己弹窗', () => {
   const { internals } = boot()
   const { stateView, defaultSurfaceRow } = internals
-  /* 工作台探得通：默认挑它。 */
-  const list = stateView({ ok: true, sessions: [], surfaces: [PPT] })
-  const pick = defaultSurfaceRow(list, 'a1b2c3d4-0000-4000-8000-000000000000')
+  const sid = 'a1b2c3d4-0000-4000-8000-000000000000'
+  /* 会话绑定 ppt + ppt 注册着：挑它。 */
+  const list = stateView({ ok: true, mode: 'ppt', sessions: [], surfaces: [PPT] })
+  const pick = defaultSurfaceRow(list, sid)
   assert.equal(pick.one.id, 'ppt-workbench')
   assert.equal(pick.surface, true, '按工作台开窗：地址要带会话段')
 
+  /* **框架核心**：装了 browser（且 lastAt 最新排在 surfaces[0]），但会话绑定的是 ppt
+   * → 仍挑 ppt，绝不被 browser 抢走。这正是「装 browser-suite 后所有主区变 browser」的病根。 */
+  const both = stateView({
+    ok: true, mode: 'ppt', sessions: [],
+    surfaces: [
+      { id: 'browser-workbench', title: '浏览器工作台', path: '/capyclaw/browser/', lastAt: '2026-11-17T09:00:00Z' },
+      PPT,
+    ],
+  })
+  assert.equal(defaultSurfaceRow(both, sid).one.id, 'ppt-workbench', '绑定 ppt 就挑 ppt，不认 lastAt 最新的 browser')
+
+  /* 会话绑定 browser：即便 ppt 排前面，也挑 browser。 */
+  const browserBound = stateView({
+    ok: true, mode: 'browser', sessions: [],
+    surfaces: [PPT, { id: 'browser-workbench', title: '浏览器工作台', path: '/capyclaw/browser/' }],
+  })
+  assert.equal(defaultSurfaceRow(browserBound, sid).one.id, 'browser-workbench')
+
+  /* 会话没绑定模式（mode=''）：哪怕注册了一堆工作台，也露聊天窗，不自己摆。 */
+  assert.equal(defaultSurfaceRow(stateView({ ok: true, mode: '', surfaces: [PPT] }), sid), null)
+  assert.equal(defaultSurfaceRow(stateView({ ok: true, surfaces: [PPT] }), sid), null, '缺 mode 字段等同无绑定')
+
+  /* 绑定的脚本没注册（surfaces 里没有同 slug 的）：露聊天窗。 */
+  assert.equal(defaultSurfaceRow(stateView({ ok: true, mode: 'browser', surfaces: [PPT] }), sid), null)
+
   /* 只有会话产物、没有工作台：不替用户开产物窗（产物是用户自己发布的东西）。 */
   const artifacts = stateView({
-    ok: true,
+    ok: true, mode: 'ppt',
     sessions: [{ sessionId: 's1', sessionShort: 's1', items: [{ id: 'x', name: 'x', url: '/s/s1/f/x' }] }],
     surfaces: [],
   })
   assert.equal(defaultSurfaceRow(artifacts, 's1'), null)
 
   /* 三个空态/错误态都不挑：没东西可摆就别开空窗。 */
-  assert.equal(defaultSurfaceRow(stateView({ ok: true, sessions: [], surfaces: [] }), ''), null)
+  assert.equal(defaultSurfaceRow(stateView({ ok: true, mode: 'ppt', sessions: [], surfaces: [] }), ''), null)
   assert.equal(defaultSurfaceRow(stateView({ ok: false, error: '挂了' }), ''), null)
   assert.equal(defaultSurfaceRow(null, ''), null)
+
 })
 
-test('装载后这一下自己摆窗的判定：一扇没开才摆，摆过一次 / 已有窗就不许再摆', () => {
+test('装载后这一下自己摆窗的判定：内容闸——有内容才摆，没内容露背景板；摆过 / 已有窗不再摆', () => {
   const { internals } = boot()
   const { autoOpenPlan, stateView } = internals
   const sid = 'a1b2c3d4-0000-4000-8000-000000000000'
   const empty = { panels: {}, order: [], open: false }
-  const list = stateView({ ok: true, sessions: [], surfaces: [PPT] })
+  const list = stateView({ ok: true, mode: 'ppt', sessions: [], surfaces: [PPT] })
 
-  /* 一扇没开 + 工作台探得通：摆，而且这一下之后不再试。 */
+  /* 这个会话绑定 ppt + 有内容（hasContent 非 false）+ 一扇没开 + 探得通：摆那扇，这一下之后不再试。 */
   const first = autoOpenPlan(empty, list, sid, false)
   assert.equal(first.pick.one.id, 'ppt-workbench')
   assert.equal(first.done, true)
+
+  /* 没内容（hasContent:false）：不摆窗，露出主题背景板；deck 可能稍后建出，下轮再试。 */
+  const noDeck = stateView({ ok: true, mode: 'ppt', sessions: [], surfaces: [Object.assign({}, PPT, { hasContent: false })] })
+  assert.deepEqual(autoOpenPlan(empty, noDeck, sid, false), { done: false, pick: null })
+
+  /* 没报 hasContent 的工作台（browser/canvas）默认放行：绑定 browser 仍自动摆。 */
+  const plain = stateView({ ok: true, mode: 'browser', sessions: [], surfaces: [{ id: 'browser-workbench', title: '浏览器工作台', path: '/capyclaw/browser/' }] })
+  assert.equal(autoOpenPlan(empty, plain, sid, false).pick.one.id, 'browser-workbench')
+
+  /* 没绑定模式：这一下不摆，但**不烧机会** —— 模式锁是首次用工具时懒认领的，常晚于装载；
+   * 烧掉 done 会让认领成功后本次装载永远不自动摆窗（订票会话主区无窗报障的根因）。 */
+  assert.deepEqual(autoOpenPlan(empty, stateView({ ok: true, mode: '', surfaces: [PPT] }), sid, false), { done: false, pick: null })
+
+  /* 模式锁随后认领到位：同一次装载下一轮仍能把窗摆出来。 */
+  assert.equal(autoOpenPlan(empty, stateView({ ok: true, mode: 'ppt', surfaces: [PPT] }), sid, false).pick.one.id, 'ppt-workbench')
+
+  /* 绑定的脚本没注册：露聊天窗（done:true）。 */
+  assert.deepEqual(autoOpenPlan(empty, stateView({ ok: true, mode: 'browser', surfaces: [PPT] }), sid, false), { done: true, pick: null })
+
+  /* 会话还没认出来：等下一轮，别拿空 sid 摆窗。 */
+  assert.deepEqual(autoOpenPlan(empty, list, '', false), { done: false, pick: null })
 
   /* 已经摆过（外部 api.close(id) 关过）：不再自己弹回来。 */
   assert.deepEqual(autoOpenPlan(empty, list, sid, true), { done: true, pick: null })
@@ -306,13 +356,39 @@ test('装载后这一下自己摆窗的判定：一扇没开才摆，摆过一�
   assert.deepEqual(autoOpenPlan(empty, stateView({ ok: true, sessions: [], surfaces: [] }), sid, false), { done: false, pick: null })
 })
 
-test('右键清单不跨刷新：刷新回来只看见那颗球，不看见上回摊开的清单', () => {
-  /* 清单现在是右键叫出来的临时东西。上一次开着，刷新后不该自己浮出来挡住画面。 */
+test('dropSurfaceWindows：只收工作台窗、留会话产物窗；没有可删的返回 null', () => {
+  const { internals } = boot()
+  const { dropSurfaceWindows } = internals
+  const surface = surfacePanel()
+  const artifact = { x: 10, y: 10, w: 300, h: 200, meta: { kind: '', path: '/s/s1/f/x', url: '/s/s1/f/x', itemKind: 'file' } }
+  const state = { panels: { [PPT.id]: surface, 'artifact-x': artifact }, order: [PPT.id, 'artifact-x'], open: false }
+
+  /* 只删表面窗，产物窗不动，order 跟着过滤。 */
+  const next = dropSurfaceWindows(state, [PPT])
+  assert.ok(next, '有表面窗可删：应产生新状态')
+  assert.equal(next.panels[PPT.id], undefined)
+  assert.ok(next.panels['artifact-x'], '产物窗不动')
+  assert.deepEqual(next.order, ['artifact-x'])
+
+  /* 没有表面窗：返回 null（不产生新状态）。 */
+  const onlyArtifact = { panels: { 'artifact-x': artifact }, order: ['artifact-x'], open: false }
+  assert.equal(dropSurfaceWindows(onlyArtifact, [PPT]), null)
+
+  /* 旧窗（meta 里没 kind）：按 path 对工作台行也认得出来、一并收掉。 */
+  const legacy = { x: 0, y: 0, w: 100, h: 100, meta: { path: '/capyclaw/ppt/', url: '/capyclaw/ppt/' } }
+  const legacyState = { panels: { 'ppt-workbench': legacy }, order: ['ppt-workbench'], open: false }
+  const droppedLegacy = dropSurfaceWindows(legacyState, [PPT])
+  assert.ok(droppedLegacy)
+  assert.deepEqual(droppedLegacy.order, [])
+})
+
+test('刷新不复活清单：账本只记窗口几何，没有「清单摊开」这个状态', () => {
+  /* 清单整套删了：落盘不再有 open 字段，刷新回来只有窗口本身，没有任何浮标 UI。 */
   const booted = boot({ store: { panels: { [PPT.id]: surfacePanel() }, order: [PPT.id], open: true } })
-  assert.equal(booted.internals.readStored().open, false)
+  assert.equal(booted.internals.readStored().open, undefined, 'open 字段不再落盘')
   assert.deepEqual(booted.internals.readStored().order, [PPT.id], '窗口本身照旧读回来')
   const html = booted.render(entryOf(booted.registered, HUD, 'capyclaw-portal-hud').Component)
-  assert.doesNotMatch(html, /共 \d+ 个/)
+  assert.equal(html, '')
 })
 
 test('窗口层用 createPortal 挂到 document.body（拿不到 react-dom 才退回原地）', () => {
@@ -343,16 +419,64 @@ test('会话不在屏幕上，嵌进主区的那一页就该跟着藏起来', ()
   delete doc.querySelectorAll
 })
 
-test('窗口常量与 univer-office 的浮窗一致', () => {
-  const { W } = loadPlugin().moduleExports.__internals
-  assert.equal(W.gutter, 12)
-  assert.equal(W.defaultWidth, 560)
-  assert.equal(W.defaultHeight, 420)
-  assert.equal(W.minWidth, 360)
-  assert.equal(W.minHeight, 260)
-  assert.equal(W.foldedHeight, undefined, '收起 / 展开整套删掉了，不再有折叠高度')
-  assert.equal(W.cascade, 24)
-  assert.equal(W.zBase, 1200)
+/**
+ * 假节点：只够 mainShowingOtherPage 用 —— 盒子、子节点、属性，以及「里面有没有会话正文」。
+ * box 传 [width, height]。
+ */
+function fakeEl(box, extra = {}) {
+  const attrs = new Set(extra.attrs || [])
+  return {
+    nodeType: 1,
+    children: extra.children || [],
+    getBoundingClientRect: () => ({ x: 0, y: 0, width: box[0], height: box[1] }),
+    hasAttribute: (name) => attrs.has(name),
+    querySelector: (selector) =>
+      extra.conversation && selector === '[data-conversation-content]' ? { nodeType: 1 } : null
+  }
+}
+
+test('主区被别页占着：看得见的盒子在 display:contents 壳下面也算（插件市场 / 离线 ddr0）', () => {
+  const { mainShowingOtherPage } = loadPlugin().moduleExports.__internals
+  const doc = globalThis.document
+
+  /* dsh 把切过来的那一页套在一层 display:contents 的壳里：壳自己量出 0×0，
+   * 真正的页面（.panelHost → .root）在壳下面铺满主区。只量直接子节点会判成
+   * 「没占着」，嵌入的工作台就一直压着那一页 —— 用户第三次报的那个 bug。 */
+  const page = fakeEl([1000, 772])
+  const shell = fakeEl([0, 0], { children: [page] })
+  const panel = fakeEl([1000, 800], { children: [shell] })
+  doc.querySelectorAll = (selector) => (selector.indexOf('_mainPanel') >= 0 ? [panel] : [])
+  assert.equal(mainShowingOtherPage(), true, '壳下面有够大的盒子 → 主区被别页占着')
+
+  /* 空壳（会话还没开 / 会话被 chat-dock 搬去侧栏后留下的空壳）不算。 */
+  panel.children = [fakeEl([0, 0], { children: [fakeEl([0, 0])] })]
+  assert.equal(mainShowingOtherPage(), false, '空壳不算别页')
+
+  /* 我们自己的嵌入宿主不算：它是被让位的那一方。 */
+  panel.children = [fakeEl([1000, 800], { attrs: ['data-capyclaw-embedded-host'] })]
+  assert.equal(mainShowingOtherPage(), false, '自己的宿主不算别页')
+
+  /* 会话正文（以及包着它的壳）也不算：主区本来就该显示它。 */
+  panel.children = [fakeEl([0, 0], { children: [fakeEl([900, 600], { attrs: ['data-conversation-content'] })] })]
+  assert.equal(mainShowingOtherPage(), false, '会话正文不算别页')
+
+  const wrapper = fakeEl([0, 0], { children: [fakeEl([900, 600])], conversation: true })
+  panel.children = [wrapper]
+  assert.equal(mainShowingOtherPage(), false, '包着会话正文的容器整体不算别页')
+
+  delete doc.querySelectorAll
+})
+
+test('窗口常量与 univer-office 的浮窗一致（只有 WINDOW_KIT 这一份表）', () => {
+  const { WINDOW_KIT } = loadPlugin().moduleExports.__internals
+  assert.equal(WINDOW_KIT.GUTTER, 12)
+  assert.equal(WINDOW_KIT.DEFAULT_WIDTH, 560)
+  assert.equal(WINDOW_KIT.DEFAULT_HEIGHT, 420)
+  assert.equal(WINDOW_KIT.MIN_WIDTH, 360)
+  assert.equal(WINDOW_KIT.MIN_HEIGHT, 260)
+  assert.equal(WINDOW_KIT.FOLDED_HEIGHT, undefined, '收起 / 展开整套删掉了，不再有折叠高度')
+  assert.equal(WINDOW_KIT.CASCADE, 24)
+  assert.equal(WINDOW_KIT.zBase, 1200)
 })
 
 test('新窗口从右下角层叠落位，并让出顶栏高度', () => {
@@ -393,94 +517,67 @@ test('夹取只剩一份：本包的 fitRect 就是 kit.fitRect，而且 kit 挂
 })
 
 test('视口变小只夹「画出来的那份」：拉回原尺寸，窗自己回到原位', () => {
-  const { paintedRect } = loadPlugin({ width: 1280, height: 800 }).moduleExports.__internals
+  const { fitRect } = loadPlugin({ width: 1280, height: 800 }).moduleExports.__internals
   /* 大窗口时合法、小窗口时越界的那一扇。 */
   const box = { x: 700, y: 300, w: 500, h: 400 }
-  const order = ['ppt']
   const bigVp = { width: 1280, height: 800, top: 44 }
   const smallVp = { width: 700, height: 500, top: 44 }
 
-  assert.deepEqual(paintedRect(box, bigVp, order, 'ppt'), { x: 700, y: 300, w: 500, h: 400 }, '视口够大就原样画')
+  assert.deepEqual(fitRect(box, bigVp), { x: 700, y: 300, w: 500, h: 400 }, '视口够大就原样画')
 
-  const small = paintedRect(box, smallVp, order, 'ppt')
+  const small = fitRect(box, smallVp)
   assert.ok(small.x + small.w <= 700 - 12, `右边收进来了，实际 ${JSON.stringify(small)}`)
   assert.ok(small.y + small.h <= 500 - 12, `下边收进来了，实际 ${JSON.stringify(small)}`)
 
   /* 关键：状态里那份矩形一个字都没被改写。以前 resize 会把夹过的值写回 store，
    * 于是窗口一缩、窗被挤进来，再拉回原尺寸它就留在被挤过的位置 —— 回不到原位了。 */
   assert.deepEqual(box, { x: 700, y: 300, w: 500, h: 400 }, '记着的矩形不许被 resize 改写')
-  assert.deepEqual(paintedRect(box, bigVp, order, 'ppt'), { x: 700, y: 300, w: 500, h: 400 }, '窗口拉回去就回到原位')
+  assert.deepEqual(fitRect(box, bigVp), { x: 700, y: 300, w: 500, h: 400 }, '窗口拉回去就回到原位')
 })
 
-test('窗口能拖到视口顶部：y 的最小值就是顶栏下沿，而不是某个容器的高度', () => {
-  const { moveRect, viewport } = loadPlugin({ width: 1280, height: 800, clearance: 40 }).moduleExports.__internals
-  const vp = viewport()
-  const start = { x: 200, y: 400, w: 560, h: 420 }
-  const up = moveRect(start, 0, -1000, vp)
-  assert.equal(up.y, vp.top, '一直往上拖，停在顶栏下沿（52），不是停在屏幕底部')
-  const down = moveRect(start, 0, 1000, vp)
-  assert.equal(down.y, 800 - 12 - 420, '往下拖到底就贴视口下沿')
+test('记着的页面嵌进主区：iframe + 地址，没有外框 / 胶囊 / 手柄', () => {
+  const { html } = renderPage({
+    store: storeWith({ x: 120, y: 90, w: 560, h: 420 }),
+  })
+  assert.match(html, /data-capyclaw-embedded-card="ppt-workbench"/)
+  assert.match(html, /<iframe/)
+  assert.match(html, /\/capyclaw\/ppt\//, '地址是宿主源下的相对路径')
+  /* 只看页面卡片上的文字：iframe 的 src 天生是绝对地址（浏览器要完整 URL），
+   * 「不要把主机与端口露给用户」说的是卡片自己那层。 */
+  assert.doesNotMatch(html.replace(/<iframe[\s\S]*?<\/iframe>/g, '<iframe/>'), /127\.0\.0\.1|:\d{2,5}\//, '卡片上不出现主机与端口')
+  /* 唯一形态就是嵌进主区：不套窗口外壳，没有胶囊、没有手柄、没有任何窗口动作按钮。 */
+  assert.doesNotMatch(html, /data-capyclaw-window-frame/, '嵌进主区的页面不套窗口外壳')
+  assert.doesNotMatch(html, /data-window-action=/)
+  assert.doesNotMatch(html, /⠿/, '单形态：哪扇窗都不画胶囊把手')
+  assert.equal((html.match(/data-direction=/g) || []).length, 0, '旧的自绘八向手柄没了')
+  assert.equal((html.match(/cursor:nwse-resize/g) || []).length, 0, '没有缩放手柄')
+  assert.doesNotMatch(html, /title="折叠"|title="展开"|title="最大化"|title="还原大小"/, '收起与最大化整套删掉了')
 })
 
-test('八向缩放：东/南扩、西/北移原点、触底钉住', () => {
-  const { resizeRect, viewport } = loadPlugin().moduleExports.__internals
-  const vp = viewport()
-  const base = { x: 100, y: 100, w: 500, h: 400 }
-
-  const east = resizeRect(base, 'e', 60, 0, vp)
-  assert.equal(east.w, 560)
-  assert.equal(east.x, 100)
-
-  const west = resizeRect(base, 'w', -40, 0, vp)
-  assert.equal(west.x, 60)
-  assert.equal(west.w, 540)
-
-  const north = resizeRect(base, 'n', 0, -30, vp)
-  assert.equal(north.y, 70)
-  assert.equal(north.h, 430)
-
-  const tiny = resizeRect(base, 'e', -9999, 0, vp)
-  assert.equal(tiny.w, 360, '不能小于 360')
-})
-
-test('记着的窗口渲染成视口浮窗：iframe + 地址 + 胶囊（只剩拖动）+ 一枚手柄', () => {
+test('窗口层只剩结构：固定浮层还在自己的层号上，页面不在浮层里画', () => {
   const { html } = renderWindows({
     store: storeWith({ x: 120, y: 90, w: 560, h: 420 }),
   })
-  assert.match(html, /data-capyclaw-portal-card="ppt-workbench"/)
-  assert.match(html, /<iframe/)
-  assert.match(html, /PPT 工作台/)
-  assert.match(html, /\/capyclaw\/ppt\//, '地址是宿主源下的相对路径')
-  /* 只看窗口上的文字：iframe 的 src 天生是绝对地址（浏览器要完整 URL），
-   * 「不要把主机与端口露给用户」说的是窗口自己那层。 */
-  assert.doesNotMatch(html.replace(/<iframe[\s\S]*?<\/iframe>/g, '<iframe/>'), /127\.0\.0\.1|:\d{2,5}\//, '窗口上不出现主机与端口')
-  /* 窗口外壳只有一份（本包这份）：胶囊里只剩 ⠿ 拖动，右下角一枚手柄。
-   * 互换按钮不在胶囊上（改形态用右下角那颗球）；关闭按钮也删了（用户：「这个按钮删除了」）。 */
-  assert.match(html, /data-capyclaw-window-frame="frame"/)
-  assert.doesNotMatch(html, /data-window-action="close"/, '胶囊上不再有关闭按钮')
-  assert.doesNotMatch(html, /data-window-action="swap"/)
-  assert.equal((html.match(/data-direction=/g) || []).length, 0, '旧的自绘八向手柄没了')
-  assert.equal((html.match(/cursor:nwse-resize/g) || []).length, 1, '只剩外壳那一枚右下角手柄')
-  assert.doesNotMatch(html, /title="关闭"/)
-  assert.match(html, /⠿/, '拖动把手还在')
-  assert.doesNotMatch(html, /title="折叠"|title="展开"|title="最大化"|title="还原大小"/, '收起与最大化整套删掉了')
+  assert.match(html, /data-capyclaw-portal-layer/)
   assert.match(html, /z-index:1200/, '根层 z-index 与 univer 一致')
   assert.match(html, /pointer-events:none/, '根层不吃指针')
   assert.match(html, /position:fixed/, '根层 fixed，坐标按视口算')
+  assert.doesNotMatch(html, /<iframe/, 'SSR 里 EmbeddedPanel 宿主未挂，页面不画在浮层里')
+  assert.doesNotMatch(html, /data-capyclaw-window-frame/, '浮窗壳不再出现')
 })
 
-test('旧账本里留着的 folded / max 不再生效：窗还是整扇，也没有折叠按钮', () => {
-  const { html } = renderWindows({
+test('旧账本里留着的 folded / max 不再生效：页面还是整页嵌进主区', () => {
+  const { html } = renderPage({
     store: storeWith({ x: 120, y: 90, w: 560, h: 420, folded: true, max: true }),
   })
   assert.match(html, /<iframe/, '折叠态已经不存在，iframe 照挂')
-  assert.equal((html.match(/cursor:nwse-resize/g) || []).length, 1, '手柄还是那一枚')
+  assert.equal((html.match(/cursor:nwse-resize/g) || []).length, 0, '没有手柄')
   assert.doesNotMatch(html, /top:52px|left:12px;right:12px/, '也不会被当成最大化铺满')
-  assert.match(html, /height:420px/, '几何按账本画的整扇窗，不是 48px 的标题条')
+  assert.doesNotMatch(html, /height:420px/, '主区形态不按账本矩形画固定尺寸')
 })
 
-test('默认不再拉系统窗口：窗口上没有那个按钮', () => {
-  const { html } = renderWindows({
+test('默认不再拉系统窗口：页面上没有那个按钮', () => {
+  const { html } = renderPage({
     store: storeWith({ x: 120, y: 90, w: 560, h: 420 }),
   })
   assert.doesNotMatch(html, /在系统窗口打开/)
@@ -498,56 +595,106 @@ test('宿主没发布顶栏高度时也不当 0：按平台标记兜底', () => 
   assert.equal(vp.top, 12 + 32, 'Windows 有标题栏时必须留出 32px 兜底')
 })
 
-test('宿主半报错时如实显示，不伪装成空列表', () => {
-  const { stateView, surfaceCount } = loadPlugin().moduleExports.__internals
+test('宿主半报错时如实归类，不伪装成空列表（surfaces-only）', () => {
+  const { stateView } = loadPlugin().moduleExports.__internals
   const failed = stateView({ ok: false, error: '读不到界面清单' })
   assert.equal(failed.kind, 'error')
   assert.match(failed.error, /读不到界面清单/)
-  assert.equal(stateView({ ok: true, sessions: [], surfaces: [] }).kind, 'empty')
-  assert.equal(stateView({ ok: true, sessions: [], surfaces: [PPT] }).kind, 'list')
-  assert.equal(
-    stateView({ ok: true, sessions: [{ sessionId: 's', sessionShort: '6624299d', items: [] }], surfaces: [] }).kind,
-    'empty',
-    '只有会话、一个产物都没有 = 没有东西可点',
-  )
-  const one = stateView({
-    ok: true,
-    sessions: [{ sessionId: 's', sessionShort: '6624299d', itemCount: 2, items: [{ id: 'a' }, { id: 'b' }] }],
-    surfaces: [PPT],
-  })
-  assert.equal(surfaceCount(one), 3, '两个产物 + 一扇工作台（会话本身不再单独算一行）')
+  assert.equal(stateView({ ok: true, surfaces: [] }).kind, 'empty')
+  assert.equal(stateView({ ok: true, surfaces: [PPT] }).kind, 'list')
+  assert.deepEqual(stateView({ ok: true, surfaces: [PPT] }).surfaces, [PPT])
+  /* 会话产物不再由 /state 列：stateView 只看 surfaces，sessions 字段即便来了也不影响判定。 */
+  assert.equal(stateView({ ok: true, sessions: [{ sessionId: 's', items: [{ id: 'a' }] }], surfaces: [] }).kind, 'empty')
+  /* mode 透传到三种视图：选择由它驱动，缺省 ''（无绑定）。 */
+  assert.equal(stateView({ ok: true, mode: 'browser', surfaces: [PPT] }).mode, 'browser')
+  assert.equal(stateView({ ok: true, mode: 'ppt', surfaces: [] }).mode, 'ppt')
+  assert.equal(stateView({ ok: false, error: 'x', mode: 'ppt' }).mode, 'ppt')
+  assert.equal(stateView({ ok: true, surfaces: [PPT] }).mode, '')
 })
 
-/* ---------------- 面板分组：会话只列产物，不再有「这一页」 ---------------- */
+test('surfaceSlug：认不透明 slug，不硬编码具体工作台类型', () => {
+  const { surfaceSlug } = loadPlugin().moduleExports.__internals
+  assert.equal(surfaceSlug({ id: 'ppt-workbench', slug: 'ppt' }), 'ppt')
+  assert.equal(surfaceSlug({ id: 'browser-workbench' }), 'browser', '缺 slug 用 id 去 -workbench 后缀兜底')
+  assert.equal(surfaceSlug({ id: 'canvas-workbench' }), 'canvas')
+  assert.equal(surfaceSlug({ id: 'whiteboard-workbench' }), 'whiteboard', '新类型免改码')
+  assert.equal(surfaceSlug(null), '')
+})
 
-const GROUP_SID = 'session-6624299d-89cb-4d9e-9a7c-bd5622eafef6'
-const OTHER_GROUP_SID = 'session-11112222-aaaa-bbbb-cccc-333344445555'
+/* ---------------- 通用链接拦截：产物页 / 工作台链接 → 主区舞台 ---------------- */
 
-test('会话分组里不再有「这一页」：只有真产物才成行，没产物连分组都不出现', () => {
-  const { panelGroups } = loadPlugin().moduleExports.__internals
-  const report = { id: GROUP_SID + '/f/report.html', name: 'report.html', title: '季度报告', url: '/s/' + GROUP_SID + '/f/report.html' }
-  const view = {
-    kind: 'list',
-    error: '',
-    surfaces: [PPT],
-    sessions: [
-      /* 当前会话：一个产物都没有（就是截图里那种「会话建过、但没发过页面」的工作区）。 */
-      { sessionId: GROUP_SID, sessionShort: '6624299d', label: 'DSH 收敛：单端口', pageUrl: '/s/' + GROUP_SID + '/', items: [] },
-      { sessionId: OTHER_GROUP_SID, sessionShort: '11112222', label: '别的会话', pageUrl: '/s/' + OTHER_GROUP_SID + '/', items: [report] },
-    ],
+test('parseStagePath：认出会话产物 / 会话页，认不出返回 null', () => {
+  const { parseStagePath } = loadPlugin().moduleExports.__internals
+  const file = parseStagePath('/s/abc/f/report.html')
+  assert.equal(file.kind, 'artifact')
+  assert.equal(file.one.id, 'abc/f/report.html')
+  assert.equal(file.one.itemKind, 'file')
+  assert.equal(file.one.sessionId, 'abc')
+  assert.equal(file.one.url, '/s/abc/f/report.html')
+
+  const app = parseStagePath('/s/abc/app/demo')
+  assert.equal(app.one.itemKind, 'app')
+  assert.equal(app.one.id, 'abc/app/demo')
+
+  const page = parseStagePath('/s/abc/')
+  assert.equal(page.one.itemKind, 'dir')
+  assert.equal(page.one.id, 'abc/page')
+  assert.equal(parseStagePath('/s/abc').one.id, 'abc/page')
+
+  assert.equal(parseStagePath('/capyclaw/ppt/'), null)
+  assert.equal(parseStagePath('/s/abc/other/x'), null)
+  assert.equal(parseStagePath('/'), null)
+  assert.equal(parseStagePath(''), null)
+})
+
+test('matchStageSurface：已注册工作台的挂载路径前缀才认', () => {
+  const loaded = loadPlugin()
+  const { matchStageSurface, rememberSurfaces } = loaded.moduleExports.__internals
+  rememberSurfaces([PPT])
+  assert.equal(matchStageSurface('/capyclaw/ppt/').id, 'ppt-workbench')
+  assert.equal(matchStageSurface('/capyclaw/ppt/s/abc/').id, 'ppt-workbench')
+  assert.equal(matchStageSurface('/capyclaw/canvas/'), null)
+  assert.equal(matchStageSurface('/capyclaw/pptx/'), null, '前缀要带边界，pptx 不是 ppt')
+})
+
+test('onStageLinkClick：命中产物链接就开进主区舞台，阻止默认跳转', () => {
+  const booted = boot()
+  const { onStageLinkClick, store } = booted.internals
+  let prevented = false
+  let stopped = false
+  const anchor = {
+    getAttribute: (name) => (name === 'href' ? '/s/abc/f/report.html' : null),
+    hasAttribute: () => false,
+    closest: (sel) => (sel === 'a[href]' ? anchor : null),
   }
-  const groups = panelGroups(view, GROUP_SID)
-  assert.deepEqual(groups.map((group) => group.key), ['surface', 'session:' + OTHER_GROUP_SID], '空会话不占分组')
-  assert.deepEqual(groups[0].rows, [PPT], '工作台仍排在最前')
-  assert.deepEqual(groups[1].rows, [report], '组里只有会话产物这一行')
-  assert.equal(groups[1].title, '11112222', '非当前会话不加「· 当前」')
+  onStageLinkClick({
+    defaultPrevented: false, button: 0, target: anchor,
+    preventDefault: () => { prevented = true }, stopPropagation: () => { stopped = true },
+  })
+  assert.equal(prevented, true)
+  assert.equal(stopped, true)
+  assert.ok(store.get().panels['abc/f/report.html'], '产物窗已开进账本')
+  assert.equal(store.get().panels['abc/f/report.html'].meta.itemKind, 'file')
+})
 
-  const current = panelGroups(view, OTHER_GROUP_SID)
-  assert.equal(current[1].title, '11112222 · 当前')
-  assert.ok(
-    groups.every((group) => group.rows.every((one) => one.name !== '这一页')),
-    '「这一页」那一行已经去掉',
-  )
+test('onStageLinkClick：修饰键 / 中键 / download / 跨源 / 非链接一律放行', () => {
+  const booted = boot()
+  const { onStageLinkClick, store } = booted.internals
+  const anchor = {
+    getAttribute: (name) => (name === 'href' ? '/s/abc/f/report.html' : null),
+    hasAttribute: (name) => name === 'download',
+    closest: (sel) => (sel === 'a[href]' ? anchor : null),
+  }
+  const plain = { getAttribute: () => '/s/abc/f/report.html', hasAttribute: () => false, closest: (sel) => (sel === 'a[href]' ? plain : null) }
+  const cross = { getAttribute: () => 'http://other.example/s/abc/f/x', hasAttribute: () => false, closest: (sel) => (sel === 'a[href]' ? cross : null) }
+  const base = { defaultPrevented: false, button: 0, preventDefault: () => { throw new Error('不该拦') }, stopPropagation: () => {} }
+  onStageLinkClick(Object.assign({}, base, { target: plain, ctrlKey: true }))
+  onStageLinkClick(Object.assign({}, base, { target: plain, metaKey: true }))
+  onStageLinkClick(Object.assign({}, base, { target: plain, button: 1 }))
+  onStageLinkClick(Object.assign({}, base, { target: anchor }))           /* download */
+  onStageLinkClick(Object.assign({}, base, { target: cross }))           /* 跨源 */
+  onStageLinkClick(Object.assign({}, base, { target: { closest: () => null } })) /* 非 anchor */
+  assert.deepEqual(store.get().order, [], '放行的点击一扇窗都不开')
 })
 
 test('记忆键升级到 v5，且 store 能读回窗口几何', () => {
@@ -559,7 +706,7 @@ test('记忆键升级到 v5，且 store 能读回窗口几何', () => {
   assert.equal(state.panels[PPT.id].w, 600)
 })
 
-/* ---------------- 统一入口网关（/s/<会话id>/…）在面板里的表现 ---------------- */
+/* ---------------- 统一入口网关（/s/<会话id>/…）在舞台窗口里的表现 ---------------- */
 
 const GW = {
   id: 'session-6624299d-89cb-4d9e-9a7c-bd5622eafef6/f/report.html',
@@ -574,16 +721,6 @@ const GW = {
   itemKind: 'file',
   name: 'report.html',
 }
-
-test('面板上写的是相对路径：工作台给路径，会话产物给「短会话号 · 名字」', () => {
-  const { endpointLabel } = loadPlugin().moduleExports.__internals
-  assert.equal(endpointLabel(PPT), '/capyclaw/ppt/')
-  assert.equal(endpointLabel(GW), '6624299d · report.html')
-  assert.doesNotMatch(endpointLabel(GW), /127\.0\.0\.1|:\d{2,5}\//, '不该出现主机端口')
-  assert.equal(endpointLabel({ sessionShort: '6624299d', pageUrl: '/s/s/' }), '6624299d')
-  assert.equal(endpointLabel({ url: '/s/abc/f/x.html' }), '/s/abc/f/x.html')
-  assert.equal(endpointLabel(null), '')
-})
 
 test('相对地址补成绝对地址，已经是绝对地址的原样返回', () => {
   const { absoluteUrl } = loadPlugin().moduleExports.__internals
@@ -606,10 +743,10 @@ test('同源之后靠 sandbox 把隔离要回来：静态产物绝不给 allow-s
   assert.equal(sandboxFor(null), '')
 })
 
-test('工作台窗口不套沙箱：套了它第一行读 localStorage 就崩', () => {
+test('工作台页面不套沙箱：套了它第一行读 localStorage 就崩', () => {
   // 真实故障：sandbox="allow-scripts" 让文档变 opaque origin，
   // 工作台启动时读自己的 localStorage 抛 SecurityError，页面永远停在「正在装载编辑器…」。
-  const { html } = renderWindows({
+  const { html } = renderPage({
     store: {
       panels: { [PPT.id]: Object.assign({ meta: PPT }, { x: 120, y: 90, w: 560, h: 420, folded: false, max: false }) },
       order: [PPT.id],
@@ -620,14 +757,14 @@ test('工作台窗口不套沙箱：套了它第一行读 localStorage 就崩', 
   assert.doesNotMatch(html, /sandbox=/, '工作台是同源自家页面，不要 sandbox')
 })
 
-test('网关窗口渲染时 iframe 用绝对地址并带 sandbox', () => {
-  const { html, internals } = renderWindows({
+test('网关页面渲染时 iframe 用绝对地址并带 sandbox', () => {
+  const { html, internals } = renderPage({
     store: {
       panels: { [GW.id]: Object.assign({ meta: GW }, { x: 120, y: 90, w: 560, h: 420, folded: false, max: false }) },
       order: [GW.id],
       open: false,
     },
-  })
+  }, GW)
   assert.match(html, /<iframe/)
   assert.match(html, /sandbox="allow-scripts /, '静态产物要有 sandbox')
   assert.doesNotMatch(html, /sandbox="[^"]*allow-same-origin/)
@@ -662,6 +799,29 @@ test('舞台的键不含会话，地址含会话：换会话只换地址，不�
     '/capyclaw/ppt/s/' + SID + '/',
     '已经有会话段时换成新的，不叠加成 /s/A/s/B/',
   )
+})
+
+/* ---------------- 切换提速：同一工作台只换会话 → 就地换，不整页重载 ---------------- */
+
+test('surfaceBaseAndSession：拆出基路径与会话段，query/hash 归基路径', () => {
+  const { surfaceBaseAndSession } = loadPlugin().moduleExports.__internals
+  assert.deepEqual(surfaceBaseAndSession('/capyclaw/ppt/s/' + SID + '/'), { base: '/capyclaw/ppt', sid: SID })
+  assert.deepEqual(surfaceBaseAndSession('/capyclaw/ppt/'), { base: '/capyclaw/ppt', sid: '' })
+  assert.deepEqual(surfaceBaseAndSession('/capyclaw/ppt/s/' + SID + '/?a=1#t'), { base: '/capyclaw/ppt/?a=1#t', sid: SID })
+  assert.deepEqual(surfaceBaseAndSession(''), { base: '', sid: '' })
+})
+
+test('sessionSwitchPlan：同源已装载且只换会话段 → 就地（post），其余一律硬重载', () => {
+  const { sessionSwitchPlan } = loadPlugin().moduleExports.__internals
+  const a = '/capyclaw/ppt/s/' + SID + '/'
+  const b = '/capyclaw/ppt/s/' + OTHER_SID + '/'
+  assert.deepEqual(sessionSwitchPlan(a, a, true, null), { mode: 'none', sid: '' }, '地址没变不动')
+  assert.deepEqual(sessionSwitchPlan(a, b, true, null), { mode: 'post', sid: OTHER_SID }, '同一工作台只换会话：就地')
+  assert.deepEqual(sessionSwitchPlan(a, b, false, null), { mode: 'reload', sid: OTHER_SID }, '还没装载：只能硬重载')
+  assert.deepEqual(sessionSwitchPlan(a, b, true, 'allow-scripts'), { mode: 'reload', sid: OTHER_SID }, '套沙箱的静态页不就地')
+  assert.deepEqual(sessionSwitchPlan(a, '/capyclaw/canvas/s/' + OTHER_SID + '/', true, null), { mode: 'reload', sid: OTHER_SID }, '换了工作台：硬重载')
+  assert.deepEqual(sessionSwitchPlan('/capyclaw/ppt/', b, true, null), { mode: 'reload', sid: OTHER_SID }, '旧地址无会话段：硬重载')
+  assert.deepEqual(sessionSwitchPlan(a, '/capyclaw/ppt/', true, null), { mode: 'reload', sid: '' }, '新地址无会话段：硬重载')
 })
 
 test('换会话：同一扇窗指向新会话，几何、顺序、其它窗口都不动', () => {
@@ -710,20 +870,18 @@ test('改动前打开的旧工作台窗（meta 里没有会话）也会被指到
   assert.equal(next.panels['ppt-workbench'].meta.url, '/capyclaw/ppt/s/' + SID + '/')
 })
 
-test('舞台窗口：地址带会话段，标题写的就是它真正打开的地址', () => {
+test('舞台窗口的地址就是它真正打开的地址（带会话段、不套沙箱）', () => {
   const meta = {
     id: 'ppt-workbench', kind: 'surface', baseId: 'ppt-workbench', title: 'PPT 工作台',
     path: '/capyclaw/ppt/', url: '/capyclaw/ppt/s/' + SID + '/', sessionId: SID,
   }
-  const { html, internals } = renderWindows({
+  const { html } = renderPage({
     store: {
       panels: { 'ppt-workbench': { x: 120, y: 90, w: 560, h: 420, folded: false, max: false, meta } },
       order: ['ppt-workbench'],
       open: false,
     },
-  })
-  assert.equal(internals.endpointLabel(meta), '/capyclaw/ppt/s/' + SID + '/ · 会话 6624299d')
-  assert.match(html, /会话 6624299d/, '窗口标题里能看出这扇窗属于哪个会话')
+  }, meta)
   assert.match(html, /src="http:\/\/127\.0\.0\.1:10170\/capyclaw\/ppt\/s\/session-6624299d-/)
   assert.doesNotMatch(html, /sandbox=/, '自家工作台不套沙箱')
 })
@@ -854,185 +1012,146 @@ test('旧版本落盘的 chatbox iframe 窗读回来时丢掉：别再每次刷�
   assert.equal(state.panels.chatbox, undefined)
 })
 
-test('胶囊上不再有「⤢ 主区」：形态切换只留右下角那颗球（同一个动作，不重复一遍）', () => {
+test('形态切换整套删了：toggleSurfaceMain 不在，只剩发舞台的同步', () => {
   const booted = boot({ store: { panels: { [PPT.id]: surfacePanel() }, order: [PPT.id], open: false } })
-  /* 会话原生浮窗那条路连同它的两个函数一起删了：会话始终留在主区，不需要变成一扇窗。 */
   assert.equal(booted.internals.nativeChatFor, undefined, 'nativeChatFor 删了')
   assert.equal(booted.internals.swapCarrier, undefined, 'swapCarrier 删了')
-  assert.equal(typeof booted.internals.toggleSurfaceMain, 'function')
+  assert.equal(booted.internals.toggleSurfaceMain, undefined, '两形态切换函数删了：只有一种形态')
+  assert.equal(typeof booted.internals.emitStage, 'function', '单形态同步：发舞台给 chat-dock')
+  assert.equal(typeof booted.internals.ensureMainForm, 'function', '确保主区（重发舞台）还在')
+  assert.equal(booted.internals.syncMainForm, undefined, '钉副窗那半截搬去 chat-dock 了')
 
   const html = booted.render(booted.internals.WindowsLayer)
-  assert.doesNotMatch(html, /⤢ 主区/, '胶囊上那枚动作撤了：它和右下角浮标重复')
-  assert.doesNotMatch(html, /data-window-action="swap"/, '外壳也不再组装互换按钮')
-  assert.doesNotMatch(html, /data-window-action="close"/, '关闭按钮也删了：窗只该在浮窗与主区之间翻')
-  assert.match(html, /⠿/, '胶囊上只剩 ⠿ 拖动')
+  assert.doesNotMatch(html, /data-capyclaw-window-frame/, '表面窗一律嵌主区，不画外壳')
+  assert.doesNotMatch(html, /data-window-action=/, '没有任何窗口动作按钮')
+  assert.doesNotMatch(html, /⠿/, '单形态：表面窗不画胶囊把手')
 })
 
-test('子窗用的是本包这一套外壳：描边 / 胶囊都在同一枚 WindowFrame 上', () => {
+test('底座真源在 window-kit：全局 __KIT__ 与 require 的是同一份；外壳归 chat-dock', () => {
   const booted = boot({ store: { panels: { [PPT.id]: surfacePanel() }, order: [PPT.id], open: false } })
   const html = booted.render(booted.internals.WindowsLayer)
 
-  /* 真源就在本包：外用插件来取这两枚全局，取到的就是同一个函数/对象。 */
-  assert.equal(globalThis.window.__CAPYCLAW_WINDOW_FRAME__, booted.internals.WindowFrame)
+  /* 底座唯一真源：外用插件取全局 __KIT__，取到的就是 require 来的那个对象。 */
   assert.equal(globalThis.window.__CAPYCLAW_WINDOW_KIT__, booted.internals.WINDOW_KIT)
+  assert.equal(booted.internals.WINDOW_KIT, WINDOW_KIT_MODULE)
+  /* 外壳（WindowFrame）与它的 global 归 chat-dock，本包不再发。 */
+  assert.equal(booted.internals.WindowFrame, undefined)
+  assert.equal(globalThis.window.__CAPYCLAW_WINDOW_FRAME__, undefined)
 
-  assert.match(html, /data-capyclaw-window-frame="frame"/, '子窗走的就是这枚外壳')
-  assert.doesNotMatch(html, /data-window-action="close"/, '表面窗没有关闭按钮（只有原生会话窗要它）')
-  assert.match(html, /left:600px/, '位置来自账本里的矩形')
-  assert.doesNotMatch(html, /title="折叠"|title="展开"|title="最大化"|title="还原大小"/, '收起 / 最大化删掉了')
-  assert.match(html, /<iframe/, '内容仍是这条路径的 iframe，只是壳换了')
-  assert.match(html, /data-capyclaw-portal-card="ppt-workbench"/, '换成统一外壳后，认窗用的标记还在')
+  assert.doesNotMatch(html, /data-capyclaw-window-frame/, '表面窗不走外壳（外壳只服务会话副窗）')
+  assert.doesNotMatch(html, /left:600px/, '不再按账本矩形画浮窗位置')
+  const page = booted.loaded.server.renderToStaticMarkup(
+    booted.loaded.React.createElement(booted.internals.PortalWindow, { one: PPT, box: { embedded: true } }))
+  assert.match(page, /<iframe/, '页面本体仍是 iframe')
+  assert.match(page, /data-capyclaw-embedded-card="ppt-workbench"/, '认窗用的标记换成嵌入卡片')
 })
 
-test('place(layer: main)：这一页不再画成浮窗，而是交给主区去挂（真嵌入）', () => {
+test('读回来就是主区：place 之后也不画成浮窗（真嵌入）', () => {
   const booted = boot({ store: { panels: { [PPT.id]: surfacePanel() }, order: [PPT.id], open: false } })
-  const before = booted.render(booted.internals.WindowsLayer)
-  assert.match(before, /data-capyclaw-portal-card="ppt-workbench"/, '普通层：它是一扇浮窗')
+  assert.equal(booted.internals.store.get().panels[PPT.id].layer, 'main', '读回即主区')
 
-  /* 走互换时真正用的入口把它标记成「嵌进聊天区」。 */
-  booted.internals.placePanel(PPT.id, { x: 363, y: 44, w: 1200, h: 800 }, { layer: 'main' })
+  booted.internals.placePanel(PPT.id, { x: 363, y: 44, w: 1200, h: 800 })
   const html = booted.render(booted.internals.WindowsLayer)
 
-  /* SSR 不跑 effect，所以嵌入宿主还没挂上 —— 关键是它**没有**再被当成浮窗画出来：
-   * 不进固定浮层、不套窗口外壳、也没有胶囊。 */
-  assert.doesNotMatch(html, /data-capyclaw-portal-card="ppt-workbench"/, '也不该留在固定浮层里')
+  /* SSR 不跑 effect，所以嵌入宿主还没挂上 —— 关键是它**没有**被当成浮窗画出来：
+   * 不套窗口外壳、也没有胶囊、没有 fixed 的 iframe。 */
+  assert.doesNotMatch(html, /data-capyclaw-portal-card="ppt-workbench"/, '不该留在固定浮层里')
   assert.doesNotMatch(html, /data-capyclaw-window-frame/, '嵌进主区的那一页不套窗口外壳')
   assert.doesNotMatch(html, /<iframe/, '不是浮窗，就没有那一份 fixed 的 iframe')
+  assert.equal(booted.internals.store.get().panels[PPT.id].layer, 'main')
 })
 
-/* ---------------- 把手的两件事：拖动与收起 ---------------- */
+/* ---------------- 表面窗只有一种形态：铺满主区 ---------------- */
 
-test('单击把手收起：收着的那一扇只画那枚 ⠿，几何一点没动；再点一下原样展开', () => {
-  const booted = boot({ store: { panels: { [PPT.id]: surfacePanel({ x: 300, y: 90, w: 500, h: 380 }) }, order: [PPT.id], open: false } })
-  const before = booted.render(booted.internals.WindowsLayer)
-  assert.match(before, /data-capyclaw-window-frame/, '没收起时它是一扇窗')
-  assert.match(before, /<iframe/, '也有内容')
+test('旧账本里的 stowed 标记读回来就丢：落盘也不再带 stowed', () => {
+  const booted = boot({ store: { panels: { [PPT.id]: surfacePanel({ stowed: true, stowedBefore: true }) }, order: [PPT.id], open: false } })
+  const panel = booted.internals.store.get().panels[PPT.id]
+  assert.equal(panel.stowed, undefined, '没有「收起成把手」这一态')
+  assert.equal(panel.stowedBefore, undefined)
+  assert.equal(panel.layer, 'main', '读回即主区')
+  const html = booted.render(booted.internals.WindowsLayer)
+  assert.doesNotMatch(html, /data-capyclaw-window-stowed="ppt-workbench"/, '表面窗不再画成 ⠿ 把手')
 
-  booted.internals.setStowed(PPT.id, true)
-  const stowed = booted.render(booted.internals.WindowsLayer)
-  const box = booted.internals.store.get().panels[PPT.id]
-  assert.equal(box.stowed, true, '收起记在账本里')
-  assert.deepEqual({ x: box.x, y: box.y, w: box.w, h: box.h }, { x: 300, y: 90, w: 500, h: 380 }, '收起不碰几何')
-  assert.match(stowed, /data-capyclaw-window-stowed="ppt-workbench"/, '屏幕上只剩那枚把手')
-  assert.match(stowed, /⠿/)
-  assert.doesNotMatch(stowed, /data-capyclaw-window-frame/, '不画窗壳')
-  assert.doesNotMatch(stowed, /<iframe/, '收着的时候也不留那份 iframe')
-
-  booted.internals.setStowed(PPT.id, false)
-  const back = booted.render(booted.internals.WindowsLayer)
-  assert.match(back, /data-capyclaw-window-frame/, '再点一下又是一扇窗')
-  assert.match(back, /left:300px/, '展开还在原处')
+  /* 走一次真实落盘：stowed / stowedBefore 不该再被写进去。 */
+  booted.internals.placePanel(PPT.id, { x: 300, y: 90, w: 500, h: 380 })
+  const saved = JSON.parse(globalThis.localStorage.getItem('capyclaw.portalHud.v5'))
+  assert.equal(saved.panels[PPT.id].stowed, undefined)
+  assert.equal(saved.panels[PPT.id].stowedBefore, undefined)
 })
 
-test('铺满主区时一定展开：收着的一枚把手不该跟着去主区', () => {
-  const booted = boot({ store: { panels: { [PPT.id]: surfacePanel({ x: 300, y: 90, w: 500, h: 380 }) }, order: [PPT.id], open: false } })
-  booted.internals.setStowed(PPT.id, true)
-  assert.equal(booted.internals.store.get().panels[PPT.id].stowed, true)
-  booted.internals.placePanel(PPT.id, { x: 300, y: 90, w: 500, h: 380 }, { layer: 'main' })
-  /* 铺满主区时必须展开，但「用户本来是收着的」这件事记在 stowedBefore 里，收回右上角时还给他。 */
-  const inMain = booted.render(booted.internals.EmbeddedPanel ? booted.internals.EmbeddedPanel : booted.internals.WindowsLayer)
-  assert.ok(!/data-capyclaw-window-stowed/.test(inMain), '主区里不会画成把手：走的是嵌入那一份')
-  const mainBox = booted.internals.store.get().panels[PPT.id]
-  assert.equal(mainBox.stowed, undefined, '主区里它是展开的')
-  assert.equal(mainBox.stowedBefore, true, '但账本记着「本来是收着的」')
-})
-
-test('收起 / 展开 与位置都记得住：铺满主区再收回来，还是收着的、还在原处，刷新也照样记得', () => {
+test('place 一律主区：只有一种形态，几何记得住', () => {
   const booted = boot({ store: { panels: { [PPT.id]: surfacePanel({ x: 300, y: 90, w: 500, h: 380 }) }, order: [PPT.id], open: false } })
   const api = booted.internals
 
-  api.setStowed(PPT.id, true)
-  const saved = JSON.parse(globalThis.localStorage.getItem('capyclaw.portalHud.v5'))
-  assert.equal(saved.panels[PPT.id].stowed, true, '收起状态要落盘：换形态、切会话、刷新都得记得')
+  api.placePanel(PPT.id, { x: 300, y: 90, w: 500, h: 380 })
+  const inMain = api.store.get().panels[PPT.id]
+  assert.equal(inMain.layer, 'main')
+  assert.equal(inMain.stowed, undefined)
+  assert.equal(inMain.stowedBefore, undefined)
 
-  api.placePanel(PPT.id, { x: 300, y: 90, w: 500, h: 380 }, { layer: 'main' })
-  assert.equal(api.store.get().panels[PPT.id].stowedBefore, true, '在主区里它也只是「暂时画成那一页」，账没丢')
-
-  api.placePanel(PPT.id, { x: 300, y: 90, w: 500, h: 380 }, { layer: 'normal' })
+  /* 再落一次也一律主区，矩形原样。 */
+  api.placePanel(PPT.id, { x: 300, y: 90, w: 500, h: 380 })
   const back = api.store.get().panels[PPT.id]
-  assert.equal(back.stowed, true, '收回右上角，原样还给他：还是收着的')
-  assert.deepEqual({ x: back.x, y: back.y, w: back.w, h: back.h }, { x: 300, y: 90, w: 500, h: 380 }, '位置也一点没变')
-
+  assert.equal(back.layer, 'main', '没有浮窗形态可回')
+  assert.deepEqual({ x: back.x, y: back.y, w: back.w, h: back.h }, { x: 300, y: 90, w: 500, h: 380 }, '位置一点没变')
   const html = booted.render(api.WindowsLayer)
-  assert.match(html, /data-capyclaw-window-stowed="ppt-workbench"/, '屏幕上还是那枚把手')
-  assert.match(html, /left:308px/, '把手就在原处（窗的 x+8）')
+  assert.doesNotMatch(html, /data-capyclaw-window-frame/, '不画浮窗壳')
+  assert.doesNotMatch(html, /data-capyclaw-window-stowed="ppt-workbench"/)
 })
 
-/* ---------------- 主窗 ↔ 副窗互换 ---------------- */
+/* ---------------- 主窗铺满 + 发舞台给 chat-dock ---------------- */
+/* 会话副窗的钉放/停泊几何测试已随那半截搬去 @capyclaw/chat-dock（native-chat / swap-contract）。
+ * 本包只验证：账本顶层面板一变就发 capyclaw:stage，以及 ensureMainForm 的幂等重发。 */
 
-/** 一颗假会话面板：记下被钉在哪儿、原始 style 是什么，并报出聊天区的矩形。 */
-function fakeConversation() {
-  const panel = {
-    written: {},
-    raw: '',
-    attrs: {},
-    style: {
-      setProperty(key, value) { panel.written[key] = String(value) },
-      removeProperty(key) { delete panel.written[key] },
-    },
-    getAttribute(name) {
-      if (name === 'style') return panel.raw
-      return panel.attrs[name] === undefined ? null : panel.attrs[name]
-    },
-    setAttribute(name, value) {
-      if (name === 'style') { panel.raw = String(value); panel.written = {} }
-      else panel.attrs[name] = String(value)
-    },
-    removeAttribute(name) {
-      if (name === 'style') { panel.raw = ''; panel.written = {} }
-      else delete panel.attrs[name]
-    },
-    querySelector() { return null },
-    getBoundingClientRect: () => ({ left: 0, top: 0, width: 900, height: 600 }),
-    parentElement: null,
-  }
-  return { body: { parentElement: panel }, panel }
-}
-
-test('进主区：会话钉成那扇副窗（互换就在本文件里），没有会话面板时只挪工作台', () => {
-  const conv = fakeConversation()
-  const booted = boot({
-    store: { panels: { [PPT.id]: surfacePanel({ x: 300, y: 90, w: 500, h: 380 }) }, order: [PPT.id], open: false },
-    conversation: conv,
-  })
-
-  /* 浮窗 → 主区：工作台挂进主区，会话立起来钉在它刚才那块地方。 */
-  booted.internals.toggleSurfaceMain(PPT.id)
-  assert.equal(booted.internals.store.get().panels[PPT.id].layer, 'main', '工作台进主区')
-  assert.equal(booted.internals.nativeChat.isOpen(), true, '会话变成副窗')
-  assert.deepEqual(
-    {
-      left: conv.panel.written.left,
-      top: conv.panel.written.top,
-      width: conv.panel.written.width,
-      height: conv.panel.written.height,
-    },
-    { left: '300px', top: '90px', width: '500px', height: '380px' },
-    '会话钉在工作台刚才那块地方',
-  )
-
-  /* 主区 → 收回：会话回聊天区，工作台回到浮窗。 */
-  booted.internals.toggleSurfaceMain(PPT.id)
-  assert.ok(!booted.internals.store.get().panels[PPT.id].layer, '互换把它放回了浮窗')
-  assert.equal(booted.internals.nativeChat.isOpen(), false, '会话回聊天区')
-
-  /* 没有会话面板（宿主没渲染会话区）：互换做不成，那就只把工作台铺进主区 —— 点了必须有反应。 */
-  const solo = boot({ store: { panels: { [PPT.id]: surfacePanel({ x: 300, y: 90, w: 500, h: 380 }) }, order: [PPT.id], open: false } })
-  solo.internals.toggleSurfaceMain(PPT.id)
-  assert.equal(solo.internals.store.get().panels[PPT.id].layer, 'main', '没有会话小窗时也照样能铺满主区')
-})
-
-test('互换做不成时不装作做成：工作台照样铺进主区，再点一下收回浮窗', () => {
+test('emitStage：账本顶层面板一变就发 capyclaw:stage（topId/rect/count/sid）', () => {
   const booted = boot({ store: { panels: { [PPT.id]: surfacePanel({ x: 300, y: 90, w: 500, h: 380 }) }, order: [PPT.id], open: false } })
-  /* 没有会话面板 ⇒ `swapCarriers()` 老老实实返回 false，不会「说做完了」。 */
-  assert.equal(booted.internals.swapCarriers(), false)
+  const sent = []
+  globalThis.window.dispatchEvent = (ev) => { sent.push(ev); return true }
+  globalThis.CustomEvent = class CustomEvent { constructor(type, init) { this.type = type; this.detail = (init && init.detail) || null } }
 
-  /* 用户的原话：「为什么在这个形态下 我这个按钮直接失效了」—— 点了必须真的变。 */
-  booted.internals.toggleSurfaceMain(PPT.id)
-  assert.equal(booted.internals.store.get().panels[PPT.id].layer, 'main', '没换成就自己铺进主区')
+  booted.internals.emitStage()
+  assert.equal(sent.length, 1)
+  assert.equal(sent[0].type, 'capyclaw:stage')
+  assert.equal(sent[0].detail.topId, PPT.id)
+  assert.deepEqual(sent[0].detail.rect, { x: 300, y: 90, w: 500, h: 380 })
+  assert.equal(sent[0].detail.count, 1)
 
-  booted.internals.toggleSurfaceMain(PPT.id)
-  assert.ok(!booted.internals.store.get().panels[PPT.id].layer, '再点一下自己收回浮窗')
+  /* 收掉唯一那扇窗：发 topId:null，副窗据此把会话放回主区。 */
+  booted.internals.store.set({ panels: {}, order: [], open: false })
+  booted.internals.emitStage()
+  assert.equal(sent[1].detail.topId, null)
+  assert.equal(sent[1].detail.rect, null)
+  assert.equal(sent[1].detail.count, 0)
+})
+
+test('onDock：只接 hello 重发舞台；其余状态广播不消费（召回归 chat-dock 自己）', () => {
+  const booted = boot({ store: { panels: { [PPT.id]: surfacePanel({ x: 300, y: 90, w: 500, h: 380 }) }, order: [PPT.id], open: false } })
+  const sent = []
+  globalThis.window.dispatchEvent = (ev) => { sent.push(ev); return true }
+  globalThis.CustomEvent = class CustomEvent { constructor(type, init) { this.type = type; this.detail = (init && init.detail) || null } }
+
+  /* chat-dock 晚装载，发 hello ⇒ 本包重发当前舞台。 */
+  booted.internals.onDock({ detail: { hello: true } })
+  assert.equal(sent.length, 1)
+  assert.equal(sent[0].detail.topId, PPT.id)
+
+  /* 副窗状态广播（stowed 等）不再触发任何动作：本包没有 dockState，也不重发舞台。 */
+  booted.internals.onDock({ detail: { open: false, stowed: true, visible: false, rect: null, pinnedId: PPT.id } })
+  assert.equal(sent.length, 1, '非 hello 不重发舞台')
+  assert.equal(booted.internals.dockState, undefined, 'dockState 整套删了')
+})
+
+test('ensureMainForm 单向幂等：没有表面窗就 false；有窗就重发舞台、照样主区', () => {
+  const empty = boot()
+  assert.equal(empty.internals.ensureMainForm(), false, '没有表面窗，没什么可同步的')
+
+  const booted = boot({ store: { panels: { [PPT.id]: surfacePanel({ x: 300, y: 90, w: 500, h: 380 }) }, order: [PPT.id], open: false } })
+  assert.equal(booted.internals.ensureMainForm(), true)
+  assert.equal(booted.internals.store.get().panels[PPT.id].layer, 'main')
+
+  /* 再调一次还是 true、还是主区：没有换回去的分支。 */
+  assert.equal(booted.internals.ensureMainForm(), true)
+  assert.equal(booted.internals.store.get().panels[PPT.id].layer, 'main')
 })
 
 test('current()：报出最上面那扇表面窗和它现在占的矩形', () => {
@@ -1049,12 +1168,12 @@ test('current()：报出最上面那扇表面窗和它现在占的矩形', () =>
   })
   const one = booted.internals.currentSurfaceWindow()
   assert.equal(one.id, PPT.id, '窗口键：开/关这扇窗用它')
-  assert.equal(one.surfaceId, 'workbench:ppt', '表面 id：铺到主区、再从主区换回来用它')
+  assert.equal(one.surfaceId, 'workbench:ppt', '表面 id：对外报告用它')
   assert.equal(one.route, PPT.path)
   assert.deepEqual(one.rect, { x: 300, y: 90, w: 500, h: 380 })
 })
 
-test('open({ rect })：互换时按指定的落点开窗，不用自己另挑位置', () => {
+test('open({ rect })：按指定的落点开窗（记账参考），一律铺满主区', () => {
   const booted = boot()
   const rect = { x: 120, y: 80, w: 640, h: 480 }
   booted.internals.openSurfaceWindow({ id: PPT.id, label: PPT.title, route: PPT.path, kind: 'workbench', rect })
@@ -1070,7 +1189,7 @@ test('open({ rect }) 给的是坏矩形就退回常规落位，不出 NaN', () =
   for (const key of ['x', 'y', 'w', 'h']) assert.ok(Number.isFinite(box[key]), `${key} 必须是有限数`)
 })
 
-test('open({ id: 表面 id })：换回来的那一趟按表面 id 也能认出窗口键', () => {
+test('open({ id: 表面 id })：按表面 id 也能认出窗口键', () => {
   const booted = boot()
   const rect = { x: 120, y: 80, w: 640, h: 480 }
   booted.internals.openSurfaceWindow({ id: 'workbench:ppt', label: PPT.title, route: PPT.path, kind: 'workbench', rect })
@@ -1081,7 +1200,7 @@ test('open({ id: 表面 id })：换回来的那一趟按表面 id 也能认出�
   assert.deepEqual({ x: box.x, y: box.y, w: box.w, h: box.h }, rect)
 })
 
-test('open({ id }) 只给 id 时，用 /state 那一行补回标题与地址：换回来不该是空白窗', () => {
+test('open({ id }) 只给 id 时，用 /state 那一行补回标题与地址：开出来不该是空白窗', () => {
   const booted = boot()
   booted.internals.rememberSurfaces([PPT])
   booted.internals.openSurfaceWindow({ id: 'workbench:ppt' })
@@ -1090,16 +1209,18 @@ test('open({ id }) 只给 id 时，用 /state 那一行补回标题与地址：�
   assert.equal(box.meta.path, PPT.path, '地址从表面行补回来 —— 少了它就是空 iframe')
 })
 
-test('没有地址的窗口把话说明白，而不是一扇 src="" 的黑窗', () => {
+test('没有地址的页面把话说明白，而不是一扇 src="" 的黑窗', () => {
   const booted = boot()
   booted.internals.openSurfaceWindow({ id: 'ghost-workbench', label: '幽灵工作台' })
-  const html = booted.render(booted.internals.WindowsLayer)
+  const box = booted.internals.store.get().panels['ghost-workbench']
+  const html = booted.loaded.server.renderToStaticMarkup(
+    booted.loaded.React.createElement(booted.internals.PortalWindow, { one: box.meta, box: { embedded: true } }))
   assert.doesNotMatch(html, /<iframe/, '没有地址就不画 iframe（src="" 会解析成当前页，整块黑）')
-  assert.match(html, /这扇窗没有地址/, '把缺地址这件事写在窗里')
+  assert.match(html, /这扇窗没有地址/, '把缺地址这件事写在页面里')
   assert.match(html, /幽灵工作台/, '标题还在，用户知道是哪一扇')
 })
 
-/* ---------------- 挪窗：互换只换矩形，不重开 ---------------- */
+/* ---------------- 挪窗：只换矩形，不重开 ---------------- */
 
 test('place()：同一扇窗换个矩形，键/标题/地址都不动，并提到最上面', () => {
   const gw = '/s/' + SID + '/f/report.html'
@@ -1124,7 +1245,8 @@ test('place()：同一扇窗换个矩形，键/标题/地址都不动，并提�
 
 test('place()：只认矩形与 layer，收起 / 最大化这些字段一概不落地', () => {
   const booted = boot({ store: { panels: { [PPT.id]: surfacePanel() }, order: [PPT.id], open: false } })
-  const next = booted.internals.placePanel(PPT.id, { x: 900, y: 120, w: 560, h: 420 }, { max: true, folded: true })
+  /* 矩形里塞 max/folded 也不落地：place 只取 x/y/w/h。 */
+  const next = booted.internals.placePanel(PPT.id, { x: 900, y: 120, w: 560, h: 420, max: true, folded: true })
   const box = next.panels[PPT.id]
   assert.equal(box.max, false, '传了 max: true 也不落地（这套实现已经删了）')
   assert.equal(box.folded, false, '传了 folded: true 也不落地')
@@ -1141,32 +1263,45 @@ test('place()：坏矩形不接（不出 NaN、不把窗挪到天上）', () => 
   assert.deepEqual({ x: box.x, y: box.y, w: box.w, h: box.h }, { x: 600, y: 120, w: 560, h: 420 })
 })
 
-test('place(layer: main)：固定浮层不受影响，回到普通层后又是一扇窗', () => {
+test('place()：固定浮层的层号不变；一律主区，没有浮窗可回', () => {
   const booted = boot({ store: { panels: { [PPT.id]: surfacePanel() }, order: [PPT.id], open: false } })
-  booted.internals.placePanel(PPT.id, { x: 0, y: 0, w: 900, h: 600 }, { layer: 'main' })
+  booted.internals.placePanel(PPT.id, { x: 0, y: 0, w: 900, h: 600 })
   const inMain = booted.render(booted.internals.WindowsLayer)
-  /* 嵌进主区的那一页不占固定浮层，所以这一层的层号始终是 1200（不再为它降层）。 */
+  /* 嵌进主区的那一页不占固定浮层，所以这一层的层号始终是 1200。 */
   assert.match(
     inMain,
     /data-capyclaw-portal-layer="" style="position:fixed;inset:0;z-index:1200/,
-    '固定浮层的层号不再为嵌入的那一页让步',
+    '固定浮层的层号不变',
   )
   assert.doesNotMatch(inMain, /data-capyclaw-portal-card/, '它不在这层里')
 
-  booted.internals.placePanel(PPT.id, { x: 900, y: 120, w: 560, h: 420 }, { layer: 'normal' })
+  /* 只有一种形态：再落一次也一律主区，不会再画成浮窗。 */
+  booted.internals.placePanel(PPT.id, { x: 900, y: 120, w: 560, h: 420 })
+  assert.equal(booted.internals.store.get().panels[PPT.id].layer, 'main')
   const back = booted.render(booted.internals.WindowsLayer)
-  assert.match(back, /data-capyclaw-portal-card="ppt-workbench"/, '换回来之后重新是一扇浮窗')
+  assert.doesNotMatch(back, /data-capyclaw-portal-card/, '没有浮窗形态可回')
+  assert.doesNotMatch(back, /data-capyclaw-window-frame/)
 })
 
-test('刷新发生在互换中间：窗回到换过去之前的位置，不留在聊天区', () => {
-  /* 落盘的形状：一扇被挪到聊天区的窗（layer: 'main'），记着原来的位置。 */
+test('刷新不降级：读回来还是主区，矩形与内容原样', () => {
+  /* 落盘的形状：一扇铺满主区的窗（layer: 'main'），还记着旧版留下的 from。 */
   const moved = Object.assign({}, surfacePanel(), {
     x: 0, y: 0, w: 900, h: 600, layer: 'main',
     from: { x: 900, y: 120, w: 560, h: 420 },
   })
   const booted = boot({ store: { panels: { [PPT.id]: moved }, order: [PPT.id], open: false } })
   const box = booted.internals.readStored().panels[PPT.id]
-  assert.deepEqual({ x: box.x, y: box.y, w: box.w, h: box.h }, { x: 900, y: 120, w: 560, h: 420 })
-  assert.equal(box.layer, undefined, '回到普通窗口层')
+  assert.deepEqual({ x: box.x, y: box.y, w: box.w, h: box.h }, { x: 0, y: 0, w: 900, h: 600 }, '矩形原样，不按 from 降级')
+  assert.equal(box.layer, 'main', '读回即主区')
+  assert.equal(box.from, undefined, '旧版的回程记账不再有意义')
   assert.equal(box.meta.title, 'PPT 工作台', '内容还是那一页')
+})
+
+test('已经删掉的那个「主区画布」的账本键：启动就清掉；对外只有表面目录与单形态同步', () => {
+  /* 拆分后这半截（账本清理 + __CAPYCLAW_SURFACE_UI__）归本包；会话副窗在 chat-dock。 */
+  const booted = boot({ seed: { 'capyclaw.surface.main.v2': JSON.stringify({ id: 'ppt-workbench' }) } })
+  assert.equal(booted.loaded.storage.getItem('capyclaw.surface.main.v2'), null, '读都不读了，直接删掉')
+  assert.deepEqual(Object.keys(globalThis.window.__CAPYCLAW_SURFACE_UI__).sort(), ['catalog', 'swap'], '对外只有表面目录与单形态同步两件事')
+  /* 会话副窗的全局不在本包发：那是 chat-dock 的 __CAPYCLAW_NATIVE_CHAT__。 */
+  assert.equal(globalThis.window.__CAPYCLAW_NATIVE_CHAT__, undefined)
 })

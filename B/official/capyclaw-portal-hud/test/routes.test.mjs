@@ -4,8 +4,9 @@
  * 钉住四件事：
  *   1. 只读：`/state` 只接 GET，POST 一律 405；
  *   2. 地址只有一种写法：每条行的地址都是同源相对路径，响应里不出现任何端口；
- *   3. 会话行来自统一入口网关，按 `updatedAt` 倒序，过期产物不出现；
- *   4. 工作台行要探活：探不通的旧地址直接不出现，而不是画成一扇点不开的窗口。
+ *   3. /state 只回 surfaces：会话产物改由浏览器半链接拦截认地址，不再服务端枚举；
+ *   4. 工作台成员资格由「当前注册」定：没注册的（哪怕活着、哪怕台账里有）不出现，
+ *      一个都没注册就返回空 surfaces（主区露宿主背景板）。
  */
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
@@ -13,11 +14,13 @@ import http from 'node:http'
 import { mkdtempSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import path from 'node:path'
+import { writeProfile, suiteRows } from './_profile.mjs'
 
 const home = mkdtempSync(path.join(tmpdir(), 'portal-hud-test-'))
 process.env.DSH_HOME = home
+process.env.DSH_PROFILE = 'test'
 
-/* 台账里两条工作台：ppt 还活着（探活命中 200），browser 是重启前的旧地址（404）。 */
+/* 历史台账：ppt + browser 都用过。只作装饰（补标题），不决定成员资格。 */
 writeFileSync(path.join(home, 'portal-ledger.json'), JSON.stringify({
   version: 1,
   updatedAt: '2026-11-12T01:04:12.811Z',
@@ -28,7 +31,13 @@ writeFileSync(path.join(home, 'portal-ledger.json'), JSON.stringify({
   ],
 }), 'utf8')
 
-const { apply } = await import('../index.js')
+/* 当前注册：这个 profile 只启用了 ppt-suite。browser 没注册（下面它虽然活着也不该出现）。 */
+writeProfile(home, 'test', ['@capyclaw/ppt-suite'], {
+  '@capyclaw/ppt-suite': suiteRows('ppt-workbench', '/capyclaw/ppt'),
+})
+
+const { apply, __hudInternals } = await import('../index.js')
+const { resetCache } = __hudInternals
 
 const routes = []
 function remove(route) {
@@ -46,10 +55,29 @@ const server = http.createServer((req, res) => {
     })
     return
   }
-  /* 工作台探活：只有 ppt 这一扇在服务。 */
-  if (pathname === '/capyclaw/ppt/') {
+  /* 探活：ppt 和 browser 都活着（200）。browser 活着但没注册 → 仍不该出现。 */
+  if (pathname === '/capyclaw/ppt/' || pathname === '/capyclaw/browser/') {
     res.writeHead(200, { 'content-type': 'text/html; charset=utf-8' })
-    res.end('<!doctype html><title>ppt</title>')
+    res.end(`<!doctype html><title>${pathname}</title>`)
+    return
+  }
+  /* 自描述：ppt 有文档桥（url=桥基址），browser 无桥（url=入口）。宿主半据此拼内容探活路径。 */
+  if (pathname === '/capyclaw/ppt/__host__') {
+    res.writeHead(200, { 'content-type': 'application/json' })
+    res.end(JSON.stringify({ workbench: 'ppt', mode: 'embedded', mountPath: '/capyclaw/ppt', url: `${origin}/capyclaw/ppt/api/desktop/works/ppt-bridge`, editorUrl: `${origin}/capyclaw/ppt/` }))
+    return
+  }
+  if (pathname === '/capyclaw/browser/__host__') {
+    res.writeHead(200, { 'content-type': 'application/json' })
+    res.end(JSON.stringify({ workbench: 'browser', mode: 'embedded', mountPath: '/capyclaw/browser', url: `${origin}/capyclaw/browser/`, editorUrl: `${origin}/capyclaw/browser/` }))
+    return
+  }
+  /* 内容闸：会话级桥 /status 报这个会话有没有 deck（with-deck 有，其余没有）。 */
+  const statusMatch = pathname.match(/^\/capyclaw\/ppt\/s\/([^/]+)\/api\/desktop\/works\/ppt-bridge\/status$/)
+  if (statusMatch) {
+    const has = statusMatch[1] === 'with-deck'
+    res.writeHead(200, { 'content-type': 'application/json' })
+    res.end(JSON.stringify({ bridge: 'ppt-workbench', has_deck: has, slides: has ? 3 : 0 }))
     return
   }
   res.writeHead(404, { 'content-type': 'application/json' })
@@ -71,18 +99,34 @@ apply({
 
 const base = `${origin}/__portal_hud__`
 
+/* 只对网络瞬断重试（ECONNREFUSED/ECONNRESET/ETIMEDOUT/UND_ERR 等）：高负载下本地
+ * socket 偶尔瞬断会让整批 fetch 用例一起红。重试只兜传输层错误，不掩盖断言失败，
+ * 也不改生产探活逻辑——真实探活覆盖原样保留。 */
+const TRANSIENT = /ECONNREFUSED|ECONNRESET|ETIMEDOUT|EPIPE|UND_ERR|socket hang up|fetch failed/i
 async function call(name, { method = 'GET', headers = {}, body } = {}) {
-  const res = await fetch(`${base}/${name}`, { method, headers, body })
-  const json = await res.json().catch(() => ({}))
-  return { status: res.status, json, text: JSON.stringify(json) }
+  let lastError
+  for (let attempt = 0; attempt < 4; attempt += 1) {
+    try {
+      const res = await fetch(`${base}/${name}`, { method, headers, body })
+      const json = await res.json().catch(() => ({}))
+      return { status: res.status, json, text: JSON.stringify(json) }
+    } catch (error) {
+      lastError = error
+      const message = String((error && error.message) || error) + String((error && error.cause && error.cause.message) || '')
+      if (!TRANSIENT.test(message)) throw error
+      await new Promise((resolve) => setTimeout(resolve, 25 * (attempt + 1)))
+    }
+  }
+  throw lastError
 }
 
-test('GET /state 只读可用，响应里没有任何端口', async () => {
+test('GET /state 只读可用，只回 surfaces，响应里没有任何端口', async () => {
   const { status, json, text } = await call('state')
   assert.equal(status, 200)
   assert.equal(json.ok, true)
-  assert.ok(Array.isArray(json.sessions))
   assert.ok(Array.isArray(json.surfaces))
+  assert.equal(json.sessions, undefined, '会话产物不再由 /state 列（链接拦截）')
+  assert.equal(json.updatedAt, undefined, '不再有 updatedAt 字段')
   assert.doesNotMatch(text, /127\.0\.0\.1|localhost|:\d{2,5}\//, '地址里不能出现主机与端口')
   assert.equal(json.ports, undefined, '不再有 ports 这个字段')
   assert.equal(json.total, undefined, '不再统计调用次数')
@@ -97,7 +141,7 @@ test('POST /state 被 405 挡住（HUD 不写入任何东西）', async () => {
   assert.equal(status, 405)
 })
 
-test('工作台只留下探得通的同源路径，旧地址不出现', async () => {
+test('成员资格由注册表定：browser 活着、台账里也有，但没注册就不出现', async () => {
   const { json } = await call('state')
   assert.equal(json.surfaces.length, 1)
   const ppt = json.surfaces[0]
@@ -105,86 +149,105 @@ test('工作台只留下探得通的同源路径，旧地址不出现', async ()
   assert.equal(ppt.title, 'PPT 工作台')
   assert.equal(ppt.port, undefined)
   assert.equal(ppt.count, undefined, '不再显示工具调用次数')
-  assert.ok(!json.surfaces.some((one) => /browser/.test(one.path)), '死掉的旧地址不该出现')
+  assert.ok(!json.surfaces.some((one) => /browser/.test(one.path)), '没注册的工作台不该出现，哪怕它活着')
 })
 
-test('会话行来自网关：按 updatedAt 倒序、标 current、过期产物不出现', async () => {
-  writeFileSync(path.join(home, 'gateway.json'), JSON.stringify({
-    version: 1,
-    entries: {
-      'session-11111111-2222-3333-4444-555555555555': {
-        label: '旧的一轮',
-        updatedAt: '2026-11-10T08:00:00.000Z',
-        items: { 'f/old.html': { kind: 'static', label: '旧产物', addedAt: '2026-11-10T08:00:00.000Z' } },
-      },
-      'session-6624299d-89cb-4d9e-9a7c-bd5622eafef6': {
-        label: '单端口收敛',
-        updatedAt: '2026-11-12T00:56:27.572Z',
-        items: {
-          'f/report.html': { kind: 'static', label: '季度报告', addedAt: '2026-11-11T14:00:00.000Z' },
-          'f/gone.html': { kind: 'static', label: '过期产物', expiresAt: Date.parse('2020-01-01T00:00:00.000Z') },
-          'app/workbench': { kind: 'upstream', label: '画布', serviceId: 'canvas' },
-        },
-      },
-    },
-  }), 'utf8')
-
-  const { json, text } = await call('state')
-  assert.equal(json.sessions.length, 2)
-  const [first, second] = json.sessions
-  assert.equal(first.sessionShort, '6624299d', '最近动过的排第一')
-  assert.equal(first.current, true)
-  assert.equal(second.current, false)
-  assert.equal(first.pageUrl, '/s/session-6624299d-89cb-4d9e-9a7c-bd5622eafef6/')
-  assert.equal(first.itemCount, 2, '过期的那条不算')
-  const report = first.items.find((one) => one.name === 'report.html')
-  assert.equal(report.itemKind, 'file')
-  assert.equal(report.url, '/s/session-6624299d-89cb-4d9e-9a7c-bd5622eafef6/f/report.html')
-  const app = first.items.find((one) => one.name === 'workbench')
-  assert.equal(app.itemKind, 'app')
-  assert.match(app.url, /\/app\/workbench$/)
-  assert.doesNotMatch(text, /127\.0\.0\.1|:\d{2,5}\//, '会话地址里也不能出现主机端口')
-})
-
-test('网关注册表坏了也不影响工作台那一路', async () => {
+test('网关文件坏了也不影响工作台那一路（/state 已不读网关）', async () => {
   writeFileSync(path.join(home, 'gateway.json'), '{broken', 'utf8')
   const { status, json } = await call('state')
   assert.equal(status, 200)
   assert.equal(json.ok, true)
-  assert.equal(json.sessions.length, 0)
-  assert.equal(json.surfaces.length, 1, '工作台行是另一路数据，读盘失败不该一起消失')
+  assert.equal(json.sessions, undefined, '会话行整套删了')
+  assert.equal(json.surfaces.length, 1, '工作台行是另一路数据，网关坏不该一起消失')
 })
 
-test('客户端自诊口：POST 一条、GET 读得到，坏 JSON 也不炸', async () => {
-  const posted = await call('diag', {
-    method: 'POST',
-    headers: { 'content-type': 'application/json' },
-    body: JSON.stringify({ from: 'hud', sid: 'session-6624299d-89cb-4d9e-9a7c-bd5622eafef6', mounted: '' }),
-  })
-  assert.equal(posted.status, 200)
-  assert.equal(posted.json.ok, true)
+test('内容闸：/state?sid 把会话级 has_deck 译成 hasContent，并回 echo sid', async () => {
+  const withDeck = await call('state?sid=with-deck')
+  assert.equal(withDeck.status, 200)
+  assert.equal(withDeck.json.sid, 'with-deck')
+  assert.equal(withDeck.json.surfaces[0].hasContent, true, '有 deck 才自动摆 ppt')
 
-  const broken = await call('diag', {
-    method: 'POST',
-    headers: { 'content-type': 'application/json' },
-    body: '{not json',
-  })
-  assert.equal(broken.status, 200, '自诊不能把浮标拖下水')
+  const noDeck = await call('state?sid=no-deck')
+  assert.equal(noDeck.json.sid, 'no-deck')
+  assert.equal(noDeck.json.surfaces[0].hasContent, false, '没 deck 露背景板')
 
-  const read = await call('diag')
-  assert.equal(read.status, 200)
-  assert.ok(read.json.entries.length >= 2)
-  const first = read.json.entries[0]
-  assert.equal(first.from, 'hud')
-  assert.equal(first.mounted, '')
-  assert.match(first.at, /^\d{4}-\d{2}-\d{2}T/)
-  assert.ok(read.json.entries.some((one) => typeof one.raw === 'string'), '坏 JSON 也留痕')
+  const noSid = await call('state')
+  assert.equal(noSid.json.surfaces[0].hasContent, true, '没带 sid 默认放行，不挡手动开')
+})
+
+test('注册了 browser 后它也出现（类型无关，注册驱动）', async () => {
+  writeProfile(home, 'test', ['@capyclaw/ppt-suite', '@capyclaw/browser-suite'], {
+    '@capyclaw/ppt-suite': suiteRows('ppt-workbench', '/capyclaw/ppt'),
+    '@capyclaw/browser-suite': suiteRows('browser-workbench', '/capyclaw/browser'),
+  })
+  resetCache()
+  const { json } = await call('state')
+  assert.equal(json.surfaces.length, 2)
+  assert.deepEqual(json.surfaces.map((one) => one.path).sort(), ['/capyclaw/browser/', '/capyclaw/ppt/'])
+  /* 每行带 slug（id 去 -workbench 后缀）：客户端按会话模式 slug 匹配，类型无关。 */
+  const byPath = Object.fromEntries(json.surfaces.map((one) => [one.path, one.slug]))
+  assert.equal(byPath['/capyclaw/ppt/'], 'ppt')
+  assert.equal(byPath['/capyclaw/browser/'], 'browser')
+})
+
+test('会话模式锁透出：/state?sid 回 mode（work-store 绑定），无底座/无绑定 → mode:""', async () => {
+  const { setWorkStore, sessionMode } = __hudInternals
+  /* 注入一个真形态的底座：ppt 会话绑定 ppt，browser 会话绑定 browser，其余无绑定。 */
+  const bindings = { 'ppt-sess': { kind: 'ppt' }, 'browser-sess': { kind: 'browser' } }
+  setWorkStore({ getSessionMode: (sid) => bindings[sid] || null })
+  try {
+    const ppt = await call('state?sid=ppt-sess')
+    assert.equal(ppt.json.mode, 'ppt', '绑定 ppt 的会话回 mode=ppt')
+    const browser = await call('state?sid=browser-sess')
+    assert.equal(browser.json.mode, 'browser', '绑定 browser 的会话回 mode=browser')
+    const none = await call('state?sid=chat-sess')
+    assert.equal(none.json.mode, '', '没绑定的会话 mode="" → 客户端露聊天窗')
+    const noSid = await call('state')
+    assert.equal(noSid.json.mode, '', '没带 sid → mode=""')
+    assert.equal(sessionMode('ppt-sess'), 'ppt')
+    assert.equal(sessionMode(''), '')
+  } finally {
+    setWorkStore(null)
+  }
+  /* 底座撤走（无 work-store）：降级 mode=""，绝不报错。 */
+  const degraded = await call('state?sid=ppt-sess')
+  assert.equal(degraded.status, 200)
+  assert.equal(degraded.json.mode, '', '无底座降级为无绑定')
+})
+
+test('mode 与 surfaces 成员/排序解耦：装了 browser 也不改 ppt 会话的 mode', async () => {
+  const { setWorkStore } = __hudInternals
+  /* 两件套都注册（browser lastAt 更新会排 surfaces[0]），但会话绑定 ppt。 */
+  writeProfile(home, 'test', ['@capyclaw/ppt-suite', '@capyclaw/browser-suite'], {
+    '@capyclaw/ppt-suite': suiteRows('ppt-workbench', '/capyclaw/ppt'),
+    '@capyclaw/browser-suite': suiteRows('browser-workbench', '/capyclaw/browser'),
+  })
+  resetCache()
+  setWorkStore({ getSessionMode: (sid) => (sid === 'ppt-sess' ? { kind: 'ppt' } : null) })
+  try {
+    const { json } = await call('state?sid=ppt-sess')
+    assert.equal(json.mode, 'ppt', 'mode 由会话绑定定，不被「装了 browser」改写')
+    assert.equal(json.surfaces.length, 2, 'surfaces 仍按注册列全（成员资格不变）')
+    /* 客户端会按 mode=ppt 从 surfaces 里挑 ppt，而非 surfaces[0]（可能是 browser）。 */
+    const picked = json.surfaces.find((one) => one.slug === json.mode)
+    assert.equal(picked.path, '/capyclaw/ppt/')
+  } finally {
+    setWorkStore(null)
+  }
+})
+
+test('一个都没注册、台账也空：surfaces 为空（主区露宿主背景板）', async () => {
+  writeFileSync(path.join(home, 'portal-ledger.json'), JSON.stringify({ version: 1, ports: [] }), 'utf8')
+  writeProfile(home, 'test', [], {})
+  resetCache()
+  const { json } = await call('state')
+  assert.equal(json.surfaces.length, 0, '没注册任何工作台就不摆窗，露背景')
 })
 
 test('卸载时路由被释放', () => {
-  /* 两条：`/state` 只读的宿主契约，`/diag` 给客户端上报「我这半读到了什么」。 */
+  /* 只剩一条：`/state` 只读的宿主契约（自诊口 /diag 已随临时诊断一起删掉）。 */
   const paths = routes.map((route) => route.path).sort()
-  assert.deepEqual(paths, ['/__portal_hud__/diag', '/__portal_hud__/state'])
+  assert.deepEqual(paths, ['/__portal_hud__/state'])
   for (const route of routes.slice()) remove(route)
   assert.equal(routes.length, 0)
 })

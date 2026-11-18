@@ -1,7 +1,7 @@
 {
   "name": "@capyclaw/portal-hud",
-  "version": "0.2.0",
-  "description": "DSH 界面右下角的形态开关：点一下就在「右上角浮窗」与「铺满主区」之间翻，右键才摊开这个工作区有哪些页面（每个会话一组，只列真发布出来的产物 + 当前可用的工作台）。点一行就开那唯一一扇窗；工作台铺满主区时，dsh 自己的会话面板会被钉成右上角那扇副窗（两扇窗互换位置）。宿主半只读，不写文件、不开系统窗口。",
+  "version": "0.4.0",
+  "description": "DSH 主区舞台：把工作台 / 会话产物铺满主区那扇窗，会话跟着钉成副窗（副窗那半截在 @capyclaw/chat-dock）。无界面浮标——装载后按内容闸自动摆当前会话注册的工作台；手动入口是通用链接拦截：点聊天里发布的产物链接（/s/<会话id>/…）或工作台地址就开进主区。两包彼此不依赖，只走 capyclaw:stage / capyclaw:dock 两条事件契约协调。几何算式与 DOM 探针都在底座 @capyclaw/window-kit。宿主半只读，不写文件、不开系统窗口。",
   "type": "module",
   "main": "./index.js",
   "exports": {
@@ -15,14 +15,15 @@
     },
     "client": {
       "platform": "web",
-      "immediately": true
+      "immediately": true,
+      "external": ["@capyclaw/window-kit"]
     },
     "category": "ui",
     "platform": "web"
   },
   "meta": {
-    "title": "界面浮标",
-    "description": "把「这个工作区现在有哪些页面」收纳成右下角一个浮动图标：每个会话一组、组里只列它真发布出来的产物，加上探得通的工作台；点一行才在这里开窗，不再强制弹窗。一个包自带三种窗口：浮标、窗口层、会话浮窗（含互换）。"
+    "title": "主区舞台",
+    "description": "把工作台 / 会话产物铺满主区那扇窗，会话跟着钉成输入框上方的副窗（副窗是另一个包 @capyclaw/chat-dock）。没有浮标、没有清单：装载后按「这个会话有没有内容」自动摆当前注册的工作台；想开别的页，点聊天里的产物链接或工作台地址即可（通用链接拦截，按路径形状认，不为特例单开接口）。两包走 capyclaw:stage / capyclaw:dock 事件协调，几何底座共用 @capyclaw/window-kit。"
   },
   "files": [
     "index.js",
@@ -35,7 +36,8 @@
     "test": "node --test \"test/*.test.mjs\""
   },
   "dependencies": {
-    "@capyclaw/plugin-kit": "^0.2.6"
+    "@capyclaw/plugin-kit": "^0.2.6",
+    "@capyclaw/window-kit": "^0.1.0"
   },
   "engines": {
     "dsh": "^0.2.0-rc.2",

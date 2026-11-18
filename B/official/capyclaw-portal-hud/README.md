@@ -1,65 +1,130 @@
-# @capyclaw/portal-hud —— 界面浮标 + 会话内窗口
+# @capyclaw/portal-hud —— 主区舞台
 
-DSH 界面右下角的一个浮标。**点一下就是形态开关**：右上角浮窗 ⇄ 铺满主区；
-右键才摊开「这个工作区现在有哪些页面」的清单让你换一页 —— 主路径上不先弹清单。
+把工作台 / 会话产物**铺满主区那扇窗**，会话跟着钉成输入框上方的副窗（副窗那半截在
+`@capyclaw/chat-dock`）。**没有浮标、没有清单**——这是 0.4.0 的变化：右下角那颗球整套删了。
 
-- **每个会话一组**：组标题是短会话号（按最近改动排序，最新的标「当前」），组里只列这个会话**真发布出来的产物** `/s/<会话id>/f|app/<名字>`；一个产物都没发布过的会话不出现；
-- **工作台**：`/capyclaw/<名字>/`，探得通才列出来（探不通的直接不显示，没有点开是 404 的行）；
-- 点一行 → 在 dsh 界面里开**那一扇**窗口（`iframe`），**地址永远是同源相对路径**，端口不出现；
-- **只有两种形态**：右上角的浮窗（对话在主区），或铺满主区（对话只剩底部输入框）。
-  **默认就把工作台摆好，但先收成一枚 `⠿`**（不挡聊天区），点一下浮标直接铺满；进、出都按右下角那颗浮标
-  （或 `Esc`）—— 胶囊上不再放一枚重复的 `⤢ 主区`，也不再有「一扇窗都没开」的 `⧉` 那一态；
-  收起 / 展开与窗口位置都是**持久状态**，换形态、切会话、刷新都不会忘；
-- 浮标徽标是「一共几个页面」，`99+` 封顶。面板里没有「次数」「清空」这类和界面无关的东西。
+- **自动摆窗（按内容）**：装载后看「这个会话有没有内容」（宿主探工作台桥的 `/status` 的
+  `has_deck` / `has_content`），有内容才把**当前会话注册的工作台**直接铺满主区；没内容、或一个
+  工作台都没注册，就露出 dsh 自己的主题背景板、不弹窗。摆哪扇由注册表定（ppt/canvas/excel 类型无关），
+  不硬编码某个具体类型；
+- **手动入口 = 点链接**：聊天里发布的产物链接（`/s/<会话id>/f|app/<名字>`、`/s/<会话id>/`）或
+  工作台地址（`/capyclaw/<名字>/…`），点一下就开进主区舞台。这是一个**通用链接拦截**，按路径形状认，
+  不为某个特例单开接口；修饰键 / 中键 / `download` / 跨源一律放行（要新标签就让你新标签）；
+- 开出来的那一页是 `iframe`，**地址永远是同源相对路径**，端口不出现；
+- **只有一种形态**：那一页铺满主区。表面窗没有浮窗态、没有「收起成 ⠿」、没有切换；窗口几何是持久状态，
+  切会话、刷新都不会忘。
 
-> **没有「这一页」那一行**：每个会话自己的 `/s/<会话id>/` 列不出任何东西，点开只是把用户
-> 已经在看的那个会话再开一扇窗，所以它不再单独成行。会话身份由分组标题（短会话号）来认，
-> 行只留给真产物；没产物的会话整组不出现，徽标数字也就是「真能点开的页面数」。
+> **会话产物不再由服务端枚举**：0.3.x 宿主半的 `/state` 还回一份 `sessions`（读 `gateway.json`
+> 把每个会话的产物列成清单给浮标）。浮标删掉后这份数据没了消费者，整套移除——产物页本来就是聊天里的
+> 同源 markdown 链接，链接拦截直接认地址即可，不需要服务端再列一份。`/state` 现在只回 `surfaces`。
 
 **只读**：宿主半的 `GET /__portal_hud__/state` 不写文件、不开系统窗口、不记计数。
-唯一的写入口是自诊口 `POST /__portal_hud__/diag`（内存里留最近 40 条，不落盘）。
+宿主半**没有任何写入口**：曾经有一条自诊口 `POST /__portal_hud__/diag`（内存留最近 40 条），
+属临时诊断，定位完成后连客户端的上报助手一起整套删了。
 
-## 三个半块，一个包
+> **0.4.0 删浮标（纯主区舞台）**：右下角浮标 + 页面清单整套删除（`badgeText` / `endpointLabel` /
+> `surfaceCount` / `panelGroups` / `hudHost` / 球与清单渲染）。舞台大脑从 `Hud` 改名 `StageDriver`，
+> **无界面**（渲染返回 `null`），只保留轮询 / 内容闸 / 换会话 / 发舞台。产物页与工作台的手动入口
+> 改成通用链接拦截（`onStageLinkClick`）。副窗收起后的召回按钮归 `@capyclaw/chat-dock` 自己画，
+> 本包不再消费 `capyclaw:dock` 的 `stowed` 状态（只接 `hello`）。宿主半 `/state` 删 `sessions` /
+> `updatedAt`，只回 `{ ok, sid, surfaces }`。
+>
+> **0.3.0 拆包（单一真源 · 低耦合 · 高内聚）**：会话副窗从本包拆出去，成了独立的
+> **`@capyclaw/chat-dock`**；几何算式与 dsh DOM 探针抽成唯一底座 **`@capyclaw/window-kit`**。
+> 本包从此**只管主区舞台**：不再 `require` 副窗、不再读 / 写副窗状态。
+> 两个功能包彼此不依赖，只靠两条 `window` 事件协调（见下「拆包后的协调」）。
+> 副窗怎么钉、怎么停泊、输入框怎么固定、顶条 / 统计条 / `.tools` 怎么藏 —— 那些文档与实现
+> 都在 `@capyclaw/chat-dock` 的 README 与 `client/client.js` 里，本包不再复述。
 
-0.2.0 之前这是**两份**客户端插件：`@capyclaw/portal-hud`（浮标 + 窗口层）与私有的
-`@capyclaw/surface-suite`（会话浮窗 + 互换）。两边各自认一遍工作台、各写一份同源判定与
-台账读取、各挂一个 `shell.overlay` 条目，再用 `window.__CAPYCLAW_WINDOW_KIT__` 那套全局握手
-对齐 —— 合起来就是「本来该由一个模块干的事，被拆到两边分别实现」。
+## 拆包后的协调：两条事件，互不 require
 
-现在是一个包、一份客户端文件、一次 `apply`：
+本包（主区）与 `@capyclaw/chat-dock`（副窗）是**两个独立插件**，谁也不 `require` 谁，
+只靠 `window` 上的两条 `CustomEvent` 对齐：
+
+| 方向 | 事件 | 载荷 | 含义 |
+| --- | --- | --- | --- |
+| 主 → 副 | `capyclaw:stage` | `{ topId, rect, count, sid }` | 账本顶层面板一变就发（开窗 / 换页 / `place()` / 收窗 / 轮询末尾）。副窗据此**钉**（有舞台）或**放**（没舞台）。 |
+| 副 → 主 | `capyclaw:dock` | `{ hello: true }`（装载招呼）+ 状态广播 | 本包**只接 `hello`**：chat-dock 装载时发一声，本包听到就重发当前舞台，谁先装载都能对上。其余状态广播（`stowed` 等）本包不消费——副窗收起后的召回按钮由 chat-dock 自己画。 |
+
+- **本包发舞台**：`emitStage()` 从账本现读最上面那扇主区窗（`topMainPanel()`），把它的 id 与矩形
+  发出去；一扇主区窗都没有就发 `{ topId: null, rect: null, count: 0 }`。`ensureMainForm()`
+  （对外仍挂在 `__CAPYCLAW_SURFACE_UI__.swap` / `__CAPYCLAW_PORTAL_HUD__.swap`）= 有舞台就重发一次，
+  没有返回 `false` —— **单向幂等**，没有「换回浮窗」那个方向。
+- **本包收副窗招呼**：`onDock()` 只在 `{ hello: true }` 时重发舞台。不再落 `dockState`、不再
+  `store.touch()`（浮标删了，没有要重渲染的清单）。
+- **几何各归其主**：主区页面的落点记在本包账本（`capyclaw.portalHud.v5`）；副窗的停泊位 / 高度偏好
+  记在 chat-dock 自己的 `capyclaw.surface.nativeRect.v1`。**副窗不再把矩形写回本包账本**
+  （旧的 `rememberSurfaceSlot` 跨写已删）—— 两份几何互不覆盖，这就是「单一真源」。
+
+几何底座 `WINDOW_KIT` 现在 `require` 自 `@capyclaw/window-kit`（`dsh.client.external` 声明），
+chat-dock 也 `require` 同一份；模块系统保证 provider 先装载且记忆化，两个消费者拿到**同一个实例**。
+
+## 两个半块，一个包
+
+0.2.0 之前这是两份客户端插件（浮标 + 窗口层 / 私有 surface-suite），靠全局握手对齐，多重实现漂移。
+0.2.0 合并成一个包；0.3.0 又把**副窗**拆给 chat-dock、**几何底座**拆给 window-kit；0.4.0 删掉浮标。
+如今本包是一份客户端文件、一次 `apply`，只挂两个 `shell.overlay` 条目：
 
 | 半块 | 干什么 | 注册 id（`shell.overlay`） |
 |---|---|---|
-| `Hud` | 右下角浮标 + 右键清单，1.5s 轮询 `/__portal_hud__/state` | `capyclaw-portal-hud`（`order: 90`） |
-| `PortalWindows` | 窗口层：`WindowFrame` / `StowedPill` / 账本 / `EmbeddedPanel` | `capyclaw-portal-windows`（`order: 91`） |
-| `NativePortal` | 会话浮窗：把 dsh 自己的会话面板钉成副窗，互换就发生在这里 | `capyclaw-portal-native`（`order: 93`） |
+| `StageDriver` | **无界面**舞台大脑：1.5s 轮询 `/__portal_hud__/state`、内容闸自动摆窗、换会话收/指窗、发舞台 | `capyclaw-portal-hud`（`order: 90`） |
+| `PortalWindows` | 窗口层：账本 / `EmbeddedPanel`（页面一律嵌主区） | `capyclaw-portal-windows`（`order: 91`） |
 
-对外那几枚全局照发（`__CAPYCLAW_WINDOW_KIT__` / `__CAPYCLAW_WINDOW_FRAME__` /
-`__CAPYCLAW_SURFACE_UI__` / `__CAPYCLAW_NATIVE_CHAT__` / `__CAPYCLAW_PORTAL_HUD__`），
-外部插件与验收探针都不用改。合并的来龙去脉（删了什么、为什么删、代价在哪）记在
-`docs/reports/2026-11-15-surface-merge.md`。
+会话副窗那条注册（`capyclaw-portal-native`，`order: 93`）已随副窗搬去 chat-dock
+（在那边叫 `capyclaw-chat-dock`）。
+
+对外全局照发，但**按归属分**：本包发 `__CAPYCLAW_WINDOW_KIT__`（底座，与 chat-dock 发的是同一引用）、
+`__CAPYCLAW_SURFACE_UI__`（`catalog` / `swap`）、`__CAPYCLAW_PORTAL_HUD__`
+（`open` / `close` / `place` / `list` / `current` / `swap`）。
+`__CAPYCLAW_WINDOW_FRAME__` 与 `__CAPYCLAW_NATIVE_CHAT__` 改由 chat-dock 发 —— 外部探针只查
+`typeof` / 调 API，两包都装载时入口齐全。合并与拆分的来龙去脉记在
+`docs/reports/2026-11-15-surface-merge.md` 与本节。
+
+## 通用链接拦截：产物页 / 工作台链接 → 主区舞台
+
+浮标清单删掉之后，「把一页开进舞台」的手动入口就是**点链接**。`apply` 在 `document` 上挂一个
+**捕获阶段**的 `click`（`onStageLinkClick`），认出指向舞台的同源链接就拦下默认跳转、改在主区开一扇窗。
+这是单一通用机制，按**路径形状**认，不为某个特例单开端点：
+
+| 链接形状 | 开成什么 |
+|---|---|
+| `/s/<会话id>/f/<名字>` | 静态产物窗（`itemKind: 'file'`，套沙箱、不给 `allow-same-origin`） |
+| `/s/<会话id>/app/<名字>` | 上游应用窗（`itemKind: 'app'`，沙箱给 `allow-same-origin`） |
+| `/s/<会话id>/`（或 `index.html`） | 会话页本身（`itemKind: 'dir'`） |
+| 已注册工作台的挂载路径前缀（`knownSurfaces` 里的 `path`） | 工作台窗，按当前会话开（`/capyclaw/<名字>/s/<会话id>/`） |
+
+放行规则（一律不拦）：`defaultPrevented` / 非左键 / `ctrl|meta|shift|alt` 修饰键 / `download` 属性 /
+非 `<a href>` / 跨源。纯函数 `parseStagePath(pathname)` 与 `matchStageSurface(pathname)` 可单独测。
+卸载时 `removeEventListener` 摘掉。
 
 ## 数据从哪来
 
 | 来源 | 用途 | 说明 |
 |---|---|---|
-| `$DSH_HOME/gateway.json` | 会话分组 | 读 `entries`，每个会话一组（标题是短会话号），下面挂它发布出来的产物（`items`）；`expiresAt` 过期的不要。会话自己的 `pageUrl` 不再单独成行 |
-| `$DSH_HOME/portal-ledger.json` | 工作台候选 | 只用来认出「这个工作区用过哪些工作台」，行里的地址重新算：同源就取路径，异源按 id 推 `/capyclaw/<slug>/`（`ppt-workbench` → `/capyclaw/ppt/`） |
+| **当前注册**（profile） | 工作台成员资格 | `$DSH_HOME/profiles/<DSH_PROFILE>/package.json` 的 `dsh.profile.bundles` 才是「此刻启用了哪些套件」；逐个套件读 `dsh-suite.json`，带 `config.mountPath` 的行就是一扇工作台，挂载路径收敛成同源相对路径（`/capyclaw/ppt` → `/capyclaw/ppt/`）。**类型无关**：ppt/canvas/excel 都走同一条路。一个都没注册 → `surfaces` 为空，主区露宿主背景板 |
+| `$DSH_HOME/portal-ledger.json` | 装饰 + 兜底 | 历史使用记录，补工作台标题 / 最近使用时间（排序线索）。**注册表读得到时不决定成员资格**（卸载掉的套件仍留在台账里，若按它呈现就会把没注册的工作台也画出来）；仅当注册表读不到（桌面进程未必带 `DSH_PROFILE`）才用台账补候选，是否真挂载仍由探活裁决 |
+
+> `gateway.json` 不再读：会话产物改由链接拦截认地址（见上），宿主半不再枚举产物清单。
 
 工作台候选会逐条探活（`GET <origin><path>`，`200–399` 算活，1.2s 超时），结果缓存 15s
-（面板 1.5s 轮询，不能每次都真打过去）。所以**重启后换了号的老地址不会出现**。
+（舞台大脑 1.5s 轮询，不能每次都真打过去）。所以**注册了但此刻没在服务的也不会出现**。
+探得通的还会读一次 `<path>__host__` 自描述，取桥基址的子路径（`bridgePath`，如
+`/api/desktop/works/ppt-bridge`），用来定位会话级内容探活；没有桥的工作台为空串。
+
+带 `?sid=<会话id>` 时还会对每扇工作台探 `<path>s/<会话id><bridgePath>/status`（会话级，走工作台自己的会话
+dispatch），把 `has_deck` / `has_content` 译成行里的 `hasContent`（缓存 3s，比探活短，deck 中途建出要快认）；
+没带 sid 或探不到就默认 `true`。客户端的内容闸据此决定「这个会话要不要自动摆工作台」。响应里回 echo `sid`，
+客户端只认「为当前会话探过的那份」，防止换会话的旧数据动窗。
 
 ## 挂载：一个插槽 + 一个 portal
 
-窗口方案照搬 `dsh-univer-office` 的浮窗（`lib/client.js:22788` 起的 `uvf_*`），
-所以行为和它一致：窗口活在 dsh 页面里，**生命周期跟着 dsh 走**（dsh 最小化、
-换标签、刷新都自然一起走），不占任务栏、不抢焦点。
+窗口方案照搬 `dsh-univer-office` 的浮窗，所以行为和它一致：窗口活在 dsh 页面里，**生命周期跟着
+dsh 走**（dsh 最小化、换标签、刷新都自然一起走），不占任务栏、不抢焦点。
 
 | 位置 | 插槽 | 组件 id | 干什么 |
 |---|---|---|---|
-| 整帧浮层 | `shell.overlay` | `capyclaw-portal-hud` | 右下角浮标 + 界面面板（`order: 90`） |
+| 整帧浮层 | `shell.overlay` | `capyclaw-portal-hud` | 无界面舞台大脑（`order: 90`） |
 | 整帧浮层 | `shell.overlay` | `capyclaw-portal-windows` | 窗口层（`order: 91`），再用 `createPortal` 送到 `document.body` |
-| 整帧浮层 | `shell.overlay` | `capyclaw-portal-native` | 会话浮窗（`order: 93`）：钉住 dsh 自己的会话面板 + 互换，也用 `createPortal` 送到 `document.body` |
 
 **为什么窗口层要 portal 到 `document.body`**：窗口几何全按视口算（指针坐标、
 `innerWidth/innerHeight`、顶栏 clearance），所以窗口层的 containing block 必须是视口。
@@ -68,202 +133,76 @@ containing block 就变成那一条容器——窗口会按「容器顶部 + y�
 `>= 12 + clearance`，于是**窗口永远贴在屏幕底部、往上拖也拖不动**（0.1.5 的真实 bug）。
 `dsh-univer-office` 与 `dshmarket` 也都是 `createPortal` 到 `document.body`。
 没有 `react-dom` 时退回原地渲染（至少窗口还在），`__internals.portalsToBody` 能看到当前走的是哪条路。
+这层脚手架是结构测试的断言锚点，**保留**。
 
-## 窗口行为（全部内建，业务侧不用声明）
+## 窗口行为（主区这一半，全部内建）
 
 | 行为 | 默认值 |
 |---|---|
-| 尺寸 | 560 × 420，最小 360 × 260（`W`，与 univer 一致） |
-| 落位 | 右上角层叠（贴右边、贴 `top`），多开一扇错开 24px；`top` 让出 `--dsh-frame-top-clearance`（dsh 顶栏高度） |
-| 拖动 | 拖胶囊上的 `⠿`：拖动期间窗口本体不动，只画一个虚线虚框跟着指针，松手才落位 |
-| 收起 / 展开 | **单击**同一枚 `⠿`（按下又原地松开，位移 < 4px）：整扇窗收起来，屏幕上只剩那枚把手，它落在窗口原来的左上角；再单击一下原样展开，几何一点没动。收着的时候拖它，一样是挪这扇窗 —— 同一枚把手，两个作用 |
-| 改尺寸 | 右下角一枚手柄（`cursor: nwse-resize`）；最小 360 × 260 |
-| 关闭 | **没有「关掉」这个动作**（用户：「这个按钮删除了」「已经不存在 副窗口处于关闭的状态了」）：出视野就是收成一枚把手，回到视野就是再展开一次。`Esc` 也只会 收回成浮窗 / 展开 / 收起，不会关窗；`api.close(id)` 仍在，但只给外部调用，界面不提供入口 |
-| 形态 | 右下角浮标点一下就是翻一次（不弹清单）：右上角浮窗 ⇄ 铺满主区；`Esc` 同一条路。这颗球只有这一个意思，什么时候点都能互换 |
-| 层次 | 点谁谁到最前（`1200+`） |
-| 记忆 | 几何按界面 id 记在 `localStorage`（`capyclaw.portalHud.v5`）；右键清单不记 —— 刷新回来还是「那颗球 + 那扇浮窗」，不会连上回摊开的清单一起回来 |
-| 视口变化 | 重新夹回视口（只重画，不改账本） |
-| 一个界面一扇 | 同一个 `id`（工作台是 `ppt-workbench`，会话产物是网关条目的 id）只有一扇窗口 |
+| 形态 | **只有一种**：页面铺满主区（`EmbeddedPanel`）。没有浮窗态、没有切换入口。会话被钉成副窗那半在 chat-dock |
+| 尺寸 | 账本几何默认 560 × 420，最小 360 × 260（`WINDOW_KIT`，与 univer 一致）——嵌主区后页面大小由容器决定，这份几何只作记账参考 |
+| 落位 | 页面 `inset: 0` 铺满主区 |
+| 拖动 / 改尺寸 | **没有**：表面窗嵌在主区里，不画胶囊、不画手柄，不能拖也不能缩 |
+| 关闭 | 界面上**没有「关掉」这个动作**：没有胶囊、没有 `✕`，也没有 `Esc`。`api.close(id)` 仍在，但只给外部调用；关掉唯一的主区窗时发 `capyclaw:stage { topId: null }`，副窗（chat-dock）据此释放回主区 |
+| 层次 | 窗口层固定 `z-index: 1200`；页面嵌在主区里（宿主 `z-index: 9`、输入框底座抬到 10），不跟谁抢位置 |
+| 记忆 | 几何按界面 id 记在 `localStorage`（`capyclaw.portalHud.v5`）；刷新回来还是「铺满主区的那一页」 |
+| 视口变化 | 页面跟着主区容器走 |
+| 一个界面一扇 | 同一个 `id`（工作台是 `ppt-workbench`，会话产物是 `<会话id>/<bucket>/<名字>`）只有一扇窗口 |
 | 工作台是「当前会话的舞台」 | 窗口只有一扇，地址永远带当前会话：`/capyclaw/ppt/s/<会话id>/`；切到哪个会话，这扇窗就是哪个会话的舞台 |
 | 换会话就换舞台 | 切会话时把已开窗的**地址**改指新会话（键与几何不变，iframe 重载到新会话）；服务端按会话存的内容各归各 |
 
-### 只有两种形态：窗口 ⇄ 主区
+### 只有一种形态：页面铺满主区
 
-用户的原话：「只有两种形态，一种是右上角是那个 ppt-suite 的窗口，一个是底部是输入对话的窗口，
-然后主窗口是 ppt-suite 那个窗口。」—— 于是这里就只有这两态，没有第三种。
+用户的原话：「这个形态能不能改成只有一种，默认只有 ppt-suite 作为主窗口的那种形态，
+不再有原始形态，也不再支持切换，因为只有一种形态，切换也没必要了。」—— 于是右上角浮窗那一态
+连同一切切换入口（浮标翻面、`Esc`、`toggleSurfaceMain` / `swapWithChat`）整套删了：
 
-| | 窗口（默认） | 主区 |
-|---|---|---|
-| 长什么样 | 那一页在右上角一扇浮窗里，对话留在主区 | 那一页铺满主区，对话只剩浮在底部的输入框 |
-| 怎么进去 | — | 点右下角浮标 → `place(id, 原矩形, { layer:'main' })` |
-| 怎么回来 | — | 右下角浮标（或 `Esc`）→ `place(id, 上次矩形, { layer:'normal' })` |
+| | 唯一形态 |
+|---|---|
+| 长什么样 | 那一页铺满主区（`inset: 0`）；会话被钉成副窗那半在 chat-dock |
+| 怎么进去 | 自动（内容闸摆窗）/ 点链接（链接拦截）/ `open()` / `place()` —— 所有开窗路一律 `layer: 'main'` |
+| 怎么出来 | 没有「出来」：外部 `api.close(id)` 关掉那扇窗，发空舞台，副窗释放回主区 |
 
-切换是**同一扇窗挪地方**：同一个窗口键、同一份地址、同一份几何 —— 进去时把原来的矩形记在
-`from` 里，回来就回到那块地方（没有记忆才回右上角默认落位）。两态各自由自己的宿主渲染
-（浮层里是 `WindowFrame`，主区里是 `EmbeddedPanel` 的卡片），所以 `iframe` 会跟着重挂一次：
-地址不变，页面里存在服务端的状态（工作台的 deck、产物的数据）照旧，丢的只是页面内没落盘的临时态。
+**默认就是主窗，且按内容自动摆**。装载后是否摆窗看「这个会话有没有内容」：宿主半对每个
+工作台探 `<path>s/<会话id><bridgePath>/status`（`bridgePath` 来自 `__host__` 自描述），把会话级 `has_deck` / `has_content` 译成行里的 `hasContent`
+（没报这个字段的工作台默认放行）。`autoOpenPlan` 只在 `hasContent !== false` 时把**注册的工作台**
+直接铺满主区（`defaultSurfaceRow` 只挑工作台，不挑会话产物；摆哪扇由注册表定，不硬编码类型）；
+没内容、或一个工作台都没注册，就不摆，露出 dsh 自己的主题背景板。内容稍后才建出来也没关系 ——
+内容闸没把「做过」记死，下一轮轮询探到有内容就会摆。那一下自动摆窗每次装载只做一次
+（`autoOpenSpent`），刷新算新的一次。
 
-浮标是**形态开关，不是清单按钮**：点一下就在两态之间翻一次，不先弹面板 ——
+摆窗 / 换页 / `place()` / 收窗 / 轮询末尾都走同一个 `emitStage()`：把账本顶层那扇主区窗的
+id 与矩形发出去（没有就发空舞台）。副窗（chat-dock）听到舞台自己钉 / 放，本包不碰副窗状态。
+**刷新不再降级**：账本读回来一律 `layer: 'main'`（旧账本里的浮窗落点 / `from` / `stowed` 标记读回即抹）。
 
-| 当前 | 图标 | 点一下 |
-|---|---|---|
-| 有页面在右上角（`"window"`） | `⤢` | 铺满主区 |
-| 有页面铺满主区（`"main"`） | `⇲` | 收回右上角 |
+想换一页：**点聊天里的产物链接或工作台地址**（链接拦截），这唯一一扇窗就换内容。
 
-**默认就是浮窗 —— 但默认是收着的**（用户原话：「我需要 这个窗口默认是收起来的」）。装载后那一页
-已经被摆成右上角那扇窗（`defaultSurfaceRow` 只挑工作台，不挑会话产物），只是它**先收成一枚 `⠿`**：
-聊天区不被占着，点一下浮标直接铺满主区，点一下那枚把手原样展开。
-
-所以浮标只认这两枚图标 —— 早先那枚 `⧉`（一扇窗都没开 → 把最上面那页开成窗）删了：一进来账本里
-就有窗了，`⤢` 永远是「进主区」，不用先点一次「开窗」。
-
-**「副窗口关着」这一态也不存在了**（用户：「已经不存在 副窗口处于关闭的状态了」）。界面上没有
-任何一条路会把窗关掉：胶囊上没有 `✕`，`Esc` 只在「收回成浮窗 / 展开 / 收起成把手」之间走。
-所以这颗球什么时候点都能互换主副窗 —— `⤢` 永远是「进主区」，不需要先看一眼有没有窗。
-
-只剩一种例外：**外部 `api.close(id)`**（别的插件 / 宿主脚本直调，界面不提供）把它清掉之后，
-账本里没有窗了。这时点球直接把工作台开成「铺满主区」（不先摆一扇浮窗让你点第二下），
-图标画的什么就做什么。那一下自动摆窗每次装载也只做一次（`autoOpenSpent`），刷新算新的一次。
-
-想换一页：**右键浮标**才摊开清单（`state.open`）。以前左键先弹清单、再挑一行，
-多一步，而且清单正好盖在要操作的地方 —— 于是清单退到右键，主路径只剩「翻」。
-
-挪到主区的那一页**不是浮层，是主区的子节点**：`EmbeddedPanel` 在主区容器里建一个
+铺满主区的那一页**不是浮层，是主区的子节点**：`EmbeddedPanel` 在主区容器里建一个
 `position:absolute; inset:0` 的宿主，用 `createPortal` 把那一页渲染进去。于是它跟主区内容
 同一套布局、裁剪与层叠 ——
 
 - dsh 自己的浮标、弹层天然在它上面（不用抢 `z-index`）；
 - 窗口缩放、侧栏开合自动跟着（不用量矩形、不用跟随计时器）；
 - 它就是「那一页」，不再是一扇窗：没有胶囊、没有外框、不能拖也不能关 ——
-  出口只有右下角浮标与 `Esc`。
+  换页走链接拦截，关窗只有外部 `api.close(id)`。
 
 > 这是踩了两轮才认下的：先给浮层 `z-index: 1149` —— 盖住了 dsh 自己的浮标/弹层；
 > 再降到 1 —— 又被主区内容盖住。**只要它还是 `body` 上的一块 fixed，就永远在跟别人抢位置。**
 
-**只有一扇窗。** 右键清单里点另一页 = 这扇窗换内容，不是又叠一扇：几何与「是否正铺满主区」都跟着
-窗口走（`openPanel` 会收掉别的窗）。以前那种「工作台一扇 + 会话产物一扇」的并排已经没有了。
+**只有一扇窗。** 点另一页 = 这扇窗换内容，不是又叠一扇：几何跟着窗口走，形态恒为主区
+（`openPanelWith` 会收掉别的窗，但**继承上一扇的几何**，用户摆好的落点不被重置）。
 
-**主区被工作台占了的时候，会话不是消失，是变成那扇副窗。** 用户的原话：
-「能不能让聊天窗口 也变成 这样的副窗口 在 主窗口变成ppt-suite所用的那个窗口的时候」
-「也就是说 现在不管什么情况 点击右下角这个按钮 只要是这个图标 就一定可以把主副窗口互换了」。
-
-所以翻的是**一对位置**：
-
-| 形态 | 谁在主区 | 谁是那扇右上角的窗 |
-|---|---|---|
-| 浮窗态（`⤢`） | 会话（照常显示，输入框在底部） | 工作台 |
-| 主区态（`⇲`） | 工作台（`inset: 0` 铺满，见 `EmbeddedPanel`） | 会话（换成那扇副窗；输入框钉在主区底部，一个像素都不动） |
-
-会话那半截就在本文件里（`swapCarriers()`；对外仍挂在 `__CAPYCLAW_SURFACE_UI__.swap` 与
-`__CAPYCLAW_NATIVE_CHAT__` 上）：把 dsh 自己的会话面板整块 `position:fixed` 钉到工作台刚才那块
-矩形上，里面是原样的 React 节点（页签、消息、模型选择都在）。
-
-**这颗球不许变成死键 —— 哪怕对面失忆。** 用户的报告是「为什么在这个形态下 我这个按钮直接失效了」
-（那张图里球画的是 `⇲`：PPT 满屏、会话在右边小窗里）。
-
-病根在互换那半截：认「换过去 / 换回来」靠模块内存里的 `SWAP_SUB`，而页面重载、插件热更都会让它失忆。
-失忆之后它把「换回来」当成「换过去」，按同一个矩形、同一个 `layer` 再钉一遍 —— 账本一点没动，返回的
-却是 `true`。于是 `toggleSurfaceMain` 收到一声 yes、什么都不做，用户看到的就是死键。
-
-两头都补上了，任何一头单独就能救回来：
-
-1. **不靠内存认路**：`currentSurfaceWindow().layer === 'main'` 就说明这一页还嵌着，那这一下必然是
-   「换回来」—— 按 `currentSurfaceWindow().from`（`place()` 记下的「它原来在哪儿」）放回普通窗口层，
-   关掉会话小窗。
-2. **调用方不信那声 yes**：`toggleSurfaceMain` 在互换返回之后回读账本，`layer` 真的翻了才算数；没翻就
-   自己 `placePanel` 动手。`flipFromBall` 外面再包一层 `try/catch`，互换抛异常也退回直接摆放。
-
-代价是每一下点击多读一次账本（一次 `store.get()`），换来的是**这颗球只有两种结果、没有第三种**。
-
-**输入框钉在主区底部，几何只写三个变量。** 用户的原话一路走下来是：「右上角的那个聊天窗口也要存在
-但是文本输入框和上面的对话框 应该分开显示」→「底部的文本输入框 在两种模式下 都是稳定 在底部的」
-→「你看两种形态底部的文本输入框 宽度为什么会有差异, 把副窗口收起来 为什么下面的文本输入框会被影响」
-→「最重要的是 出现了多重实现」。
-
-dsh 的输入框**只有一套**，就在会话面板里（`[data-composer-seat]`，`margin-top: auto` + `sticky`
-贴在面板底部）。会话被钉成小窗时它会跟着进小窗，所以给钉住的面板打上 `data-capyclaw-chat-window`，
-再用**一条**规则把它改成固定定位、钉在主区底部。
-
-| 谁 | 干什么 |
-|---|---|
-| `#capyclaw-chat-window-style` | **一条**规则：带标记的面板里，座位 `position: fixed`，位置与宽度全读三个变量 |
-| `applyComposerGeometry()` | **唯一**写这三个变量的地方（`--capyclaw-chat-composer-left/right/bottom`） |
-| `healStalePin()` | 只做旧账：收拾上一次装载留在 DOM 上的钉子，不参与正常路径 |
-
-宽度从哪儿来：**面板钉住之前占的那块地方**（`NATIVE.home`）。它变成小窗之前的位置，就是正常布局里
-输入框该有的位置与宽度，所以副窗开还是收，输入框都一模一样。这里踩过两个坑，都别再踩：
-
-- 量**此刻的面板** —— 它已经是 560×420 的小窗了，输入框会跟着缩到小窗底下（「一展开副窗，输入框就变窄」就是这个）；
-- 量**主区** —— 少一截（面板内边距、右侧属性板、滚动条）。
-
-主区自己还会变（侧栏滑开、属性板、窗口重排），这些不一定触发 `window.resize`，所以 `watchComposer()`
-三路接线：`ResizeObserver` 盯主区（主路）、`resize` 兜底、钉住后用 `settleComposerGeometry()` 追
-20 帧等动画落定。
-
-只有一条规则、一处写变量，是为了回答用户那句「最重要的是 出现了多重实现」：层层叠加时谁也说不清
-哪一层在赢，出问题也没法查。
-
-探针（`probe.mjs` / `grow.mjs`）三态复核：副窗展开、副窗收起、会话回到主区，座位都是
-`x=120 y=536 w=900 h=64`；把主区从 900 拖到 1100、再压到 760，座位跟着 900 → 1100 → 760。
-
-现场排查入口：`__CAPYCLAW_NATIVE_CHAT__.diagnostics()` 报 `pinned`（是不是真钉在文档里）、
-`home`（几何来源）、`box` / `seatBox`（面板与输入框此刻的矩形）、`seatPosition`、
-`rule`（注入的那条规则原文）。
-
-**「钉住的样式」不能被当成「原样」存下来。** 用户报过一次「让你改一个问题 你怎么把其他状态也影响了」：
-放开之后面板仍是 `position: fixed`，界面就一直歪着。根因是同一个节点被钉了**第二次**（互换、挪窗都会
-再钉一次），而那时它的 `style` 里已经是我们写进去的固定定位 —— 存成「原样」，还原出来的当然还是固定定位。
-所以只认**新节点**：`NATIVE.el !== el` 才重新存原样，重钉一律沿用第一次记下的。摘标记与还原样式
-是同一件事，只由 `releasePin()` 做一次 —— 收起、关闭、换节点三条路都走它。
-
-还有一类同款事故：**模块状态会重置，DOM 不会**。换代码 / 热更 / 只重启渲染进程时，脚本重新装载了
-（`NATIVE` 是空的），可文档里那扇面板还带着 `data-capyclaw-chat-window`、输入框还钉在半空 ——
-这一版没人知道要去放开它，界面就停在「主区空着、会话挂在角落」。所以 `apply()` 一开始会先
-`healStalePin()` 把这些钉子摘掉；不想整页刷新时，也可以手动 `__CAPYCLAW_NATIVE_CHAT__.heal()`。
-**那条输入框曾经挡住右下角的浮标。** 用户的原话：「这个按钮点不了 可能这个文本输入窗口的把旁边的
-那些浮窗按钮都挡住了」。当时的解法是让座位「整条放过指针、内容才接」—— 那是多一层补丁。后来把浮标
-搬进自己的一层（见下节），这条补丁就删了：谁在上面由层号决定，不再靠 `pointer-events` 互相让。
-
-探针里仍然留着这一问：把座位拉成 `100vw` 再问 `document.elementFromPoint()` 那一点归谁 —— 命中的必须
-还是浮标。
-
-**浮标自己单独占一层，比窗口层还高。** 用户接着那句「不行你把这个按钮 的 图层放到最上面
-这样就可以避免按不到了」是对的：浮标原来画在 `shell.overlay` 插槽里、`z-index: 40`，而窗口层是
-`createPortal(document.body)` + `z-index: 1200` —— 会话被钉成副窗时那条 `position: fixed` 的输入框
-就活在 1200 那个子树里，画在浮标上面。现在浮标也 portal 到 body 上的独立宿主
-（`#capyclaw-hud-host`，`position: fixed; inset: 0; pointer-events: none`），层号
-`zBase + 400 = 1600`，谁都压不住；宿主只在真 DOM 里建（假 body 没 `tagName` 时退回原地渲染，
-结构测试照样能读 HTML）。
-
-收起 / 展开也和另一扇窗同一条手势（原地单击那枚 `⠿`，两扇窗用的是同一枚 `WINDOW_KIT.StowedPill`）。
-
-探不到会话面板时（侧栏切到「插件」/「自动化任务」那种页面，整个会话视图被卸掉），退回老路：
-只把工作台铺到主区，会话留在主区被盖住 —— 不报错，也不假装互换成功（`swapCarriers()` 返回 false 时
-本包自己 `place(..., {layer:'main'})`）。
-
-「会话收在浮标里」那条旁支没有回来：会话被 `✕` 关掉之后账本里就没有它了，界面也不会自己再弹一扇。
-
-一个状态陷阱值得记着：**形态是「这扇窗现在归谁管」**，不是「哪一页」。换页面时形态跟着窗口走
-（原本铺满的，换一页还是铺满），窗口键、标题、地址、会话段都不变，也不会出现「主区画布」那种中间态。
-`place()` 由本插件提供（`__CAPYCLAW_PORTAL_HUD__.place`）—— 挂在哪儿、怎么挂，只有窗口层知道。
-
-刷新也算一种「离开主区」：窗要是还挂着 `layer: 'main'`，读回来先按 `from` 放回挪过去之前的
-位置 —— 铺满只是这一屏的事，别让那一页孤零零挂在主区里。
+> **副窗收起后的召回不在本包**：副窗被用户主动关掉（chat-dock 的 `close()`）时，由 chat-dock
+> 自己在右下角画一枚召回按钮（`data-capyclaw-chat-restore`），点它调 `__CAPYCLAW_NATIVE_CHAT__.restore()`。
+> 本包不再消费 `capyclaw:dock` 的 `stowed` 状态，清单顶部那行「对话窗口 · 已关闭」随浮标一起删了。
 
 ### 那一页铺到输入框底下时，输入框底下那道黑底要摘掉
 
 嵌进主区的这一页是 `inset: 0` 铺满主区的，所以它一路铺到输入框底下。而 dsh 的输入框底座
-`[data-composer-seat]` 自己画了一层渐变：
-
-```css
-background: linear-gradient(180deg, color-mix(in srgb, var(--dsw-alias-bg-base) 0%, transparent) 0px,
-                                    var(--dsw-alias-bg-base) 36px);
-```
-
-这层底是给「正文滚到输入框底下」用的 —— 用不透明底色把正文压掉，免得文字从输入框两侧透出来。
-可这一页躺在主区里时正文根本不在屏幕上，这层底就只剩副作用：暗色主题下 `--dsw-alias-bg-base`
-≈ `#151517`，屏幕上就是输入框下方一道纯黑横带，把这一页整块盖掉。用户指着截图说的就是它：
-「这个模式下 底部的黑色底能不能去掉 有这个对话框就行」。
+`[data-composer-seat]` 自己画了一层渐变（用不透明底色把滚到输入框底下的正文压掉）。
+可这一页躺在主区里时正文根本不在屏幕上，这层底就只剩副作用：暗色主题下就是输入框下方一道
+纯黑横带，把这一页整块盖掉。用户指着截图说的就是它：「这个模式下 底部的黑色底能不能去掉
+有这个对话框就行」。
 
 所以 `EmbeddedPanel` 挂上宿主 div 的同时，往 `<html>` 挂一枚
 `data-capyclaw-page-under-composer`，并注入一条样式（`ensureSeatCss` / `setSeatUnderPage`）：
@@ -278,334 +217,170 @@ html[data-capyclaw-page-under-composer] [data-composer-seat]{
 几点是刻意的：
 
 - **跟着这一页走，不是全局开关。** 属性由这一页自己挂、自己摘（`shown` 变化与卸载时都摘），
-  所以「浮窗」态、普通聊天里的输入框一点不受影响 —— 那里的底色还要用来压正文。
-- **只摘背景，不碰输入框卡片。** 卡片本身是 `.GRgSLq_card{background: var(--dsw-specific-input-major)}`，
-  不透明，在页面上照样是一块完整的对话框（用户要的就是「有这个对话框就行」）。
-- **选属性而不用类名。** dsh 的样式表是 CSS Module，类名带哈希（`an3WzG_composerSeat`），
-  换代就变；`data-composer-seat` 是它自己 JSX 上的数据属性，稳得多。
-- **最坏只失效，不破坏。** dsh 哪天换了这枚属性名，结果只是这条样式不再命中、黑底回来，
-  不会把别处弄坏。
-
-代价：状态行（`9 轮 38 步 · 233 tok/s · 2M tok …`）现在直接压在页面像素上，浅色页面上是
-浅灰字压白底，比原来弱。要压回去得给它单独配一层淡底，而不是把整条底座请回来。
+  所以没有页面嵌主区时（普通聊天）输入框一点不受影响 —— 那里的底色还要用来压正文。
+- **只摘背景，不碰输入框卡片。** 卡片本身不透明，在页面上照样是一块完整的对话框。
+- **选属性而不用类名。** dsh 的样式表是 CSS Module，类名带哈希，换代就变；`data-composer-seat`
+  是它自己 JSX 上的数据属性，稳得多。
+- **最坏只失效，不破坏。** dsh 哪天换了这枚属性名，结果只是这条样式不再命中、黑底回来。
 
 ### 这一页要压住聊天区的浮标，只让输入框浮在它上面
 
 宿主 div 只是主区里一个 `position: absolute` 的子节点，**没有 z 值**。而 dsh 聊天区自己有一批
-带层号的浮标长在会话视图里：
-
-| 元素 | 层号 | 说明 |
-| --- | --- | --- |
-| `.V4vHZW_toBottomSlot` | `z-index: 8` | 「回到底部」那枚圆钮（`chat.toBottom`），只在正文没跟着尾部时出现 |
-| `.V4vHZW_textInteraction` | `z-index: 6` | 正文里的选中/交互层 |
-| `.an3WzG_composerSeat` | `z-index: 9` | 输入框底座（`[data-phase=active]` 时才有） |
-
+带层号的浮标长在会话视图里（「回到底部」圆钮 `z-index: 8`、正文交互层 `6`、输入框底座 `9`）。
 z 值 `auto` 的元素永远输给带层号的定位元素，所以这几枚会照旧盖在页面上 —— 用户看到的就是
-「页面中间凭空多了一条横条、右下多了一个圆圈」，原话是「为什么有两个不属于正常面板的内容」。
-这一页既然接替了主区的内容，这块地方就该由它独占：**页面抬到 9，输入框底座抬到 10**。
-
-```js
-/* client.js：宿主 div */
-node.style.zIndex = HOST_Z            // '9'
-```
+「页面中间凭空多了一条横条、右下多了一个圆圈」。这一页既然接替了主区的内容，这块地方就该由它
+独占：**页面抬到 9（`HOST_Z`），输入框底座抬到 10**。
 
 底座本来就是 9，不抬就会被 9 的页面盖掉（同层号看 DOM 顺序，宿主是后挂的，会赢）——
 那样输入框直接消失，比黑底更糟。所以两件事必须一起做，写在同一条属性下。
 
 - **不会有「页面盖住弹层」的问题。** dsh 的菜单、对话框、命令面板基本都 portal 到 `body`，
   层号是千级；这里只动了主区里 6–9 这个缝。
-- **.an3WzG_root 不建层叠上下文**（`position: relative` 但没有 z-index / transform / isolation /
-  contain），所以底座的 9/10 与宿主在同一个上下文里比，抬层号是真的有效；哪天 dsh 给根节点
-  加上 `transform` 或 `contain`，10 就只在会话内部生效、页面会盖掉输入框 —— 那时得改走
-  「只藏那几枚浮标」的路子（`[data-conversation-scroll] [class*="_toBottomSlot"]{display:none}`）。
+- **.an3WzG_root 不建层叠上下文**，所以底座的 9/10 与宿主在同一个上下文里比，抬层号是真的有效。
 - **最坏仍然只失效**：dsh 换了层号，页面退回去被浮标压住，输入框照常在上。不会出现「点不到」。
 
-窗口的胶囊现在只剩那枚 `⠿` 一样，两扇窗一模一样。收起 / 展开与最大化这两套实现都删掉了 —— 用户的原话是
-「请帮我删掉 收起和展开的实现，将不再存在这种实现方案」「只有关闭互换 和可拖动 的那个点点符号」
-「还有最大化」。再后来那枚 `⤢ 主区` 也撤了（「这个浮窗的主区的按钮都可以取消了，和底部的按钮重复了」）：
-形态切换只在右下角那颗浮标上有一处入口，胶囊上不重复第二枚。`✕ 关闭` 也删了
-（「这个按钮删除了」）—— 一扇表面窗只有「浮窗」与「主区」两种命运，关上它等于又造出「一扇窗
-都没有」那一态。再后来连「关掉」这条路也整个撤了（「已经不存在 副窗口处于关闭的状态了」）：
-`Esc` 不再关窗，只把窗收起成那枚把手 / 展开 / 收回成浮窗；`api.close(id)` 仍在，但只给外部调。
+### 主区被别页占着时，嵌进来的那一页就让位
 
-最后一刀是把**会话窗那颗 `⇄ 互换` 和 `✕` 也删了**（「互换和关闭的X 按钮都删了 只保留点点按钮
-并且 这个点点按钮的作用两边都是一样的 用一套实现就可以了」）。于是：
+点侧栏的「插件市场」「离线 ddr0」「自动化任务」，dsh 把主区换成那一页。铺到主区的那一页是
+**嵌在主区容器里**的，宿主 div 留在原地不动 —— 于是它压在新页面上，用户看到「点了按钮画面不切换」。
 
-- 两扇窗共用同一个 `WindowFrame` 与同一枚 `StowedPill`，胶囊上只有 `⠿`；
-- `WINDOW_KIT.actions()` 恒返回空数组，外壳不再接 `onSwap` / `onClose`（留着参数只会有人再传）；
-- 互换走右下角浮标、`Esc`；关闭只在 `__CAPYCLAW_NATIVE_CHAT__.close()` 这类 API 上。
+判据不能用 `conversationShown()`：chat-dock 会把会话正文搬进侧栏副窗，那份
+`[data-conversation-content]` 脱离了 React 容器、宿主切页也卸不掉，于是「会话还在屏幕上」恒真，
+嵌入页永远不让位。现在的规矩是看**主区里除了会话、除了我们自己的宿主，还有没有一块看得见、
+够大的别页内容**（`mainShowingOtherPage()`，`EmbeddedPanel` 每 200ms 看一次）：
 
-状态里也不再记 `folded` / `max` / `prev` 这类字段。
-
-**那枚 `⠿` 有两个作用。** 用户的原话：「这个图标有两个作用 拖动的时候能够拖动窗口，但是单击
-的话就会让这个副窗口 收起来，就只显示这个点点图标，再点一下这个点点图标这个窗口又会出现」。
-所以外壳记下这次按下走了多远（`travel`），松手时 **≥ 4px 才算拖**，原地松开才算单击：
-
-- 拖（`travel ≥ 4`）：还是原来那套 —— 窗口本体不动，虚线虚框跟着指针，松手落位；
-- 单击（`travel < 4`，只对 `variant: 'frame'` 且调用方给了 `onChromeClick` 的窗）：`setStowed(id, true)`，
-  浮层不再画窗壳、iframe、内容，只画一枚 `StowedPill`（同一位置那枚 `⠿`，`left: 8px` / `top: 6px`
-  偏移不变）；再单击 = `setStowed(id, false)`，原样展开。
-
-收起 / 展开是**持久状态**，不是「这一刻画成什么」：`stowed` 跟着窗口账本一起落盘
-（`capyclaw.portalHud.v5`）。翻到主区时必须展开，但「用户本来是收着的」记在 `stowedBefore` 里，
-收回右上角时原样还给他 —— 所以「收起来 → 铺满主区 → 收回右上角」回来还是收着的，刷新也是。
-
-**收起与展开必须是同一个 UI。** 用户的原话：「这个收起来 或者展开 本质上应该是同一个ui,
-为什么ui发生变化了呢?」之前两处各抄了一份胶囊样式（展开时 `padding: 0 8px`、收起时 `0 10px`，
-字色也不同），于是收起那枚比展开那枚宽 4px —— 在他眼里就是「收起来偏扁、展开方正」。
-现在两处都从同一个 `CAPSULE_STYLE` 展开，只各自补 `position` / `left` / `top` / 底色 / 层级：
-
-| | 展开时 | 收起时 |
-|---|---|---|
-| 谁画 | `WindowFrame` 的胶囊 | `StowedPill` |
-| 尺寸 | `CAPSULE_STYLE` | 同一份 `CAPSULE_STYLE` |
-| 位置 | 窗内 `left: 8 / top: 6` | `at.x + 8 / at.y + 6`（同一处） |
-
-**收着的时候，谁都不许把它钉回来。** 用户报的「我要点两个点点按钮才收得起来」「两个触发按钮叠在
-一起」是同一个事故：`MutationObserver` 盯着 `body` 的 `style` 变化，收起之后面板一旦被 dsh 改样式，
-它就把「重新钉住」那条路又走了一遍 —— 于是屏幕上同时有把手和被钉回半空的面板，看起来就是两个把手。
-现在观察器里第一件事就是 `if (NATIVE.collapsed) { 记下节点; return }`，`paintNative()` 开头也有同一道闸。
-
-还有一道更外面的：`WINDOW_KIT.mountOverlay` 用 `ctx.__capyclawMountedIds` 记住已挂过的 id ——
-宿主把插件 apply 两次（重复登记 / 热更没清干净）时不会登记出两层窗口，否则「同一个窗口两个把手，
-点一次不够」会以另一种方式再来一遍。
-
-会话那扇窗记自己的（`NATIVE.collapsed` / `rememberCollapsed`，就在这份文件里）：
-收起 / 展开、翻主区、关掉再开都记得住。这里**确实是两套**（用户问过：
-
-> 「最重要的是 是不是出现了多重实现 为什么在 ppt作为副窗口的时候就不会出现这样的问题,
-> 看看能不能让这个窗口变成某种抽象 不关心 具体服务于哪个窗口呢?」）
-
-—— 曾经试过统一成一份 `stowStore`（`localStorage` 键 `capyclaw.portalHud.stow.v1`，
-两扇窗共用），但那一版被回滚了，这里是回到「各自记、各自还」的版本：
-
-| 谁 | 记在哪 |
-|---|---|
-| 本包（iframe 页：工作台 / 产物） | 账本里的 `stowed` / `stowedBefore`，跟着 `v5` 落盘 |
-| 会话浮窗（dsh 自己的会话面板） | `NATIVE.collapsed` / `NATIVE.rememberCollapsed`，模块内存 |
-
-于是：收起来 → 翻到主区 → 收回右上角，回来还是收着的；关掉再开还是收着的；刷新也还是收着的。
-主区里画的是那一页本身（没有把手），但账本里的 `stowedBefore` 不清 —— 「完全呈现 ppt」和
-「收成一枚把手」是两回事。
-
-`Esc` 也认这个顺序：主区态 → 收回成浮窗；收着 → 展开；浮窗态 → 收起成那枚把手。**它不关窗** ——
-关上它等于又造出「一扇窗都没有」那一态。
-
-**胶囊里没有标题。** 以前 PPT 窗那边写「PPT 工作台 /capyclaw/ppt/s/…」、会话窗这边写「会话」，
-两枚胶囊的字不一样，一眼就看得出是两套窗。现在只剩把手与按钮，所有窗口长得一模一样；标题
-仍以 `aria-label` 挂着，读屏和自动化还能认出是哪一扇。圆角也收成同一份（外壳默认 10）：
-以前 PPT 窗是 16，并排放着还是看得出不是一套。
-
-**胶囊钉在窗口左上角（`left: 8px` / `top: 6px`），而且常驻。** 位置是两次挪出来的：先
-`top: -13px` 水平居中 —— 一半悬在窗口外面、压住 dsh 自己的标题条，换到窗口里之后又正好
-盖住页面自己的工具条；用户的原话是「这个按钮位置稍微再下降一点，放到这个窗口内容」，接着
-「这个按钮能不能放到屏幕的左上角，并且稳定存在 不会消失了」。所以：
-
-- 靠窗口左上角、整枚在窗口内，不再骑边框、不再居中；
-- 不再跟着指针出现/消失（`chrome !== false` 就画）—— 一扇窗的把手应该固定在那儿，
-  不该让用户去找。指针事件只用来点亮右下角那枚缩放手柄。
-
-**拖动时窗口不动，只画一个虚框。** 按住胶囊拖动，窗口本体留在原地一个像素都不挪，屏幕上跟着
-指针走的是一个虚线框（`data-capyclaw-drag-ghost`，几何由 `WINDOW_KIT.frameLayout()` 给），
-松手才把窗口挪到框的位置。所有窗口都是这样 —— 这是用户点名的方案：「一个拖动是窗口随着指针变化，
-一个是拖动显示一个虚拟框随指针，然后放手窗口才移动过去，请用后面这种」。
-
-为什么不是「窗口跟着指针走、位移交给 transform」：那样虽然不重排布局，但窗口里装的是 iframe 或
-整棵 dsh 会话 DOM，一帧压着一个大合成层照样掉帧；虚框只是一个空盒子，
-拖动一场只改四个坐标，窗口里的东西一次都不用重画。缩放是另一回事 —— 尺寸得看得见，仍然实时。
-松手之后画面先钉在松手那一刻，等父层把新矩形发回来再撤，否则会看见「先弹回旧位置、再跳过去」。
-
-**浮窗不许跑到 dsh 窗口外面，但也不许被挤掉位置。** 拖动、缩放、恢复上次位置这些「用户动手」
-的入口都过 `WINDOW_KIT.fitRect`（整块矩形收进视口，放不下就先缩）。dsh 窗口自己 resize 时只做
-「重画」，不动账本：
-
-- 状态里记的永远是用户最后摆的那个矩形；
-- 画之前现算一次夹进当前视口（窗口层的 `paintedRect`）。
-
-夹取只有一份算式：`WINDOW_KIT.fitRect(rect, area, options)`。以前窗口层写了个 `fitRect`、
-表面层写了个 `clampToViewport`，两边的最小尺寸与「让出顶栏」差一点点，同一块屏幕上两扇窗的
-边界就不一样 —— 用户的原话是「说明存在多重实现，请统一」。现在差别只在参数：
-窗口层的 `area.top` 是「顶栏下沿」。
-
-**跟随窗口大小也是同一条路：resize 一到就重画，不合并、不延迟。** 窗口层早先用 `setTimeout(80)`
-把 resize 合并成一次 —— 拖窗口大小的整段时间里浮窗一动不动，松手才「啪」地跳过去，用户看到的
-就是「PPT 那扇子窗非常卡」。现在每个 `resize` 事件重画一次。
-
-这两件事必须分开。早先 resize 时把收敛后的矩形写回状态，看起来立刻是对的，但窗口缩小时窗被
-挤进来、拉回原尺寸它就留在被挤过的位置 —— 用户的原话是「拉回原来的位置，子窗口回不到原来的
-位置了」。只夹渲染层也不够：`current()` / `rect()` 报的是屏幕上真正的矩形（夹过的），收回主区的
-那扇窗照它摆回去才不会又摆到屏外。嵌在主区的那一页不掺和：大小由容器决定。
-
-### 窗口的单一真源
-
-窗口长什么样、有几颗按钮、拖到哪儿停，只有一份定义：本文件里的 `WINDOW_KIT` 与 `WindowFrame`
-（运行时照旧挂在 `window.__CAPYCLAW_WINDOW_KIT__` / `window.__CAPYCLAW_WINDOW_FRAME__` 上给外部插件取）。
-0.2.0 之前这套 kit 在另一个包（私有的 `@capyclaw/surface-suite`）里，本包只能运行时探测全局，
-探测不到就退回首版自己画的那套表头窗 —— 于是「单独装 HUD」和「HUD + 表面层」成了同一种窗口的两份实现，
-用户看到的就是「会话那扇很顺、PPT 那扇非常卡」。合并之后不再有跨包约定：**一个文件、一份实现**。
-
-| 东西 | 真源 | 谁用 |
-|---|---|---|
-| 外壳（描边 / 胶囊 / 拖拽 / 缩放；胶囊上只有 `⠿`） | `WindowFrame` | 窗口层直接画；会话浮窗画的是同一枚组件 |
-| 收起态那枚把手（拖 = 挪窗，单击 = 展开） | `StowedPill`，经 `WINDOW_KIT.StowedPill` 暴露 | 两扇窗共用同一枚（用户要求「属性也差不多」） |
-| 胶囊按钮 | `WINDOW_KIT.actions()` | 现在恒返回空数组：胶囊上只有 `⠿`（拖动 / 单击收起），互换走浮标、关闭只在 API |
-| 几何（`GUTTER` 12 / 最小 360×260 / 默认 560×420） | `WINDOW_KIT` | 窗口层的 `W` 在渲染前同步过来；会话浮窗直接用 |
-| 夹进视口（整块收进、放不下先缩、让出顶栏） | `WINDOW_KIT.fitRect(rect, area, options)` | 窗口层的 `fitRect` 与会话浮窗的 `clampToViewport` 都只做转发 |
-| 拖动中怎么摆（窗口不动、虚框跟着指针、松手落位） | `WINDOW_KIT.frameLayout()` | 窗口外壳 |
-| 拖动的算式（起点 + 位移，再整块收进） | `WINDOW_KIT.dragRect(...)` | 外壳的默认值；`moveRect()` 只做转发 |
-| 缩放的算式（八向、夹住不动的那条边） | `WINDOW_KIT.resizeRect(...)` | 会话浮窗右下角手柄与窗口层八枚手柄走同一个函数 |
-| 「哪一份节点是看得见的那个」/「会话根是谁」/「会话还在屏幕上吗」 | `WINDOW_KIT.largestVisible` / `conversationRoot` / `conversationShown` | 两处都调它：以前一处按 `parentElement` 取、一处按尺寸判，「会话还在不在」会有两种答案 |
-| 浮层注册的样板（等声明再 `register`，失败只缺席） | `WINDOW_KIT.mountOverlay(ctx, slot, entries)` | `apply` 里三条注册都走它 |
-| 层号（会话面板 1151 / 窗壳 1152） | `WINDOW_KIT.Z` | 同上 |
-| 互换的落点（"对面该落到哪块矩形"） | 账本里那扇窗自己的记录（`store`） | 会话被拖动 / 缩放 / 开在别处时由 `rememberSwapSlot()` 当场写回；`swapCarriers()` 两个方向都只读这一条 |
-
-**调用方只交回调，不再自己拼按钮表** —— 以前两边各拼一份，结果会话窗少了两颗按钮，
-这就是「看起来相似的功能各写一遍」必然的结局。同理，判「会话还在不在」「哪块是主区」
-「拖动/缩放算到哪」也都收进了 kit：这些算式每多一份，窗口的行为就会在某个边角上分开。
-
-**同一件事只剩一个出口。** 合并时删掉的都是「本来该由一个模块干、却分在两边」的东西：
-
-- 宿主半：那份 `/capyclaw/surface/api/list` 目录接口没了 —— 工作台从哪儿来、同源怎么判、
-  台账怎么读，现在只有 `index.js` 里这一份。`/capyclaw/surface/api/*` 一律 404，
-  旧书签当死链处理；
-- 表面目录的写入口（`/api/state`、`/api/cache`、`/api/journal`、`/api/touch`，以及那个
-  `surface` 服务）一并删了：客户端从头到尾只读目录，`lib/store.mjs` / `lib/native-store.mjs`
-  那套往 `$DSH_HOME/surfaces/` 落盘的机器没有任何消费方 —— 留着就是下一颗「两套真源」的种子；
-- 客户端：目录不再打自己的接口，`__CAPYCLAW_SURFACE_UI__.catalog()` 直接给 `knownSurfaces`
-  （浮标轮询到的那份）；`swapCarriers()` 直接调 `currentSurfaceWindow()` / `placePanel()`，
-  不再经 `window.__CAPYCLAW_PORTAL_HUD__` 绕一圈再回来；`nativeNotify()` 那声
-  `capyclaw:native-chat` 事件也删了 —— 没有监听者。
-- 自诊上报只剩 `diagPost()` 一个助手：临时诊断 `probeOverlay` 以前自带一份 `probePost()`，
-  同一件事（POST 到 `/diag`）写了两遍、地址还一份用 `PREFIX` 一份硬编码 —— 已删掉前者，
-  地址统一从 `PREFIX` 推导。
-
-**互换只有一个落点真源。** 互换的语义是「两扇窗换矩形」，所以「对面该落到哪儿」不能有两份记忆：
-换过去读的是账本里那扇窗**此刻**的矩形，换回来以前却读 `SWAP_SUB` 里互换开始时抄下的一份快照 ——
-会话在互换态被拖到别处，那一趟拖拽谁都看不见。用户的原话：「在聊天窗口作为主窗口的时候 ⋮⋮ 的移动
-可以影响 ppt-suite 作为主屏的 ⋮⋮ 的位置，但是 ppt-suite 作为主窗口的时候的 ⋮⋮ 的位置 无法影响
-聊天窗口 作为主窗口的位置」。现在 `SWAP_SUB` 只记 id，一个字节的矩形都不记；会话每次被拖动、缩放、
-或者重新开在别处，都由 `rememberSwapSlot()` 写进账本里那扇窗的记录 —— 不管是谁移动，动的都是同一份真源，
-两个方向读到的自然是同一个落点。
-
-**只读的承诺没变**：宿主半仍然只读 `gateway.json` / `portal-ledger.json`，不写文件。
-
-> **「主区」这一态曾经有三种实现，现在是两扇窗互换位置、只有一条实现路。** 最早浮标面板里有一颗「主窗」按钮，点了会在
-> 聊天区压一块带「主窗 / 刷新 / ⇄ 互换」工具条的画布 —— 它既不是窗也不是页，用户的原话是
-> 「不是说这个中间态窗口已经删除了吗 怎么又出现了」，于是那块画布连同它的 `promote/demote/current`
-> 与 localStorage 里「现在占着主区的是谁」一起删了。后来又借着另一份客户端里的 `swap()` 拿会话浮窗
-> 换 PPT 铺满，长出「会话小窗」「会话收进浮标」两种旁支，再后来中间又插过一段「不换、会话留在原处被盖住」。
-> 现在定在**互换**：本包 `place(id, rect, { layer: 'main' })` 把那一页嵌进主区（`EmbeddedPanel`），
-> 同一时刻把会话面板钉成右上角那扇窗（`swapCarriers()`，同一份文件）—— 两扇窗换位置，
-> 底部输入框两种模式下都不动。
-
-窗口键与表面目录的 id 是两套写法（`ppt-workbench` ↔ `workbench:ppt`），由
-`surfaceSheetId()` / `surfaceWindowKey()` 互相换算 —— `currentSurfaceWindow()` 报出去、
-`open()` 认回来。
-
-### 会话不在屏幕上，嵌进来的那一页就跟着藏起来
-
-点侧栏的「插件」「自动化任务」，dsh 会把整个会话视图卸掉（`[data-conversation-content]`
-一个都找不到）。铺到主区的那一页是**嵌在主区容器里**的，宿主 div 留在原地不动 ——
-于是它压在新页面上，用户看到「我点击左上角那个插件按钮，插件不能正常显示」。
-
-现在的规矩：**会话不在屏幕上，这一页就不显示**。
-
-- 本包（窗口层）：`EmbeddedPanel` 每 200ms 看一眼还有没有「看得见、够大」的会话正文
-  （`conversationShown()`；切过会话会留下尺寸 0 的隐藏副本，所以要按尺寸挑），没有就把
-  宿主 `display: none` —— 用隐藏而不是卸载，回来时 iframe 不重载、deck 不丢。
-- 形态记在账本里，不跟着 DOM 走：会话视图被卸掉不会把 `layer: 'main'` 抹掉，
-  过一会儿切回会话，那一页照样铺满，不用重新翻一次浮标。
+- 别页的盒子**不在主区容器的直接子节点上**：dsh 在中间套了一层 `display: contents` 的壳，
+  壳自己量出来 0×0，真正的页面在壳底下（`_panelHost` 1000×800 → `_root` 1000×772）。只量
+  直接子节点，插件市场永远判成「没占着」，宿主就一直压着它。现在往下挖三层
+  （`subtreeShowsPage()`），一路跳过 `[data-capyclaw-embedded-host]` 和包着
+  `[data-conversation-content]` 的容器。
+- 占着 → 宿主 `display: none`；回到会话（主区只剩会话，或会话被搬走后留下的空壳）→ 再显示出来。
+  用隐藏而不是卸载：回来时 iframe 不重载、deck 不丢。
+- 实测（真实 dsh 界面，1280×800，经反向代理注入探针）：工作台铺满主区 → 点「插件市场」
+  → 114ms 让位、插件市场完整可见；再点「离线 ddr0」→ 照样让位；把别页从主区拿掉
+  （等价于点回会话）→ 105ms 自己回来。
 
 用户的原话：「为什么不能和原生的那个聊天窗口的行为一样呢? 该隐藏就隐藏?」
 
 ### 工作台窗口为什么带会话
 
 工作台（`/capyclaw/<名字>/`）是全局一份的页面，但它承载的数据按会话分。
-浮标把「舞台」记成：**键是工作台 id（一扇），地址是 `<工作台路径>/s/<会话id>/`**。
-所以它是**一扇跟着会话走的窗**，不是「一个会话留一扇窗」——后者每切一次会话就多留一扇属于旧会话的窗，
-越积越多，用户还得自己分辨哪扇是哪个会话的。
+舞台把「舞台」记成：**键是工作台 id（一扇），地址是 `<工作台路径>/s/<会话id>/`**。
+所以它是**一扇跟着会话走的窗**，不是「一个会话留一扇窗」——后者每切一次会话就多留一扇属于旧会话的窗。
 
 **切会话即切舞台**（`retargetSurfaces()`）：当前会话从 A 变成 B，开着的 `ppt-workbench` 窗把
-`meta.sessionId` 与 `meta.url` 换成 B（`/capyclaw/ppt/s/B/`），键、几何、顺序都不动，iframe 重载到 B 的舞台。
+`meta.sessionId` 与 `meta.url` 换成 B（`/capyclaw/ppt/s/B/`），键、几何、顺序都不动，舞台切到 B。
 改动前开的旧窗（meta 里没有 `kind`/`sessionId`）也一并指过来，路径与某个工作台对上就算它；
 会话产物窗走网关路径（`/s/<会话id>/f/…`），对不上，不会被误指。
-右键浮标摊开清单时，工作台那一组的标题带当前会话短号（`工作台 · 会话 a1b2c3d4`），
-会话组的「· 当前」只认客户端侧栏，不认服务端按 `updatedAt` 猜的那条。
+内容闸判定「这个会话没产物」**或「这扇窗所属的工作台已不在注册表里」**（`shownRow` 为空）时走
+`dropSurfaceWindows()`：把表面窗（含按 path 认出的旧窗）删掉，产物窗（`/s/<sid>/f/…`）不动。
+这保证卸载后 / 无内容的会话露出的是背景板，而不是一扇残留的旧窗。
+
+### 切换提速：同一工作台只换会话 → 就地换，不整页重载
+
+换会话原来有两段延迟：① 舞台改指要等 1.5s 轮询把新会话的 `/state` 带回来；② 改指后 iframe
+`src` 一变就整页重载，PPTist 那 4.6MB 的 bundle 每次切换都重新下载、解析、挂载。两段都修了：
+
+- **换会话立即探一次**：`sid` 一变（`useActiveSession` 订阅即时触发）就 `fetch /state?sid=<新>`，
+  不等下一轮轮询；回来的 `body.sid` 对得上才认，避免旧数据动窗。常规 1.5s 轮询照旧兜底。
+- **就地换会话（postMessage）**：`PortalWindow` 把 iframe 的 `src`（`frameSrc`）与账本地址解耦。
+  地址变化时 `sessionSwitchPlan(prev,next,loaded,sandbox)` 判定：同一工作台（基路径相同）、
+  两侧都有会话段、已装载、不套沙箱 → 给子页发 `{type:'capyclaw:workbench:session',sid}`，
+  子页就地停旧会话客户端、建新会话客户端、恢复内容，**不重新 mount、不重载 bundle**，
+  完成后回 `{type:'capyclaw:workbench:session-ack',sid}`。父页收到 ack 清掉兜底定时器；
+  600ms 没收到 ack（子页还是旧版、或换会话失败）才退回硬重载。换了工作台 / 未装载 / 套沙箱 → 直接硬重载。
+  `surfaceBaseAndSession(url)` 负责把地址拆成基路径与会话段，是判定的唯一依据。
+
+于是「同一工作台切会话」从「整页重载数秒」降到「一次 postMessage + 恢复内容」，bundle 只装载一次。
 
 数据归谁由工作台自己决定：地址里的会话段已经交给宿主剥好（`u.sessionId` / `req.sessionId`），
-要分内容的工作台就按它分（PPT 现在每会话一份 deck，落在 `<sessionsHome>/<会话id>/deck.json`：
-DSH 里是 `$DSH_HOME/ppt-sessions/<会话id>/`，形态与 DSH 自己的会话目录一致）。
-共享同一份数据的工作台也合法，写冲突仍由它自己的租约管。
-
-会话段是基建能力，不是每个工作台自己拼的：宿主路由（`@capyclaw/service-host` 的 `dispatch()`）
-在剥掉挂载前缀之后，会再剥一层可选的 `/s/<会话id>`，把 sid 挂到 `u.sessionId` / `req.sessionId`，
-所以页面里的相对资源（`./app.js`）和相对 API（`api/...`）一行都不用改，页面读自己的
-`pathname` 就知道属于哪个会话。地址形状与网关的 `/s/<会话id>/` 一致；`<路径>/s/<会话id>`
-少写尾斜杠时宿主会 301 补齐（否则相对地址会解析成 `<路径>/s/<文件名>`）。
+要分内容的工作台就按它分（PPT 现在每会话一份 deck，落在 `$DSH_HOME/ppt-sessions/<会话id>/`）。
+会话段是基建能力：宿主路由（`@capyclaw/service-host` 的 `dispatch()`）剥掉挂载前缀后再剥一层
+可选的 `/s/<会话id>`，页面里的相对资源 / 相对 API 一行都不用改。
 
 会话 id 从宿主读，两个来源，按顺序取第一个有值的：
 
-1. `ctx.get('uiSession').adapter.current` —— 聊天视图**当前绑定**的 Session，快照是绑定对象，
-   `key` 就是会话 id（没有会话时 `key` 为 `undefined`）。这是最贴「我正在看哪个会话」的一路。
-2. `ctx.get('sidebarRight').mounted` —— 侧栏认为「在屏上」的会话。**不能只用它**：宿主的同步
-   逻辑是 `show(panelInfo.activePanelId === null ? selected?.sessionId : void 0)`，右栏一有活动面板
-   它就被置空；只看它，浮标会以为「不知道在哪个会话」，舞台永远停在旧会话那一页。
+1. `ctx.get('uiSession').adapter.current` —— 聊天视图**当前绑定**的 Session，`key` 就是会话 id。
+2. `ctx.get('sidebarRight').mounted` —— 侧栏认为「在屏上」的会话。**不能只用它**：右栏一有活动面板
+   它就被置空；只看它，舞台会以为「不知道在哪个会话」，永远停在旧会话那一页。
 
-两路都支持 `getSnapshot()` + `subscribe()`。用 `ctx.get()` 而不是 `ctx.sidebarRight`：Cordis 的 ctx
-是 Proxy，没在 `inject` 里声明的服务直接点属性会抛错；取不到就退回「工作台全局一扇窗口」，
-不影响浮标本体。
+用 `ctx.get()` 而不是 `ctx.sidebarRight`：Cordis 的 ctx 是 Proxy，没在 `inject` 里声明的服务直接点
+属性会抛错；取不到就退回「工作台全局一扇窗口」，不影响舞台本体。
 
 ### 顶栏高度怎么算的（窗口为什么永远不盖住 dsh 自己的标题条）
 
 `frameTopClearance()` 三级兜底：CSS 变量（`--dsh-frame-top-clearance` /
 `--dsh-windows-titlebar-height` / `--dsh-frame-chrome-top`）→ `data-windows-titlebar`
-（darwin 48，其它 32）→ `outerHeight - innerHeight` 启发。**任何一级都不当 0**——
-当作 0 就是窗口贴到浏览器顶部、盖住 dsh 自己的按钮。
+（darwin 48，其它 32，常量在 `WINDOW_KIT.FALLBACK_CLEARANCE_*`）→ `outerHeight - innerHeight` 启发。
+**任何一级都不当 0**——当作 0 就是窗口贴到浏览器顶部、盖住 dsh 自己的按钮。
 
 ### iframe 沙箱
 
 `/s/...` 下的静态产物**绝不给 `allow-same-origin`**（同源 + `allow-scripts` 等于能让沙箱失效）；
-工作台同源时也不给，靠 `sandbox` 把隔离要回来。`__internals.sandboxFor(one)` 是唯一判断点。
+上游应用（`itemKind: 'app'`）给 `allow-same-origin`；工作台（有 `path`）不套沙箱（自家页面第一行
+读 `localStorage`，套了就崩）。`__internals.sandboxFor(one)` 是唯一判断点。
+
+## 几何与 DOM 探针：唯一底座在 window-kit
+
+窗口几何算式与 dsh DOM 探针不再写在本包，而是 `require` 自 **`@capyclaw/window-kit`**：
+`fitRect`（唯一夹算式）/ `frameLayout` / `largestVisible` /
+`mainPanel` / `conversationRoot` / `conversationShown` / `mountOverlay` / `Z` / `zBase` /
+几何常量 / `sameRect` / `finiteRect`。本包的 `viewport()` / `initialRect()` / `fitRect` 本地转发
+都建立在它上面；chat-dock 也 `require` 同一份实例。详见 `@capyclaw/window-kit` 的 README。
+
+**记账的矩形不许跑到 dsh 窗口外面。** 开窗 / `place()` 递进来的落点都过 `WINDOW_KIT.fitRect`
+（整块矩形收进视口，放不下就先缩）再落账本。单形态里这份矩形只是记账：表面窗嵌在主区里，
+实际大小由容器决定（`inset: 0`）。夹取只发生在落账前那一下，账本里记的就是那份夹过的矩形；
+`current()` 报的是账本矩形。
+
+**跟随窗口大小：主区页面由容器带着走。** 嵌在主区的那一页不掺和 resize，大小由容器决定，
+resize 自动跟着走（副窗一到 resize 重新停泊那半在 chat-dock）。
 
 ## 宿主契约
 
 ```
-GET /__portal_hud__/state
+GET /__portal_hud__/state?sid=<会话id>
 → 200 {
     ok: true,
-    updatedAt: "<台账或最新会话的时间>",
-    sessions: [{
-      sessionId, sessionShort, label, updatedAt,
-      pageUrl: "/s/<会话id>/",               // 仍返回，面板不再拿它当一行
-      current: true,                       // 只有第一条
-      itemCount, items: [{ id, name, title, url: "/s/<sid>/f/<名字>", itemKind, lastAt }]
-    }],
-    surfaces: [{ id, title, path: "/capyclaw/<名字>/", lastAt }]
+    sid: "<echo 回来的会话id>",
+    surfaces: [{ id, title, path: "/capyclaw/<名字>/", lastAt, bridgePath, hasContent }]
   }
-→ 503 { ok: false, error, sessions: [], surfaces: [] }   // 读盘失败，客户端如实报错
+→ 503 { ok: false, error, surfaces: [] }   // 读盘失败，客户端如实报错
 ```
 
 除 `GET`/`HEAD` 一律 `405`（`allow: GET, HEAD`）。响应里不会出现主机名或端口。
+**不再有 `sessions` / `updatedAt`**：会话产物改由链接拦截认地址，宿主半不枚举产物清单。
 
-另有一条**自诊口**（浮标住在别人的页面里，出问题时没有它只能靠截图猜）：
-
-```
-POST /__portal_hud__/diag   { from: 'hud'|'editor', sid, mounted, uiSessionKey, activePanelId, ... }
-GET  /__portal_hud__/diag   → { ok: true, entries: [ { at, ...收到的那条 } ] }   // 最近 40 条
-```
-
-客户端每换一次会话、编辑器每装载一次 deck 就上报一条；坏 JSON 也留痕（记成 `{ raw }`），
-不会因为自诊把浮标或页面拖下水。
+宿主半只有这一条路由。曾经另有一条自诊口 `POST/GET /__portal_hud__/diag`（内存留最近 40 条
+客户端上报），属临时诊断 —— 定位完成后连路由带客户端上报助手整套删了，现在 404。
+副窗的现场排障走 chat-dock 的本地控制台口 `__CAPYCLAW_NATIVE_CHAT__.diagnostics()`。
 
 ## 开发
 
 ```bash
-node --test "test/*.test.mjs"     # 88 项（client.render 52 / routes 7 / surfaces 6 / native-chat 9 / swap-contract 5）：几何、沙箱、/state 与 /diag 契约、探活缓存、会话排序、面板分组、舞台跟随会话、两种形态的切换与层次、浮标一击切换、默认摆窗但只挑工作台、把手单击收起与展开、收起状态跨形态与刷新都记得、进主区时把会话钉成副窗、互换做不成时不装作做成、会话面板真的被钉住与放开、输入框三个几何变量、互换契约（换过去 / 换回来 / 三次来回不漂 / 两个方向的 ⋮⋮ 写同一份落点真源）、清单不跨刷新
+node --test --test-isolation=none test/client.render.test.mjs
+node --test --test-isolation=none test/routes.test.mjs
+node --test --test-isolation=none test/surfaces.test.mjs
 ```
+
+本包共 **83 项**：几何、沙箱、`/state` 契约（surfaces-only）、**注册驱动成员资格（台账有但没注册不出现 /
+零注册露背景 / ppt·canvas·excel 类型无关 / `DSH_PROFILE` 缺席时台账兜底+探活裁决）**、
+`__host__` 桥子路径内容探活、探活缓存、舞台跟随会话、
+单形态（读回即主区 / `place` 递 `normal` 也回不了浮窗 / 刷新不降级）、
+默认摆窗直接铺满主区且只挑工作台、内容闸（没产物删表面窗 / 产物窗不动）、换页几何继承、
+就地换会话判定（`sessionSwitchPlan` / `surfaceBaseAndSession`：同工作台只换会话段 → post，其余硬重载）、
+`emitStage` 载荷（有舞台发 id+矩形 / 收窗发空舞台）、`onDock`（只接 hello 重发舞台）、
+`ensureMainForm` 幂等、**无界面舞台大脑（渲染返回空）**、**通用链接拦截**（`parseStagePath` 认产物/会话页、
+`matchStageSurface` 前缀带边界、命中开进舞台、修饰键/中键/download/跨源/非链接放行）。
+副窗那 59 项（native-chat 31 / swap-contract 8 / stress 10 / stability 10）在 `@capyclaw/chat-dock`；
+几何底座 8 项在 `@capyclaw/window-kit`。
 
 > 在受限环境里跑不动 `node --test`（每个测试文件一个子进程，`spawn EPERM`）时，用
 > `node --test --test-isolation=none test/<file>.test.mjs` 逐文件跑。渲染测试需要 `react` /
-> `react-dom`，本包没有 `node_modules` 时用 `NODE_PATH=<装好 react 的目录>/node_modules` 指过去。
+> `react-dom`，本包没有 `node_modules` 时用 `NODE_PATH=<装好 react 的目录>/node_modules` 指过去；
+> 测试 harness 用一份假的 `@capyclaw/window-kit` factory 供 `require`（与真实底座同源）。
 
-`globalThis.__DSH_PORTAL_HUD__` 是运行期诊断口（`origin()` / `sessions()` / `surfaces()` / `ledger` / `gateway`）；
-`__hudInternals.setProbe(fn)` 用来在测试里替掉探活。
+`globalThis.__DSH_PORTAL_HUD__` 是运行期诊断口（`origin()` / `surfaces()` /
+`profile()` / `registration()` / `ledger`）；
+`__hudInternals.setProbe(fn)` / `setDescribe(fn)` 用来在测试里替掉探活 / `__host__` 自描述；
+`ledgerPath(entry)` 把台账条目（含过期的旧端口）收敛成同源挂载路径。
