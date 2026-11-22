@@ -1,12 +1,14 @@
 {
   "name": "@capyclaw/document-workbench",
-  "version": "0.2.1",
+  "version": "0.2.3",
   "description": "通用文档工作台框架：版本化文档会话、命令注册、桥路由、浏览器编辑器客户端与截图协议。",
   "type": "module",
   "main": "./src/index.mjs",
   "exports": {
     ".": "./src/index.mjs",
     "./session": "./src/session/index.mjs",
+    "./session-context": "./src/session/context.mjs",
+    "./session-mode": "./src/session/mode.mjs",
     "./model": "./src/model/index.mjs",
     "./ops": "./src/ops/index.mjs",
     "./bridge": "./src/bridge/index.mjs",

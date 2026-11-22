@@ -20,7 +20,7 @@ process.env.DSH_GATEWAY_TOKEN = 'test-token-1234567890'
 process.env.DSH_SERVICES_STORE = path.join(HOME, 'services.json')
 
 const {
-  BASE, CONTROL, handleControl, handleRead, listEntries, publishStaticItem, publishUpstreamItem, deleteEntry,
+  BASE, CONTROL, describeSession, handleControl, handleRead, listEntries, publishStaticItem, publishUpstreamItem, deleteEntry,
 } = await import('../lib/index.mjs')
 const { clearServiceCache } = await import('../lib/upstream.mjs')
 const { readStore, storePath } = await import('../lib/store.mjs')
@@ -263,4 +263,115 @@ test('注册表落盘是原子写且能被重新读回', () => {
   assert.ok(fs.existsSync(storePath()))
   const raw = JSON.parse(fs.readFileSync(storePath(), 'utf8'))
   assert.equal(typeof raw.entries, 'object')
+})
+
+/* ── 每个会话一个界面：状态落在会话 id 上，重启不丢 ────────────────── */
+
+const PERSIST_SID = 'session-persist-test'
+
+test('会话状态可以记、可以读，页面会把它显示出来', async () => {
+  const recorded = await control('PUT', `/s/${PERSIST_SID}/state`, {
+    label: '改 PPT 的第三页',
+    workspace: 'C:/work/demo',
+    state: { deck: 'A/projects/ppt/out/deck.md', page: 3, todo: ['配图', '讲稿'] },
+  })
+  assert.equal(recorded.status, 200)
+  const payload = await recorded.json()
+  assert.equal(payload.session.state.page, 3)
+  assert.equal(payload.session.workspace, 'C:/work/demo')
+  assert.equal(payload.session.url, `${BASE}/${PERSIST_SID}/`)
+
+  const read = await control('GET', `/s/${PERSIST_SID}`)
+  assert.equal(read.status, 200)
+  const session = (await read.json()).session
+  assert.deepEqual(session.state.todo, ['配图', '讲稿'])
+  assert.deepEqual(session.items, [])
+
+  const page = await fetch(`${ORIGIN}${BASE}/${PERSIST_SID}/`)
+  assert.equal(page.status, 200, '只有状态、没有产物的会话也应该有自己的页面')
+  const html = await page.text()
+  assert.match(html, /会话状态/)
+  assert.match(html, /配图/)
+  assert.match(html, /C:\/work\/demo/)
+  assert.match(html, new RegExp(`${BASE}/${PERSIST_SID}/`), '页面上要给出这个会话的完整地址')
+})
+
+test('状态是浅合并，值给 null 表示擦掉这个键', async () => {
+  await control('PUT', `/s/${PERSIST_SID}/state`, { state: { page: 4, note: '换了一种版式' } })
+  let session = (await (await control('GET', `/s/${PERSIST_SID}`)).json()).session
+  assert.equal(session.state.page, 4)
+  assert.equal(session.state.note, '换了一种版式')
+  assert.equal(session.state.deck, 'A/projects/ppt/out/deck.md', '没提到的键要留着')
+
+  await control('PUT', `/s/${PERSIST_SID}/state`, { state: { note: null } })
+  session = (await (await control('GET', `/s/${PERSIST_SID}`)).json()).session
+  assert.equal('note' in session.state, false)
+  assert.equal(session.state.page, 4)
+})
+
+test('状态写坏了要 400，不能把注册表塞成任意形状', async () => {
+  assert.equal((await control('PUT', `/s/${PERSIST_SID}/state`, { state: [] })).status, 400)
+  assert.equal((await control('PUT', `/s/${PERSIST_SID}/state`, { state: 'x' })).status, 400)
+  assert.equal((await control('PUT', `/s/${PERSIST_SID}/state`, { state: { 'bad key': 1 } })).status, 400)
+  assert.equal((await control('PUT', `/s/${PERSIST_SID}/state`, {})).status, 400)
+  assert.equal((await control('PUT', `/s/${PERSIST_SID}/state`, undefined)).status, 400)
+  assert.equal((await control('POST', `/s/${PERSIST_SID}/state`, { label: 'ok' })).status, 200, 'POST 与 PUT 等价')
+  assert.equal((await control('GET', `/s/${PERSIST_SID}/state`)).status, 405)
+})
+
+test('关掉再打开：另一进程重新读盘，状态与产物都还在', async () => {
+  publishStaticItem({ sid: PERSIST_SID, name: 'report.html', absPath: artifact })
+
+  /* 模拟「进程重启」：把同一份 DSH_HOME 交给一个全新进程，让它重新读注册表。 */
+  const { execFileSync } = await import('node:child_process')
+  const probe = path.join(HOME, 'probe.mjs')
+  fs.writeFileSync(probe, `
+    const { describeSession } = await import(${JSON.stringify(new URL('../lib/index.mjs', import.meta.url).href)})
+    const session = describeSession(${JSON.stringify(PERSIST_SID)})
+    process.stdout.write(JSON.stringify(session))
+  `, 'utf8')
+  const out = execFileSync(process.execPath, [probe], {
+    env: { ...process.env, DSH_HOME: HOME },
+    encoding: 'utf8',
+  })
+  const session = JSON.parse(out)
+  assert.equal(session.state.page, 4, '重启后状态还在')
+  assert.equal(session.state.deck, 'A/projects/ppt/out/deck.md')
+  assert.deepEqual(session.items.map((item) => item.key), ['f/report.html'], '重启后产物也还在')
+})
+
+test('条目被清光但有状态时，这个会话不算结束（下次打开还要看）', async () => {
+  const sid = 'session-state-only'
+  await control('PUT', `/s/${sid}/state`, { state: { deck: '只做了稿子' } })
+  const res = await control('PUT', `/s/${sid}/f/one.html`, { path: artifact })
+  assert.equal(res.status, 201)
+  assert.equal((await control('DELETE', `/s/${sid}/f/one.html`)).status, 200)
+  assert.equal((await fetch(`${ORIGIN}${BASE}/${sid}/`)).status, 200, '状态还在，页面就不能消失')
+  assert.equal((await control('DELETE', `/s/${sid}`)).status, 200)
+  assert.equal((await fetch(`${ORIGIN}${BASE}/${sid}/`)).status, 404)
+})
+
+test('会话 id 绑定的地址不随端口变：页面上的地址是相对会话 id 的', async () => {
+  const session = describeSession(PERSIST_SID)
+  assert.equal(session.url, `${BASE}/${PERSIST_SID}/`)
+  assert.doesNotMatch(session.url, /:\d+/, '地址里不许出现端口')
+  for (const item of session.items) assert.doesNotMatch(item.url, /:\d+/)
+})
+
+test('统一入口页把所有会话都列出来（只有状态、没产物的也在），最近改过的排前面', async () => {
+  const older = 'session-root-older'
+  const newer = 'session-root-newer'
+  await control('PUT', `/s/${older}/state`, { state: { step: '旧' } })
+  await control('PUT', `/s/${newer}/state`, { label: '新的这次', state: { step: '新', page: 2 } })
+
+  const page = await fetch(`${ORIGIN}${BASE}/`)
+  assert.equal(page.status, 200)
+  const html = await page.text()
+  assert.match(html, new RegExp(newer), '只有状态没产物的会话也要出现在入口页')
+  assert.match(html, /2 项状态/, '要能看出这个会话记了状态')
+  assert.ok(
+    html.indexOf(newer) < html.indexOf(older),
+    '最近更新过的会话排在前面（关掉再打开先看到上次那个）',
+  )
+  assert.doesNotMatch(html, /:\d+\/s\//, '入口页的链接里不许出现端口')
 })

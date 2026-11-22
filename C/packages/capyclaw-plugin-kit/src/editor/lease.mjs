@@ -6,8 +6,9 @@
  */
 import { tuning } from '../tuning.mjs'
 
-const DEFAULT_TTL = 15 // 秒
-const DEFAULT_HEARTBEAT = 3 // 秒（心跳间隔应小于 TTL）
+/* 与文档 owner 租约（document-workbench OWNER_TTL）对齐为 10s：
+ * 两条租约线共用「心跳 3s、TTL 10s」的并发协议，避免编辑器判活比文档慢半拍。 */
+const DEFAULT_TTL = 10 // 秒
 
 /**
  * 创建编辑器租约仲裁器。
@@ -54,86 +55,6 @@ export function createEditorLease(opts = {}) {
         }
         await new Promise((resolve) => setTimeout(resolve, pollMs))
       }
-    },
-  }
-}
-
-/**
- * 编辑器端自动挂接循环。
- * 首次 claim 强制抢占（后打开者赢），之后静默心跳。
- * @param {{
- *   clientId: string,
- *   claim: (force: boolean) => Promise<boolean>,
- *   release?: () => void,
- *   onActive?: () => void,
- *   onStandby?: () => void,
- *   retryMs?: number,
- *   heartbeatMs?: number,
- *   setInterval?: (cb: () => void) => any,
- *   clearInterval?: (handle: any) => void
- * }} o
- */
-export function startAutoAttach(o) {
-  if (!o || !o.clientId) throw new Error('startAutoAttach: clientId 必填')
-  if (typeof o.claim !== 'function') throw new Error('startAutoAttach: claim 必须是函数')
-
-  const retryMs = o.retryMs || 1000
-  const heartbeatMs = o.heartbeatMs || DEFAULT_HEARTBEAT * 1000
-  const setI = o.setInterval || ((cb) => setInterval(cb, heartbeatMs))
-  const clearI = o.clearInterval || ((handle) => clearInterval(handle))
-
-  let active = false
-  let heartbeat = null
-  let disposed = false
-
-  async function tryClaim(force) {
-    try {
-      return await o.claim(force)
-    } catch {
-      return false
-    }
-  }
-
-  function goActive() {
-    if (active) return
-    active = true
-    try { o.onActive && o.onActive() } catch { /* 用户回调失败不阻塞挂接 */ }
-    heartbeat = setI(async () => {
-      if (disposed) return
-      const ok = await tryClaim(false)
-      if (!ok) goStandby()
-    })
-  }
-
-  function goStandby() {
-    if (!active) return
-    active = false
-    if (heartbeat != null) {
-      clearI(heartbeat)
-      heartbeat = null
-    }
-    try { o.onStandby && o.onStandby() } catch { /* 静默 */ }
-  }
-
-  ;(async () => {
-    let first = true
-    while (!disposed) {
-      const ok = await tryClaim(first)
-      first = false
-      if (ok) {
-        goActive()
-        return
-      }
-      await new Promise((resolve) => setTimeout(resolve, retryMs))
-    }
-  })()
-
-  return {
-    get active() { return active },
-    dispose() {
-      disposed = true
-      goStandby()
-      try { o.release && o.release() } catch { /* 释放失败不阻塞退出 */ }
     },
   }
 }

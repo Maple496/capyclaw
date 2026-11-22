@@ -9,14 +9,14 @@ import {
   applyState, applyUi, createSessionState, pendingOf,
 } from './state.mjs'
 import {
-  claimOwner, isOwnerLive, OWNER_TTL, ownerState, ownerStatus, releaseOwner,
+  claimOwner, isOwnerLive, isShadowOwner, OWNER_TTL, ownerState, ownerStatus, releaseOwner,
 } from './lease.mjs'
 
 export * from './state.mjs'
 export * from './sanitize.mjs'
 export * from './watch.mjs'
 export {
-  claimOwner, isOwnerLive, OWNER_TTL, ownerState, ownerStatus, releaseOwner,
+  claimOwner, isOwnerLive, isShadowOwner, OWNER_TTL, ownerState, ownerStatus, releaseOwner,
 } from './lease.mjs'
 
 /**
@@ -219,9 +219,21 @@ export class DocumentSession {
     return this.doc
   }
 
-  state(value, seq) {
+  state(value, seq, meta = null) {
     applyState(this.doc, value, seq, { documentKey: this.documentKey })
     this._save()
+    /* UI 写路径留痕：镜像回推也是一次写入，必须进 journal（与 push/applied/ui
+     * 同一本账）。纯审计事件，不改状态迁移——旧 seq 镜像被 applyState 丢弃时
+     * 也记一条，便于诊断「为什么镜像没生效」。
+     * E：meta 可选携带 clientId/origin，让账本能区分「谁在什么时候镜像了什么」。 */
+    const m = meta && typeof meta === 'object' ? meta : {}
+    this._journal({
+      type: 'state',
+      seq: this.doc.seq | 0,
+      stateSeq: this.doc.state_seq | 0,
+      ...(m.clientId ? { clientId: String(m.clientId) } : {}),
+      ...(m.origin ? { origin: String(m.origin) } : {}),
+    })
     this._notify()
     return this.doc
   }

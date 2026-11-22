@@ -4,14 +4,16 @@
  * 
  * 这个守卫会：
  * 1. 检测是否在真实的交互式终端中运行（不是后台/服务/管道）
- * 2. 检测父进程是否是终端（cmd.exe, bash, powershell 等）
+ * 2. 检测父进程是否是终端（cmd.exe, bash, powershell, zsh, Terminal, iTerm2 等）
  * 3. 拒绝后台运行、daemon 模式、nohup 等方式
  * 4. 确保用户可以看到运行状态并通过关闭窗口停止服务
+ *
+ * 平台：win32 用 wmic 查父/祖父进程名；darwin/linux 用 ps（macOS 无 wmic）。
  */
 import process from 'node:process';
 import { execSync } from 'node:child_process';
 
-const ALLOWED_PARENTS = [
+const ALLOWED_PARENTS_WIN32 = [
   'cmd.exe',           // Windows Command Prompt
   'powershell.exe',    // PowerShell
   'pwsh.exe',          // PowerShell Core
@@ -21,6 +23,43 @@ const ALLOWED_PARENTS = [
   'bash.exe',          // Git Bash
   'node.exe',          // Node.js (when started from terminal via wrapper script)
 ];
+
+/* POSIX（macOS/Linux）允许的父进程：常见 shell + 终端模拟器 + 复用器。
+ * 名字取 ps 的 comm（basename、小写比对）；Linux comm 截断到 15 字符，
+ * 比对时对长名做前缀补偿（见 isAllowedParent）。 */
+const ALLOWED_PARENTS_POSIX = [
+  'bash', 'zsh', 'sh', 'fish', 'dash', 'ksh', 'tcsh', 'csh',
+  'node',              // 经 wrapper 脚本（npm run / npx）从终端拉起
+  'login',             // macOS Terminal.app → login → shell 链
+  'tmux', 'screen',    // 终端复用器（可见会话）
+  'terminal',          // macOS Terminal.app
+  'iterm2',            // iTerm2
+  'alacritty', 'kitty', 'wezterm-gui', 'hyper',
+  'gnome-terminal-server', 'konsole', 'xterm', 'xfce4-terminal', 'tilix', 'terminator',
+];
+
+/* 取进程名（basename）。macOS 的 ps comm 返回可执行文件全路径，Linux 返回名字。 */
+function posixProcessName(pid) {
+  const output = execSync(`ps -o comm= -p ${pid}`, {
+    encoding: 'utf8',
+    stdio: ['pipe', 'pipe', 'ignore'],
+    timeout: 2000,
+  });
+  const name = output.trim();
+  if (!name) return null;
+  return name.split('/').pop() || null;
+}
+
+/* 取父进程 pid（POSIX）。 */
+function posixParentPid(pid) {
+  const output = execSync(`ps -o ppid= -p ${pid}`, {
+    encoding: 'utf8',
+    stdio: ['pipe', 'pipe', 'ignore'],
+    timeout: 2000,
+  });
+  const value = parseInt(output.trim(), 10);
+  return Number.isFinite(value) && value > 0 ? value : null;
+}
 
 export class ForegroundGuard {
   constructor(options = {}) {
@@ -51,12 +90,16 @@ export class ForegroundGuard {
   }
 
   /**
-   * 获取父进程名称 (Windows)
+   * 获取父进程名称（win32 用 wmic；darwin/linux 用 ps）
    */
   getParentProcessName() {
     try {
       const ppid = process.ppid;
       if (!ppid) return null;
+
+      if (process.platform !== 'win32') {
+        return posixProcessName(ppid);
+      }
 
       // 使用 wmic 获取父进程名称
       const cmd = `wmic process where "ProcessId=${ppid}" get Name /value`;
@@ -74,62 +117,79 @@ export class ForegroundGuard {
   }
 
   /**
+   * 名字是否在允许列表里（按平台选表；POSIX 补偿 Linux comm 的 15 字符截断）
+   */
+  isAllowedParent(name) {
+    const lower = String(name).toLowerCase();
+    if (process.platform === 'win32') {
+      return ALLOWED_PARENTS_WIN32.some(allowed => lower === allowed.toLowerCase());
+    }
+    return ALLOWED_PARENTS_POSIX.some(allowed =>
+      lower === allowed || (allowed.length > 15 && lower.length === 15 && allowed.startsWith(lower))
+    );
+  }
+
+  /**
    * 检查父进程是否是允许的终端
    */
   isParentTerminal() {
     const parentName = this.getParentProcessName();
     if (!parentName) return false;
 
-    // 如果父进程是 node.exe，检查祖父进程
-    if (parentName.toLowerCase() === 'node.exe') {
+    // 如果父进程是 node，检查祖父进程（wrapper 脚本场景）
+    const nodeName = process.platform === 'win32' ? 'node.exe' : 'node';
+    if (parentName.toLowerCase() === nodeName) {
       return this.checkGrandparentTerminal();
     }
 
-    return ALLOWED_PARENTS.some(allowed => 
-      parentName.toLowerCase() === allowed.toLowerCase()
-    );
+    return this.isAllowedParent(parentName);
   }
 
   /**
-   * 检查祖父进程（当父进程是 node.exe 时）
+   * 检查祖父进程（当父进程是 node 时）
    */
   checkGrandparentTerminal() {
     try {
       const ppid = process.ppid;
       if (!ppid) return false;
 
-      // 获取父进程的父进程ID
-      const cmd = `wmic process where "ProcessId=${ppid}" get ParentProcessId /value`;
-      const output = execSync(cmd, { 
-        encoding: 'utf8',
-        stdio: ['pipe', 'pipe', 'ignore'],
-        timeout: 2000,
-      });
-      
-      const match = output.match(/ParentProcessId=([^\r\n]+)/);
-      if (!match) return false;
-      
-      const gppid = parseInt(match[1].trim());
-      if (!gppid) return false;
+      let grandparentName;
+      if (process.platform !== 'win32') {
+        const gppid = posixParentPid(ppid);
+        if (!gppid) return false;
+        grandparentName = posixProcessName(gppid);
+      } else {
+        // 获取父进程的父进程ID
+        const cmd = `wmic process where "ProcessId=${ppid}" get ParentProcessId /value`;
+        const output = execSync(cmd, { 
+          encoding: 'utf8',
+          stdio: ['pipe', 'pipe', 'ignore'],
+          timeout: 2000,
+        });
+        
+        const match = output.match(/ParentProcessId=([^\r\n]+)/);
+        if (!match) return false;
+        
+        const gppid = parseInt(match[1].trim());
+        if (!gppid) return false;
 
-      // 获取祖父进程名称
-      const cmd2 = `wmic process where "ProcessId=${gppid}" get Name /value`;
-      const output2 = execSync(cmd2, { 
-        encoding: 'utf8',
-        stdio: ['pipe', 'pipe', 'ignore'],
-        timeout: 2000,
-      });
-      
-      const match2 = output2.match(/Name=([^\r\n]+)/);
-      const grandparentName = match2 ? match2[1].trim() : null;
+        // 获取祖父进程名称
+        const cmd2 = `wmic process where "ProcessId=${gppid}" get Name /value`;
+        const output2 = execSync(cmd2, { 
+          encoding: 'utf8',
+          stdio: ['pipe', 'pipe', 'ignore'],
+          timeout: 2000,
+        });
+        
+        const match2 = output2.match(/Name=([^\r\n]+)/);
+        grandparentName = match2 ? match2[1].trim() : null;
+      }
       
       if (!grandparentName) return false;
 
-      // 检查祖父进程是否是终端
-      return ALLOWED_PARENTS.some(allowed => 
-        grandparentName.toLowerCase() === allowed.toLowerCase() && 
-        allowed.toLowerCase() !== 'node.exe'  // 祖父进程不能是 node.exe
-      );
+      // 检查祖父进程是否是终端（祖父不能再是 node，避免无限套娃）
+      const nodeName = process.platform === 'win32' ? 'node.exe' : 'node';
+      return grandparentName.toLowerCase() !== nodeName && this.isAllowedParent(grandparentName);
     } catch (e) {
       return false;
     }
@@ -181,7 +241,9 @@ export class ForegroundGuard {
       return {
         allowed: false,
         reason: `父进程不是终端程序（当前父进程: ${parentName || '未知'}）`,
-        suggestion: `请通过双击 .cmd 文件或在终端中直接运行`,
+        suggestion: process.platform === 'win32'
+          ? '请通过双击 .cmd 文件或在终端中直接运行'
+          : '请在终端窗口（Terminal / iTerm2 等）中直接运行',
         parentProcess: parentName,
       };
     }
@@ -229,12 +291,10 @@ export class ForegroundGuard {
   }
 
   /**
-   * 设置终端窗口标题
+   * 设置终端窗口标题（ANSI OSC 序列，Windows/macOS/Linux 终端通用）
    */
   setTerminalTitle(title) {
-    if (process.platform === 'win32') {
-      process.stdout.write(`\x1b]0;${title}\x07`);
-    }
+    process.stdout.write(`\x1b]0;${title}\x07`);
   }
 
   /**

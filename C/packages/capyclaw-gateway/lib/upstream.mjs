@@ -11,6 +11,7 @@ import fs from 'node:fs'
 import path from 'node:path'
 
 import { gatewayHome } from './store.mjs'
+import { isLoopbackAddress } from '@capyclaw/plugin-kit/util/http'
 
 const TTL_MS = 5000
 let cache = { at: 0, services: null, file: '' }
@@ -92,11 +93,8 @@ export function resolveService(serviceId) {
   return { ok: true, origin: url.origin, service }
 }
 
-export function isLoopbackHost(hostname) {
-  const host = String(hostname || '').replace(/^\[|\]$/g, '').toLowerCase()
-  if (host === 'localhost' || host === '::1') return true
-  return /^127\.\d{1,3}\.\d{1,3}\.\d{1,3}$/.test(host)
-}
+/* 回环判定在基建里只有一份（顺带认 `::ffff:127.x.x.x` 这种 IPv4 映射地址）。 */
+export const isLoopbackHost = isLoopbackAddress
 
 /** 探活（转发失败时给一句能看懂的话，而不是干瘪的 ECONNREFUSED）。 */
 export async function probeOrigin(origin, timeoutMs = 1500) {

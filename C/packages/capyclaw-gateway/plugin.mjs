@@ -17,16 +17,16 @@ import { fileURLToPath } from 'node:url'
 
 import { createPlugin, rawPlugin } from '@capyclaw/foundation/abi'
 
-import { BASE, CONTROL, deleteEntry, handleControl, handleRead, listEntries, publishStaticItem, publishUpstreamItem } from './lib/index.mjs'
+import { BASE, CONTROL, deleteEntry, describeSession, handleControl, handleRead, listEntries, publishStaticItem, publishUpstreamItem, recordSession } from './lib/index.mjs'
 import { gatewayTokenPath, resolveToken } from './lib/http.mjs'
 import { normalizeName } from './lib/paths.mjs'
 
 const PKG = JSON.parse(fs.readFileSync(path.join(path.dirname(fileURLToPath(import.meta.url)), 'package.json'), 'utf8'))
 
 const TOOL_INSTRUCTIONS = [
-  '网关把「本会话的产物」变成 127.0.0.1:10170 下的稳定地址，端口永远不出现在链接里。',
-  '生成完 html / 目录 / 工作台之后，调 gateway_publish 登记，把返回的 url 给用户看（不要自己拼端口地址）。',
+  '要把产物给用户看时，调 gateway_publish 登记，然后把返回的 open 直接给他（能点开）。不要自己拼地址。',
   '同一个 name 再发布一次就是覆盖（幂等）；换名字会得到一个新地址。',
+  '每个会话在 /s/<会话id>/ 有一页；改到一半用 gateway_session 记一句「改到哪了」，下次先 show 就能接上。',
 ].join('\n')
 
 /** 从工具执行上下文里取会话 id；取不到就回落 shell 环境，再取不到就报错（不猜）。 */
@@ -89,9 +89,13 @@ export const { name, inject, apply, spec } = createPlugin({
     }))
 
     /* 工具面：让套件在生成内容后自己登记，不必知道 token 文件在哪。 */
+    /* 宿主自己的 origin（含端口）。只用来把 `url` 补成能直接点开的 `open`；
+     * 落盘的永远是相对会话 id 的 `url`，这样换端口、换机器都不影响「找到上次的改动」。 */
+    const origin = typeof webServer.getOrigin === 'function' ? String(webServer.getOrigin() || '').replace(/\/+$/, '') : ''
+
     const tools = getService(ctx, 'tools')
     if (tools?.register) {
-      for (const tool of createTools({ log })) {
+      for (const tool of createTools({ log, origin })) {
         try {
           disposers.push(tools.register(tool))
         } catch (error) {
@@ -137,6 +141,12 @@ function textResult(text) {
   return { content: [{ type: 'text', text: value }] }
 }
 
+/** `output.render` 的返回值必须是内容块数组（DSH 侧直接拿它当渲染结果）。 */
+function renderResult(_args, value) {
+  if (value && Array.isArray(value.content)) return value.content
+  return [{ type: 'text', text: typeof value === 'string' ? value : JSON.stringify(value, null, 2) }]
+}
+
 function nameFromPath(filePath, isDir) {
   const base = path.basename(String(filePath).replace(/[\\/]+$/, ''))
   const stem = isDir ? base : base.replace(/\.[^./\\]+$/, '')
@@ -145,7 +155,10 @@ function nameFromPath(filePath, isDir) {
   return cleaned || 'artifact'
 }
 
-function createTools({ log }) {
+function createTools({ log, origin = '' }) {
+  /** 相对地址 → 能直接点开的完整地址；没有 origin（测试假宿主）就原样返回。 */
+  const absolute = (rel) => (origin && typeof rel === 'string' && rel.startsWith('/') ? origin + rel : rel)
+
   return [
     {
       name: 'gateway_publish',
@@ -169,7 +182,7 @@ function createTools({ log }) {
       },
       output: {
         schema: { type: 'object', additionalProperties: true },
-        render: (_args, value) => textResult(value),
+        render: renderResult,
       },
       execute: (args, exec) => {
         const sid = sessionIdOf(exec, args?.sessionId)
@@ -184,7 +197,7 @@ function createTools({ log }) {
             const out = publishUpstreamItem({
               sid, name, serviceId, label: args.label || '', ttl: Number(args.ttl || 0),
             })
-            return textResult({ ok: true, url: out.url, sessionId: sid, serviceId, created: out.created })
+            return textResult({ ok: true, url: out.url, open: absolute(out.url), sessionId: sid, serviceId, created: out.created })
           }
           const isDir = picked[0] === 'dir'
           const target = String(isDir ? args.dir : args.path).trim()
@@ -199,7 +212,7 @@ function createTools({ log }) {
             label: args.label || '',
             expiresAt: Number(args.ttl || 0) ? Date.now() + Number(args.ttl) * 1000 : 0,
           })
-          return textResult({ ok: true, url: out.url, sessionId: sid, kind: isDir ? 'dir' : 'file', created: out.created })
+          return textResult({ ok: true, url: out.url, open: absolute(out.url), sessionId: sid, kind: isDir ? 'dir' : 'file', created: out.created })
         } catch (error) {
           log?.warn?.(`[gateway] 发布失败：${error && error.message ? error.message : error}`)
           return textResult(`发布失败：${error && error.message ? error.message : error}`)
@@ -218,7 +231,7 @@ function createTools({ log }) {
       },
       output: {
         schema: { type: 'object', additionalProperties: true },
-        render: (_args, value) => textResult(value),
+        render: renderResult,
       },
       execute: (args, exec) => {
         const want = typeof args?.sessionId === 'string' ? args.sessionId.trim() : ''
@@ -230,12 +243,12 @@ function createTools({ log }) {
         if (!filtered.length) {
           return textResult({ ok: true, sessionId: sid || '*', items: [], note: '这个会话还没发布过任何地址。' })
         }
-        return textResult({ ok: true, sessionId: sid || '*', items: filtered })
+        return textResult({ ok: true, sessionId: sid || '*', items: filtered.map((item) => ({ ...item, open: absolute(item.url) })) })
       },
     },
     {
       name: 'gateway_unpublish',
-      description: '撤掉一个已经发布的地址。name 与发布的 name 一致（如 report.html 或 app/preview 里的 preview）。',
+      description: '撤掉一个已经发布的地址。name 与发布时用的名字一致（如 report.html、preview）。',
       parameters: {
         type: 'object',
         properties: {
@@ -248,7 +261,7 @@ function createTools({ log }) {
       },
       output: {
         schema: { type: 'object', additionalProperties: true },
-        render: (_args, value) => textResult(value),
+        render: renderResult,
       },
       execute: (args, exec) => {
         const sid = sessionIdOf(exec, args?.sessionId)
@@ -258,6 +271,53 @@ function createTools({ log }) {
         if (!name) return textResult(`名字不合法：${args?.name}`)
         const removed = deleteEntry(sid, `${kind}/${name}`)
         return textResult({ ok: removed, removed, sessionId: sid, key: `${kind}/${name}` })
+      },
+    },
+    {
+      name: 'gateway_session',
+      description: [
+        '看/记这个会话自己的界面状态：每个会话在 /s/<会话id>/ 有一页，重开还能接着走。',
+        'action=show 读回状态与本会话已发布的地址；action=record 记下「改到哪了」。',
+        'record 的 state 是键值对（浅合并，值给 null 表示擦掉这个键），别塞大对象。',
+        '关窗之后新会话拿不到旧会话上下文时，先 show 一次，就知道上次改到哪了。',
+      ].join('\n'),
+      parameters: {
+        type: 'object',
+        properties: {
+          action: { type: 'string', description: 'show（默认，只读）或 record（写入）' },
+          state: { type: 'object', description: 'record 用：要记的状态键值对' },
+          label: { type: 'string', description: 'record 用：这一页的标题' },
+          workspace: { type: 'string', description: 'record 用：这个会话绑定的工作区绝对路径' },
+          sessionId: { type: 'string', description: '一般不用填：缺省取当前会话' },
+        },
+        required: ['action'],
+        additionalProperties: false,
+      },
+      output: {
+        schema: { type: 'object', additionalProperties: true },
+        render: renderResult,
+      },
+      execute: (args, exec) => {
+        const sid = sessionIdOf(exec, args?.sessionId)
+        if (!sid) return textResult('拿不到会话 id：请显式传 sessionId。')
+        if (args?.action === 'record') {
+          const patch = {}
+          if (typeof args.label === 'string' && args.label) patch.label = args.label
+          if (typeof args.workspace === 'string' && args.workspace) patch.workspace = args.workspace
+          if (args.state && typeof args.state === 'object' && !Array.isArray(args.state)) patch.state = args.state
+          if (!Object.keys(patch).length) return textResult('record 至少要给 label / workspace / state 之一。')
+          try {
+            return textResult({ ok: true, session: recordSession(sid, patch), open: absolute(`/s/${sid}/`) })
+          } catch (error) {
+            log?.warn?.(`[gateway] 记录会话状态失败：${error && error.message ? error.message : error}`)
+            return textResult(`记录失败：${error && error.message ? error.message : error}`)
+          }
+        }
+        const session = describeSession(sid)
+        if (!session) {
+          return textResult({ ok: true, sessionId: sid, url: `/s/${sid}/`, open: absolute(`/s/${sid}/`), state: {}, items: [], note: '这个会话还没有记过状态、也没发布过产物。' })
+        }
+        return textResult({ ok: true, session, open: absolute(session.url) })
       },
     },
   ]

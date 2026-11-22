@@ -203,16 +203,17 @@ export const INTERFACE_KINDS = Object.freeze({
   'own-server@1': Object.freeze({
     kind: 'own-server@1',
     major: 1,
-    title: '自有 HTTP origin',
-    summary: '由宿主 service-host 托管一个独立 loopback origin；应用只提供请求处理器与启停钩子。',
+    title: '自有 HTTP 面',
+    summary: '宿主有网页端口时挂到该端口的前缀下（不新起端口），否则由 service-host 托管独立 loopback origin。',
     unique: true,
     uniqueBy: 'id',
     schema: Object.freeze({
       type: 'object',
-      required: ['id', 'port', 'handler'],
+      required: ['id', 'handler'],
       additionalProperties: false,
       properties: {
         id: kebab,
+        mount: { type: 'string', pattern: '^/' },
         port: { type: ['number', 'string', 'function'] },
         host: nonEmpty,
         handler: { type: 'function' },

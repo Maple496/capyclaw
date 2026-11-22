@@ -24,6 +24,8 @@ export function createSessionSanitizers({
   maxTitle = DEFAULT_LIMITS.maxTitle,
   maxError = DEFAULT_LIMITS.maxError,
   maxId = DEFAULT_LIMITS.maxId,
+  /* 全量镜像（/state）天然比单队指令大：缺省与 maxTotal 同口径，宿主可按需放宽。 */
+  maxState = maxTotal,
 } = {}) {
   function sanitizePush(body) {
     if (!body || typeof body !== 'object' || Array.isArray(body)) return null
@@ -63,10 +65,16 @@ export function createSessionSanitizers({
     if (!body || typeof body !== 'object' || Array.isArray(body)) return null
     const value = body[documentKey]
     if (!value || typeof value !== 'object' || Array.isArray(value)) return null
-    if (JSON.stringify(value).length > maxTotal) return null
+    if (JSON.stringify(value).length > maxState) return null
     const seq = body.seq
     if (seq != null && !isCount(seq)) return null
-    return { value, seq: seq ?? null }
+    /* E：可选携带客户端身份与会话声明——供 journal 留痕与 validateState 校验。
+     * 旧客户端不带这两个字段也完全合法（向后兼容）。 */
+    const clientId = body.clientId
+    if (clientId != null && (typeof clientId !== 'string' || clientId.length > maxId)) return null
+    const sessionId = body.sessionId
+    if (sessionId != null && (typeof sessionId !== 'string' || sessionId.length > 128)) return null
+    return { value, seq: seq ?? null, clientId: clientId || '', sessionId: sessionId || '' }
   }
 
   function sanitizeShotResult(body) {

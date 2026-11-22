@@ -41,6 +41,9 @@ export function createServiceProviderAdapter({ log }) {
           `服务 ${impl.service} 构建失败：${error.message}`, { plugin: spec.name, service: impl.service, cause: error })
       }
       if (thenable(service)) {
+        /* 异步 provide 不被允许；但被拒的 promise 必须先接住，否则抛出
+         * E_PLUGIN_SHAPE 之外还泄漏一个 unhandledRejection（可崩宿主）。 */
+        service.catch(() => {})
         throw new AbiError(ERROR_CODES.E_PLUGIN_SHAPE,
           `服务 ${impl.service} 的 provide() 必须同步返回服务对象`, { plugin: spec.name, service: impl.service })
       }

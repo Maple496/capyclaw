@@ -20,6 +20,8 @@ export function detectDshCapabilities(ctx) {
   if (hasMethods(getService(ctx, 'skills'), 'registerProvider')) capabilities['os.skills'] = '1.0.0'
   const serviceHost = getService(ctx, 'serviceHost')
   if (hasMethods(serviceHost, 'createSharedHost', 'createApp')) capabilities['os.net'] = '1.0.0'
+  // 宿主网页端口本身（dsh 的 ctx.webServer）。有它就不该再另起端口。
+  if (hasMethods(getService(ctx, 'webServer'), 'register')) capabilities['os.web'] = '1.0.0'
   if (hasMethods(getService(ctx, 'toolHost'), 'registerWithDsh')
     && hasMethods(getService(ctx, 'tools'), 'register')) capabilities['os.tools'] = '1.0.0'
   if (hasMethods(getService(ctx, 'serviceBroker'), 'start', 'stop')) capabilities['os.proc'] = '1.0.0'

@@ -23,6 +23,7 @@ export function createClientPanelAdapter({ host, net, log }) {
 
       let unmount
       let editor
+      let app
       if (impl.root) {
         const serviceHost = host.http()
         const editorHost = host.ui()
@@ -42,11 +43,13 @@ export function createClientPanelAdapter({ host, net, log }) {
           basePath: '',
           index: impl.index,
         })
-        const app = serviceHost.createApp({ id: spec.name, title: spec.name })
-        for (const route of editor.routes()) app.use(route)
+        app = serviceHost.createApp({ id: spec.name, title: spec.name })
         try {
+          for (const route of editor.routes()) app.use(route)
           unmount = net.mount(impl.mount, app)
         } catch (error) {
+          /* 装配/挂载失败回收已建 app（editor 静态宿主无 close，GC 回收）。 */
+          try { app.close?.() } catch { /* 尽力回收 */ }
           throw new AbiError(ERROR_CODES.E_ADAPTER_THREW,
             `挂载客户端面板 ${impl.mount} 失败：${error.message}`,
             { plugin: spec.name, prefix: impl.mount, cause: error })
@@ -83,8 +86,11 @@ export function createClientPanelAdapter({ host, net, log }) {
           if (unmount) await net.ready()
         },
         dispose() {
-          if (typeof off === 'function') off()
-          if (typeof unmount === 'function') unmount()
+          const errors = []
+          try { if (typeof off === 'function') off() } catch (error) { errors.push(error) }
+          try { if (typeof unmount === 'function') unmount() } catch (error) { errors.push(error) }
+          try { app?.close?.() } catch (error) { errors.push(error) }
+          if (errors.length) throw errors[0]
         },
       }
     },

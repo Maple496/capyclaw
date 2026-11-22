@@ -59,6 +59,46 @@ try {
 } finally {
   server.closeAllConnections?.()
   server.close()
+}
+
+/* 挂载前缀下的目录式入口：不带尾斜杠必须 301，否则页面里的 ./app-v*.js
+ * 会按 /capyclaw/ 解析成 /capyclaw/app-v*.js → 404 → 白页。 */
+const mounted = createEditorHost({ id: 'smoke', dir, basePath: '/capyclaw/smoke', files: { '/': 'index.html', '/app.js': 'app.js' } })
+const server2 = http.createServer(async (req, res) => {
+  const url = new URL(req.url, 'http://127.0.0.1')
+  if (await mounted.staticRoutes(req, res, url)) return
+  res.writeHead(404).end()
+})
+await new Promise((resolve) => server2.listen(0, '127.0.0.1', resolve))
+const port2 = server2.address().port
+
+function get2(pathname) {
+  return new Promise((resolve, reject) => {
+    const req = http.request({ host: '127.0.0.1', port: port2, path: pathname }, (res) => {
+      const chunks = []
+      res.on('data', (chunk) => chunks.push(chunk))
+      res.on('end', () => resolve({ status: res.statusCode, headers: res.headers, body: Buffer.concat(chunks) }))
+    })
+    req.on('error', reject)
+    req.end()
+  })
+}
+
+try {
+  const bare = await get2('/capyclaw/smoke')
+  check('无尾斜杠 301', bare.status === 301, `status ${bare.status}`)
+  check('301 指向带斜杠地址', bare.headers.location === '/capyclaw/smoke/', bare.headers.location)
+  const bareQuery = await get2('/capyclaw/smoke?x=1')
+  check('301 保留查询串', bareQuery.headers.location === '/capyclaw/smoke/?x=1', bareQuery.headers.location)
+  const slashed = await get2('/capyclaw/smoke/')
+  check('带斜杠正常出 index', slashed.status === 200 && String(slashed.body).includes('<title>t</title>'), `status ${slashed.status}`)
+  const asset = await get2('/capyclaw/smoke/app.js')
+  check('前缀下静态资源可读', asset.status === 200, `status ${asset.status}`)
+  const outside = await get2('/capyclaw/app.js')
+  check('前缀外不接管', outside.status === 404, `status ${outside.status}`)
+} finally {
+  server2.closeAllConnections?.()
+  server2.close()
   rmSync(dir, { recursive: true, force: true })
 }
 

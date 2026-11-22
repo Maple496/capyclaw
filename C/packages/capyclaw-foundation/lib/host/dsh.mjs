@@ -12,8 +12,12 @@
  *   skills()       { registerProvider(factory) => dispose }
  *   tools()        { registerWithDsh(ctx, registry, { namespace }) => dispose }
  *   http()         { createApp({id}), createSharedHost({id}) }
+ *   web()          { register({kind, path, handler}) => dispose, port } | undefined
  *   proc()         { start(serviceSpec) => Promise<{errors?}>, stop(id) }
  *   ui()           { createEditorHost({ id, dir, basePath, index }) }
+ *
+ * `web()` 是宿主网页端口本身（dsh 即 ctx.webServer）。拿到它时，内核一律把 HTTP
+ * 挂到该端口的路径前缀下，不再另起端口；拿不到才退回 os.net 的独立监听。
  */
 import { getService } from '../ctx-service.mjs'
 import { detectDshCapabilities } from './caps.mjs'
@@ -37,6 +41,7 @@ export function createDshHost(ctx) {
       }
     },
     http: () => getService(ctx, 'serviceHost'),
+    web: () => getService(ctx, 'webServer'),
     proc: () => getService(ctx, 'serviceBroker'),
     ui: () => getService(ctx, 'editorHost'),
     plugins: () => getService(ctx, 'pluginManager'),

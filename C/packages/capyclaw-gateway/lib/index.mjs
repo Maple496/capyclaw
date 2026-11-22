@@ -14,7 +14,7 @@ import path from 'node:path'
 
 import { readJson, send, sendText, tokenMatches } from './http.mjs'
 import { isHtmlMime, mimeFor, splitTarget, safeChild } from './paths.mjs'
-import { publicItems, readStore, sessionEntry, upsertItem, removeItem, pruneStore, writeStore } from './store.mjs'
+import { publicItems, patchSession, readStore, sessionEntry, upsertItem, removeItem, pruneStore, writeStore } from './store.mjs'
 import { resolveService } from './upstream.mjs'
 
 export const BASE = '/s'
@@ -101,11 +101,10 @@ h1{font-size:1.3rem;margin:0 0 .8rem}p{margin:.4rem 0;color:#4a5563}</style>
   sendText(res, 404, body, 'text/html; charset=utf-8')
 }
 
-function escapeHtml(value) {
-  return String(value ?? '')
-    .replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;')
-    .replace(/"/g, '&quot;').replace(/'/g, '&#39;')
-}
+/* HTML 转义不在这里实现：全仓只有 @capyclaw/plugin-kit/util/http 一份。 */
+import { escapeHtml } from '@capyclaw/plugin-kit/util/http'
+
+export { escapeHtml }
 
 /* ───────────────────────── 上游反代 ───────────────────────── */
 
@@ -198,8 +197,15 @@ code{background:#f2f4f7;padding:.1em .35em;border-radius:4px;font-size:.86em}
 </style>${inner}`
 }
 
-function sessionPage(sid, entry) {
+/* 状态值可能是对象，摊平成一行的形式给人看；太长就截断，页面上不该出现大块 JSON。 */
+function stateValue(value) {
+  const text = typeof value === 'string' ? value : JSON.stringify(value)
+  return text.length > 240 ? `${text.slice(0, 237)}…` : text
+}
+
+function sessionPage(sid, entry, { origin = '' } = {}) {
   const items = publicItems(entry)
+  const state = Object.entries(entry?.state || {}).filter(([, value]) => value !== undefined && value !== null)
   const groups = new Map([['f', []], ['app', []]])
   for (const item of items) {
     const kind = item.key.startsWith('app/') ? 'app' : 'f'
@@ -214,9 +220,17 @@ function sessionPage(sid, entry) {
   }
   const files = groups.get('f')
   const apps = groups.get('app')
+  const selfUrl = `${origin}${BASE}/${encodeURIComponent(sid)}/`
+  const stateRows = state
+    .map(([key, value]) => `<li><code>${escapeHtml(key)}</code><span class="k">${escapeHtml(stateValue(value))}</span></li>`)
+    .join('')
   const body = `
 <h1>会话 <code>${escapeHtml(sid)}</code></h1>
+<p class="note">这个会话的地址：<code>${escapeHtml(selfUrl)}</code>（端口不出现在地址里，换机换端口都还是这个）</p>
 ${entry?.label ? `<p class="note">${escapeHtml(entry.label)}</p>` : ''}
+${entry?.workspace ? `<p class="note">工作区：<code>${escapeHtml(entry.workspace)}</code></p>` : ''}
+${entry?.updatedAt ? `<p class="note">最近更新：<code>${escapeHtml(entry.updatedAt)}</code></p>` : ''}
+${state.length ? `<h2>会话状态（关掉再打开从这里接着走）</h2><ul>${stateRows}</ul>` : ''}
 ${files.length ? `<h2>产物</h2><ul>${files.map(row).join('')}</ul>` : '<p class="note">还没有发布过静态产物。</p>'}
 ${apps.length ? `<h2>应用</h2><ul>${apps.map(row).join('')}</ul>` : ''}
 <p class="note">这个页面只是索引；真正要给别人看的地址是上面每一条的链接。</p>`
@@ -224,18 +238,26 @@ ${apps.length ? `<h2>应用</h2><ul>${apps.map(row).join('')}</ul>` : ''}
 }
 
 function rootPage(store) {
+  /* 最近改过的排前面：用户「关掉再打开」时先要看到的就是上一次那个会话。 */
   const entries = Object.entries(store.entries || {})
+    .sort((a, b) => String(b[1]?.updatedAt || '').localeCompare(String(a[1]?.updatedAt || '')))
   const rows = entries
     .map(([sid, entry]) => {
       const count = Object.keys(entry?.items || {}).length
+      const stated = Object.keys(entry?.state || {}).length
+      const bits = []
+      if (count) bits.push(`${count} 条产物`)
+      if (stated) bits.push(`${stated} 项状态`)
+      if (!bits.length) bits.push('空')
+      if (entry?.updatedAt) bits.push(String(entry.updatedAt).replace('T', ' ').slice(0, 16))
       return `<li><a class="k" href="${BASE}/${encodeURIComponent(sid)}/">${escapeHtml(sid)}</a>`
-        + `<span class="t">${count} 条</span></li>`
+        + `<span class="t">${escapeHtml(bits.join(' · '))}</span></li>`
     })
     .join('')
   const body = `
 <h1>统一入口</h1>
-<p class="note">每个会话一个地址：<code>${BASE}/&lt;会话id&gt;/</code>。端口不出现在任何链接里。</p>
-${entries.length ? `<h2>有产物的会话（${entries.length}）</h2><ul>${rows}</ul>` : '<p class="note">还没有任何会话发布过产物。</p>'}`
+<p class="note">每个会话一个地址：<code>${BASE}/&lt;会话id&gt;/</code>。端口不出现在任何链接里；关掉再打开，产物和会话状态都还在这一页。</p>
+${entries.length ? `<h2>所有会话（${entries.length}）</h2><ul>${rows}</ul>` : '<p class="note">还没有任何会话记过状态、也没发布过产物。</p>'}`
   return pageShell('统一入口 · 网关', body)
 }
 
@@ -278,7 +300,10 @@ export function handleRead(req, res, options = {}) {
   if (segments.length === 1 && !trailingSlash) return redirect301(res, `${BASE}/${encodeURIComponent(sid)}/`)
   if (segments.length === 1) {
     if (!entry) return notFoundPage(res, '这个会话还没有发布过任何产物', { sid })
-    return sendText(res, 200, sessionPage(sid, entry), 'text/html; charset=utf-8')
+    /* origin 只用来把「这个会话的地址」整条显示出来（复制给别人用）；
+     * 用 Host 头是安全的：它只进页面文本，且已经过 escapeHtml。 */
+    const origin = `http://${String(req.headers.host || '127.0.0.1:10170')}`
+    return sendText(res, 200, sessionPage(sid, entry, { origin }), 'text/html; charset=utf-8')
   }
 
   const target = splitTarget(rest)
@@ -400,6 +425,38 @@ export function publishUpstreamItem({ sid, name, serviceId, label = '', ttl = 0,
   return { created, key, item, url: itemUrl(sid, key) }
 }
 
+/**
+ * 会话本身的样子：状态 + 条目 + 地址。控制面与工具面共用同一个形状，
+ * 免得「HTTP 返回的字段」和「工具返回的字段」各写一套之后慢慢对不上。
+ */
+export function describeSession(sid) {
+  const entry = sessionEntry(readStore(), sid)
+  if (!entry) return null
+  return {
+    sessionId: entry.sessionId,
+    label: entry.label,
+    workspace: entry.workspace,
+    updatedAt: entry.updatedAt,
+    state: entry.state,
+    url: `${BASE}/${encodeURIComponent(sid)}/`,
+    items: publicItems(entry).map((item) => ({
+      ...item,
+      url: itemUrl(sid, item.key, { dir: item.kind === 'dir' }),
+    })),
+  }
+}
+
+/**
+ * 记会话状态（浅合并；值为 null 表示擦掉该键）。
+ * 这是「关掉再打开接着走」的唯一写入点：状态落在 gateway.json 里，重启不丢。
+ */
+export function recordSession(sid, patch = {}) {
+  const store = readStore()
+  patchSession(store, sid, patch)
+  writeStore(store)
+  return describeSession(sid)
+}
+
 /** 给工具面用的只读视图：某个会话（或全部会话）已发布的条目。 */
 export function listEntries(workspace = '') {
   const store = readStore()
@@ -437,6 +494,8 @@ export function deleteEntry(sid, key) {
  *   PUT    /__gateway__/s/<sid>/f/<name>     { path | dirPath, mime?, label?, expiresAt? }
  *   PUT    /__gateway__/s/<sid>/app/<name>   { serviceId, label?, ttl? }
  *   DELETE /__gateway__/s/<sid>/<kind>/<name>
+ *   GET    /__gateway__/s/<sid>               会话本身：状态 + 条目 + 地址
+ *   PUT    /__gateway__/s/<sid>/state         { label?, workspace?, state? } 浅合并
  *   DELETE /__gateway__/s/<sid>              整个会话
  *   GET    /__gateway__/list[?workspace=]
  *   POST   /__gateway__/gc
@@ -466,6 +525,7 @@ export async function handleControl(req, res, { token, onStore } = {}) {
         label: entry?.label || '',
         workspace: entry?.workspace || '',
         updatedAt: entry?.updatedAt || '',
+        state: entry?.state && typeof entry.state === 'object' ? entry.state : {},
         items: publicItems(entry).map((item) => ({
           ...item,
           url: `${BASE}/${encodeURIComponent(sid)}/${item.key}`,
@@ -504,6 +564,50 @@ export async function handleControl(req, res, { token, onStore } = {}) {
     delete store.entries[sid]
     onStore ? onStore(store) : writeStore(store)
     return send(res, 200, { ok: true, removed: sid })
+  }
+
+  /* 会话本身：GET 读状态，PUT/POST /s/<sid>/state 写状态。
+   * 状态是「关掉再打开还能接着走」的唯一来源，所以它和条目一样落在 gateway.json 里。 */
+  if (!kind) {
+    if (req.method !== 'GET') {
+      return send(res, 405, { ok: false, error: `${route} 不支持` }, { allow: 'GET, DELETE' })
+    }
+    const session = describeSession(sid)
+    if (!session) return send(res, 404, { ok: false, error: '没有这个会话' })
+    return send(res, 200, { ok: true, session })
+  }
+
+  if (kind === 'state') {
+    if (req.method !== 'PUT' && req.method !== 'POST') {
+      return send(res, 405, { ok: false, error: `${route} 不支持` }, { allow: 'PUT, POST' })
+    }
+    let body
+    try {
+      body = await readJson(req)
+    } catch (error) {
+      return send(res, error.status || 400, { ok: false, error: error.message })
+    }
+    const patch = {}
+    if (typeof body.label === 'string' && body.label) patch.label = body.label
+    if (typeof body.workspace === 'string' && body.workspace) patch.workspace = body.workspace
+    if (body.state !== undefined) {
+      if (!body.state || typeof body.state !== 'object' || Array.isArray(body.state)) {
+        return send(res, 400, { ok: false, error: 'state 必须是对象（键值对）' })
+      }
+      const keys = Object.keys(body.state)
+      if (keys.length > 32) return send(res, 400, { ok: false, error: 'state 最多 32 个键' })
+      const bad = keys.find((key) => !/^[A-Za-z0-9][A-Za-z0-9_.:-]{0,63}$/.test(key))
+      if (bad) return send(res, 400, { ok: false, error: `state 的键不合法：${bad}` })
+      if (JSON.stringify(body.state).length > 16 * 1024) {
+        return send(res, 400, { ok: false, error: 'state 序列化后不能超过 16KB' })
+      }
+      patch.state = body.state
+    }
+    if (!Object.keys(patch).length) return send(res, 400, { ok: false, error: '没有可写字段（label / workspace / state）' })
+    const store = readStore()
+    patchSession(store, sid, patch)
+    onStore ? onStore(store) : writeStore(store)
+    return send(res, 200, { ok: true, session: describeSession(sid) })
   }
 
   if (kind !== 'f' && kind !== 'app') {

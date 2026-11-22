@@ -35,12 +35,14 @@ export function createUiPanelAdapter({ host, net, log }) {
       })
 
       const app = serviceHost.createApp({ id: spec.name, title: spec.name })
-      for (const route of editor.routes()) app.use(route)
-
       let unmount
       try {
+        for (const route of editor.routes()) app.use(route)
         unmount = net.mount(impl.mount, app)
       } catch (error) {
+        /* 路由装配/挂载失败时 app 已创建：此 entry 尚未入 loader，回滚够不到，
+         * 就地关闭 app（editor 为静态宿主无 close，解引用后由 GC 回收）。 */
+        try { app.close?.() } catch { /* 尽力回收 */ }
         throw new AbiError(ERROR_CODES.E_ADAPTER_THREW,
           `挂载面板 ${impl.mount} 失败：${error.message}`, { plugin: spec.name, prefix: impl.mount, cause: error })
       }
@@ -51,7 +53,10 @@ export function createUiPanelAdapter({ host, net, log }) {
         editor,
         start: () => net.ready(),
         dispose: () => {
-          if (typeof unmount === 'function') unmount()
+          const errors = []
+          try { if (typeof unmount === 'function') unmount() } catch (error) { errors.push(error) }
+          try { app.close?.() } catch (error) { errors.push(error) }
+          if (errors.length) throw errors[0]
         },
       }
     },

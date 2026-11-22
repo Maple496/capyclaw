@@ -11,8 +11,10 @@
  *   - 本文件只负责「窗口」：Edge/Chromium 的 app 窗口（--app，无地址栏无标签栏），
  *     Win32 部分交给同目录 portal-agent.ps1（常驻子进程，JSON 行协议）。
  *
- * 平台：目前只有 win32 有实现。其它平台 openServiceWindow 返回 { skipped }，
- * 调用方按「没有弹窗」处理，绝不影响服务本身。
+ * 平台：win32 走 portal-agent.ps1；darwin 走 portal-darwin.mjs（每窗一个独立
+ * Chromium --app 进程，topmost/frameless 降级为普通窗，见该文件头注）。
+ * 其它平台 openServiceWindow 返回 { skipped }，调用方按「没有弹窗」处理，
+ * 绝不影响服务本身。
  */
 
 import { spawn } from 'node:child_process'
@@ -20,6 +22,7 @@ import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
+import { DarwinPortalAgent, DARWIN_BROWSERS } from './portal-darwin.mjs'
 
 const HERE = path.dirname(fileURLToPath(import.meta.url))
 const AGENT_SCRIPT = path.join(HERE, 'portal-agent.ps1')
@@ -28,13 +31,16 @@ const AGENT_SCRIPT = path.join(HERE, 'portal-agent.ps1')
 const DEFAULT_SIZE = { width: 820, height: 940 }
 
 /** 浏览器候选：app 窗口只需要 Chromium 内核 + --app。 */
-const BROWSER_CANDIDATES = [
-  process.env.DSH_PORTAL_BROWSER,
+const WIN32_BROWSERS = [
   path.join(process.env['PROGRAMFILES(X86)'] || 'C:\\Program Files (x86)', 'Microsoft', 'Edge', 'Application', 'msedge.exe'),
   path.join(process.env.PROGRAMFILES || 'C:\\Program Files', 'Microsoft', 'Edge', 'Application', 'msedge.exe'),
   path.join(process.env.LOCALAPPDATA || '', 'Microsoft', 'Edge', 'Application', 'msedge.exe'),
   path.join(process.env.PROGRAMFILES || 'C:\\Program Files', 'Google', 'Chrome', 'Application', 'chrome.exe'),
   path.join(process.env['PROGRAMFILES(X86)'] || 'C:\\Program Files (x86)', 'Google', 'Chrome', 'Application', 'chrome.exe'),
+]
+const BROWSER_CANDIDATES = [
+  process.env.DSH_PORTAL_BROWSER,
+  ...(process.platform === 'darwin' ? DARWIN_BROWSERS : WIN32_BROWSERS),
 ].filter(Boolean)
 
 export function findPortalBrowser(explicit) {
@@ -51,16 +57,24 @@ export function findPortalBrowser(explicit) {
 export function portalDisabled() {
   const flag = process.env.DSH_PORTAL
   if (flag === '0' || flag === 'off' || flag === 'false') return 'DSH_PORTAL 已关闭'
-  if (process.platform !== 'win32') return `平台 ${process.platform} 暂不支持弹窗`
-  if (!fs.existsSync(AGENT_SCRIPT)) return '缺少 portal-agent.ps1（安装不完整）'
-  if (!findPortalBrowser()) return '没有找到 Edge/Chrome'
-  return null
+  if (process.platform === 'win32') {
+    if (!fs.existsSync(AGENT_SCRIPT)) return '缺少 portal-agent.ps1（安装不完整）'
+    if (!findPortalBrowser()) return '没有找到 Edge/Chrome'
+    return null
+  }
+  if (process.platform === 'darwin') {
+    if (!findPortalBrowser()) return '没有找到 Chrome/Edge/Chromium'
+    return null
+  }
+  return `平台 ${process.platform} 暂不支持弹窗`
 }
 
 /** 每个服务一个独立浏览器 profile：互不干扰，也不会污染用户自己的浏览器。 */
 export function portalProfileDir(key) {
   const base = process.env.DSH_PORTAL_HOME
-    || path.join(process.env.LOCALAPPDATA || path.join(os.homedir(), 'AppData', 'Local'), 'capyclaw', 'portal')
+    || (process.platform === 'darwin'
+      ? path.join(os.homedir(), 'Library', 'Application Support', 'capyclaw', 'portal')
+      : path.join(process.env.LOCALAPPDATA || path.join(os.homedir(), 'AppData', 'Local'), 'capyclaw', 'portal'))
   const dir = path.join(base, String(key || 'default').replace(/[^\w.-]+/g, '-'))
   fs.mkdirSync(dir, { recursive: true })
   return dir
@@ -96,6 +110,12 @@ class PortalAgent {
     this.failures = 0
     this.stopping = false
   }
+
+  /** 有没有活着的助手（darwin 后端用窗口账本判空，接口对齐）。 */
+  get active() { return !!this.child }
+
+  /** 宿主退出钩子：win32 杀掉常驻助手；darwin 后端是空操作（窗口 detached）。 */
+  dispose() { try { this.child?.kill() } catch { /* 忽略 */ } }
 
   async start() {
     if (this.child && this.child.exitCode !== null) this.child = null
@@ -208,13 +228,13 @@ class PortalAgent {
   }
 }
 
-const agent = new PortalAgent()
+const agent = process.platform === 'darwin' ? new DarwinPortalAgent() : new PortalAgent()
 let exitHookInstalled = false
 function installExitHook() {
   if (exitHookInstalled) return
   exitHookInstalled = true
   process.once('exit', () => {
-    try { agent.child?.kill() } catch { /* 忽略 */ }
+    try { agent.dispose() } catch { /* 忽略 */ }
   })
 }
 
@@ -286,7 +306,7 @@ export async function focusPortalWindow(key = 'default') {
 }
 
 export async function closePortalWindow(key = 'default') {
-  if (!agent.child) return { closed: false }
+  if (!agent.active) return { closed: false }
   try {
     return await agent.request('close', { key }, 10000)
   } catch {
@@ -295,7 +315,7 @@ export async function closePortalWindow(key = 'default') {
 }
 
 export async function portalWindowState() {
-  if (!agent.child) return { windows: [] }
+  if (!agent.active) return { windows: [] }
   try {
     return await agent.request('state', {}, 8000)
   } catch {
@@ -312,7 +332,7 @@ export async function ensurePortalWindow(options = {}) {
   const blocked = portalDisabled()
   if (blocked) return { skipped: blocked }
   const key = String(options.key || 'default')
-  if (!agent.child) return openPortalWindow(options)
+  if (!agent.active) return openPortalWindow(options)
   const state = await portalWindowState()
   const hit = (state.windows || []).find((window) => window.key === key)
   if (hit) {

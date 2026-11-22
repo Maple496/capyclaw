@@ -193,6 +193,9 @@ export async function assertHostBehavior(t, createHost) {
 
   assert.equal(kernel.os.host, host.kind)
   assert.equal(kernel.os.report().kernel.host, host.kind)
+  /* 框架核心 mode_lock/mode_status 随首个 os.tools 安装方注册（引用计数共享），
+   * 故工具断言按名字/最终清空，不锁定中途绝对数量。 */
+  const hasTool = (name) => fixture.tools().some((t) => t.name === name)
   const skills = await mount(definePlugin({
     name: 'conformance-skill', requires: ['os.skills@^1'],
     implements: [skillProvider({ skill: './skills/demo' })],
@@ -211,9 +214,13 @@ export async function assertHostBehavior(t, createHost) {
       TOOL_IMPL: { ping: async ({ text }) => ({ text: `pong:${text}` }) },
     }) })],
   }))
-  assert.equal(fixture.tools().length, 1)
-  assert.equal(fixture.tools()[0].name, 'demo_ping')
-  assert.deepEqual(await fixture.tools()[0].execute({ text: 'hello' }), { text: 'pong:hello' })
+  assert.ok(hasTool('demo_ping'), 'demo_ping 已注册')
+  const demoTool = fixture.tools().find((t) => t.name === 'demo_ping')
+  /* 原生面 execute 的返回形态：dsh 宿主经 registerWithDsh 归一为 MCP content（B 轴 P0-2），
+   * memory 参考宿主保留裸 {text}。conformance 断言语义内容一致，不锁定外层包装。 */
+  const pong = await demoTool.execute({ text: 'hello' })
+  const pongText = Array.isArray(pong?.content) ? pong.content.map((c) => c.text).join('') : pong?.text
+  assert.equal(pongText, 'pong:hello')
 
   const router = await mount(definePlugin({
     name: 'conformance-router', requires: ['os.net@^1'],
@@ -268,7 +275,7 @@ export async function assertHostBehavior(t, createHost) {
     await handle.dispose()
   }
   assert.equal(fixture.providers().length, 0)
-  assert.equal(fixture.tools().length, 0)
+  assert.equal(hasTool('demo_ping'), false)
   assert.deepEqual(kernel.os.net.children(), [])
   assert.deepEqual(kernel.os.report().plugins, [])
   // Kernel shutdown must also await and unregister resources still mounted.
@@ -276,7 +283,7 @@ export async function assertHostBehavior(t, createHost) {
   await mount(tools.spec)
   await mount(lifecycle.spec)
   assert.equal(fixture.providers().length, 1)
-  assert.equal(fixture.tools().length, 1)
+  assert.ok(hasTool('demo_ping'))
   await kernel.dispose()
   await kernel.dispose()
   assert.deepEqual(phases, ['start', 'stop', 'start', 'stop'])
@@ -297,10 +304,16 @@ export async function assertHostBehavior(t, createHost) {
     TOOLS: [{ name: 'probe' }], TOOL_IMPL: { probe: () => 'probe' },
   }, { namespace: 'raw' })
   assert.equal(typeof unregisterTools, 'function')
-  assert.equal(fixture.tools().length, 1)
+  /* dsh 门面走 createToolHost 服务级 registerWithDsh（自动注入 modeGate），
+   * 故 raw 注册也会带上核心 mode_lock/mode_status；memory 门面无闸⇒仅 probe。 */
+  assert.ok(hasTool('raw_probe'))
+  assert.deepEqual(
+    fixture.tools().map((t) => t.name).sort(),
+    fixture.realIO ? ['mode_lock', 'mode_status', 'raw_probe'] : ['raw_probe'],
+  )
   unregisterTools()
   unregisterTools()
-  assert.equal(fixture.tools().length, 0)
+  assert.deepEqual(fixture.tools(), [], 'raw 安装方释放后核心引用归零⇒全摘')
   if (fixture.realIO) {
     await assert.rejects(fetch(`${listening.url}/healthz`, { signal: AbortSignal.timeout(2000) }), /fetch failed/)
   }

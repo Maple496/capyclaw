@@ -76,8 +76,38 @@ export function sessionEntry(store, sid) {
     label: typeof entry.label === 'string' ? entry.label : '',
     workspace: typeof entry.workspace === 'string' ? entry.workspace : '',
     updatedAt: String(entry.updatedAt || ''),
+    // 会话自己的状态（关窗重开后据此复原）。空对象表示「还没有状态」。
+    state: entry.state && typeof entry.state === 'object' ? entry.state : {},
     items: entry.items && typeof entry.items === 'object' ? entry.items : {},
   }
+}
+
+/**
+ * 记一点会话状态。这是「关掉再打开还能找到之前改到哪」的唯一落点：
+ * 条目（items）是给别人看的产物，状态（state）是给下一次打开的自己看的。
+ * `state` 浅合并，值为 null 表示擦掉该键；`items` 不在这里动。
+ */
+export function patchSession(store, sid, patch = {}) {
+  const now = new Date().toISOString()
+  const entries = store.entries || (store.entries = {})
+  const current = entries[sid] && typeof entries[sid] === 'object'
+    ? entries[sid]
+    : { sessionId: sid, label: '', workspace: '', updatedAt: now, items: {} }
+  if (!current.items || typeof current.items !== 'object') current.items = {}
+  if (typeof patch.label === 'string' && patch.label) current.label = patch.label
+  if (typeof patch.workspace === 'string' && patch.workspace) current.workspace = patch.workspace
+  if (patch.state && typeof patch.state === 'object' && !Array.isArray(patch.state)) {
+    const next = current.state && typeof current.state === 'object' ? { ...current.state } : {}
+    for (const [key, value] of Object.entries(patch.state)) {
+      if (value === null || value === undefined) delete next[key]
+      else next[key] = value
+    }
+    current.state = next
+  }
+  current.sessionId = String(current.sessionId || sid)
+  current.updatedAt = now
+  entries[sid] = current
+  return current
 }
 
 /**
@@ -108,7 +138,9 @@ export function removeItem(store, sid, key) {
   if (!Object.prototype.hasOwnProperty.call(current.items, key)) return false
   delete store.entries[sid].items[key]
   store.entries[sid].updatedAt = new Date().toISOString()
-  if (!Object.keys(store.entries[sid].items).length) delete store.entries[sid]
+  // 没有条目了也要看有没有状态：状态还在，这个会话就还没结束。
+  const left = store.entries[sid]
+  if (!Object.keys(left.items || {}).length && !Object.keys(left.state || {}).length) delete store.entries[sid]
   return true
 }
 
@@ -126,7 +158,8 @@ export function removeSession(store, sid) {
 export function pruneStore(store, now = Date.now()) {
   let removed = 0
   for (const [sid, entry] of Object.entries(store.entries || {})) {
-    if (!entry || typeof entry !== 'object' || !entry.items) { delete store.entries[sid]; removed++; continue }
+    if (!entry || typeof entry !== 'object' || (!entry.items && !entry.state)) { delete store.entries[sid]; removed++; continue }
+    if (!entry.items || typeof entry.items !== 'object') entry.items = {}
     for (const [key, item] of Object.entries(entry.items)) {
       const expiresAt = Number(item?.expiresAt || 0)
       if (expiresAt && expiresAt <= now) { delete entry.items[key]; removed++; continue }
@@ -135,7 +168,11 @@ export function pruneStore(store, now = Date.now()) {
         removed++
       }
     }
-    if (!Object.keys(entry.items).length) { delete store.entries[sid]; removed++ }
+    // 条目被清光但还留着状态的会话不算空：他下次打开还要看这些状态。
+    if (!Object.keys(entry.items).length && !Object.keys(entry.state || {}).length) {
+      delete store.entries[sid]
+      removed++
+    }
   }
   return removed
 }

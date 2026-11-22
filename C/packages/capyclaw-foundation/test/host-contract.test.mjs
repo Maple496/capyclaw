@@ -47,6 +47,7 @@ test('every advertised capability checks all required nested service functions',
     ['os.skills', 'skills', ['registerProvider']],
     ['os.tools', 'tools', ['register']],
     ['os.net', 'http', ['createApp', 'createSharedHost']],
+    ['os.web', 'web', ['register']],
     ['os.proc', 'proc', ['start', 'stop']],
     ['os.ui', 'ui', ['createEditorHost']],
     ['os.plugins', 'plugins', ['listBundles', 'listPlugins', 'setBundleEnabled', 'setPluginEnabled']],
@@ -125,6 +126,12 @@ test('dsh capability detection requires callable complete services, including pr
   ctx.serviceHost.createSharedHost = () => {}
   assert.equal(detectCapabilities(ctx)['os.ui'], '1.0.0')
   assert.doesNotThrow(() => assertHostContract(createDshHost(ctx)))
+  // 网页端口能力：只有宿主真的提供 webServer.register 才算
+  ctx.webServer = { register: true }
+  assert.equal(detectCapabilities(ctx)['os.web'], undefined)
+  assertHostContract(createDshHost(ctx))
+  ctx.webServer.register = () => () => {}
+  assert.equal(detectCapabilities(ctx)['os.web'], '1.0.0')
   delete ctx.serviceHost.createApp
   assert.equal(detectCapabilities(ctx)['os.net'], undefined)
   assert.equal(detectCapabilities(ctx)['os.ui'], undefined)
@@ -181,12 +188,16 @@ test('dsh native tools register through a non-injected Proxy using real tool-hos
       }) })],
     }))
     await handle.ready
-    assert.equal(registered.size, 1)
-    assert.deepEqual(await registered.get('proxy_ping').execute({ text: 'native' }), { text: 'pong:native' })
+    /* 框架核心 mode_lock/mode_status 随首个 os.tools 安装方一起注册（引用计数），
+     * 故按名字断言，不锁定绝对数量。 */
+    assert.ok(registered.has('proxy_ping'))
+    assert.ok(registered.has('mode_lock'), '核心锁定工具随安装方注册')
+    /* 原生面 execute 现在统一归一为 MCP content 形态（与 MCP 面一致，B 轴 P0-2）。 */
+    assert.deepEqual(await registered.get('proxy_ping').execute({ text: 'native' }), { content: [{ type: 'text', text: 'pong:native' }] })
     assert.deepEqual(kernel.os.report().failures, [])
     await handle.dispose()
     await handle.dispose()
-    assert.equal(registered.size, 0)
+    assert.deepEqual([...registered.keys()], [], '唯一安装方卸载后核心工具与 guard 也摘除（引用计数归零）')
     delete store.tools
     assert.equal(host.capabilities()['os.tools'], undefined, 'removed native tools are no longer advertised')
   } finally {

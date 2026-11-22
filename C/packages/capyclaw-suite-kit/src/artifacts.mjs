@@ -5,7 +5,7 @@
  *   <root>/index.json
  *   <root>/<safeName>/<version>/package/...
  *
- * 版本化安装：installSuites({ packageSpecs: ['@capyclaw/state-service@0.1.1'] })
+ * 版本化安装：installSuites({ packageSpecs: ['@capyclaw/asset-service@0.1.3'] })
  * 回滚：installSuites({ rollbackTo: '<profile>/dsh-composition.lock.json.bak-...' })
  */
 import crypto from 'node:crypto'

@@ -12,7 +12,7 @@
 npm install @deepseek-ai/dsh @capyclaw/host-shell
 npx dsh-host start-safe     # 端口体检 → 前台守卫 → 拉起代理与 dsh
 # 或只要代理本体：
-npx dsh-host auth-proxy     # 拉起 dsh web，浏览器打开 http://localhost:3081/ 免登录
+npx dsh-host auth-proxy     # 拉起 dsh web，浏览器打开启动日志打印的代理地址，免登录
 ```
 
 ## 命令

@@ -1,6 +1,6 @@
 # 新插件稳定接入清单
 
-> 新插件优先使用公共插件：`dsh-service-host`、`dsh-tool-host`、`@capyclaw/state-service`、`dsh-asset-service`、`dsh-editor-host`。
+> 新插件优先使用公共插件：`@capyclaw/service-host`、`@capyclaw/tool-host`、`@capyclaw/asset-service`、`@capyclaw/editor-host`。
 > 本文件只描述底层 kit 的接入方式，供公共插件实现或旧插件维护使用。
 
 ## 1. 包结构

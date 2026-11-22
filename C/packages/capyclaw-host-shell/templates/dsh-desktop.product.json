@@ -31,7 +31,6 @@
   "infra": [
     "packages/dsh-service-broker",
     "packages/dsh-workspace-service",
-    "packages/dsh-state-service",
     "packages/dsh-service-host",
     "packages/dsh-tool-host",
     "packages/dsh-asset-service",

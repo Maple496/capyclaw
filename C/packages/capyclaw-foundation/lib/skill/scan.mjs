@@ -13,12 +13,40 @@ const NAME_RE = /^[a-z0-9]+(?:-[a-z0-9]+)*$/
 const DEFAULT_RANK = 600
 
 export function parseSkill(raw, path) {
+  /* BOM 会让 /^---/ 匹配不到 frontmatter，误报「缺少 YAML frontmatter」。先剥掉。 */
+  raw = raw.replace(/^\uFEFF/, '')
   const frontmatter = /^---\r?\n([\s\S]*?)\r?\n---(?:\r?\n|$)/u.exec(raw)
   if (!frontmatter?.[1]) throw new Error(`skill ${path} 缺少 YAML frontmatter`)
   const meta = {}
-  for (const line of frontmatter[1].split(/\r?\n/)) {
-    const match = /^([A-Za-z0-9_-]+):\s*(.*)$/.exec(line)
-    if (match) meta[match[1]] = match[2].replace(/^['"]|['"]$/g, '').trim()
+  const lines = frontmatter[1].split(/\r?\n/)
+  for (let i = 0; i < lines.length; i++) {
+    const match = /^([A-Za-z0-9_-]+):\s*(.*)$/.exec(lines[i])
+    if (!match) continue
+    const key = match[1]
+    let value = match[2].trim()
+    /* 块标量 description: | / > ：旧实现把 '|' 本身当成描述直达 LLM，多行正文全丢。
+     * 这里聚合后续缩进行，| 保留换行、> 折叠为空格，按 chomping 处理尾部空白。 */
+    const block = /^([|>])([+-]?)$/.exec(value)
+    if (block) {
+      const body = []
+      let j = i + 1
+      for (; j < lines.length; j++) {
+        const ln = lines[j]
+        if (ln.trim() === '') { body.push(''); continue }
+        if (/^\s/.test(ln)) body.push(ln)
+        else break
+      }
+      i = j - 1
+      const nonEmpty = body.filter((l) => l.trim() !== '')
+      const minIndent = nonEmpty.length ? Math.min(...nonEmpty.map((l) => /^\s*/.exec(l)[0].length)) : 0
+      const stripped = body.map((l) => l.slice(minIndent))
+      let text = stripped.join(block[1] === '>' ? ' ' : '\n')
+      if (block[2] !== '+') text = text.replace(/\s+$/, '')
+      value = text
+    } else {
+      value = value.replace(/^['"]|['"]$/g, '').trim()
+    }
+    meta[key] = value
   }
   if (!meta.name || !meta.description) throw new Error(`skill ${path} 缺少 name/description`)
   if (!NAME_RE.test(meta.name)) throw new Error(`skill ${path} name 必须是 kebab-case`)

@@ -21,23 +21,45 @@ enforceRunInForeground({
 const PORTS_TO_CHECK = [3080, 3081]; // dsh upstream, proxy
 
 async function findProcessOnPort(port) {
-  try {
-    // Windows: netstat -ano | findstr :PORT
-    const { stdout } = await execAsync(`netstat -ano | findstr :${port}`);
-    const lines = stdout.split('\n').filter(l => l.includes('LISTENING'));
-    if (lines.length === 0) return null;
-    
-    // 提取 PID（最后一列）
-    const match = lines[0].match(/\s+(\d+)\s*$/);
-    return match ? parseInt(match[1]) : null;
-  } catch (e) {
-    return null; // 端口未被占用
+  if (process.platform === 'win32') {
+    try {
+      // Windows: netstat -ano | findstr :PORT
+      const { stdout } = await execAsync(`netstat -ano | findstr :${port}`);
+      const lines = stdout.split('\n').filter(l => l.includes('LISTENING'));
+      if (lines.length === 0) return null;
+
+      // 提取 PID（最后一列）
+      const match = lines[0].match(/\s+(\d+)\s*$/);
+      return match ? parseInt(match[1]) : null;
+    } catch (e) {
+      return null; // 端口未被占用
+    }
   }
+
+  // macOS/Linux：lsof 优先（macOS 自带），ss 兜底（多数 Linux 发行版自带）
+  try {
+    const { stdout } = await execAsync(`lsof -nP -iTCP:${port} -sTCP:LISTEN -t`);
+    const pid = parseInt(stdout.trim().split('\n')[0], 10);
+    if (Number.isFinite(pid) && pid > 0) return pid;
+  } catch (e) { /* lsof 缺失或无监听 */ }
+  try {
+    const { stdout } = await execAsync(`ss -ltnp "sport = :${port}"`);
+    const match = stdout.match(/pid=(\d+)/);
+    if (match) return parseInt(match[1], 10);
+  } catch (e) { /* ss 缺失或无监听 */ }
+  return null;
 }
 
 async function killProcess(pid) {
   try {
-    await execAsync(`taskkill /F /PID ${pid}`);
+    if (process.platform === 'win32') {
+      await execAsync(`taskkill /F /PID ${pid}`);
+    } else {
+      // 先礼后兵：SIGTERM 给进程清理机会，500ms 后仍在就 SIGKILL（对齐 /F 语义）
+      try { process.kill(pid, 'SIGTERM'); } catch (e) { if (e.code !== 'ESRCH') throw e; }
+      await new Promise(r => setTimeout(r, 500));
+      try { process.kill(pid, 0); process.kill(pid, 'SIGKILL'); } catch (e) { /* 已退出 */ }
+    }
     console.log(`✓ 已终止进程 ${pid}`);
     return true;
   } catch (e) {

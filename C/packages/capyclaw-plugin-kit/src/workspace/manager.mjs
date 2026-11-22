@@ -13,6 +13,7 @@ import crypto from 'node:crypto'
 import fs from 'node:fs'
 import path from 'node:path'
 import { BlobStore } from '../store/blob-store.mjs'
+import { timingSafeEqualText } from '../util/http.mjs'
 import { readJson, withFileLock, writeJsonAtomic } from '../util/fs-lock.mjs'
 import { tuning } from '../tuning.mjs'
 
@@ -53,9 +54,7 @@ function hashToken(token) {
 }
 
 function safeEqualHex(left, right) {
-  const a = Buffer.from(String(left), 'hex')
-  const b = Buffer.from(String(right), 'hex')
-  return a.length === b.length && crypto.timingSafeEqual(a, b)
+  return timingSafeEqualText(left, right)
 }
 
 export class NamespaceRegistry {

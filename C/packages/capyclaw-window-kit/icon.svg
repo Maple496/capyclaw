@@ -1,0 +1,8 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" width="64" height="64" role="img" aria-label="窗口几何底座">
+  <rect x="4" y="4" width="56" height="56" rx="16" fill="#1f6feb"/>
+  <rect x="16" y="18" width="32" height="24" rx="5" fill="none" stroke="#ffffff" stroke-width="3.2"/>
+  <path d="M16 26h32" stroke="#ffffff" stroke-width="3.2" stroke-linecap="round"/>
+  <circle cx="22" cy="22" r="1.9" fill="#ffffff"/>
+  <circle cx="28" cy="22" r="1.9" fill="#ffffff"/>
+  <path d="M26 48h12" stroke="#ffffff" stroke-width="3.2" stroke-linecap="round"/>
+</svg>

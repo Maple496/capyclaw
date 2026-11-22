@@ -6,6 +6,7 @@
  */
 import { readBody, send } from './http.mjs'
 import { validateToolArguments } from '../tools/validate.mjs'
+import { normalizeToolResult } from '../tools/result.mjs'
 
 const DEFAULT_PROTOCOL = '2024-11-05'
 
@@ -21,12 +22,19 @@ function reply(id, result) {
 
 export function createMcpHandler({
   tools = [], callTool, serverInfo, instructions,
-  maxBodyBytes = 10 * 1024 * 1024, maxBatch = 100,
+  maxBodyBytes = 10 * 1024 * 1024, maxBatch = 100, listChanged = false,
 } = {}) {
-  if (!Array.isArray(tools)) throw new Error('createMcpHandler: tools 必须是数组')
+  /* tools 可以是静态数组，或一个返回当前数组的函数（活引用）。活引用让
+   * tools/list 每次读到最新工具集——registry 动态增删工具后无需重建 handler。 */
+  const liveProvider = typeof tools === 'function' ? tools : null
+  if (!liveProvider && !Array.isArray(tools)) throw new Error('createMcpHandler: tools 必须是数组或返回数组的函数')
   if (typeof callTool !== 'function') throw new Error('createMcpHandler: callTool 必须是函数')
 
-  const toolMap = new Map(tools.map((tool) => [tool.name, tool]))
+  const currentTools = () => {
+    const list = liveProvider ? liveProvider() : tools
+    return Array.isArray(list) ? list : []
+  }
+  const toolMapNow = () => new Map(currentTools().map((tool) => [tool.name, tool]))
 
   return async function handle(req, res) {
     /* 长工具调用（如截图）期间客户端可能超时断连；socket 的 'error' 事件
@@ -88,7 +96,7 @@ export function createMcpHandler({
     if (method === 'initialize') {
       const result = {
         protocolVersion: String(params?.protocolVersion || DEFAULT_PROTOCOL),
-        capabilities: { tools: { listChanged: false } },
+        capabilities: { tools: { listChanged: !!listChanged } },
         serverInfo: serverInfo || { name: 'dsh-plugin', version: '0.0.0' },
       }
       if (typeof instructions === 'string' && instructions) result.instructions = instructions
@@ -100,13 +108,13 @@ export function createMcpHandler({
     if (method === 'ping') return isNotification ? null : reply(id, {})
 
     if (method === 'tools/list') {
-      return isNotification ? null : reply(id, { tools })
+      return isNotification ? null : reply(id, { tools: currentTools() })
     }
 
     if (method === 'tools/call') {
       const name = params?.name
       const args = params?.arguments && typeof params.arguments === 'object' ? params.arguments : {}
-      const tool = toolMap.get(name)
+      const tool = toolMapNow().get(name)
       if (!tool) {
         if (isNotification) return null
         return reply(id, {
@@ -126,8 +134,8 @@ export function createMcpHandler({
 
       try {
         const out = await callTool(name, args, { req })
-        if (out && Array.isArray(out.content)) return reply(id, out)
-        return reply(id, { content: [{ type: 'text', text: out?.text || 'ok' }] })
+        /* 归一化保留纯字符串/空 text/对象，不再用 `|| 'ok'` 丢成无信息占位符（B 轴 P0-5）。 */
+        return reply(id, normalizeToolResult(out))
       } catch (error) {
         if (isNotification) return null
         return reply(id, {

@@ -1,6 +1,6 @@
 {
   "name": "@capyclaw/gateway",
-  "version": "0.1.0",
+  "version": "0.1.1",
   "description": "统一入口网关：把本会话产出的静态产物与工作台，挂到 DSH 自带 Web 服务的 /s/<会话id>/ 命名空间下，端口从此不出现在地址里",
   "type": "module",
   "main": "./plugin.mjs",
@@ -30,7 +30,8 @@
     "test": "node --test \"test/*.test.mjs\""
   },
   "dependencies": {
-    "@capyclaw/foundation": "^0.1.1"
+    "@capyclaw/foundation": "^0.1.1",
+    "@capyclaw/plugin-kit": "^0.2.5"
   },
   "engines": {
     "node": ">=18",

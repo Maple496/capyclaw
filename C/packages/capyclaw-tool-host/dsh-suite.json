@@ -1,20 +1,21 @@
 {
   "$schema": "../capyclaw-suite-kit/suite.schema.json",
   "name": "dsh-tool-host-suite",
-  "version": "0.1.0",
+  "version": "0.3.0",
   "title": "Tool Host",
-  "description": "通用工具面：能力 DSL、注册表、校验、契约、MCP 壳。",
+  "description": "通用工具面：能力 DSL、注册表、校验、契约、MCP 壳、跨套件能力描述符注册/发现。",
   "packages": {
     "@capyclaw/tool-host": {
       "role": "provider",
-      "version": "^0.1.3",
+      "version": "^0.3.0",
       "path": ".",
       "provides": {
         "services": [
           "toolHost"
         ],
         "capabilities": {
-          "tools.registry": "1.0.0"
+          "tools.registry": "1.0.0",
+          "tools.descriptors": "1.1.0"
         }
       }
     }

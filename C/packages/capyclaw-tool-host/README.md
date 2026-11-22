@@ -52,5 +52,5 @@ MCP handler 仍保留给跨进程/外部客户端。
 ## 边界
 
 - 不绑定具体插件；PPT 只是第一个消费者
-- 不负责 HTTP 监听；和 `dsh-service-host` 组合使用
+- 不负责 HTTP 监听；和 `@capyclaw/service-host` 组合使用
 - 不负责契约快照文件；由构建脚本调用 `registry.ctx.contract.report()` 生成

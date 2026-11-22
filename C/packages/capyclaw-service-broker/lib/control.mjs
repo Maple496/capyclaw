@@ -1,5 +1,5 @@
 /**
- * dsh-service-broker 控制端点：外部投递结构化命令的入口。
+ * @capyclaw/service-broker 控制端点：外部投递结构化命令的入口。
  *
  * 端点（只绑 127.0.0.1）：
  *   GET  /healthz            中间件自身健康（唯一免鉴权端点）
@@ -19,10 +19,9 @@
 import http from 'node:http'
 import path from 'node:path'
 import os from 'node:os'
-import { randomBytes, timingSafeEqual } from 'node:crypto'
+import { randomBytes } from 'node:crypto'
 import { existsSync, readFileSync, mkdirSync, writeFileSync } from 'node:fs'
-
-const LOOPBACK = /^(127\.\d{1,3}\.\d{1,3}\.\d{1,3}|::1|::ffff:127\.\d{1,3}\.\d{1,3}\.\d{1,3})$/
+import { isLoopbackAddress, timingSafeEqualText } from '@capyclaw/plugin-kit/util/http'
 
 function brokerHome() {
   return process.env.DSH_HOME || path.join(os.homedir(), '.dsh')
@@ -57,32 +56,41 @@ export function resolveBrokerToken(explicit) {
 
 function tokenMatches(expected, actual) {
   if (!expected) return false
-  const a = Buffer.from(String(actual ?? ''), 'utf8')
-  const b = Buffer.from(String(expected), 'utf8')
-  if (a.length !== b.length) return false
-  try { return timingSafeEqual(a, b) } catch { return false }
+  return timingSafeEqualText(actual, expected)
 }
 
-function isLoopback(address) {
-  if (!address) return false
-  return LOOPBACK.test(address)
-}
+const isLoopback = isLoopbackAddress
 
-function jsonBody(req, limit = 8 * 1024 * 1024) {
+function jsonBody(req, res, limit = 8 * 1024 * 1024) {
   return new Promise((resolve, reject) => {
     let size = 0
+    let aborted = false
     const chunks = []
     req.on('data', (chunk) => {
+      if (aborted) return
       size += chunk.length
-      if (size > limit) { reject(new Error('body too large')); req.destroy(); return }
+      if (size > limit) {
+        /* 先回 413 再处理连接：客户端要能区分「体太大」与「连接被莫名掐断」。
+         * 不能立刻 destroy——响应字节还没刷出去就断连，客户端只会看到 ECONNRESET。
+         * 这里回完 413 后把剩余请求体排空丢弃（有 8MB 上限兜底，量可控），
+         * 让响应干净送达；病态超长上传由服务器级请求超时兜底。 */
+        aborted = true
+        if (res && !res.headersSent && !res.writableEnded) {
+          send(res, 413, { ok: false, error: `请求体超过上限 ${limit} 字节` })
+        }
+        reject(new Error('body too large'))
+        req.resume()
+        return
+      }
       chunks.push(chunk)
     })
     req.on('end', () => {
+      if (aborted) return
       const raw = Buffer.concat(chunks).toString('utf8')
       if (!raw) return resolve({})
       try { resolve(JSON.parse(raw)) } catch { reject(new Error('bad json')) }
     })
-    req.on('error', reject)
+    req.on('error', (err) => { if (!aborted) reject(err) })
   })
 }
 
@@ -139,13 +147,13 @@ export function createControlServer(engine, options = {}) {
       }
 
       if (route === 'POST /control/apply') {
-        const body = await jsonBody(req)
+        const body = await jsonBody(req, res)
         const result = await engine.apply(body.commands || [], { waitMs: body.waitMs })
         return send(res, result.ok ? 200 : 207, result)
       }
 
       if (route === 'POST /control/start') {
-        const body = await jsonBody(req)
+        const body = await jsonBody(req, res)
         let spec = body.service
         if (!spec && body.id && manifestPath && existsSync(manifestPath)) {
           const manifest = JSON.parse(readFileSync(manifestPath, 'utf8'))
@@ -154,8 +162,18 @@ export function createControlServer(engine, options = {}) {
           if (spec) spec = { ...spec, id: body.id }
         }
         if (!spec && body.id) {
-          const row = (await engine.list()).find((s) => s.id === body.id)
-          if (row?.url) return send(res, 200, { ok: true, services: [row] })
+          /* 死行不能回 ok:true 假装启动（P1-5）：优先用内存里可重放的规格真的拉起；
+           * 没有规格时，只有「确实在运行」才幂等返回 ok，否则给可操作的 409。 */
+          const last = typeof engine.specOf === 'function' ? engine.specOf(body.id) : null
+          if (last) spec = { ...last, id: body.id }
+          else {
+            const row = (await engine.list()).find((s) => s.id === body.id)
+            if (row?.running) return send(res, 200, { ok: true, services: [row] })
+            return send(res, 409, {
+              ok: false,
+              error: `服务 ${body.id} 未在运行且无可重放规格（注册表行不含 cmd）；请提供 service 规格，或把它加入开机清单后重试`,
+            })
+          }
         }
         if (!spec) return send(res, 400, { ok: false, error: '缺 service 规格或可重放的 id' })
         // 内联规格是"让 broker 执行一条命令"的权力，禁止 shell 元字符，避免被拼进 shell。
@@ -167,7 +185,7 @@ export function createControlServer(engine, options = {}) {
       }
 
       if (route === 'POST /control/stop') {
-        const body = await jsonBody(req)
+        const body = await jsonBody(req, res)
         if (!body.id) return send(res, 400, { ok: false, error: '缺 id' })
         return send(res, 200, await engine.stop(body.id))
       }
@@ -180,7 +198,8 @@ export function createControlServer(engine, options = {}) {
 
       send(res, 404, { ok: false, error: `未知端点 ${route}` })
     } catch (err) {
-      send(res, 400, { ok: false, error: err.message })
+      /* jsonBody 超限时已回过 413 并断连，不能再往已结束的响应上写。 */
+      if (!res.headersSent && !res.writableEnded) send(res, 400, { ok: false, error: err.message })
     }
   })
   // 供宿主打日志用：只暴露位置，不暴露 token 本身。

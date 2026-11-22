@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 /**
- * dsh-service-broker standalone 入口：中间件以独立端口服务运行。
+ * @capyclaw/service-broker standalone 入口：中间件以独立端口服务运行。
  *
  * 这是桌面/外部场景的主形态：启动清单（作品/后端）不直接拉服务，
  * 而是把结构化命令 POST 到这里的 /control/apply，由中间件统一执行。
@@ -54,6 +54,11 @@ try {
 
 engine.startGuard()
 const server = createControlServer(engine, { token: process.env.DSH_BROKER_TOKEN, manifestPath })
+/* 控制面是 standalone 的本体：监听失败（端口冲突等）不能僵死，明确报错退出（P1-6）。 */
+server.on('error', (err) => {
+  console.error(`dsh-service-broker 控制面监听失败（${err.code || err.message}）：端口 ${port} 不可用，退出。请改 --port 或先释放该端口。`)
+  process.exit(1)
+})
 server.listen(port, '127.0.0.1', () => {
   console.log(`dsh-service-broker 就绪: http://127.0.0.1:${port}/control/*`)
   console.log(`discovery: ${engine.discoveryPath}`)

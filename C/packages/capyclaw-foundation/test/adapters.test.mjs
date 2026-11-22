@@ -168,6 +168,61 @@ test('http-router：前缀冲突被包装成 E_ADAPTER_THREW', () => {
   })
 })
 
+test('http-router：service(name) 探测公共服务；routes() 返回函数登记为 disposer', () => {
+  const fake = fakeServiceHost()
+  const net = createNet(hostOf({ serviceHost: fake.serviceHost }))
+  const adapter = createHttpRouterAdapter({ host: hostOf({ serviceHost: fake.serviceHost }), net, log: null })
+  const loader = createLoader({ adapters: { 'http-router@1': adapter }, capabilities: { 'os.net': '1.0.0' } })
+  const fakeStore = { marker: 'work-store-service' }
+  let seen = null
+  let missing = 'unset'
+  let cleaned = 0
+  const spec = definePlugin({
+    name: 'demo-svc',
+    implements: [httpRouter({
+      mount: '/plugins/svc',
+      routes: (app, { service }) => {
+        seen = service('workStore')
+        missing = service('noSuchService')
+        app.use(async () => true)
+        return () => { cleaned += 1 }
+      },
+    })],
+  })
+  const handle = loader.mount(spec, {}, { ctx: { workStore: fakeStore } })
+  assert.equal(seen, fakeStore)
+  assert.equal(missing, undefined)
+  assert.equal(cleaned, 0)
+  handle.dispose()
+  assert.equal(cleaned, 1)
+  assert.deepEqual(fake.unmounts, ['/plugins/svc'])
+})
+
+test('http-router：routes 清理函数抛错 → 上抛进 cleanupErrors，不再假装成功', async () => {
+  const fake = fakeServiceHost()
+  const net = createNet(hostOf({ serviceHost: fake.serviceHost }))
+  const adapter = createHttpRouterAdapter({
+    host: hostOf({ serviceHost: fake.serviceHost }), net,
+    log: { warn: () => {}, debug: () => {} },
+  })
+  const loader = createLoader({ adapters: { 'http-router@1': adapter }, capabilities: { 'os.net': '1.0.0' } })
+  const spec = definePlugin({
+    name: 'demo-bad-cleanup',
+    implements: [httpRouter({
+      mount: '/plugins/bad',
+      routes: (app) => { app.use(async () => true); return () => { throw new Error('cleanup-boom') } },
+    })],
+  })
+  const handle = loader.mount(spec)
+  const result = await handle.dispose()
+  /* unmount 仍须执行（清理失败不跳过卸载）。 */
+  assert.deepEqual(fake.unmounts, ['/plugins/bad'])
+  /* 旧实现吞错只 warn → loader 误判成功释放 claims，但定时器/句柄实际泄漏。
+   * 修复后清理失败必须如实上报（ok:false + errors），保留「失败保留所有权」语义。 */
+  assert.equal(result.ok, false, '清理失败必须如实上报，不能假装成功')
+  assert.ok(result.errors.some((e) => /cleanup-boom/.test(e.message)))
+})
+
 test('ui-panel：editorHost 的路由挂进子 app 并挂载前缀', () => {
   const fake = fakeServiceHost()
   const net = createNet(hostOf({ serviceHost: fake.serviceHost }))

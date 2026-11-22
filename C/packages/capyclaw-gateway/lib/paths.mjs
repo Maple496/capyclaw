@@ -74,42 +74,8 @@ export function splitTarget(rest) {
   return { sid, kind, name }
 }
 
-const MIME = new Map([
-  ['.html', 'text/html; charset=utf-8'],
-  ['.htm', 'text/html; charset=utf-8'],
-  ['.js', 'text/javascript; charset=utf-8'],
-  ['.mjs', 'text/javascript; charset=utf-8'],
-  ['.css', 'text/css; charset=utf-8'],
-  ['.json', 'application/json; charset=utf-8'],
-  ['.map', 'application/json; charset=utf-8'],
-  ['.txt', 'text/plain; charset=utf-8'],
-  ['.md', 'text/markdown; charset=utf-8'],
-  ['.csv', 'text/csv; charset=utf-8'],
-  ['.svg', 'image/svg+xml'],
-  ['.png', 'image/png'],
-  ['.jpg', 'image/jpeg'],
-  ['.jpeg', 'image/jpeg'],
-  ['.webp', 'image/webp'],
-  ['.avif', 'image/avif'],
-  ['.gif', 'image/gif'],
-  ['.ico', 'image/x-icon'],
-  ['.woff', 'font/woff'],
-  ['.woff2', 'font/woff2'],
-  ['.pdf', 'application/pdf'],
-  ['.mp4', 'video/mp4'],
-  ['.webm', 'video/webm'],
-  ['.mp3', 'audio/mpeg'],
-  ['.wasm', 'application/wasm'],
-  ['.zip', 'application/zip'],
-])
-
-export function mimeFor(file) {
-  return MIME.get(path.extname(String(file)).toLowerCase()) || 'application/octet-stream'
-}
-
-export function isHtmlMime(mime) {
-  return /^text\/html\b/i.test(String(mime))
-}
+/* MIME 表不在这里维护：全仓只有 @capyclaw/plugin-kit/util/http 一份。 */
+export { mimeFor, isHtmlMime } from '@capyclaw/plugin-kit/util/http'
 
 /**
  * 把「注册表里记的绝对路径」变成可以安全读的文件句柄。

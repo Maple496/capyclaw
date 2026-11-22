@@ -65,5 +65,6 @@ await openServiceWindow({
 
 ## 平台
 
-目前仅 Windows 有实现（`lib/portal-agent.ps1`，常驻 PowerShell 子进程，JSON 行协议）。
-其它平台 `openServiceWindow` 返回 `{ skipped }`，调用方按「没有弹窗」处理。
+- **Windows**：`lib/portal-agent.ps1`，常驻 PowerShell 子进程，JSON 行协议；支持置顶/几何校正。
+- **macOS**：`lib/portal-darwin.mjs`，每扇窗一个独立的 Chromium `--app` 进程（detached，宿主退出不连带杀窗）。需要装 Chrome/Edge/Chromium/Brave 之一。**有意降级**：`topmost`/`frameless` 按普通 app 窗处理（macOS 无可靠对应），不跟踪最小化态，`focus` 走 System Events（需辅助功能权限，失败静默）。
+- **其它平台**：`openServiceWindow` 返回 `{ skipped }`，调用方按「没有弹窗」处理。

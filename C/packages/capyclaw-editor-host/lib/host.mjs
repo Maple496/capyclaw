@@ -1,4 +1,4 @@
-/** dsh-editor-host 插件：向同进程插件提供 ctx.editorHost。 */
+/** @capyclaw/editor-host 插件：向同进程插件提供 ctx.editorHost。 */
 import { defineDriver } from '@capyclaw/foundation/abi'
 import { createEditorHostService } from '../src/index.mjs'
 

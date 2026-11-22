@@ -1,0 +1,68 @@
+{
+  "name": "@capyclaw/work-store",
+  "version": "0.3.0",
+  "description": "DSH 通用作品持久化底座：SQLite(node:sqlite) 作品目录 + 不可变版本 + journal + checkpoint + 前端查询面，向插件提供 ctx.workStore；非结构化字节委托内容寻址 blob 仓（ctx.assets），正文只存引用。",
+  "type": "module",
+  "main": "./lib/host.mjs",
+  "exports": {
+    ".": "./lib/host.mjs",
+    "./src": "./src/index.mjs",
+    "./backend": "./src/backend.mjs",
+    "./refs": "./src/refs.mjs",
+    "./envelope": "./src/envelope.mjs",
+    "./interop": "./src/interop.mjs",
+    "./package.json": "./package.json"
+  },
+  "engines": {
+    "node": ">=22",
+    "dsh": "^0.2.0-rc.2"
+  },
+  "publishConfig": {
+    "access": "public"
+  },
+  "dsh": {
+    "bundle": {
+      "patch": "./cordis.patch.yml"
+    },
+    "suite": "./dsh-suite.json",
+    "apiVersion": "1.2.0",
+    "category": "service",
+    "platform": "both",
+    "driver": {
+      "service": "workStore"
+    }
+  },
+  "meta": {
+    "title": "作品持久化底座",
+    "description": "SQLite 作品目录 + 版本 + journal + checkpoint + 前端查询面（ctx.workStore）；字节走内容寻址 blob 仓，正文只存引用"
+  },
+  "files": [
+    "lib/",
+    "src/",
+    "cordis.patch.yml",
+    "dsh-suite.json",
+    "STANDARD.md",
+    "README.md",
+    "icon.svg"
+  ],
+  "license": "MIT",
+  "scripts": {
+    "test": "node --test --test-isolation=none test/*.test.mjs"
+  },
+  "dependencies": {
+    "@capyclaw/plugin-kit": "^0.2.0",
+    "@capyclaw/foundation": "^0.1.1"
+  },
+  "devDependencies": {
+    "@capyclaw/document-workbench": "^0.2.2"
+  },
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/Maple496/capyclaw.git",
+    "directory": "C/packages/capyclaw-work-store"
+  },
+  "bugs": {
+    "url": "https://github.com/Maple496/capyclaw/issues"
+  },
+  "homepage": "https://github.com/Maple496/capyclaw/tree/main/C/packages/capyclaw-work-store#readme"
+}

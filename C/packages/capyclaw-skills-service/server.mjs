@@ -8,14 +8,18 @@
  *   GET /skills         全量技能清单（汇总各 provider）
  *   GET /skills/:name   单技能正文（原 provider.get 形状）
  *
- * dsh 侧经 dsh-service-broker 的 skills 瘦客户端（ctx.skills）访问本服务。
+ * dsh 侧经 @capyclaw/service-broker 的 skills 瘦客户端（ctx.skills）访问本服务。
  * 技能数据源 = 各 capyclaw-ppt-skill-* 插件目录（不搬内容，按目录聚合）。
  *
- * 由 dsh-service-broker 按清单拉起：
+ * 由 @capyclaw/service-broker 按清单拉起：
  *   { "id": "dsh-skills",
  *     "cmd": ["node", "<本目录>/server.mjs", "--port", "${PORT}"],
- *     "ports": { "main": 39321 },
+ *     "ports": { "main": "auto" },
  *     "url": "http://127.0.0.1:${PORT}" }
+ *
+ * 端口一律由 broker 分配（`'auto'`）；独立手跑时不指定 `--port` 则由 OS 随机分配
+ * （默认 0），真实端口见启动日志与 `/healthz`。**不要**在这里写死数字：写死会让
+ * 多套件/多实例互抢，也会把用户和文档绑在一个端口上。
  */
 import http from 'node:http'
 import fs from 'node:fs'
@@ -24,7 +28,8 @@ import { fileURLToPath, pathToFileURL } from 'node:url'
 import { createKernel } from '@capyclaw/foundation/runtime'
 
 const HERE = path.dirname(fileURLToPath(import.meta.url))
-const DEFAULT_PORT = 39321
+/** 0 = 交给 OS 分配（独立运行时的默认；broker 拉起时用 `--port ${PORT}` 显式给）。 */
+const DEFAULT_PORT = 0
 
 function arg(name, dflt) {
   const i = process.argv.indexOf(name)
@@ -147,15 +152,17 @@ function defaultProviderDirs() {
 }
 
 async function main() {
-  const port = Number(arg('--port', process.env.PORT || DEFAULT_PORT)) || DEFAULT_PORT
+  const raw = arg('--port', process.env.PORT || DEFAULT_PORT)
+  const port = Number(raw) >= 0 ? Number(raw) : DEFAULT_PORT
   const providersArg = arg('--providers', '')
   const dirs = providersArg
     ? providersArg.split(path.delimiter === ';' ? ';' : ',').map((s) => s.trim()).filter(Boolean)
     : defaultProviderDirs()
 
   // 复用优先：端口上已是本服务（healthz 自报 dsh-skills）→ 直接退出 0，
-  // 让中间件按「已有健康实例」收编，不双开。
+  // 让中间件按「已有健康实例」收编，不双开。端口为 0（OS 随机）时无从复用，跳过。
   try {
+    if (port === 0) throw new Error('no fixed port')
     const probe = await loopback('GET', `http://127.0.0.1:${port}/healthz`)
     if (probe.status === 200 && probe.text.includes('"dsh-skills"')) {
       console.log(`[dsh-skills] 端口 ${port} 已有本服务实例，复用退出`)

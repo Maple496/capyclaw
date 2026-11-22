@@ -217,6 +217,51 @@ test('own-server@1：通过 service-host 监听、处理请求并按序关闭', 
   assert.deepEqual(calls.slice(-2), [['stop'], ['close']])
 })
 
+test('own-server@1：宿主有网页端口时挂前缀，不新起端口', async () => {
+  const calls = []
+  const registered = []
+  const app = {
+    use() { return () => {} },
+    async listen(options) {
+      calls.push(['listen', options])
+      return { url: `http://127.0.0.1:${options.webServer.port}${options.basePath}`, mode: 'embedded' }
+    },
+    async close() { calls.push(['close']) },
+  }
+  const webServer = {
+    port: 10170,
+    register(route) {
+      registered.push(route)
+      return () => { calls.push(['unregister', route.path]) }
+    },
+  }
+  const adapter = createOwnServerAdapter({
+    host: { http: () => ({ createApp: () => app }), web: () => webServer },
+    log: null,
+  })
+  const loader = createLoader({ adapters: { 'own-server@1': adapter } })
+  const spec = definePlugin({
+    name: 'own-embedded',
+    implements: [ownServer({ id: 'relay', handler(_req, res) { res.end('ok') } })],
+  })
+  const handle = loader.mount(spec, {}, { os: {} })
+  await handle.waitUntilReady()
+  const [options] = calls[0].slice(1)
+  assert.equal(options.webServer, webServer, '必须把宿主网页端口交给 service-host')
+  assert.equal(options.basePath, '/plugins/relay')
+  assert.equal(options.port, undefined, '内嵌时不得再申请端口')
+  await handle.dispose()
+  assert.deepEqual(calls.at(-1), ['close'])
+  // 自定义 mount 前缀优先于默认值
+  const handle2 = loader.mount(definePlugin({
+    name: 'own-embedded-mount',
+    implements: [ownServer({ id: 'relay2', mount: '/ddr0-account', handler(_req, res) { res.end('ok') } })],
+  }), {}, { os: {} })
+  await handle2.waitUntilReady()
+  assert.equal(calls.at(-1).slice(1)[0].basePath, '/ddr0-account')
+  await handle2.dispose()
+})
+
 test('host-event@1：注册事件并在 dispose 时注销', () => {
   const handlers = new Map()
   const ctx = {

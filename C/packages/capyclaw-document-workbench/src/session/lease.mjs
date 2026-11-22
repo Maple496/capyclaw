@@ -19,6 +19,13 @@ export function isOwnerLive(doc, now = nowSeconds(), ttl = OWNER_TTL) {
   return !!(owner && owner.id && now - (owner.ts || 0) <= ttl)
 }
 
+/** 当前 owner 是否是影子显示器（兜底无头渲染），而非真实用户窗口。
+ *  影子礼貌 claim、不写单例键；真实窗口 force 抢占后影子经 'lost' 让位。 */
+export function isShadowOwner(doc) {
+  const owner = doc && doc.owner
+  return !!(owner && owner.meta && owner.meta.shadow === true)
+}
+
 /**
  * 编辑器租约状态机：unclaimed（从未连）→ live（心跳有效）→ stale（心跳过期）。
  * 桥的 healthz / status 直接暴露它，调用方不必自己数 applied_seq 猜“桥断没断”。
@@ -37,13 +44,22 @@ export function claimOwner(doc, id, force = false, meta = null, now = nowSeconds
   const currentMeta = current && current.meta && typeof current.meta === 'object' ? current.meta : null
   const stale = !current || now - (current.ts || 0) > ttl
 
+  /* 真实窗口 > 影子显示器：影子只是兜底无头渲染，真实用户窗口一旦回来就应拿回所有权。
+   * 否则「真实窗口 firstClaim 耗尽 → 睡眠超 TTL 被影子礼貌抢占 → 醒来只剩礼貌 claim
+   * 永远被活影子拒绝 → 永久待命、本地编辑不回推」。这里把「活影子 + 上报能力的真实窗口」
+   * 的礼貌 claim 视同 force：换人 epoch+1，影子经 fencing/'lost' 让位。
+   * 仅对「上报 meta 且非 shadow」的来者生效——旧页面（无 meta）与影子互抢不触发。 */
+  const currentIsShadow = !!(currentMeta && currentMeta.shadow === true)
+  const incomingIsReal = !!(incomingMeta && incomingMeta.shadow !== true)
+  const realReclaimsShadow = !force && !!current && current.id !== id && !stale && currentIsShadow && incomingIsReal
+
   /* 旧页面（不报 meta/能力）不能用 force 抢走已上报能力的页面；
    * 否则多个残留 tab 会轮流覆盖新编辑器的 state。 */
   if (force && current && current.id !== id && currentMeta && !incomingMeta && !stale) {
     return { ok: false, owner: current.id, changed: false, epoch: current.epoch | 0 }
   }
 
-  if (force || !current || !current.id || current.id === id || stale) {
+  if (force || realReclaimsShadow || !current || !current.id || current.id === id || stale) {
     const sameOwner = !!(current && current.id === id)
     /* 换人（或被 stale 抢占）→ epoch +1；同一人续约 epoch 不变。 */
     const epoch = (current && current.epoch ? current.epoch | 0 : 0) + (sameOwner ? 0 : 1)
@@ -83,6 +99,7 @@ export function ownerStatus(doc, now = nowSeconds(), ttl = OWNER_TTL) {
     live: age <= ttl,
     state: age <= ttl ? 'live' : 'stale',
     ttl,
+    shadow: !!(owner.meta && owner.meta.shadow === true),
     ...(owner.meta ? { meta: owner.meta } : {}),
   }
 }

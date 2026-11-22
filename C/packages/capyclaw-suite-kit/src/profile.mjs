@@ -504,7 +504,7 @@ export async function doctor(options = {}) {
   const manifest = readJson(manifestPath)
   /* 只对"源码组合"形态（dsh-* 的 suite bundle）做 compose 校验。
    * 已安装的 drop-store 套件各自内嵌一份基建包，跨套件 compose 必然报路径/版本冲突，
-   * 那不是说套件坏了。已安装环境的体检走 verify-installed-mcp.mjs（真桥 + 真工具）。 */
+   * 那不是说套件坏了。已安装环境的体检走 `npm run check:install`（对比 drop 实载版本与构建产物）。 */
   const suiteNames = manifest.dshSuiteKit?.suites
     || (manifest.dsh?.profile?.bundles || []).filter((name) => name.startsWith('dsh-') && name.includes('suite'))
   if (!suiteNames.length) warnings.push('profile 没有 dshSuiteKit.suites，按 bundle 名称猜测 suite')

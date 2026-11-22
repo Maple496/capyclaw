@@ -20,12 +20,12 @@ GET /skills/:name   单技能正文（原 provider.get 形状）
 
 ## 由谁拉起
 
-`dsh-service-broker` 按清单以独立进程拉起（套件捆绑布局的清单见
-@capyclaw/ppt-suite 包根 `services.json`，端口 39321）。dsh 侧经 broker 的
+`@capyclaw/service-broker` 按清单以独立进程拉起（套件捆绑布局的清单见
+@capyclaw/ppt-suite 包根 `services.json`，端口 `"auto"` 由 broker 现分配）。dsh 侧经 broker 的
 skills 瘦客户端（`ctx.skills` 兼容形状）访问本服务。
 
 ## 独立运行
 
 ```bash
-node server.mjs [--port 39321] [--providers dir1,dir2]
+node server.mjs [--port 0] [--providers dir1,dir2]   # 0 = OS 随机分配
 ```

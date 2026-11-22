@@ -2,8 +2,8 @@
  * 文档持久化后端：原子 JSON 状态 + append-only journal（可轮转）+ 命名 checkpoint。
  *
  * 从 @capyclaw/state-service 移入 document-workbench：
- * 桥的持久化是「文档会话」的一部分，不该让每个 workbench 都依赖 state 插件包；
- * state-service 反过来 re-export 这里，保持既有导入不变。
+ * 桥的持久化是「文档会话」的一部分，不该让每个 workbench 都依赖 state 插件包。
+ * state-service 已于 2026-11-15 退役删包，这里是唯一实现源。
  */
 import fs from 'node:fs'
 import path from 'node:path'
@@ -52,7 +52,7 @@ export class FileStateBackend {
       this.lastStateError = { code: 'STATE_CORRUPT', message: error.message }
       const quarantine = `${this.file}.corrupt-${Date.now()}`
       try { fs.renameSync(this.file, quarantine) } catch { /* 隔离失败也要保持只读语义 */ }
-      console.error(`[state-service] state 损坏，已隔离到 ${quarantine}: ${error.message}`)
+      console.error(`[document-workbench] state 损坏，已隔离到 ${quarantine}: ${error.message}`)
       return null
     }
   }
@@ -89,7 +89,7 @@ export class FileStateBackend {
         const rotated = this.journalFile + '.1'
         try { fs.rmSync(rotated, { force: true }) } catch { /* 忽略 */ }
         try { fs.renameSync(this.journalFile, rotated) } catch (error) {
-          console.error('[state-service] journal 轮转失败（继续追加）:', error.message)
+          console.error('[document-workbench] journal 轮转失败（继续追加）:', error.message)
         }
       }
     } catch { /* journal 失败不阻塞主状态 */ }

@@ -134,9 +134,9 @@ export function validateStaged(stagedDir, pkg) {
    * 那个行归属冲突会直接卡死卸载（bundle-in-use）。 */
   if (pkg.dsh?.member === true) {
     if (patch) errors.push('成员包（dsh.member: true）不应声明 dsh.bundle.patch')
-  } else if (!patch) {
+  } else if (pkg.dsh && !patch) {
     errors.push('缺少 dsh.bundle.patch 配置')
-  } else if (!fs.existsSync(path.join(stagedDir, patch))) {
+  } else if (patch && !fs.existsSync(path.join(stagedDir, patch))) {
     errors.push(`缺少 cordis patch: ${patch}`)
   }
   if (pkg.dsh?.suite && !fs.existsSync(path.join(stagedDir, pkg.dsh.suite))) {

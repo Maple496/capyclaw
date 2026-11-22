@@ -20,7 +20,7 @@ const asset = await ctx.assets.put(buffer, 'image/png')
 独立运行或测试：
 
 ```js
-import { createFileAssetStore, createAssetRoutes } from 'dsh-asset-service/src'
+import { createFileAssetStore, createAssetRoutes } from '@capyclaw/asset-service/src'
 const store = createFileAssetStore({ dir: './assets' })
 ```
 

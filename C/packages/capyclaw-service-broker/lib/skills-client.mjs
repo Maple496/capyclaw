@@ -10,7 +10,12 @@ export function createSkillsClient(baseUrl) {
   return {
     api: { name: 'skills', version: '1.0.0', kind: 'thin-client' },
     async list(signal) {
-      const res = await fetch(`${root}/skills`, { signal: signal ?? AbortSignal.timeout(5000) })
+      let res
+      try {
+        res = await fetch(`${root}/skills`, { signal: signal ?? AbortSignal.timeout(5000) })
+      } catch (error) {
+        throw new Error(`skills 服务不可达（${root}）：${error.message}`, { cause: error })
+      }
       if (!res.ok) throw new Error(`skills list HTTP ${res.status}`)
       const body = await res.json()
       return Array.isArray(body?.skills) ? body.skills : []
@@ -18,10 +23,17 @@ export function createSkillsClient(baseUrl) {
     async get(candidate, options = {}) {
       const name = typeof candidate === 'string' ? candidate : candidate?.name
       if (!name) throw new Error('skills get: 缺 name')
-      const res = await fetch(`${root}/skills/${encodeURIComponent(name)}`, {
-        signal: options.signal ?? AbortSignal.timeout(10000),
-      })
-      if (!res.ok) throw new Error(`未知 skill ${name}（HTTP ${res.status}）`)
+      let res
+      try {
+        res = await fetch(`${root}/skills/${encodeURIComponent(name)}`, {
+          signal: options.signal ?? AbortSignal.timeout(10000),
+        })
+      } catch (error) {
+        throw new Error(`skills 服务不可达（${root}）：${error.message}`, { cause: error })
+      }
+      /* 只有 404 才是「未知 skill」；500/503 是服务端故障，不能误导成名字写错。 */
+      if (res.status === 404) throw new Error(`未知 skill ${name}（HTTP 404）`)
+      if (!res.ok) throw new Error(`skills get ${name} 失败（HTTP ${res.status}，服务端错误）`)
       return res.json()
     },
   }

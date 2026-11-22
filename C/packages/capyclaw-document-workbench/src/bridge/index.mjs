@@ -39,6 +39,12 @@ export function createDocumentBridge({
   projectStatus = () => ({}),
   projectDocument = null,
   projectTaskStatus = null,
+  /* E：通用镜像校验钩子（可选）。宿主注入自己的规则（如会话一致性），
+   * 返回 {ok:false,error} 即响亮拒绝（409）。桥本身不写死任何业务规则。 */
+  validateState = null,
+  /* F：通用认领校验钩子（可选）。宿主注入会话模式锁等规则，/claim 前调用，
+   * 返回 {ok:false,error} 即响亮拒绝（409）。桥本身不写死任何业务规则。 */
+  validateClaim = null,
 } = {}) {
   if (!session) throw new Error('createDocumentBridge 需要 session')
   if (authority !== 'server' && authority !== 'editor') {
@@ -235,6 +241,13 @@ export function createDocumentBridge({
         send(req, res, 400, { error: `${bridgeName} 所有权声明不合法` })
         return true
       }
+      if (typeof validateClaim === 'function') {
+        const verdict = validateClaim({ sessionId: String(req.sessionId || ''), id: data.id, meta: data.meta })
+        if (verdict && verdict.ok === false) {
+          send(req, res, 409, { error: String(verdict.error || '认领被拒绝') })
+          return true
+        }
+      }
       send(req, res, 200, session.claim(data.id, data.force, data.meta))
       return true
     }
@@ -264,7 +277,21 @@ export function createDocumentBridge({
         return true
       }
       const value = data.value !== undefined ? data.value : data[key]
-      await session.enqueue(() => session.state(value, data.seq))
+      /* E：宿主校验钩子——异会话/非法镜像在这里被响亮拒绝（409），
+       * 而不是静默落库。req.sessionId 由会话分发层设置（无会话机制的宿主为空）。 */
+      if (typeof validateState === 'function') {
+        const verdict = validateState(value, {
+          clientId: data.clientId || '',
+          sessionId: data.sessionId || '',
+          seq: data.seq,
+          requestSessionId: String(req.sessionId || ''),
+        })
+        if (verdict && verdict.ok === false) {
+          send(req, res, 409, { error: verdict.error || `${bridgeName} 状态镜像被拒绝` })
+          return true
+        }
+      }
+      await session.enqueue(() => session.state(value, data.seq, { clientId: data.clientId, origin: 'editor-mirror' }))
       /* 编辑器刚上传完全量镜像，不能再把整份回传给它——轻量确认即可。 */
       send(req, res, 200, { ok: true, state_seq: session.get().state_seq | 0 })
       return true

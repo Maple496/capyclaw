@@ -39,12 +39,18 @@ export function findSuiteRoot(startDir = path.dirname(PKG_DIR)) {
   }
 }
 
+/** 读 JSON 并剥 UTF-8 BOM：带 BOM 的清单会让 JSON.parse 抛「Unexpected token」，
+ *  表现为 boot 永久失败且极难归因（文件看着完全正常）。统一在此剥掉。 */
+function parseJsonFile(file) {
+  return JSON.parse(readFileSync(file, 'utf8').replace(/^\uFEFF/, ''))
+}
+
 /** 套件根判据：含 dsh-suite.json + services.json，且不是 broker 自带的 dsh-suite.json。 */
 function isSuiteRoot(dir) {
   const suiteFile = path.join(dir, 'dsh-suite.json')
   if (!existsSync(suiteFile) || !existsSync(path.join(dir, 'services.json'))) return false
   try {
-    const manifest = JSON.parse(readFileSync(suiteFile, 'utf8'))
+    const manifest = parseJsonFile(suiteFile)
     return Boolean(manifest) && typeof manifest === 'object' && manifest.name !== 'dsh-service-broker-suite'
   } catch {
     return false
@@ -201,7 +207,7 @@ export function loadManifest(manifestPath) {
 
 function loadFile(file) {
   if (!existsSync(file)) return []
-  const raw = JSON.parse(readFileSync(file, 'utf8'))
+  const raw = parseJsonFile(file)
   const services = Array.isArray(raw) ? raw : raw.services
   if (!Array.isArray(services)) throw new Error(`manifest 格式非法（缺 services 数组）: ${file}`)
   const specErrors = validateServiceManifest(services, file)
@@ -244,6 +250,13 @@ function expandPackageDir(service, base) {
   }
   for (const key of ['url', 'cwd', 'logFile']) {
     if (typeof out[key] === 'string') out[key] = String(out[key]).replaceAll('${PACKAGE_DIR}', base)
+  }
+  /* env 值同样展开 ${PACKAGE_DIR}：旧实现只展开 url/cwd/logFile，env 里引用
+   * ${PACKAGE_DIR} 的变量（如自定义数据目录/脚本路径）原样传给子进程 → 路径错。 */
+  for (const [key, value] of Object.entries(out.env)) {
+    if (typeof value === 'string' && value.includes('${PACKAGE_DIR}')) {
+      out.env[key] = value.replaceAll('${PACKAGE_DIR}', base)
+    }
   }
   return out
 }

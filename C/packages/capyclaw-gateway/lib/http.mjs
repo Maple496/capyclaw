@@ -1,20 +1,21 @@
 /**
  * HTTP 小工具：统一响应形状、定长 token 比较、JSON body 读取。
  *
- * 这里的每一条都抄自 `capyclaw-service-broker/lib/control.mjs`——那套已经在
- * 真机上跑过「只接受 loopback + 定长比较 + 不回 CORS 头」，没有必要重新发明。
+ * 响应形状抄自 `capyclaw-service-broker/lib/control.mjs`——那套已经在真机上跑过
+ * 「只接受 loopback + 定长比较 + 不回 CORS 头」，没有必要重新发明。
+ * loopback 判定与常量时间比较则用 `@capyclaw/plugin-kit/util/http` 的共享实现，
+ * 不再在本文件里留第二份（否则两处行为会各自漂移）。
  */
 import crypto from 'node:crypto'
 import fs from 'node:fs'
 import path from 'node:path'
 
+import { isLoopbackAddress, timingSafeEqualText } from '@capyclaw/plugin-kit/util/http'
+
 import { gatewayHome } from './store.mjs'
 
-const LOOPBACK = /^(127\.\d{1,3}\.\d{1,3}\.\d{1,3}|::1|::ffff:127\.\d{1,3}\.\d{1,3}\.\d{1,3})$/
-
-export function isLoopback(address) {
-  return LOOPBACK.test(String(address || '').replace(/^\[|\]$/g, ''))
-}
+/** 保留旧名字：网关内部都按「地址字面量」判定。 */
+export const isLoopback = isLoopbackAddress
 
 export function send(res, status, body, headers = {}) {
   const text = typeof body === 'string' ? body : JSON.stringify(body)
@@ -96,12 +97,5 @@ export function resolveToken(explicit) {
 }
 
 export function tokenMatches(expected, actual) {
-  const a = Buffer.from(String(expected || ''), 'utf8')
-  const b = Buffer.from(String(actual || ''), 'utf8')
-  if (!a.length || a.length !== b.length) return false
-  try {
-    return crypto.timingSafeEqual(a, b)
-  } catch {
-    return false
-  }
+  return timingSafeEqualText(actual, expected)
 }

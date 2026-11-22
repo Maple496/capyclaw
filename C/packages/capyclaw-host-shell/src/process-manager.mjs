@@ -40,11 +40,17 @@ export async function cleanupOldInstance() {
       if (!pid) continue;
       
       try {
-        // 检查进程是否存在（Windows）
+        // 检查进程是否存在（信号 0 只探测，跨平台）
         process.kill(pid, 0);
         
-        // 进程还活着，尝试终止
-        await execAsync(`taskkill /F /PID ${pid}`);
+        // 进程还活着，尝试终止（Windows 用 taskkill，POSIX 用信号）
+        if (process.platform === 'win32') {
+          await execAsync(`taskkill /F /PID ${pid}`);
+        } else {
+          try { process.kill(pid, 'SIGTERM'); } catch (e) { if (e.code !== 'ESRCH') throw e; }
+          await new Promise(r => setTimeout(r, 300));
+          try { process.kill(pid, 0); process.kill(pid, 'SIGKILL'); } catch (e) { /* 已退出 */ }
+        }
         killed.push(`${name}(${pid})`);
         console.log(`✓ 已终止旧实例 ${name} (PID ${pid})`);
       } catch (e) {

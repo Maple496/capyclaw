@@ -44,18 +44,19 @@ export function createRawAdapter({ log }) {
 
       if (thenable(result)) {
         let instance = {}
-        let settled = false
-        const started = Promise.resolve(result).then((value) => {
-          instance = normalize(value)
-          settled = true
-          return instance.start ? instance.start() : undefined
-        })
+        /* apply 结算只做归一化，绝不在此 eagerly 跑 instance.start()——旧实现
+         * 在 compile 返回的 promise resolve 时就启动，绕过 loader 的 start 阶段与
+         * stopRequested：loader 正在回滚/已请求卸载时 raw 仍会起进程/监听。
+         * start 交给 loader 在 start 阶段显式触发（此时才尊重 stopRequested）。 */
+        const ready = Promise.resolve(result).then((value) => { instance = normalize(value) })
         return {
-          start: () => started,
+          start: async ({ signal } = {}) => {
+            await ready
+            /* 转发 loader 的卸载 signal，让 raw 实例的 start 也能感知取消。 */
+            return instance.start ? instance.start({ signal }) : undefined
+          },
           dispose: async () => {
-            if (!settled) {
-              try { await started } catch { /* start 失败由 loader 记录 */ }
-            }
+            try { await ready } catch { /* apply 失败由 loader 记录 */ }
             if (typeof instance.dispose === 'function') return instance.dispose()
           },
         }

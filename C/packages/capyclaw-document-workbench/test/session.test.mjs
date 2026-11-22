@@ -66,6 +66,59 @@ test('stale owner 可被新页面直接抢占（不等 release）', () => {
   assert.equal(doc.owner.id, 'new-tab')
 })
 
+/* ---------------- 真实窗口 > 影子（P0-2 回归） ---------------- */
+
+test('活影子 owner 被真实窗口的礼貌 claim 拿回（视同 force，epoch+1）', () => {
+  const doc = {}
+  const t0 = 4000
+  /* 影子先占（兜底无头渲染，meta.shadow=true） */
+  claimOwner(doc, 'shadow-1', false, { shadow: true }, t0)
+  assert.equal(doc.owner.id, 'shadow-1')
+  /* 真实窗口回来：firstClaim 已耗尽只剩礼貌 claim，但上报能力 meta → 应拿回 */
+  const result = claimOwner(doc, 'real-1', false, { app: 'ppt-editor' }, t0 + 2)
+  assert.equal(result.ok, true, '真实窗口礼貌 claim 应从活影子手里拿回所有权')
+  assert.equal(result.epoch, 2, '换人必须 epoch+1（影子旧回执被 fencing）')
+  assert.equal(doc.owner.id, 'real-1')
+  assert.equal(doc.owner.meta.app, 'ppt-editor')
+  assert.notEqual(doc.owner.meta.shadow, true)
+})
+
+test('P0-2 全链路：真实窗口睡眠超 TTL 被影子抢占，醒来礼貌 claim 仍能拿回', () => {
+  const doc = {}
+  const t0 = 5000
+  /* 真实窗口首次 force 认领（firstClaim 仅此一次） */
+  claimOwner(doc, 'real-1', true, { app: 'ppt-editor' }, t0)
+  /* 睡眠超过 TTL，影子礼貌 claim 借 stale 抢占 */
+  const shadowTake = claimOwner(doc, 'shadow-1', false, { shadow: true }, t0 + OWNER_TTL + 2)
+  assert.equal(shadowTake.ok, true)
+  assert.equal(doc.owner.id, 'shadow-1')
+  /* 真实窗口醒来：firstClaim 已耗尽，只剩礼貌 claim——修复前这里永久被拒 */
+  const wake = claimOwner(doc, 'real-1', false, { app: 'ppt-editor' }, t0 + OWNER_TTL + 3)
+  assert.equal(wake.ok, true, '醒来后必须能拿回，否则永久待命、本地编辑不回推')
+  assert.equal(doc.owner.id, 'real-1')
+  assert.equal(wake.epoch, 3)
+})
+
+test('影子之间不互抢：活影子拒绝另一影子的礼貌 claim', () => {
+  const doc = {}
+  const t0 = 6000
+  claimOwner(doc, 'shadow-1', false, { shadow: true }, t0)
+  const result = claimOwner(doc, 'shadow-2', false, { shadow: true }, t0 + 1)
+  assert.equal(result.ok, false)
+  assert.equal(doc.owner.id, 'shadow-1')
+})
+
+test('旧页面（无 meta）不能礼貌抢活影子；真实 owner 也不被礼貌抢（无回归）', () => {
+  const doc = {}
+  const t0 = 7000
+  claimOwner(doc, 'shadow-1', false, { shadow: true }, t0)
+  assert.equal(claimOwner(doc, 'old-tab', false, null, t0 + 1).ok, false, '无 meta 旧页面不触发真实>影子')
+  /* 换成真实 owner 后，另一真实窗口礼貌 claim 仍被拒（尊重活真实 owner） */
+  claimOwner(doc, 'real-1', true, { app: 'ppt-editor' }, t0 + 2)
+  assert.equal(claimOwner(doc, 'real-2', false, { app: 'ppt-editor' }, t0 + 3).ok, false, '真实>影子不应误伤真实 owner 之间的仲裁')
+  assert.equal(doc.owner.id, 'real-1')
+})
+
 /* ---------------- fencing ---------------- */
 
 test('ack 带 epoch：换 owner 后旧 epoch 的回执被丢弃', () => {
@@ -150,4 +203,35 @@ test('不带选项的截图请求（老客户端）仍然合法：整份拼图',
   s.shotRequest({})
   assert.equal(s.get().shot_opts, null)
   assert.equal(s.get().shot_req, 2)
+})
+
+/* ---------------- UI 写路径留痕（state 镜像进 journal） ---------------- */
+
+test('state 镜像回推记一条 state journal 事件（与 push/applied 同一本账）', () => {
+  const s = sessionOf({})
+  s.push([{ cmd: 'undo', args: [] }], 'agent 写入')
+  s.applyServer(s.get().seq, 1, '')
+  const seq = s.get().seq
+
+  s.state({ header: [], main: [{ id: 'x' }], footer: [] }, seq)
+  const events = s.backend.journalTail(16)
+  const stateEvents = events.filter((e) => e.type === 'state')
+  assert.equal(stateEvents.length, 1, '镜像回推必须留痕')
+  assert.equal(stateEvents[0].seq, seq)
+  assert.equal(stateEvents[0].stateSeq, seq)
+  /* 镜像确实落进文档 */
+  assert.deepEqual(s.get().doc.main, [{ id: 'x' }])
+})
+
+test('旧 seq 的镜像被丢弃，但仍记 state 事件（便于诊断「为什么没生效」）', () => {
+  const s = sessionOf({})
+  s.push([{ cmd: 'undo', args: [] }], '新写入')
+  const seq = s.get().seq
+  s.state({ main: ['new'] }, seq)
+
+  /* 旧 seq 镜像：applyState 丢弃，文档不变，但 journal 仍记一条 */
+  s.state({ main: ['stale'] }, seq - 1)
+  assert.deepEqual(s.get().doc.main, ['new'], '旧 seq 镜像不能覆盖新文档')
+  const stateEvents = s.backend.journalTail(16).filter((e) => e.type === 'state')
+  assert.equal(stateEvents.length, 2, '被丢弃的镜像也留痕')
 })

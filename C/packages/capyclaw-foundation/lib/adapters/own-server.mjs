@@ -1,8 +1,12 @@
 /**
- * own-server@1 适配器：通过 Host 的 service-host 托管独立 loopback origin。
+ * own-server@1 适配器：托管一个 HTTP 面。
+ *
+ * 宿主提供 `web()`（dsh 即 `ctx.webServer`）时，这个面挂到宿主网页端口的路径前缀
+ * （`impl.mount`，默认 `/plugins/<id>`）下，**不再新起端口**；只有拿不到 web() 的
+ * 宿主才退回 service-host 的独立 loopback origin（凭据中转等必须独立 origin 的场景）。
  *
  * 应用只提供 handler(req,res,api) 与可选 start/stop；监听、端口、锁、健康检查、
- * 关闭全部由宿主 service-host 负责。适合必须有独立 origin 的凭据中转/代理。
+ * 关闭全部由宿主 service-host 负责。
  */
 import { AbiError, ERROR_CODES } from '../../abi/errors.mjs'
 
@@ -29,22 +33,34 @@ export function createOwnServerAdapter({ host, log }) {
       }
 
       const app = serviceHost.createApp({ id: impl.id, title: spec.name })
+      const web = typeof host.web === 'function' ? host.web() : null
+      const canEmbed = !!(web && typeof web.register === 'function')
+      const mount = typeof impl.mount === 'string' && impl.mount
+        ? impl.mount
+        : `/plugins/${impl.id}`
+      /* 错误响应必须防 write-after-end：handler 已 res.end() 后再失败（流式响应后
+       * 异步出错是常见形态）时，再写会抛 ERR_STREAM_WRITE_AFTER_END——在 .catch 回调
+       * 里就是未捕获 rejection，可拖垮整个宿主。已结束只记日志；写本身也包 try/catch。 */
+      const failResponse = (res, error) => {
+        log?.error?.(`[foundation] ${spec.name} own-server handler 失败：${error?.message || error}`)
+        try {
+          if (res.writableEnded || res.destroyed) return
+          if (!res.headersSent) res.writeHead(500, { 'content-type': 'application/json' })
+          res.end(JSON.stringify({ error: 'handler failed' }))
+        } catch (writeError) {
+          log?.error?.(`[foundation] ${spec.name} own-server 错误响应写入失败：${writeError?.message || writeError}`)
+        }
+      }
       app.use((req, res, url) => {
         try {
           const result = impl.handler(req, res, {
-            spec, config, log, os: context?.os, url,
+            spec, config, log, os: context?.os, url, mount, embedded: canEmbed,
           })
           if (result && typeof result.then === 'function') {
-            result.catch((error) => {
-              log?.error?.(`[foundation] ${spec.name} own-server handler 失败：${error.message}`)
-              if (!res.headersSent) res.writeHead(500)
-              res.end(JSON.stringify({ error: 'handler failed' }))
-            })
+            result.catch((error) => failResponse(res, error))
           }
         } catch (error) {
-          log?.error?.(`[foundation] ${spec.name} own-server handler 失败：${error.message}`)
-          if (!res.headersSent) res.writeHead(500)
-          res.end(JSON.stringify({ error: 'handler failed' }))
+          failResponse(res, error)
         }
         return true
       })
@@ -54,24 +70,42 @@ export function createOwnServerAdapter({ host, log }) {
       let stopped = false
       return {
         app,
+        /** true = 挂在宿主网页端口的前缀下，没有新起端口。 */
+        embedded: canEmbed,
+        mount,
         async start() {
           started = true
-          info = await app.listen({
-            port: resolvePort(impl, spec, config),
-            host: impl.host,
-          })
+          info = await app.listen(canEmbed
+            ? { webServer: web, basePath: mount }
+            : { port: resolvePort(impl, spec, config), host: impl.host })
           if (typeof impl.start === 'function') {
-            await impl.start({ app, info, spec, config, log, os: context?.os })
+            await impl.start({ app, info, spec, config, log, os: context?.os, embedded: canEmbed, mount })
           }
-          log?.info?.(`[foundation] ${spec.name} own-server ${impl.id} 监听 ${info.url}`)
+          log?.info?.(`[foundation] ${spec.name} own-server ${impl.id} ${canEmbed ? '挂载' : '监听'} ${info.url}`)
         },
         async dispose() {
           if (stopped) return
           stopped = true
-          if (typeof impl.stop === 'function') {
-            await impl.stop({ app, info, spec, config, log, os: context?.os })
+          /* 资源闭合必须在 finally：impl.stop 抛错不能跳过 app.close，否则端口/
+           * 监听器永久泄漏且 stopped=true 使重试 no-op（HMR 重挂 EADDRINUSE）。
+           * 与 service-provider 的 try{stop}finally{withdraw} 同构。错误仍上抛，
+           * 让 loader 记 cleanupErrors（保留所有权语义），但资源已经释放。 */
+          const errors = []
+          try {
+            if (typeof impl.stop === 'function') {
+              await impl.stop({ app, info, spec, config, log, os: context?.os, embedded: canEmbed, mount })
+            }
+          } catch (error) {
+            errors.push(error)
+          } finally {
+            if (started) {
+              try { await app.close() } catch (error) { errors.push(error) }
+            }
           }
-          if (started) await app.close()
+          if (errors.length > 1) {
+            log?.error?.(`[foundation] ${spec.name} own-server dispose 多个错误：${errors.map((e) => e?.message || e).join('；')}`)
+          }
+          if (errors.length) throw errors[0]
         },
       }
     },

@@ -2,7 +2,7 @@
 
 通用文档工作台框架。它把「文档会话协议」从具体文档插件里抽出来，供 PPT、Canvas、DOCX、XLSX 等编辑器插件复用。
 
-它是**纯库**，不是运行时插件：不提供 `ctx.*`，不监听端口，也不生成 service row。HTTP 宿主、工具注册、状态、资产、编辑器托管仍由 `dsh-service-host` / `dsh-tool-host` / `@capyclaw/state-service` / `dsh-asset-service` / `dsh-editor-host` 提供。
+它是**纯库**，不是运行时插件：不提供 `ctx.*`，不监听端口，也不生成 service row。HTTP 宿主、工具注册、资产、编辑器托管仍由 `@capyclaw/service-host` / `@capyclaw/tool-host` / `@capyclaw/asset-service` / `@capyclaw/editor-host` 提供；状态持久化（journal/checkpoint/file backend）由本包 `store/file-backend` 承担（原 `@capyclaw/state-service` 已于 2026-11-15 退役）。
 
 ## 分层
 
@@ -113,7 +113,7 @@ state_seq, ui_seq, ui, shot_req, shot { req, data }, owner
 
 - **不要**把 deck/slide/布局/审计等 PPT 领域逻辑放进本包。
 - **不要**把本包做成 service plugin；它是被功能插件 import 的框架库。
-- `dsh-editor-host` 的 lease 是「浏览器标签页租约」；本包的 `owner` 是「文档归属租约」，两者不要混用。
+- `@capyclaw/editor-host` 的 lease 是「浏览器标签页租约」；本包的 `owner` 是「文档归属租约」，两者不要混用。
 - checkpoint 的领域载荷放在 `documentKey` 下（PPT 是 `deck`）。
 
 ## 测试
