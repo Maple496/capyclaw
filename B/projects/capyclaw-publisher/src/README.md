@@ -80,10 +80,13 @@ node --test "test/*.test.mjs"     # 95 个用例，约 5.5s
 
 本包入口是 `plugin.mjs`：`createPlugin` + **`rawPlugin`**（`raw@1` 逃生舱，登记在
 `meta/foundation.allowlist.json` 的 `raw` 段）。原因：拖拽发布要挂在与 GUI 同源的
-`ctx.webServer` 上，而 foundation 的 `http-router@1` / `own-server@1` 只能另起 origin
-（浏览器侧要跨域 + CORS + 端口发现）；`raw@1` 又规定不能与 `tool-provider@1` 混用，
-所以工具面改在 `apply` 里经 `toolHost.registerWithDsh` 注册——与适配器同一条路径，
+`ctx.webServer` 上，而且要同时提供工具面；`raw@1` 规定不能与 `tool-provider@1` 混用，
+所以工具面在 `apply` 里经 `toolHost.registerWithDsh` 注册——与适配器同一条路径，
 命名空间不加前缀（工具名已自带 `publisher_`）。
+
+`own-server@1` / `http-router@1` 现在也能挂同源前缀（foundation 的 `os.web@1`：
+宿主有 `ctx.webServer` 就注册前缀，不再另起 origin），所以新插件优先用标准接口；
+本包保留 `raw@1` 是因为它需要在同一个 `apply` 里同时管工具面与 HTTP 面的生命周期。
 
 ## 使用
 

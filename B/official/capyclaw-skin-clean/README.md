@@ -103,6 +103,13 @@ npm run check          # 构建漂移检查 + 单测
   以后挂载的插件为准；建议同一时间只启用一套皮肤；
 - 没有设置行：启用/禁用就是插件本身，禁用即恢复原样。
 
+## 验证
+
+浏览器半逻辑回归（无需浏览器/认证）：`node --test test/client.test.cjs`（9 项全过）。
+vm 沙箱 + mock document/MutationObserver，覆盖：钉标题/外部改写钉回/dispose 还原、
+重复挂载共享 observer 且最后一份卸载才还原（任意卸载顺序）、BOOT 注入、卸载后再装、
+cleanup 幂等。
+
 ## License
 
 MIT

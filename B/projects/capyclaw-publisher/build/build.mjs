@@ -39,7 +39,6 @@ const COPY_FILES = [
   'server/archive.mjs',
   'server/drop.mjs',
   'server/impl.mjs',
-  'server/relay.mjs',
   'server/routes.mjs',
   'server/tools.mjs',
   'client/client.js',

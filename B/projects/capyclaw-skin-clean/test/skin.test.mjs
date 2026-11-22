@@ -58,7 +58,7 @@ test('数据源：缺省文案在长度上限内，配色是 6 位 hex', () => {
     assert.ok(DEFAULTS[key].length <= LIMITS[key], `${key} 超过上限 ${LIMITS[key]}`)
   }
   assert.ok(LIMITS.brand >= 16 && LIMITS.headline >= 8, '长度上限过小，正常品牌名会被截断')
-  for (const key of ['markFrom', 'markTo', 'logoTile']) {
+  for (const key of ['markFrom', 'markTo']) {
     assert.match(STYLE[key], /^#[0-9a-f]{6}$/i, `${key} 不是 6 位 hex`)
   }
   assert.ok(STYLE.font.includes('sans-serif'), '字体栈应以 sans-serif 收尾')

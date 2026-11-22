@@ -81,6 +81,15 @@ export function pluginArchive({ dir = 'pkg', manifest = {}, extraFiles = [] } = 
   return { buffer: makeTarGz(files), manifest: pkg }
 }
 
+/* fetch 规范里的 bad port 清单（undici 对这些端口直接拒绝连接，报 "bad port"）。 */
+const FETCH_BAD_PORTS = new Set([
+  1, 7, 9, 11, 13, 15, 17, 19, 20, 21, 22, 23, 25, 37, 42, 43, 53, 69, 77, 79, 87, 95,
+  101, 102, 103, 104, 109, 110, 111, 113, 115, 117, 119, 123, 135, 137, 138, 139, 143,
+  161, 179, 389, 427, 465, 512, 513, 514, 515, 526, 530, 531, 532, 540, 548, 554, 556,
+  563, 587, 601, 636, 989, 990, 993, 995, 1719, 1720, 1723, 2049, 3659, 4045, 5060,
+  5061, 6000, 6566, 6665, 6666, 6667, 6668, 6669, 6697, 10080,
+])
+
 /** 起一个真 HTTP server，把 routes 的四个处理器挂到 /publisher-drop/* 上。 */
 export async function serveRoutes(routes) {
   const handlers = routes?.handlers || routes
@@ -102,7 +111,13 @@ export async function serveRoutes(routes) {
       })
   })
 
-  await new Promise((resolve) => server.listen(0, '127.0.0.1', resolve))
+  /* listen(0) 由系统派端口；本机动态端口范围（1024 起）可能撞上 fetch 的 bad port
+   * （如 6000/6666/10080），undici 会直接拒连。撞上就换一个，最多重试 8 次。 */
+  for (let attempt = 0; ; attempt += 1) {
+    await new Promise((resolve) => server.listen(0, '127.0.0.1', resolve))
+    if (!FETCH_BAD_PORTS.has(server.address().port) || attempt >= 8) break
+    await new Promise((resolve) => server.close(resolve))
+  }
   const origin = `http://127.0.0.1:${server.address().port}`
   return {
     origin,

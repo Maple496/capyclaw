@@ -22,10 +22,10 @@ const basePkg = {
   dsh: { bundle: { patch: './cordis.patch.yml' } },
 }
 
-function withTempDir(fn) {
+async function withTempDir(fn) {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'pub-test-'))
   try {
-    return fn(dir)
+    return await fn(dir)
   } finally {
     fs.rmSync(dir, { recursive: true, force: true })
   }
@@ -64,7 +64,7 @@ test('libraryGateErrors：缺 license/version 与 link: 依赖', () => {
   assert.ok(errors.some((e) => e.includes('file:')))
 })
 
-test('packGateErrors：必需文件不在 npm pack 清单里时报错', () => withTempDir((dir) => {
+test('packGateErrors：必需文件不在 npm pack 清单里时报错', () => withTempDir(async (dir) => {
   fs.writeFileSync(path.join(dir, 'package.json'), '{}')
   fs.writeFileSync(path.join(dir, 'cordis.patch.yml'), '')
   const npm = {
@@ -73,7 +73,7 @@ test('packGateErrors：必需文件不在 npm pack 清单里时报错', () => wi
       stdout: JSON.stringify([{ files: [{ path: 'package.json' }, { path: 'server/relay.mjs' }] }]),
     }),
   }
-  const errors = packGateErrors({ ...basePkg, main: './lib/host.mjs' }, dir, npm)
+  const errors = await packGateErrors({ ...basePkg, main: './lib/host.mjs' }, dir, npm)
   /* 假 npm 的第二次 pack 调用产不出真 tarball，解包失败按「无法扫描」降级报告 */
   assert.deepEqual(errors, [
     '分发必需文件未进包: lib/host.mjs',
@@ -98,50 +98,50 @@ test('scanDirForSecrets：凭据/本机路径形态逐一识别，干净目录�
   assert.ok(hits.every((h) => h.startsWith('leak.txt: ')), hits.join('|'))
 }))
 
-test('orderGate：依赖不可解析且不在批次 → 拦截；同批 → 警告放行', () => {
+test('orderGate：依赖不可解析且不在批次 → 拦截；同批 → 警告放行', async () => {
   const pkg = { name: '@capyclaw/a', dependencies: { '@capyclaw/dep': '^1.0.0' } }
   const npmView = () => ({ status: 1 }) /* registry 不可解析 */
-  const blocked = orderGate(pkg, new Map(), new Set(), { npmView })
+  const blocked = await orderGate(pkg, new Map(), new Set(), { npmView })
   assert.equal(blocked.errors.length, 1)
   assert.match(blocked.errors[0], /404\/ETARGET/)
-  const sameBatch = orderGate(pkg, new Map(), new Set(['@capyclaw/dep']), { npmView })
+  const sameBatch = await orderGate(pkg, new Map(), new Set(['@capyclaw/dep']), { npmView })
   assert.deepEqual(sameBatch.errors, [])
   assert.equal(sameBatch.warnings.length, 1)
 })
 
-test('orderGate：闭包沿本地包继续展开（传递依赖也要可解析）', () => {
+test('orderGate：闭包沿本地包继续展开（传递依赖也要可解析）', async () => {
   const localMap = new Map([
     ['@capyclaw/dep', { pkg: { name: '@capyclaw/dep', dependencies: { '@capyclaw/deep': '^0.1.0' } } }],
   ])
   const npmView = (spec) => ({ status: spec.startsWith('@capyclaw/dep@') ? 0 : 1 })
-  const { errors } = orderGate(
+  const { errors } = await orderGate(
     { name: '@capyclaw/a', dependencies: { '@capyclaw/dep': '^1.0.0' } }, localMap, new Set(), { npmView },
   )
   assert.equal(errors.length, 1)
   assert.match(errors[0], /@capyclaw\/deep/)
 })
 
-test('orderGate：已 bundled 的依赖免于顺序约束（装包不查 registry）', () => {
+test('orderGate：已 bundled 的依赖免于顺序约束（装包不查 registry）', async () => {
   const pkg = {
     name: '@capyclaw/a',
     dependencies: { '@capyclaw/dep': '^1.0.0', '@capyclaw/other': '^2.0.0' },
     bundledDependencies: ['@capyclaw/dep'],
   }
   const npmView = () => ({ status: 1 }) /* 两个依赖在 registry 上都不可解析 */
-  const { errors } = orderGate(pkg, new Map(), new Set(), { npmView })
+  const { errors } = await orderGate(pkg, new Map(), new Set(), { npmView })
   /* dep 已随包携带 → 放行；other 未 bundled 且不在批次 → 仍然拦截 */
   assert.equal(errors.length, 1)
   assert.match(errors[0], /@capyclaw\/other/)
   assert.doesNotMatch(errors.join(' '), /@capyclaw\/dep@/)
 })
 
-test('orderGate：bundleDependencies 别名同样生效', () => {
+test('orderGate：bundleDependencies 别名同样生效', async () => {
   const pkg = {
     name: '@capyclaw/a',
     dependencies: { '@capyclaw/dep': '^1.0.0' },
     bundleDependencies: ['@capyclaw/dep'],
   }
-  const { errors } = orderGate(pkg, new Map(), new Set(), { npmView: () => ({ status: 1 }) })
+  const { errors } = await orderGate(pkg, new Map(), new Set(), { npmView: () => ({ status: 1 }) })
   assert.deepEqual(errors, [])
 })
 
@@ -154,7 +154,14 @@ test('resolveRoot：缺 root 与非工作区路径给出明确错误', () => {
 })
 
 test('默认支撑库与失败状态集完整', () => {
-  assert.equal(DEFAULT_SUPPORT_LIBS.length, 4)
+  /* 支撑库清单会随基建增删而变（端口收敛时刚加过一轮），钉死数量只会让
+   * 每次新增一个基建包都红一次。守契约：非空、都是仓库内相对路径、关键项在。 */
+  assert.ok(DEFAULT_SUPPORT_LIBS.length >= 4)
+  assert.ok(DEFAULT_SUPPORT_LIBS.every((dir) => dir.startsWith('C/packages/')))
+  assert.equal(new Set(DEFAULT_SUPPORT_LIBS).size, DEFAULT_SUPPORT_LIBS.length, '支撑库不该重复')
+  for (const required of ['C/packages/capyclaw-plugin-kit', 'C/packages/capyclaw-host-shell']) {
+    assert.ok(DEFAULT_SUPPORT_LIBS.includes(required), `支撑库应包含 ${required}`)
+  }
   assert.ok(FAILURE_STATUSES.includes('version-drift'))
   assert.ok(FAILURE_STATUSES.includes('order-blocked'))
   assert.ok(!FAILURE_STATUSES.includes('skipped-exists'))

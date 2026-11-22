@@ -45,6 +45,9 @@ const COPY_FILES = [
   'LICENSE',
 ]
 
+/** 随成品分发的回归测试（源 test/ 是唯一真源；readText 只读 src/，故从工程根读）。 */
+const TEST_FILES = ['test/client.test.cjs']
+
 /** 成品必须随包分发的文件（package.json files 白名单要能覆盖它们）。 */
 const REQUIRED_FILES = [
   'brand.mjs',
@@ -193,6 +196,8 @@ function validate({ pkg, patch, index, client, localeZh, localeEn, icon, logo })
   }
   /* logo 是要画的图：只剩背景色说明裁切或剥离出了错，界面会白块。 */
   if (!/<path[\s>]/.test(logo)) fail('logo.svg 不含任何 <path>，可能是空图形')
+  /* logo 的背景是透明通道：画布本身不铺底色，底板只由界面决定。 */
+  if (/<rect[\s>]/.test(logo)) fail('logo.svg 不应含 <rect>，logo 背景必须是透明通道')
 
   // ── 数据源自身 ───────────────────────────────────────────────
   for (const key of ['brand', 'headline']) {
@@ -200,7 +205,7 @@ function validate({ pkg, patch, index, client, localeZh, localeEn, icon, logo })
     if (typeof value !== 'string' || !value.trim()) fail(`DEFAULTS.${key} 必须是非空字符串`)
     if (value.length > LIMITS[key]) fail(`DEFAULTS.${key} 超过长度上限 ${LIMITS[key]}`)
   }
-  for (const key of ['markFrom', 'markTo', 'logoTile']) {
+  for (const key of ['markFrom', 'markTo']) {
     if (!HEX_RE.test(STYLE[key])) fail(`STYLE.${key} 必须是 6 位 hex：${STYLE[key]}`)
   }
   if (!STYLE.font.trim()) fail('STYLE.font 不能为空')
@@ -222,6 +227,7 @@ function generate() {
   const files = new Map()
   for (const relPath of COPY_FILES) files.set(relPath, readText(relPath))
   files.set('client/client.js', client)
+  for (const relPath of TEST_FILES) files.set(relPath, fs.readFileSync(path.join(PROJECT_ROOT, relPath), 'utf8'))
 
   syntaxCheck(files)
   return files

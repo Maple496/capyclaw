@@ -1,0 +1,1 @@
+Work.register({ mount(ctx) { ctx.stage.innerHTML = '<div style="padding:24px;opacity:.7">本作品的看点在顶图：点顶图开 Canvas 文档只读渲染（WORKFLOW-SOURCE 分节数据）。</div>'; } });

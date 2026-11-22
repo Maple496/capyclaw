@@ -9,10 +9,12 @@
  *   - root（要发布的仓库 checkout）是调用参数，不再是模块常量；
  *   - npm view / npm pack 的缓存挂在每次调用的 context 上（服务进程长驻，避免跨调用串味）；
  *   - 新增轻量 pack 闸（npm pack --dry-run 断言 package.json/main/patch 必在包内），
- *     顶替原 scripts/verify-publishable.mjs 的核心保护。
+ *     顶替原 scripts/verify-publishable.mjs 的核心保护；
+ *   - npm/tar 子进程全部异步 spawn（spawnSync 会把宿主事件循环钉死，
+ *     与 README「npm 调用全部异步」的承诺矛盾），结果结构与 spawnSync 同形。
  */
 
-import { spawnSync } from 'node:child_process'
+import { spawn } from 'node:child_process'
 import crypto from 'node:crypto'
 import fs from 'node:fs'
 import os from 'node:os'
@@ -30,7 +32,6 @@ export const DEFAULT_SUPPORT_LIBS = [
   'C/packages/capyclaw-host-shell',
   'C/packages/capyclaw-skills-service',
   'C/packages/capyclaw-portal',
-  'C/packages/capyclaw-state-service',
   'C/packages/capyclaw-suite-kit',
 ]
 
@@ -154,39 +155,96 @@ export function pkgOf(dir) {
 
 /** npm 直调（node npm-cli.js，不走 shell）：含空格的临时/用户目录不会被拆词。 */
 const NPM_CLI = path.join(path.dirname(process.execPath), 'node_modules', 'npm', 'bin', 'npm-cli.js')
-function rawNpmRun(args, options = {}) {
+
+/** 异步 spawn + 收集 stdout/stderr，resolve 与 spawnSync 同形的结果
+ *  （{ status, signal, stdout, stderr, error? }，stdout/stderr 恒为 utf8 字符串）。
+ *  子进程运行期间事件循环不被阻塞——健康探活/聊天流/插件页照常响应。
+ *  spawn 同步抛错或 child 'error' 事件都不 reject：与 spawnSync 一样返回
+ *  status: null + error，调用方统一按 status !== 0 判失败，错误文案不变。
+ *  options.timeout（若传入）与 spawnSync 等价：到点 kill 子进程，返回 ETIMEDOUT；
+ *  现有调用点都不传 timeout，不引入新行为。 */
+function spawnCapture(command, args, options = {}) {
+  const { timeout, killSignal = 'SIGTERM', encoding, ...spawnOptions } = options
+  return new Promise((resolve) => {
+    let stdout = ''
+    let stderr = ''
+    let settled = false
+    let timedOut = false
+    let timer = null
+    let child = null
+    const finish = (result) => {
+      if (settled) return
+      settled = true
+      if (timer) clearTimeout(timer)
+      resolve(result)
+    }
+    try {
+      child = spawn(command, args, { stdio: ['ignore', 'pipe', 'pipe'], windowsHide: true, ...spawnOptions })
+    } catch (error) {
+      /* 先构造结果再 finish：finish 会立刻 resolve Promise，后赋值就丢了。 */
+      finish({ status: null, signal: null, stdout, stderr, error })
+      return
+    }
+    child.stdout?.setEncoding('utf8')
+    child.stderr?.setEncoding('utf8')
+    child.stdout?.on('data', (chunk) => { stdout += chunk })
+    child.stderr?.on('data', (chunk) => { stderr += chunk })
+    child.on('error', (error) => {
+      finish({ status: null, signal: null, stdout, stderr, error })
+    })
+    /* 'close' 在 stdio 流结束后才触发，此时 stdout/stderr 已收集完整。 */
+    child.on('close', (code, signal) => {
+      if (timedOut) {
+        const error = Object.assign(new Error(`spawn ${command} ETIMEDOUT`), { code: 'ETIMEDOUT' })
+        finish({ status: null, signal: signal || killSignal, stdout, stderr, error })
+        return
+      }
+      finish({ status: code, signal, stdout, stderr })
+    })
+    if (typeof timeout === 'number' && timeout > 0) {
+      timer = setTimeout(() => {
+        timedOut = true
+        try { child.kill(killSignal) } catch { /* 已经退出 */ }
+      }, timeout)
+    }
+  })
+}
+
+/** 异步 npm 直调：返回 Promise，结果与 spawnSync 同形（status/stdout/stderr/error）。 */
+export async function rawNpmRun(args, options = {}) {
   if (fs.existsSync(NPM_CLI)) {
-    return spawnSync(process.execPath, [NPM_CLI, ...args], { encoding: 'utf8', stdio: 'pipe', ...options })
+    return spawnCapture(process.execPath, [NPM_CLI, ...args], options)
   }
-  return spawnSync('npm', args, { encoding: 'utf8', stdio: 'pipe', shell: process.platform === 'win32', ...options })
+  return spawnCapture('npm', args, { shell: process.platform === 'win32', ...options })
 }
 
 function createNpmContext() {
-  /** npm view 结果缓存：同一次运行里同一 specifier 只查一次。 */
+  /** npm view 结果缓存：同一次运行里同一 specifier 只查一次。
+   *  缓存的是 Promise：并发调用共享同一次查询，语义与同步版一致。 */
   const viewCache = new Map()
   const npmView = (spec, field) => {
     const key = `${spec}|${field}`
     if (!viewCache.has(key)) viewCache.set(key, rawNpmRun(['view', spec, field]))
     return viewCache.get(key)
   }
-  const alreadyPublished = (name, version) => {
-    const r = npmView(`${name}@${version}`, 'version')
+  const alreadyPublished = async (name, version) => {
+    const r = await npmView(`${name}@${version}`, 'version')
     if (r.status !== 0) return false
     return String(r.stdout).trim() === version
   }
   /** registry 上已发布 tarball 的 sha1（拿不到返回 null，网络闪断降级为警告）。 */
-  const npmShasumOf = (name, version) => {
-    const r = npmView(`${name}@${version}`, 'dist.shasum')
+  const npmShasumOf = async (name, version) => {
+    const r = await npmView(`${name}@${version}`, 'dist.shasum')
     if (r.status !== 0) return null
     return String(r.stdout).trim() || null
   }
   /** 本地 npm pack 产物的 sha1（npm pack 确定性：同内容同哈希）。结果按目录缓存。 */
   const localShasumCache = new Map()
-  const localShasumOf = (dir) => {
+  const localShasumOf = async (dir) => {
     if (localShasumCache.has(dir)) return localShasumCache.get(dir)
     const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'pub-sha-'))
     try {
-      const pack = rawNpmRun(['pack', '--pack-destination', tmp], { cwd: dir })
+      const pack = await rawNpmRun(['pack', '--pack-destination', tmp], { cwd: dir })
       if (pack.status !== 0) return null
       const tgz = path.join(tmp, String(pack.stdout).trim().split(/\r?\n/).pop())
       const sha = crypto.createHash('sha1').update(fs.readFileSync(tgz)).digest('hex')
@@ -205,7 +263,7 @@ function createNpmContext() {
  *  自包含例外：列在 bundledDependencies 里的依赖**已经实体在 tarball 内**，
  *  安装时 npm/pnpm 用包内副本、根本不会去 registry 解析。这类依赖不该被本闸拦下
  *  ——否则「全自包含」的包反而会因为成员尚未上架而发不出去。 */
-export function orderGate(pkg, localMap, batch, npm) {
+export async function orderGate(pkg, localMap, batch, npm) {
   const errors = []
   const warnings = []
   const bundled = new Set([
@@ -224,7 +282,7 @@ export function orderGate(pkg, localMap, batch, npm) {
       if (local) queue.push(local.pkg) /* 闭包继续沿本仓包展开 */
       /* 已随包携带：安装侧不查 registry，无需顺序约束。 */
       if (bundled.has(name)) continue
-      const resolvable = npm.npmView(`${name}@${range}`, 'version')
+      const resolvable = await npm.npmView(`${name}@${range}`, 'version')
       if (resolvable.status === 0) continue /* ① registry 已可解析 */
       if (batch.has(name)) {
         warnings.push(`${name}@${range} registry 暂不可解析，依赖同批发布（确认批次包含它）`)
@@ -272,7 +330,7 @@ export function scanDirForSecrets(root) {
 /** 轻量 pack 闸：① npm pack --dry-run 断言分发必需文件真的会进包；
  *  ② 真实 pack + 解包 + 逐文件扫密钥/本机信息（凭据绝不上 npm）。
  *  （顶替原 verify-publishable 的核心断言；干净目录安装级检查不在这里重复。） */
-export function packGateErrors(pkg, dir, npm) {
+export async function packGateErrors(pkg, dir, npm) {
   const mustHave = ['package.json']
   if (pkg.main) mustHave.push(String(pkg.main).replace(/^\.\//, ''))
   const patch = pkg.dsh?.bundle?.patch
@@ -281,7 +339,7 @@ export function packGateErrors(pkg, dir, npm) {
   }
   if (pkg.dsh?.client) mustHave.push('client/client.js')
   if (pkg.dsh?.suite) mustHave.push(String(pkg.dsh.suite).replace(/^\.\//, ''))
-  const r = npm.rawNpmRun(['pack', '--dry-run', '--json'], { cwd: dir })
+  const r = await npm.rawNpmRun(['pack', '--dry-run', '--json'], { cwd: dir })
   if (r.status !== 0) return [`npm pack --dry-run 失败: ${String(r.stderr || r.stdout || '').trim().slice(0, 200)}`]
   let packed = []
   try {
@@ -295,10 +353,10 @@ export function packGateErrors(pkg, dir, npm) {
   /* 真实 pack + 解包 + 密钥扫描：发布产物里不该有任何凭据/本机信息。 */
   const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'pub-scan-'))
   try {
-    const pack = npm.rawNpmRun(['pack', '--pack-destination', tmp], { cwd: dir })
+    const pack = await npm.rawNpmRun(['pack', '--pack-destination', tmp], { cwd: dir })
     if (pack.status !== 0) return [...errors, 'npm pack 失败（无法做密钥扫描）']
     const tgz = String(pack.stdout).trim().split(/\r?\n/).pop()
-    const extract = spawnSync('tar', ['-xzf', tgz, '-C', tmp], { cwd: tmp, encoding: 'utf8' })
+    const extract = await spawnCapture('tar', ['-xzf', tgz, '-C', tmp], { cwd: tmp })
     if (extract.status !== 0) return [...errors, 'tarball 解包失败（无法做密钥扫描）']
     const extracted = path.join(tmp, 'package')
     if (fs.existsSync(extracted)) {
@@ -311,8 +369,8 @@ export function packGateErrors(pkg, dir, npm) {
 }
 
 /** 发布预检：npm 凭据状态（ambient：宿主已登录或 NODE_AUTH_TOKEN）。 */
-export function npmWhoami() {
-  const r = rawNpmRun(['whoami'])
+export async function npmWhoami() {
+  const r = await rawNpmRun(['whoami'])
   if (r.status !== 0) {
     return { ok: false, hint: 'npm whoami 失败——在宿主机 npm login，或设置 NODE_AUTH_TOKEN' }
   }
@@ -422,12 +480,12 @@ async function publishOne(dir, { kind, localMap, batch, only, tag, skipTests, dr
     }
   }
 
-  if (npm.alreadyPublished(pkg.name, pkg.version)) {
+  if (await npm.alreadyPublished(pkg.name, pkg.version)) {
     /* 同版本漂移闸：npm pack 确定性 ⇒ 本地 sha1 == registry dist.shasum 当且仅当内容一致。
      * 注意这里比的是**源码树**，语义是「源码有没有偷偷改过而没 bump 版本」，
      * 与下面发布时使用的自包含产物无关。 */
-    const remoteSha = npm.npmShasumOf(pkg.name, pkg.version)
-    const localSha = remoteSha ? npm.localShasumOf(dir) : null
+    const remoteSha = await npm.npmShasumOf(pkg.name, pkg.version)
+    const localSha = remoteSha ? await npm.localShasumOf(dir) : null
     if (remoteSha && localSha && remoteSha !== localSha) {
       log(`✗ ${label} — 同版本内容漂移：registry ${remoteSha.slice(0, 8)} ≠ 本地 ${localSha.slice(0, 8)}`)
       log('    npm 不允许同版本重发，请 bump 版本后再发布')
@@ -451,7 +509,7 @@ async function publishOne(dir, { kind, localMap, batch, only, tag, skipTests, dr
     /* pack 闸只对「真要发布」的包跑（真实 pack + 解包扫描很重，已发布的包由漂移闸把关）。
      * 校验对象是自包含产物——那才是真正上 registry 的内容。 */
     if (kind === 'plugin') {
-      const packErrors = packGateErrors(pkg, prepared.publishDir, npm)
+      const packErrors = await packGateErrors(pkg, prepared.publishDir, npm)
       if (packErrors.length) {
         log(`✗ ${label} — pack 闸未过`)
         for (const item of packErrors) log(`    - ${item}`)
@@ -462,7 +520,7 @@ async function publishOne(dir, { kind, localMap, batch, only, tag, skipTests, dr
     /* 发布顺序闸（发布成功 ≠ 用户能装上）：依赖闭包须 registry 可解析或同批发布。
      * 用**自包含产物**的清单判定：bundledDependencies 在源码树里没有，
      * 只有 staging/拼装产物里才有，拿错清单会把已随包携带的依赖误判成必须上架。 */
-    const order = orderGate(pkgOf(prepared.publishDir), localMap, batch, npm)
+    const order = await orderGate(pkgOf(prepared.publishDir), localMap, batch, npm)
     if (order.errors.length) {
       log(`✗ ${label} — 发布顺序闸未过（发布后用户 npm install 会失败）`)
       for (const item of order.errors) log(`    - ${item}`)
@@ -471,7 +529,7 @@ async function publishOne(dir, { kind, localMap, batch, only, tag, skipTests, dr
     for (const w of order.warnings) log(`! ${label} — ${w}`)
 
     if (!skipTests && pkg.scripts?.test) {
-      const t = npm.rawNpmRun(['test'], { cwd: dir })
+      const t = await npm.rawNpmRun(['test'], { cwd: dir })
       if (t.status !== 0) {
         log(`✗ ${label} — npm test 失败，跳过发布`)
         return { label, status: 'test-failed', detail: (t.stdout || '') + (t.stderr || '') }
@@ -484,8 +542,8 @@ async function publishOne(dir, { kind, localMap, batch, only, tag, skipTests, dr
     }
 
     const access = pkg.publishConfig?.access || 'public'
-    const expectedSha = npm.localShasumOf(prepared.publishDir)
-    const pub = npm.rawNpmRun(['publish', '--access', access, '--tag', tag], { cwd: prepared.publishDir })
+    const expectedSha = await npm.localShasumOf(prepared.publishDir)
+    const pub = await npm.rawNpmRun(['publish', '--access', access, '--tag', tag], { cwd: prepared.publishDir })
     if (pub.status !== 0) {
       log(`✗ ${label} — npm publish 失败`)
       log(String(pub.stderr || pub.stdout || '').trim().slice(0, 500))
@@ -494,8 +552,9 @@ async function publishOne(dir, { kind, localMap, batch, only, tag, skipTests, dr
     /* 发布后复核：registry 收到的 tarball 必须与本地 pack 逐字节一致（shasum）。 */
     let remoteSha = null
     for (let i = 0; i < 5 && !remoteSha; i++) {
-      if (i) Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 3000)
-      remoteSha = npm.npmShasumOf(pkg.name, pkg.version)
+      /* publishOne 是 async：用 await 睡，别用 Atomics.wait 同步钉住宿主事件循环。 */
+      if (i) await new Promise((resolve) => { setTimeout(resolve, 3000) })
+      remoteSha = await npm.npmShasumOf(pkg.name, pkg.version)
     }
     if (remoteSha && expectedSha && remoteSha !== expectedSha) {
       log(`✗ ${label} — 发布后复核失败：registry ${remoteSha.slice(0, 8)} ≠ 本地 ${expectedSha.slice(0, 8)}（registry 可能收到脏产物，bump 后重发）`)
@@ -552,13 +611,14 @@ export async function runPublish(options = {}) {
     const pkg = pkgOf(dir)
     localMap.set(pkg.name, { pkg, dir })
   }
-  const batch = new Set(
-    [...usableLibDirs, ...pluginDirs]
-      .map((dir) => pkgOf(dir))
-      .filter((pkg) => !only || pkg.name === only)
-      .filter((pkg) => !npm.alreadyPublished(pkg.name, pkg.version))
-      .map((pkg) => pkg.name),
-  )
+  /* alreadyPublished 是异步的：filter 回调里不能 await，改逐包顺序判定
+   * （npm view 缓存保证同一 specifier 只查一次，语义与原 filter 链一致）。 */
+  const batch = new Set()
+  for (const dir of [...usableLibDirs, ...pluginDirs]) {
+    const pkg = pkgOf(dir)
+    if (only && pkg.name !== only) continue
+    if (!(await npm.alreadyPublished(pkg.name, pkg.version))) batch.add(pkg.name)
+  }
 
   const shared = { localMap, batch, only, tag, skipTests, dryRun, npm, log, root }
   // 先库后插件：plugin-kit 等支撑库必须先上 registry，插件发布时依赖才可解析

@@ -10,14 +10,26 @@
  */
 import path from 'node:path'
 import os from 'node:os'
-import { mkdir, writeFile } from 'node:fs/promises'
+import { mkdir, rename, rm, writeFile } from 'node:fs/promises'
 import { gunzipSync, inflateRawSync } from 'node:zlib'
 
 const MAX_DEPTH = 3
+/* 解压上限（与 @capyclaw/plugin-drop 的 archive.js 同源）：zip bomb 靠「压缩态很小、
+ * 解压态巨大」吃光内存，必须在解压这一步就掐断，而不是等落盘。 */
+const MAX_UNPACKED_BYTES = 128 * 1024 * 1024
+const MAX_ENTRIES = 4096
+
+function tooManyEntries() {
+  return new Error(`压缩包里的文件太多，超出 ${MAX_ENTRIES} 的上限。`)
+}
+
+function tooLarge() {
+  return new Error(`压缩包解压后超过 ${Math.round(MAX_UNPACKED_BYTES / 1024 / 1024)} MB 上限。`)
+}
 
 /** 读 .zip / .tgz / .tar.gz（或裸 .tar）为一个扁平条目表。 */
 export function unpack(buffer, filename) {
-  if (buffer.length > 2 && buffer[0] === 0x1f && buffer[1] === 0x8b) return untar(gunzipSync(buffer))
+  if (buffer.length > 2 && buffer[0] === 0x1f && buffer[1] === 0x8b) return untar(gunzipSync(buffer, { maxOutputLength: MAX_UNPACKED_BYTES }))
   if (buffer.length > 4 && buffer[0] === 0x50 && buffer[1] === 0x4b && buffer[2] === 0x03 && buffer[3] === 0x04) {
     return unzip(buffer)
   }
@@ -33,6 +45,7 @@ function untar(buffer) {
   while (offset + 512 <= buffer.length) {
     const header = buffer.subarray(offset, offset + 512)
     if (header.every((byte) => byte === 0)) break
+    if (entries.length >= MAX_ENTRIES) throw tooManyEntries()
 
     const name = readCString(header, 0, 100)
     const prefix = readCString(header, 345, 155)
@@ -90,9 +103,11 @@ function unzip(buffer) {
   const directoryOffset = buffer.readUInt32LE(eocd + 16)
   const entries = []
   let cursor = directoryOffset
+  let total = 0
 
   for (let index = 0; index < count; index += 1) {
     if (cursor + 46 > buffer.length || buffer.readUInt32LE(cursor) !== 0x02014b50) break
+    if (entries.length >= MAX_ENTRIES) throw tooManyEntries()
     const method = buffer.readUInt16LE(cursor + 10)
     const compressedSize = buffer.readUInt32LE(cursor + 20)
     const nameLength = buffer.readUInt16LE(cursor + 28)
@@ -114,9 +129,17 @@ function unzip(buffer) {
     const raw = buffer.subarray(dataStart, Math.min(dataStart + compressedSize, buffer.length))
 
     let data
-    if (method === 0) data = Buffer.from(raw)
-    else if (method === 8) data = inflateRawSync(raw)
-    else throw new Error(`不支持的 ZIP 压缩方式（method ${method}）。`)
+    if (method === 0) {
+      if (total + raw.length > MAX_UNPACKED_BYTES) throw tooLarge()
+      data = Buffer.from(raw)
+      total += raw.length
+    } else if (method === 8) {
+      /* 剩余配额逐条目递减：炸弹不必是单个大文件，几个「看似无害」的条目加起来
+       * 也能超限。配额为 0 时 maxOutputLength 会报 ERR_OUT_OF_RANGE，先拦下给可读错误。 */
+      if (total >= MAX_UNPACKED_BYTES) throw tooLarge()
+      data = inflateRawSync(raw, { maxOutputLength: MAX_UNPACKED_BYTES - total })
+      total += data.length
+    } else throw new Error(`不支持的 ZIP 压缩方式（method ${method}）。`)
 
     entries.push({ path: name, data })
   }
@@ -208,45 +231,56 @@ export function storeRoot() {
 }
 
 /**
- * 新建一个 staging 目录。时间戳之外再挂随机后缀：两个请求落在同一毫秒时
+ * 新 staging 目录的候选名。时间戳之外再挂随机后缀：两个请求落在同一毫秒时
  * 不会写进同一个目录（否则后到的包会污染前一个包的文件清单）。
  */
-async function createStageDir() {
+function stageCandidate() {
+  const stamp = new Date().toISOString().replace(/[:.]/g, '-')
+  const suffix = Math.random().toString(36).slice(2, 8)
+  return path.join(storeRoot(), `${stamp}-${suffix}`)
+}
+
+/**
+ * 把条目表写到 staging 下的一个新目录，返回包目录的绝对路径。
+ * 先全部写进 .tmp- 目录、成功后原子 rename 成正式名：写一半失败不会留下
+ * 「看似有效却缺文件」的 staging（那会被预检/发布当成真包）；失败时清掉 tmp，
+ * 磁盘上不落垃圾。与 plugin-drop 的差别：这里每次上传都要独立目录（发布后回收），
+ * 不做内容地址化复用。
+ */
+export async function materialize(entries, packageDir) {
   await mkdir(storeRoot(), { recursive: true })
   for (let attempt = 0; attempt < 5; attempt += 1) {
-    const stamp = new Date().toISOString().replace(/[:.]/g, '-')
-    const suffix = Math.random().toString(36).slice(2, 8)
-    const candidate = path.join(storeRoot(), `${stamp}-${suffix}`)
+    const base = stageCandidate()
+    const tmp = `${base}.tmp-${process.pid}`
     try {
-      await mkdir(candidate)
-      return candidate
+      await mkdir(tmp)
+      try {
+        for (const entry of entries) {
+          const relative = safeRelative(entry.path)
+          if (!relative) continue
+          const target = path.join(tmp, ...relative.split('/'))
+          if (!isInside(tmp, target)) continue
+          if (entry.dir) {
+            await mkdir(target, { recursive: true })
+            continue
+          }
+          await mkdir(path.dirname(target), { recursive: true })
+          await writeFile(target, entry.data)
+        }
+        if (packageDir) await mkdir(path.join(tmp, ...packageDir.split('/')), { recursive: true })
+        await rename(tmp, base)
+      } catch (error) {
+        await rm(tmp, { recursive: true, force: true }).catch(() => {})
+        throw error
+      }
+      return packageDir ? path.join(base, ...packageDir.split('/')) : base
     } catch (error) {
-      if (error?.code !== 'EEXIST') throw error
+      /* 撞名（EEXIST）：换一个候选名重试；其它错误原样抛出。 */
+      if (error?.code === 'EEXIST' && attempt < 4) continue
+      throw error
     }
   }
   throw new Error(`无法在 ${storeRoot()} 下创建临时目录，请检查磁盘权限。`)
-}
-
-/** 把条目表写到 staging 下的一个新目录，返回包目录的绝对路径。 */
-export async function materialize(entries, packageDir) {
-  const base = await createStageDir()
-
-  for (const entry of entries) {
-    const relative = safeRelative(entry.path)
-    if (!relative) continue
-    const target = path.join(base, ...relative.split('/'))
-    if (!isInside(base, target)) continue
-    if (entry.dir) {
-      await mkdir(target, { recursive: true })
-      continue
-    }
-    await mkdir(path.dirname(target), { recursive: true })
-    await writeFile(target, entry.data)
-  }
-
-  const target = packageDir ? path.join(base, ...packageDir.split('/')) : base
-  await mkdir(target, { recursive: true })
-  return target
 }
 
 function isInside(parent, target) {

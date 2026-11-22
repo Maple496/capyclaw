@@ -1,0 +1,55 @@
+{
+  "name": "@capyclaw/works-suite",
+  "version": "1.0.0",
+  "description": "Works 作品库套件：把离线 ddr0（@capyclaw/offline-ddr0）按 DSH 组合标准件打包，与 ppt-suite/canvas-suite 同等地位。零 agent 工具、零技能——纯宿主 + 浏览器 UI 套件；公共基建（foundation/service-host/asset-service/work-store）由 @capyclaw/core 与 standalone work-store 统一提供，需同一 profile 启用。媒体仓优先接共享 ctx.assets，呈现面走 suite-kit attachSurface 嵌入握手。by CapyClaw",
+  "type": "module",
+  "main": "./lib/index.mjs",
+  "exports": {
+    ".": "./lib/index.mjs",
+    "./package.json": "./package.json"
+  },
+  "dependencies": {
+    "@capyclaw/foundation": "^0.1.1",
+    "@capyclaw/offline-ddr0": "^1.9.0"
+  },
+  "dsh": {
+    "bundle": {
+      "patch": "./cordis.patch.yml"
+    },
+    "suite": "./dsh-suite.json",
+    "category": "service",
+    "platform": "both"
+  },
+  "meta": {
+    "title": "Works 作品库套件",
+    "description": "离线 ddr0 按 DSH 组合标准件打包；零 agent 工具、零技能，纯宿主 + 浏览器 UI；公共基建由 @capyclaw/core 与 standalone work-store 统一提供"
+  },
+  "engines": {
+    "dsh": "^0.2.0-rc.2",
+    "node": ">=22"
+  },
+  "files": [
+    "lib/",
+    "dsh-suite.json",
+    "cordis.patch.yml",
+    "README.md"
+  ],
+  "license": "MIT",
+  "publishConfig": {
+    "access": "public"
+  },
+  "author": {
+    "name": "CapyClaw",
+    "url": "https://github.com/capyclaw",
+    "email": "support@capyclaw.dev"
+  },
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/Maple496/capyclaw.git",
+    "directory": "B/suites/capyclaw-works-suite"
+  },
+  "bugs": {
+    "url": "https://github.com/Maple496/capyclaw/issues"
+  },
+  "homepage": "https://github.com/capyclaw/dsh-plugins"
+}

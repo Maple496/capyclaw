@@ -64,8 +64,9 @@ export function npmRun(args, options = {}) {
         stdio: ['ignore', 'pipe', 'pipe'],
       })
     } catch (error) {
-      finish(-1)
+      /* 先赋值再 finish：finish 会立刻 resolve Promise，后赋值 stderr 就丢了。 */
       stderr = messageOf(error)
+      finish(-1)
       return
     }
 
@@ -85,6 +86,11 @@ export function npmRun(args, options = {}) {
       finish(-2)
     }, timeout)
   })
+}
+
+/* 与 routes.mjs 的 messageOf 同形：spawn 同步抛错与 child 'error' 事件都要用它。 */
+function messageOf(error) {
+  return error instanceof Error ? error.message : String(error)
 }
 
 const delay = (ms) => new Promise((resolve) => { setTimeout(resolve, ms) })
@@ -266,7 +272,6 @@ export async function previewStage(stage, { npm = npmRun, cacheTtlMs } = {}) {
     blocking,
     warnings,
     description: typeof pkg.description === 'string' ? pkg.description : '',
-    stagedDir: stage.dir,
   }
 }
 
@@ -334,7 +339,8 @@ export async function publishStage(stage, {
 
   for (let attempt = 0; attempt < verifyAttempts; attempt += 1) {
     const check = await npm(['view', `${pkg.name}@${version}`, 'version'], { timeout: 30000 })
-    if (check.status === 0 && String(check.stdout).trim().startsWith(version)) {
+    /* 精确匹配：startsWith 会把 1.0.10 当成 1.0.1 回读成功（与 impl.mjs alreadyPublished 同形）。 */
+    if (check.status === 0 && String(check.stdout).trim() === version) {
       forgetPublished(pkg.name)
       return {
         ok: true,

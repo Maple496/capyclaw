@@ -98,8 +98,25 @@ export function createTempkeyRuntime({ config = {}, log } = {}) {
   let timer = null
   let stopped = false
   let llmConfigWarned = false
+  /* start/stop 世代号：stop 或再次 start 会让仍在途的旧 boot 异步链失效，
+   * 避免旧链在 stop 之后装回定时器、或双 start 装出两个 interval。 */
+  let startGeneration = 0
 
-  async function ensureKey(reason, force = false) {
+  /* 串行化签发：tick / 手动 refresh / relay-401 强制换新可能同时触发，
+   * 并发签发会各自生成新幂等键 → 服务端不去重 → 双倍预扣积分。
+   * 排队执行（而非并发）保证同一时刻只有一个 ensureKey 在跑。 */
+  let ensureChain = Promise.resolve()
+  function ensureKey(reason, force = false) {
+    const run = ensureChain.then(() => {
+      /* 自动触发（boot/tick/relay-401）在 stop 之后不再签发；手动 refresh 保留。 */
+      if (stopped && reason !== 'manual') return false
+      return ensureKeyOnce(reason, force)
+    })
+    ensureChain = run.then(() => {}, () => {})
+    return run
+  }
+
+  async function ensureKeyOnce(reason, force = false) {
     let token = typeof config.sessionToken === 'string' ? config.sessionToken.trim() : ''
     let source = token ? 'config' : ''
     if (!token && tokenUrl) {
@@ -338,12 +355,21 @@ export function createTempkeyRuntime({ config = {}, log } = {}) {
       if (api && api.info && typeof api.info.url === 'string' && api.info.url) {
         relayUrl = api.info.url.replace(/\/+$/, '')
       }
+      /* 重挂幂等：own-server 每次挂载都会再调 start()，而 runtime 按 config 对象
+       * 缓存复用——必须复位 stopped、清掉旧定时器，否则 stop 后重启轮换永久失效。 */
+      stopped = false
+      if (timer !== null) {
+        clearInterval(timer)
+        timer = null
+      }
+      const generation = ++startGeneration
       void (async () => {
         await ensureKey('boot').catch((error) => {
           state.lastError = String(error)
           warn('启动签发异常:', String(error).slice(0, 100))
         })
-        if (stopped) return
+        /* boot 期间可能已 stop 或再次 start：旧世代不得装定时器。 */
+        if (stopped || generation !== startGeneration) return
         timer = setInterval(() => {
           if (stopped) return
           void ensureKey('tick').catch((error) => {
@@ -356,6 +382,8 @@ export function createTempkeyRuntime({ config = {}, log } = {}) {
     },
     stop() {
       stopped = true
+      /* 让在途 boot 链失效，防止 stop 之后它把定时器装回来。 */
+      startGeneration += 1
       if (timer !== null) clearInterval(timer)
       timer = null
     },

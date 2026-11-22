@@ -7,17 +7,18 @@
 ```text
 B/projects/capyclaw-skin-clean/
 ├── src/
-│   ├── brand.mjs             缺省文案 / 长度上限 / 字体、徽标、logo 底板配色 / config 收敛（唯一数据源）
+│   ├── brand.mjs             缺省文案 / 长度上限 / 字体、徽标配色 / config 收敛（唯一数据源）
 │   ├── client.template.js    浏览器半模板（构建时注入 DEFAULTS + STYLE + logo data URI）
 │   ├── index.js              宿主半（foundation client-panel）
 │   ├── package.json          插件清单
 │   ├── cordis.patch.yml      bundle patch（含 brand / headline 配置）
 │   ├── locale/{zh,en}.json   插件管理/详情页文案
-│   ├── icon.svg              插件管理器图标（水豚贴纸）
-│   ├── logo.svg              界面内 logo（水豚抱橘子，源自 vecart/blob-tangerine.svg）
+│   ├── icon.svg              插件管理器图标（512×512，奶油底 + 同一枚水豚头，由 build/make-icon.mjs 生成）
+│   ├── logo.svg              界面内 logo（水豚头侧影，96×96，透明底）
 │   ├── README.md             随包分发的使用说明
 │   └── LICENSE
 ├── build/build.mjs           组装 + 自检 + 写成品 / --check 防漂移
+├── build/make-icon.mjs       从 logo.svg 生成 src/icon.svg
 ├── test/skin.test.mjs        配置收敛、清单一致性、成品与源码同步
 └── README.md
 ```
@@ -58,11 +59,11 @@ node C/tools/capyclaw-plugin-release/bin/cli.mjs release capyclaw-skin-clean
    `client-panel` 注入 `__DSH_SKIN_CLEAN__`；浏览器半有同值兜底，
    所以配置缺失或非法时仍是 `CapyClaw.com` / `CapyClaw`。`headline` 同时是窗口名
    （桌面端 `document.title` 即窗口标题），改产品名只改这一处。
-3. **logo 只有一份**。`vecart/blob-tangerine.svg` 是插画源；`src/logo.svg` 是按同一配色
-   重画的几何版——96 网格上 8 个图元：耳朵圆、头（大圆角矩形，左上角半径最大）、
-   口鼻（同色矩形接在右下）、眼点、鼻子、橘子圆、叶子，外加一层 mask 在头顶挖出
-   让橘子嵌进去的缺口（缺口是透明的，所以任何底色上都成立）。构建期编码成 data URI
-   注入样式表，装完即生效、不需要静态资源路由。
+3. **logo 只有一份**。`src/logo.svg` 是矢量源：96 网格上 4 条路径（头 `#AC6C48`；
+   耳朵 / 眯眼 / 鼻孔 `#401D06`），**背景是透明通道**，没有任何铺底矩形 —— 放在什么
+   底色上就落在什么底色上。图形由位图描摹而来（Moore 边界追踪 → 平滑 → RDP → 三次
+   Bézier，与源图的轮廓 IoU ≈ 0.996），改形状请改这份 SVG，不要再去手搓图元。
+   构建期编码成 data URI 注入样式表，装完即生效、不需要静态资源路由。
 4. **禁用即还原**。样式表在 `apply` 里插入、disposer 里移除；标题用
    `MutationObserver` 钉成品牌名，卸载时还原启用前的值。
 5. **构建期自检**。`node --check` 解析生成的 JS、`yaml` 解析 patch、
@@ -70,11 +71,10 @@ node C/tools/capyclaw-plugin-release/bin/cli.mjs release capyclaw-skin-clean
 6. **打包不在本工程做**。zip 的命名、自包含依赖、发布闸只有
    `C/tools/capyclaw-plugin-release` 一份实现。
 
-## 任务栏图标为什么没做
+## 任务栏图标不在本工程里
 
-用户要求的三处位置里，第三处是 Windows 任务栏上的窗口图标。桌面端是 Electron：
-窗口与任务栏图标来自 `DeepSeek Harness.exe` 内嵌资源（`resources/icon.png` 在打包
-时写进 exe），`BrowserWindow` 构造时既没传 `icon`，也没有任何 ipcMain 通道暴露
-`setIcon`；插件在 web 前端里跑，触达不到这一步。同一次改造里已经能让任务栏显示的
-**名字**变成 CapyClaw（`document.title` → 窗口标题）。换**图标**只能改安装目录里的
-exe/资源（会破坏签名、应用更新会被覆盖），属于另一条路线，未纳入本皮肤。
+桌面端是 Electron，窗口/任务栏图标来自主进程的 `BrowserWindow`，插件跑在 web 前端，
+碰不到。这件事由 `C/tools/capyclaw-desktop-icon` 单独做：给 `app.asar` 里
+`createWindow()` 插一行守卫式 `icon`（指向 `resources/capyclaw.ico`），托盘图标换
+`resources/tray.ico`，快捷方式改 `IconLocation`。exe 内嵌图标不动，签名不受影响。
+本皮肤只负责窗口**标题**（`document.title` → CapyClaw）和界面内的 logo。

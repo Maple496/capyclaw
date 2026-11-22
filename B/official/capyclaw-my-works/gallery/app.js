@@ -249,8 +249,12 @@ function cardHtml(w) {
 }
 
 // 卡片里的网页预览：用 4 倍视口再缩到 1/4，任何卡片宽度都能完整露出第一屏
+let previewObserver = null
 function mountPreviews(root) {
   const nodes = root.querySelectorAll('[data-live]')
+  // render() 每次搜索键击都重建 innerHTML：先断开上一个 observer，否则旧 observer
+  // 一直持有已 detach 的节点，随渲染次数累积泄漏。
+  if (previewObserver) { previewObserver.disconnect(); previewObserver = null }
   if (!nodes.length) return
   const observer = new IntersectionObserver(
     (entries) => {
@@ -270,6 +274,7 @@ function mountPreviews(root) {
     { rootMargin: '240px' },
   )
   nodes.forEach((el) => observer.observe(el))
+  previewObserver = observer
 }
 
 // ---------- 查看层 ----------

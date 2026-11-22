@@ -12,7 +12,8 @@ import { request as httpsRequest } from 'node:https';
 import { request as httpRequest } from 'node:http';
 
 const __dirname = dirname(fileURLToPath(import.meta.url));
-const PORT = 39620;
+// 默认 39620；DDR0_PORT 可覆盖（多实例/测试用），非法值回退默认。
+const PORT = Number.parseInt(process.env.DDR0_PORT ?? '', 10) || 39620;
 const BACKEND_URL = 'https://ddr0.com';
 
 // 缓存最后看到的 session token
@@ -86,7 +87,8 @@ async function main() {
           if (data.sessionid) {
             cachedSessionToken = data.sessionid;
             lastSeenTime = Date.now();
-            console.log('✓ Session token 已更新:', cachedSessionToken.substring(0, 20) + '...');
+            // 只打事件名：sessionid 就是凭据本身，没有可用的非敏感标识，任何片段都不进日志。
+            console.log('✓ Session token 已更新');
           }
           res.setHeader('Content-Type', 'application/json');
           res.writeHead(200);
@@ -205,7 +207,7 @@ async function main() {
     console.log('  - 登录态保存在本地浏览器');
     console.log();
     console.log('使用：');
-    console.log('  1. 打开 http://localhost:39620/');
+    console.log(`  1. 打开 http://localhost:${PORT}/`);
     console.log('  2. 登录你的 ddr0 账号');
     console.log('  3. 登录态自动保存在本地');
     console.log('  4. tempkey 插件会自动检测并获取临时 key');

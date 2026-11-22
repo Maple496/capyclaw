@@ -9,6 +9,7 @@
  */
 import assert from 'node:assert/strict'
 import fs from 'node:fs'
+import { createServer } from 'node:http'
 import os from 'node:os'
 import path from 'node:path'
 import test from 'node:test'
@@ -22,14 +23,34 @@ import { startMockDdr0 } from './mock-ddr0.mjs'
 const HERE = path.dirname(fileURLToPath(import.meta.url))
 const SRC = path.resolve(HERE, '../src')
 
+/** 登录页在宿主网页端口上的挂载前缀（与 index.js 的 MOUNT 一致）。 */
+const MOUNT = '/ddr0-account'
+
 const readJson = (file) => JSON.parse(fs.readFileSync(file, 'utf8'))
 
-/** 捕获 apply() 用到的 ctx 面：provide / effect / emit。 */
-function fakeCtx() {
+/**
+ * 捕获 apply() 用到的 ctx 面：provide / effect / emit，以及宿主网页端口。
+ * webServer 只做 register/getOrigin/port 三件事——插件不该再碰别的。
+ */
+function fakeCtx(port = 10170) {
   const provided = new Map()
   const events = []
   const disposers = []
+  const routes = []
   const ctx = {
+    webServer: {
+      port,
+      getOrigin() {
+        return `http://127.0.0.1:${port}`
+      },
+      register(route) {
+        routes.push(route)
+        return () => {
+          const at = routes.indexOf(route)
+          if (at !== -1) routes.splice(at, 1)
+        }
+      },
+    },
     provide(key, value) {
       provided.set(key, value)
       return () => provided.delete(key)
@@ -50,6 +71,7 @@ function fakeCtx() {
     ctx,
     provided,
     events,
+    routes,
     dispose() {
       while (disposers.length > 0) {
         try {
@@ -62,18 +84,10 @@ function fakeCtx() {
   }
 }
 
-async function probe(url) {
-  try {
-    const response = await fetch(url, { signal: AbortSignal.timeout(1000) })
-    return response.ok
-  } catch {
-    return false
-  }
-}
-
 /**
- * 起一个插件实例（真实 listen 一个 127.0.0.1 端口）+ 一个 mock ddr0。
- * 端口冲突时换一个重来。
+ * 起一个插件实例 + 一个 mock ddr0。
+ * 插件本身不再监听端口；这里起的是**测试自己的** 127.0.0.1 服务，
+ * 只把请求转给插件注册到宿主网页端口前缀上的那个 handler。
  */
 async function boot(options = {}) {
   const mock = await startMockDdr0(options)
@@ -81,33 +95,45 @@ async function boot(options = {}) {
   const previousProfileDir = process.env.DSH_PROFILE_DIR
   process.env.DSH_PROFILE_DIR = profileDir
 
-  for (let round = 0; round < 20; round += 1) {
-    const port = 41000 + Math.floor(Math.random() * 3000)
-    const runtime = fakeCtx()
-    apply(runtime.ctx, { port, origin: mock.url })
-    if (await probe(`http://127.0.0.1:${port}/health`)) {
-      return {
-        ...runtime,
-        mock,
-        port,
-        profileDir,
-        stateFile: path.join(profileDir, 'plugin-data', 'ddr0-account', 'state.json'),
-        service: runtime.provided.get('deepseekAccount'),
-        async close() {
-          runtime.dispose()
-          await mock.close()
-          process.env.DSH_PROFILE_DIR = previousProfileDir
-          fs.rmSync(profileDir, { recursive: true, force: true })
-        },
-      }
-    }
-    runtime.dispose()
+  /* 先把转发用的端口占住：插件的 authorizeUrl 要用宿主的 origin，
+   * 而宿主的 origin 在 apply() 时就得确定。 */
+  let handler = (req, res) => {
+    res.writeHead(503)
+    res.end()
   }
+  const server = createServer((req, res) => handler(req, res))
+  await new Promise((resolve, reject) => {
+    server.once('error', reject)
+    server.listen(0, '127.0.0.1', () => {
+      server.off('error', reject)
+      resolve()
+    })
+  })
+  const port = server.address().port
 
-  await mock.close()
-  process.env.DSH_PROFILE_DIR = previousProfileDir
-  fs.rmSync(profileDir, { recursive: true, force: true })
-  throw new Error('拿不到空闲端口，无法启动登录页')
+  const runtime = fakeCtx(port)
+  apply(runtime.ctx, { origin: mock.url })
+
+  const route = runtime.routes.find((item) => item.kind === 'prefix' && item.path === MOUNT)
+  assert.ok(route, `插件必须把登录页注册到宿主网页端口的 ${MOUNT} 前缀下`)
+  handler = (req, res) => route.handler(req, res)
+
+  return {
+    ...runtime,
+    mock,
+    port,
+    base: `http://127.0.0.1:${port}${MOUNT}`,
+    profileDir,
+    stateFile: path.join(profileDir, 'plugin-data', 'ddr0-account', 'state.json'),
+    service: runtime.provided.get('deepseekAccount'),
+    async close() {
+      runtime.dispose()
+      await new Promise((resolve) => server.close(resolve))
+      await mock.close()
+      process.env.DSH_PROFILE_DIR = previousProfileDir
+      fs.rmSync(profileDir, { recursive: true, force: true })
+    },
+  }
 }
 
 /** 走一遍完整登录：点登录 → 拿页面 → 提交表单。 */
@@ -121,7 +147,7 @@ async function signIn(instance, username = 'test', password = 'test') {
   assert.ok(html.includes('name="password"'), '登录页必须有密码输入框')
   assert.ok(html.includes('登录 ddr0'), '登录页必须写明登录 ddr0')
 
-  const response = await fetch(`http://127.0.0.1:${instance.port}/login`, {
+  const response = await fetch(`${instance.base}/login`, {
     method: 'POST',
     headers: { 'content-type': 'application/x-www-form-urlencoded' },
     body: new URLSearchParams({ attempt: view.attempt.id, username, password }),
@@ -135,7 +161,7 @@ test('清单：包名、分类、挂载 patch 与 files 白名单自洽', () => 
   const patch = parseYaml(fs.readFileSync(path.join(SRC, 'cordis.patch.yml'), 'utf8'))
 
   assert.equal(pkg.name, '@capyclaw/ddr0-account')
-  assert.equal(pkg.version, '0.1.0')
+  assert.equal(pkg.version, '0.1.1')
   assert.equal(pkg.type, 'module')
   assert.equal(pkg.main, './index.js')
   assert.equal(pkg.dsh.bundle.patch, './cordis.patch.yml')
@@ -154,7 +180,7 @@ test('清单：包名、分类、挂载 patch 与 files 白名单自洽', () => 
   const rows = patch.flatMap((entry) => entry.insert ?? [])
   assert.deepEqual(rows.map((row) => row.id), ['ddr0-account'])
   assert.equal(rows[0].name, pkg.name)
-  assert.equal(typeof rows[0].config.port, 'number')
+  assert.equal(rows[0].config.port, undefined, '登录页挂在宿主网页端口上，配置里不该再有 port')
   assert.match(rows[0].config.origin, /^https:\/\//)
 
   // files 白名单里的每个字面量条目都必须真的在 src 里
@@ -169,8 +195,25 @@ test('清单：包名、分类、挂载 patch 与 files 白名单自洽', () => 
 
 test('插件导出面：name / inject / apply', () => {
   assert.equal(pluginName, 'ddr0-account')
-  assert.deepEqual(inject, [])
+  assert.deepEqual(inject, ['webServer'], '登录页挂在宿主网页端口上，必须注入 webServer')
   assert.equal(typeof apply, 'function')
+})
+
+test('不碰端口：apply 只注册前缀，不监听 socket', async () => {
+  const runtime = fakeCtx(10170)
+  const previousProfileDir = process.env.DSH_PROFILE_DIR
+  const profileDir = fs.mkdtempSync(path.join(os.tmpdir(), 'ddr0-account-test-'))
+  process.env.DSH_PROFILE_DIR = profileDir
+  try {
+    apply(runtime.ctx, { origin: 'https://ddr0.com' })
+    assert.deepEqual(runtime.routes.map((route) => [route.kind, route.path]), [['prefix', MOUNT]])
+    const view = await runtime.provided.get('deepseekAccount').startSignIn()
+    assert.equal(view.attempt.authorizeUrl, `http://127.0.0.1:10170${MOUNT}/login?attempt=${view.attempt.id}`)
+  } finally {
+    runtime.dispose()
+    process.env.DSH_PROFILE_DIR = previousProfileDir
+    fs.rmSync(profileDir, { recursive: true, force: true })
+  }
 })
 
 test('未登录形态：getState 的链接、空资料与空余额', async () => {

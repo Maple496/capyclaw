@@ -1,0 +1,9 @@
+# @capyclaw/session-tabs bundle patch：把浏览器式会话标签条这个纯客户端包挂进 Harness 模块图。
+#
+# 宿主半（index.js）是空操作 —— 本包没有路由、没有模型面，只提供一个浏览器模块。
+# 浏览器半（client/client.js）注册 id 为 @capyclaw/session-tabs 的 factory：
+#   经 ctx.captionExtra 挂载锚挂进 caption-map 预留栏位，只经 ctx.sessionKeeper 听会话状态；
+#   点击乐观高亮，主区零附加图层（v0.3，无 window-kit 依赖）。
+- insert:
+    - id: session-tabs
+      name: "@capyclaw/session-tabs"

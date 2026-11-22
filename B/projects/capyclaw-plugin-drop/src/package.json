@@ -1,6 +1,6 @@
 {
   "name": "@capyclaw/plugin-drop",
-  "version": "0.1.0",
+  "version": "0.1.1",
   "description": "把插件压缩包拖到插件页直接安装：自动解包、校验 package.json 与补丁文件，落到本地 drop 目录。",
   "type": "module",
   "main": "./index.js",

@@ -1,0 +1,42 @@
+{
+  "name": "@capyclaw/session-keeper",
+  "version": "0.1.0",
+  "description": "Session keep-alive and heartbeat service for the DSH web shell: one external interface (ctx.sessionKeeper), internally only retention keep-alive plus periodic liveness beats.",
+  "type": "module",
+  "main": "index.js",
+  "exports": {
+    ".": "./index.js",
+    "./client": "./client/client.js"
+  },
+  "dsh": {
+    "client": {
+      "platform": "web",
+      "immediately": true
+    },
+    "bundle": {
+      "patch": "./cordis.patch.yml"
+    },
+    "category": "service",
+    "platform": "both"
+  },
+  "dependencies": {
+    "@capyclaw/foundation": "^0.1.1"
+  },
+  "engines": {
+    "dsh": "^0.2.0-rc.2"
+  },
+  "meta": {
+    "title": "会话保活心跳",
+    "description": "纯会话管理服务：对外唯一接口 ctx.sessionKeeper（manage/unmanage/subscribe/getState），对内只做受管会话的 retain 保活与周期心跳判活（alive/stalled/missing），不含任何 UI。"
+  },
+  "files": [
+    "index.js",
+    "client/",
+    "cordis.patch.yml",
+    "README.md"
+  ],
+  "license": "MIT",
+  "publishConfig": {
+    "access": "public"
+  }
+}

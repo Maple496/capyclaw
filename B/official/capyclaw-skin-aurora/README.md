@@ -87,6 +87,13 @@ npm run check          # 构建漂移检查 + 单测
   建议同一时间只启用一套皮肤；
 - 遵守 `prefers-reduced-motion`：关闭过渡动画，星云本身是静态的。
 
+## 验证
+
+浏览器半逻辑回归（无需浏览器/认证）：`node --test test/client.test.cjs`（9 项全过）。
+vm 沙箱 + mock document/theme/locale/slots/React，覆盖：安装/开关即时还原与持久化、
+强度 clamp、dispose 完全还原、重复挂载任意卸载顺序不互相破坏、跨刷新读回选择、
+BOOT 缺省值、服务缺席降级。
+
 ## License
 
 MIT

@@ -31,7 +31,7 @@ const whoamiTool = defineTool({
   description: 'npm 凭据预检：宿主环境是否已登录（npm whoami / NODE_AUTH_TOKEN）。发布前先调用。',
   inputSchema: { type: 'object', additionalProperties: false, properties: {} },
   kind: 'read',
-  handler: () => text(npmWhoami()),
+  handler: () => npmWhoami().then(text),
 })
 
 const previewTool = defineTool({

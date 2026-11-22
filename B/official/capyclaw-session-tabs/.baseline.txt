@@ -1,0 +1,57 @@
+﻿ok - 模块注册 id 正确
+ok - inject 含唯一接口 sessionKeeper、挂载锚 captionExtra、宿主右键菜单 contextMenus 与导航定位 workspaces
+ok - apply ⇒ 向挂载锚 acquire
+ok - 锚 mount 缺席 ⇒ 不创建 React 根（不渲染不崩页）
+ok - 锚给出 mount ⇒ createRoot 挂进该节点
+ok - keeper pending ⇒ 加载中且无标签
+ok - 标签序完全来自 keeper.getState().ids
+ok - active 高亮来自 keeper.activeId
+ok - spinner 来自 keeper.sessions[].running
+ok - missing 判活态渲染为淡化标签
+ok - 标题来自 keeper.sessions[].title
+ok - 右键标签 ⇒ 复用宿主会话右键菜单(session target+坐标)
+ok - stalled 判活态渲染为警告色标签
+ok - stalled 警告色用真实宿主 token（浅/深均定义）
+ok - 标签条不再自占全宽 fixed 顶栏（交给挂载锚排布）
+ok - paint-first：点击任务不同步调宿主（高亮先画）
+ok - 乐观高亮立即进 DOM
+ok - 两帧后 ⇒ openSession + keeper.manage
+ok - 连点 ⇒ 合并到最后目标（s3 的交换被取消）
+ok - 点当前标签 ⇒ 零操作（不重复宿主交换）
+ok - 空闲标签关闭 ⇒ 直接 keeper.unmanage（无确认）
+ok - 运行中关闭 ⇒ 主题化确认模态
+ok - 确认 ⇒ sessions.using(controllerOperation).cancel
+ok - cancel ok ⇒ keeper.unmanage
+ok - cancel 失败 ⇒ 不 unmanage（标签保留）
+ok - 失败 ⇒ 主题化 toast(role=alert)
+ok - 全程零原生 window.alert
+ok - toast 4s 自动消失
+ok - active 标签关闭 ⇒ unmanage + 打开邻居
+ok - + ⇒ sessions.create({workspaceId}) 不传 sessionId（绕开宿主空白复用）
+ok - 新建成功 ⇒ manage+openSession（新标签立即受管并打开），不走 startSession
+ok - 连点 + ⇒ 每次各新建独立会话（Chrome 式新标签）
+ok - 无 active ⇒ 回退最近工作区（updatedAt 最新）
+ok - 无工作区 ⇒ 回退 uiWorkspace.startSession()
+ok - create 失败 ⇒ 回退 startSession
+ok - 薄 UI 不持久化（标签序真源在 keeper）
+ok - 锚 mount 消失 ⇒ unmount 旧根
+ok - 锚重建 mount ⇒ 新根重挂到新节点
+ok - 卸载 ⇒ 取消在途宿主交换（无身后 openSession）
+ok - 卸载 ⇒ unmount + release 锚 + 订阅全部解除
+ok - DOM 沙箱：paint-first ⇒ 点击任务不同步调宿主
+ok - 点击 ⇒ 主区零附加图层（v0.3：宿主默认背景/加载态原样）
+ok - 样式只进 head，不占主区
+ok - 乐观高亮：宿主 activeId 未跟上 ⇒ 点击目标先亮
+ok - 切换中不画 spinner（Chrome/Edge 无此中间态；spinner 仅 running）
+ok - 两帧后 ⇒ openSession（宿主交换不挡高亮绘制）
+ok - 宿主跟上 ⇒ 乐观态清除，高亮归 activeId
+ok - 宿主历史加载中（settling）⇒ 插件仍不加任何图层、不挡主区
+ok - 不挂任何 MutationObserver/resize 监听（零观察开销）
+ok - 连点 s1 ⇒ 高亮立即跟随新目标
+ok - 连点 ⇒ 高亮归最后目标、全程零图层
+ok - 连点 latest-wins ⇒ s1 未执行的交换被取消，只最后目标进宿主
+ok - 点击路径不序列化主区 innerHTML（快照机制已移除）
+ok - 卸载 ⇒ 取消在途宿主交换
+ok - 卸载 ⇒ 零图层残留 + 订阅解除 + 锚归还
+
+PASS 55 assertions

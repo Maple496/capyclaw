@@ -73,6 +73,10 @@ window.__ModuleLoader__.load({ id: '@capyclaw/port-sidebar', factory: (require) 
   var PENDING_OPEN_MS = TUNING.pendingOpenMs
   /** 保活轮询步长（替代旧 CHECK_INTERVAL_MS 常量）。 */
   var CHECK_INTERVAL_MS = TUNING.checkIntervalMs
+  /** 观测态 map 的会话上限：超过时清掉非当前会话的纯观测条目，防按会话只增不减。
+   *  ensured（去重认领）与 pendingOpen（打开互斥）不在清理之列——驱逐它们会让
+   *  切回的会话重新"首次打开"，重新引入作者明确修过的重复 tab 竞态。 */
+  var MAX_TRACKED_SESSIONS = 256
 
   /** 正文：目标端口的 iframe。背景取页面主题色，消除加载期的白闪。 */
   function createBody(url) {
@@ -136,6 +140,7 @@ window.__ModuleLoader__.load({ id: '@capyclaw/port-sidebar', factory: (require) 
           hasOwnTab: mounted !== undefined ? hasOwnTab(mounted) : null,
           ownTabs: sidebar.openTabs.getSnapshot().filter(function (t) { return t.kind === TAB_KIND }),
           pending: Array.from(pendingOpen.entries()),
+          tracked: lastHad.size,
           now: Date.now(),
         }
       }
@@ -179,6 +184,10 @@ window.__ModuleLoader__.load({ id: '@capyclaw/port-sidebar', factory: (require) 
       var pendingOpen = new Map()
       var retryTimers = [null, null, null]
       var disposed = false
+      /** 上次保活检查时刻（节流用）。必须显式声明：缺了它 checkAndRevive 每次都抛
+       *  ReferenceError，被 interval / onInventoryChange / schedule 的 try/catch 吞掉，
+       *  整条复活保活失效，还每 300ms 刷一条告警。 */
+      var lastCheckTime = 0
 
       function hasOwnTab(sessionId) {
         return sidebar.openTabs.getSnapshot().some(function (tab) {
@@ -315,6 +324,18 @@ window.__ModuleLoader__.load({ id: '@capyclaw/port-sidebar', factory: (require) 
         }
       }
 
+      /** 有界清理纯观测态：仅删非当前会话的 lastHad/failureCount/revivedAt。
+       *  Map.forEach 期间 delete 当前/已遍历键是安全的。 */
+      function pruneSessionState(mounted) {
+        if (lastHad.size <= MAX_TRACKED_SESSIONS) return
+        lastHad.forEach(function (_value, sessionId) {
+          if (sessionId === mounted) return
+          lastHad.delete(sessionId)
+          failureCount.delete(sessionId)
+          revivedAt.delete(sessionId)
+        })
+      }
+
       function checkAndRevive() {
         if (!keepAlive) return
         var now = Date.now()
@@ -322,6 +343,7 @@ window.__ModuleLoader__.load({ id: '@capyclaw/port-sidebar', factory: (require) 
         lastCheckTime = now
         var mounted = sidebar.mounted.getSnapshot()
         if (mounted === undefined) return
+        pruneSessionState(mounted)
         // 注意：复活不受折叠门限制——"关不掉"是强制契约；折叠门只管首次打开。
 
         var hasTab = hasOwnTab(mounted)

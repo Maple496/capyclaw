@@ -11,7 +11,6 @@
     - id: ddr0-account
       name: '@capyclaw/ddr0-account'
       config:
-        # 登录页监听端口（只用 127.0.0.1，不对局域网暴露）
-        port: 41117
+        # 登录页挂在 DSH 自带 Web 服务的 /ddr0-account 前缀下，不再单开端口
         # ddr0 站点来源；面板里的「查询用量 / 充值」也用它拼链接
         origin: 'https://ddr0.com'

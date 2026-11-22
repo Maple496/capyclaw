@@ -38,7 +38,7 @@ async function probeBridge(url, expected, attempts = 7, delayMs = 600) {
   return false
 }
 
-const state = { target: undefined, ready: false, config: null }
+const state = { target: undefined, ready: false }
 
 function injectionRows(table) {
   if (!state.ready || state.target === undefined) return
@@ -50,7 +50,6 @@ export const { name, inject, apply } = createPlugin({
   implements: [
     lifecycleHook({
       async onStart({ config }) {
-        state.config = config
         const target = resolveTarget(config)
         if (target === undefined) {
           console.warn('[dsh-port-sidebar] 启动时未能解析目标端口地址，本次注入不生效')

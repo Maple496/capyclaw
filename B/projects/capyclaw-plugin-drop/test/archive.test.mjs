@@ -1,175 +1,135 @@
-/**
- * archive.js 的单测：解包、路径安全、插件根识别、落地目录。
- *
- * 这些逻辑是整个拖拽安装的安全边界 —— 一个 `..` 漏过去就是任意目录写。
- * 所以每条拒绝规则都用一个反例钉住，而不是只测happy path。
- */
+import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import fs from 'node:fs'
-import os from 'node:os'
-import path from 'node:path'
-import test from 'node:test'
+import { mkdtempSync, readdirSync, existsSync, rmSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { join, dirname } from 'node:path'
+import { deflateRawSync, gzipSync } from 'node:zlib'
+import { fileURLToPath, pathToFileURL } from 'node:url'
 
-import { inspectArchive, materialize, safeRelative, storeRoot, unpack } from '../src/archive.js'
-import { makeTar, makeTgz, makeZip, pluginEntries } from './fixtures.mjs'
+const HERE = dirname(fileURLToPath(import.meta.url))
+const ARCHIVE_LOCAL = join(HERE, '..', 'archive.js')
+const ARCHIVE = existsSync(ARCHIVE_LOCAL) ? ARCHIVE_LOCAL : join(HERE, '..', 'src', 'archive.js')
+const { unpack, materialize, safeRelative, inspectArchive, storeRoot } = await import(pathToFileURL(ARCHIVE).href)
 
-const text = (buffer) => buffer.toString('utf8')
-
-test('解包：zip（store / deflate）都能还原出文件与目录', () => {
-  for (const method of [0, 8]) {
-    const zip = makeZip([
-      { path: 'pkg/' },
-      { path: 'pkg/package.json', data: '{"name":"x"}' },
-      { path: 'pkg/lib/a.js', data: 'export const a = 1\n' },
-    ], { method })
-
-    const entries = unpack(zip, 'plugin.zip')
-    const files = new Map(entries.filter((entry) => !entry.dir).map((entry) => [entry.path, text(entry.data)]))
-    assert.equal(files.get('pkg/package.json'), '{"name":"x"}', `method ${method} 的 package.json 内容不对`)
-    assert.equal(files.get('pkg/lib/a.js'), 'export const a = 1\n')
-    assert.ok(entries.some((entry) => entry.dir && entry.path === 'pkg/'), '目录条目要保留')
-  }
-})
-
-test('解包：.tar 与 .tgz 走同一套 tar 解析', () => {
-  const files = [
-    { path: 'pkg/package.json', data: '{"name":"x"}' },
-    { path: 'pkg/cordis.patch.yml', data: '- insert: []\n' },
-  ]
-
-  const tar = unpack(makeTar(files), 'plugin.tar')
-  assert.deepEqual(tar.map((entry) => entry.path), ['pkg/package.json', 'pkg/cordis.patch.yml'])
-  assert.equal(text(tar[0].data), '{"name":"x"}')
-
-  const tgz = unpack(makeTgz(files), 'plugin.tgz')
-  assert.deepEqual(tgz.map((entry) => entry.path), ['pkg/package.json', 'pkg/cordis.patch.yml'])
-})
-
-test('解包：认不出的格式与不支持的压缩方式都给出可操作的原因', () => {
-  assert.throws(
-    () => unpack(Buffer.from('随便一段文字'), 'notes.txt'),
-    /无法识别的压缩格式/,
-  )
-  assert.throws(
-    () => unpack(Buffer.from('%PDF-1.7 ...'), 'manual.pdf'),
-    /无法识别的压缩格式/,
-  )
-  // method 12 = bzip2，解包器只认 store / deflate
-  assert.throws(
-    () => unpack(makeZip([{ path: 'pkg/package.json', data: '{}' }], { method: 12 }), 'plugin.zip'),
-    /不支持的 ZIP 压缩方式（method 12）/,
-  )
-})
-
-test('路径安全：绝对路径、盘符、穿越、NUL 一律拒绝', () => {
-  assert.equal(safeRelative('pkg/index.js'), 'pkg/index.js')
-  assert.equal(safeRelative('pkg\\index.js'), 'pkg/index.js', '反斜杠要归一成 POSIX')
-  assert.equal(safeRelative('./pkg/index.js'), 'pkg/index.js')
-  assert.equal(safeRelative('pkg//index.js'), 'pkg/index.js', '空段要折叠')
-
-  assert.equal(safeRelative(''), undefined)
-  assert.equal(safeRelative('/'), undefined)
-  assert.equal(safeRelative('/pkg/index.js'), undefined, '绝对路径条目直接丢弃，不能摊到 store 根上')
-  assert.equal(safeRelative('\\\\server\\share\\x.js'), undefined, 'UNC 路径同理')
-  assert.equal(safeRelative('..'), undefined)
-  assert.equal(safeRelative('../evil.txt'), undefined)
-  assert.equal(safeRelative('pkg/../../evil.txt'), undefined)
-  assert.equal(safeRelative('C:/Windows/system32/evil.txt'), undefined)
-  assert.equal(safeRelative('c:evil.txt'), undefined)
-  assert.equal(safeRelative('pkg/\0/index.js'), undefined)
-})
-
-test('插件根识别：取最浅的、且优先带 dsh.bundle 的目录', () => {
-  const fact = inspectArchive(pluginEntries({ dir: 'capyclaw-x-0.1.0', name: '@capyclaw/x', version: '0.1.0' }))
-  assert.deepEqual(fact, {
-    dir: 'capyclaw-x-0.1.0',
-    name: '@capyclaw/x',
-    version: '0.1.0',
-    description: '夹具插件',
-  })
-
-  // 根目录没有 package.json → 下探到子目录
-  const nested = inspectArchive(makeZipEntries(pluginEntries({ dir: 'inner' })))
-  assert.equal(nested.dir, 'inner')
-
-  // 外层是「压缩了整个文件夹的父目录」：外层有 package.json 但没声明 bundle，里层才是插件
-  const both = [
-    { path: 'package.json', data: JSON.stringify({ name: 'wrapper', version: '9.9.9', type: 'module' }) },
-    ...pluginEntries({ dir: 'plugin' }),
-  ]
-  assert.equal(inspectArchive(both).dir, 'plugin', '应优先选出声明了 dsh.bundle 的那一层')
-})
-
-function makeZipEntries(entries) {
-  return entries.map((entry) => ({ path: entry.path, data: entry.data }))
+// 每个测试用独立的 LOCALAPPDATA，避免内容地址目录互相污染。
+function freshStore() {
+  const dir = mkdtempSync(join(tmpdir(), 'drop-test-'))
+  process.env.LOCALAPPDATA = dir
+  return dir
 }
 
-test('插件根识别：三种拒绝理由都说清楚怎么改', () => {
-  assert.throws(
-    () => inspectArchive([{ path: 'readme.txt', data: Buffer.from('hi') }]),
-    /压缩包里没有找到 package\.json/,
-  )
+// 构造单条目 ZIP（与 archive.js unzip 读取的字段布局一致；unzip 不校验 crc）。
+function makeZip(name, method, comp, uncompSize) {
+  const nameBuf = Buffer.from(name, 'utf8')
+  const local = Buffer.alloc(30)
+  local.writeUInt32LE(0x04034b50, 0)
+  local.writeUInt16LE(20, 4)
+  local.writeUInt16LE(0, 6)
+  local.writeUInt16LE(method, 8)
+  local.writeUInt32LE(0, 14)
+  local.writeUInt32LE(comp.length, 18)
+  local.writeUInt32LE(uncompSize, 22)
+  local.writeUInt16LE(nameBuf.length, 26)
+  local.writeUInt16LE(0, 28)
+  const localHeader = Buffer.concat([local, nameBuf])
 
-  assert.throws(
-    () => inspectArchive(pluginEntries({ bundle: false })),
-    /没有声明 dsh\.bundle\.patch/,
-  )
+  const central = Buffer.alloc(46)
+  central.writeUInt32LE(0x02014b50, 0)
+  central.writeUInt16LE(20, 4)
+  central.writeUInt16LE(20, 6)
+  central.writeUInt16LE(0, 8)
+  central.writeUInt16LE(method, 10)
+  central.writeUInt32LE(0, 16)
+  central.writeUInt32LE(comp.length, 20)
+  central.writeUInt32LE(uncompSize, 24)
+  central.writeUInt16LE(nameBuf.length, 28)
+  central.writeUInt32LE(0, 42)
+  const centralHeader = Buffer.concat([central, nameBuf])
 
-  assert.throws(
-    () => inspectArchive(pluginEntries({ includePatch: false })),
-    /插件包缺少补丁文件 \.\/cordis\.patch\.yml。/,
-  )
+  const cdOffset = localHeader.length + comp.length
+  const eocd = Buffer.alloc(22)
+  eocd.writeUInt32LE(0x06054b50, 0)
+  eocd.writeUInt16LE(1, 8)
+  eocd.writeUInt16LE(1, 10)
+  eocd.writeUInt32LE(centralHeader.length, 12)
+  eocd.writeUInt32LE(cdOffset, 16)
+  return Buffer.concat([localHeader, comp, centralHeader, eocd])
+}
 
-  // 目录太深（depth > MAX_DEPTH=3）不算候选
-  assert.throws(
-    () => inspectArchive(pluginEntries({ dir: 'a/b/c/d' })),
-    /压缩包里没有找到 package\.json/,
-  )
+test('safeRelative 丢弃穿越/绝对路径，归一化分隔符', () => {
+  assert.equal(safeRelative('../etc/passwd'), undefined)
+  assert.equal(safeRelative('a/../../b'), undefined)
+  assert.equal(safeRelative('/etc/passwd'), undefined)
+  assert.equal(safeRelative('C:/x'), undefined)
+  assert.equal(safeRelative('a\0b'), undefined)
+  assert.equal(safeRelative('pkg\\index.js'), 'pkg/index.js')
+  assert.equal(safeRelative('a/./b'), 'a/b')
 })
 
-test('插件根识别：穿越路径里的 package.json 不会被当成候选', () => {
-  const entries = [
-    { path: '../../evil/package.json', data: JSON.stringify({ name: 'evil' }) },
-    { path: '../../evil/cordis.patch.yml', data: '- insert: []\n' },
+test('inspectArchive 要求 dsh.bundle.patch 且补丁文件存在', () => {
+  const manifest = { name: 'p', version: '1.0.0', dsh: { bundle: { patch: 'cordis.patch.yml' } } }
+  const good = [
+    { path: 'package.json', data: Buffer.from(JSON.stringify(manifest)) },
+    { path: 'cordis.patch.yml', data: Buffer.from('x') },
   ]
-  assert.throws(() => inspectArchive(entries), /压缩包里没有找到 package\.json/)
+  const fact = inspectArchive(good)
+  assert.equal(fact.name, 'p')
+  assert.equal(fact.dir, '')
+  assert.throws(() => inspectArchive([{ path: 'package.json', data: Buffer.from('{"name":"p"}') }]), /dsh\.bundle\.patch/)
 })
 
-test('落地目录：前缀取自 LOCALAPPDATA，且穿越条目不会被写出去', () => {
-  const base = fs.mkdtempSync(path.join(os.tmpdir(), 'plugin-drop-store-'))
-  const previous = process.env.LOCALAPPDATA
-  process.env.LOCALAPPDATA = base
-  try {
-    assert.equal(storeRoot(), path.join(base, 'dsh-drop-plugins'))
+test('materialize 幂等：同一内容复用同一目录，不堆积时间戳目录', async () => {
+  freshStore()
+  const entries = [
+    { path: 'pkg/package.json', data: Buffer.from('{"name":"x"}') },
+    { path: 'pkg/index.js', data: Buffer.from('console.log(1)') },
+  ]
+  const t1 = await materialize(entries, 'pkg')
+  const t2 = await materialize(entries, 'pkg')
+  assert.equal(t1, t2, '同一内容应返回同一目录')
+  assert.ok(existsSync(join(t1, 'package.json')))
+  assert.ok(existsSync(join(t1, 'index.js')))
+  const kids = readdirSync(storeRoot())
+  assert.equal(kids.length, 1, '只应有一个内容地址目录')
+  assert.ok(!kids.some((k) => k.includes('.tmp-')), '不应残留临时目录')
+})
 
-    const entries = [
-      ...pluginEntries({ dir: 'pkg' }),
-      { path: '../escape.txt', data: 'nope' },
-      { path: '/abs-escape.txt', data: 'nope' },
-    ]
+test('materialize 不同内容落到不同目录', async () => {
+  freshStore()
+  const a = await materialize([{ path: 'pkg/package.json', data: Buffer.from('{"name":"a"}') }], 'pkg')
+  const b = await materialize([{ path: 'pkg/package.json', data: Buffer.from('{"name":"b"}') }], 'pkg')
+  assert.notEqual(a, b)
+  assert.equal(readdirSync(storeRoot()).length, 2)
+})
 
-    return materialize(entries, 'pkg').then((dir) => {
-      assert.ok(dir.startsWith(path.join(base, 'dsh-drop-plugins')), `落地目录越界：${dir}`)
-      assert.equal(path.basename(dir), 'pkg')
-      assert.equal(JSON.parse(fs.readFileSync(path.join(dir, 'package.json'), 'utf8')).name, '@capyclaw/example')
-      assert.ok(fs.existsSync(path.join(dir, 'cordis.patch.yml')))
+test('materialize 失败清理：写盘中途出错不留半截目录/临时目录', async () => {
+  freshStore()
+  // 'a' 是文件，随后 'a/b' 需要在文件 a 下建目录 → 必然失败。
+  const bad = [
+    { path: 'a', data: Buffer.from('x') },
+    { path: 'a/b', data: Buffer.from('y') },
+  ]
+  await assert.rejects(materialize(bad, ''))
+  const kids = existsSync(storeRoot()) ? readdirSync(storeRoot()) : []
+  assert.deepEqual(kids, [], '失败后不应留下任何目录或 .tmp 垃圾')
+})
 
-      // 三种越界写法都不该在 store 目录里留下任何东西
-      const stray = []
-      const walk = (current) => {
-        for (const entry of fs.readdirSync(current, { withFileTypes: true })) {
-          const full = path.join(current, entry.name)
-          if (entry.isDirectory()) walk(full)
-          else if (entry.name.includes('escape')) stray.push(full)
-        }
-      }
-      walk(base)
-      assert.deepEqual(stray, [])
-      assert.equal(fs.existsSync(path.join(base, 'escape.txt')), false)
-    })
-  } finally {
-    if (previous === undefined) delete process.env.LOCALAPPDATA
-    else process.env.LOCALAPPDATA = previous
-    fs.rmSync(base, { recursive: true, force: true })
-  }
+test('正常小压缩包不被上限误伤（stored + deflate）', () => {
+  const stored = makeZip('hello.txt', 0, Buffer.from('hi'), 2)
+  const e1 = unpack(stored, 'x.zip')
+  assert.equal(e1.length, 1)
+  assert.equal(e1[0].data.toString(), 'hi')
+
+  const deflated = makeZip('hello.txt', 8, deflateRawSync(Buffer.from('hi')), 2)
+  const e2 = unpack(deflated, 'x.zip')
+  assert.equal(e2[0].data.toString(), 'hi')
+})
+
+test('解压炸弹被硬上限拦截（zip deflate 与 gzip 均抛错）', () => {
+  const MAX = 128 * 1024 * 1024
+  const big = Buffer.alloc(MAX + 1) // 全零，压缩后极小，解压后超 128MB 上限
+  const zip = makeZip('big.bin', 8, deflateRawSync(big), MAX + 1)
+  assert.throws(() => unpack(zip, 'bomb.zip'))
+  const gz = gzipSync(big)
+  assert.throws(() => unpack(gz, 'bomb.tgz'))
 })

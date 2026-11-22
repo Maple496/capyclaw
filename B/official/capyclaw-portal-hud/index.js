@@ -3,13 +3,19 @@
  *
  * 只做一件事：回答「这个会话现在注册了哪些工作台」，交给浏览器半的舞台大脑去摆窗。
  *
- *   GET /__portal_hud__/state?sid=<会话id>  →  { ok, sid, surfaces }
+ *   GET /__portal_hud__/state?sid=<会话id>  →  { ok, sid, mode, modeExplicit, surfaces }
  *
  * 给了 `sid` 时，每个工作台行再带一个 `hasContent`：探它「这个会话有没有内容」
  * （文档桥的会话级 `/status`，ppt 报 `has_deck`）。桥的挂载子路径不硬编码：先读
  * 工作台自描述 `<path>__host__` 的 `url`（桥基址），拼出 `<path>s/<sid><桥子路径>/status`。
  * 舞台大脑拿它做内容闸 —— 有内容才自动摆窗，没内容露宿主自己的主题背景板。
  * 探不到内容的工作台默认放行。
+ *
+ * 两个例外都围绕「展示墙」（注册行带 `config.idleDefault:true` 的选择器工作台）：
+ *   - 行上透传 `idleDefault`：会话没绑定模式时，客户端拿它当空态兜底（摆选择器，
+ *     而不是露背景板）。类型无关：只认标记，不认具体工作台。
+ *   - `modeExplicit`：会话模式锁记录里的显式认领标记（用户在展示墙上点选的）。
+ *     显式认领的种类豁免内容闸 —— 选了就要摆出来，哪怕那个会话还没内容。
  *
  * surfaces **按当前注册呈现**：读这个 profile 真正启用的套件
  * （`profiles/<DSH_PROFILE>/package.json` 的 `dsh.profile.bundles`），
@@ -23,18 +29,30 @@
  * 会话产物页不再由这里列：浏览器半用通用链接拦截把 `/s/<会话id>/…` 链接开进舞台，
  * 地址本来就是聊天里的同源 markdown 链接，不需要服务端再枚举一份。
  *
- * 边界：不开系统窗口、不记调用次数、不写任何文件；只有 GET。
+ * 内置展示墙（空态选择器）：会话没绑定模式、又没有注册任何 idleDefault 套件时，
+ * 不再露背景板，而是摆一扇内置的选择墙（`/__portal_hud__/wall/`，静态页在本包 wall/）。
+ * 墙列出此刻注册的工作台类型，点选 → `POST /__portal_hud__/claim` 显式认领会话模式
+ * （调 work-store 的 claimSessionMode，opts.explicit=true），舞台随后收墙、摆真实工作台。
+ * 装了带 idleDefault 的套件（如独立 wall-suite）时优先用它，内置墙自动退位。
+ *
+ * 边界：不开系统窗口、不记调用次数、本包自己不写任何文件；读侧只有 GET，唯一的写入口
+ * 是 claim——它把「写会话模式锁」委托给 work-store 底座，本包不直接碰存储。
  */
 
 import fs from 'node:fs'
 import http from 'node:http'
 import os from 'node:os'
 import path from 'node:path'
+import { fileURLToPath } from 'node:url'
 
 export const name = 'portal-hud'
 export const inject = ['webServer']
 
 const PREFIX = '/__portal_hud__'
+/** 内置展示墙页面挂载前缀（宿主半 serve 静态选择页）。 */
+const WALL_PREFIX = `${PREFIX}/wall`
+/** 本包目录：内置墙静态资源在 <包>/wall/ 下。 */
+const HERE = path.dirname(fileURLToPath(import.meta.url))
 const HOME = String(process.env.DSH_HOME || '').trim() || path.join(os.homedir(), '.dsh')
 /** 工作台探活结果缓存：`/state` 每 1.5s 轮询一次，不能每次都真打过去。 */
 const SURFACE_TTL_MS = 15_000
@@ -76,6 +94,10 @@ let getOrigin = () => ''
 /* 作品底座（work-store）同样懒取：它是核心基建，但本包不硬 inject——缺席就降级，
  * 主区选择退回「没有绑定模式」，露聊天窗，绝不因缺底座而报错或乱摆窗。 */
 let getWorkStore = () => null
+/* 单一真源（互联标准 v0.3）：运行时能力注册表（tool-host 描述符面）。
+ * 有它时工作台成员资格只认注册表的 surface 投影——注册了带 surface 的能力必然上墙；
+ * 没有它（standalone/老宿主）才回退 manifest 派生。台账只作最近使用富化，不作成员来源。 */
+let getToolHost = () => null
 
 /* 可选服务的安全取法：reflect.get 对未 inject 的服务也放行（ctx.get 只认 inject）。
  * 与三桥 embedded 宿主的 safeGet 同一套约定，单一真源思路。 */
@@ -94,18 +116,24 @@ function safeGet(ctx, serviceName) {
  * 空 sid）一律返回 ''，客户端据此露聊天窗。每 sid 现算，不进 surfaceCache。
  */
 function sessionMode(sid) {
+  return sessionModeInfo(sid).kind
+}
+
+/** 同 sessionMode，但连显式认领标记一起读回：{kind, explicit}。
+ * explicit=true = 用户在展示墙上点选的（而非工具首写懒认领），内容闸对它豁免。 */
+function sessionModeInfo(sid) {
   const s = String(sid || '').trim()
-  if (!s) return ''
+  if (!s) return { kind: '', explicit: false }
   try {
     const ws = getWorkStore()
     if (ws && typeof ws.getSessionMode === 'function') {
       const m = ws.getSessionMode(s)
-      return String((m && m.kind) || '')
+      return { kind: String((m && m.kind) || ''), explicit: !!(m && m.explicit) }
     }
   } catch {
     /* 底座抖动不该挡住主区：降级成「无绑定」。 */
   }
-  return ''
+  return { kind: '', explicit: false }
 }
 
 function origin() {
@@ -192,6 +220,8 @@ function readRegistration() {
         title: String((row && row.title) || ''),
         path: target,
         lastAt: '',
+        /* 空态兜底标记：带它的工作台（展示墙）在会话没绑定模式时顶上。只认标记不认类型。 */
+        idleDefault: !!(row && row.config && row.config.idleDefault),
       })
     }
   }
@@ -276,7 +306,11 @@ let describeFn = describeWorkbench
 async function surfaceRows() {
   const ledgerById = new Map()
   for (const entry of readLedger().entries) if (entry.id) ledgerById.set(entry.id, entry)
-  const registration = readRegistration()
+  /* 单一真源：tool-host 描述符注册表在场时，成员只认它的 surface 投影（listSurfaces）。
+   * 注册即上墙、卸载即下墙；台账不再补候选（避免第二来源漂移），只富化 lastAt/title。 */
+  const toolHost = getToolHost()
+  const registryLive = !!(toolHost && typeof toolHost.listSurfaces === 'function')
+  const registration = registryLive ? toolHost.listSurfaces() : readRegistration()
   const candidates = []
   for (const one of registration) {
     if (candidates.some((c) => c.path === one.path)) continue
@@ -287,12 +321,13 @@ async function surfaceRows() {
       title: one.title || (enrich && enrich.title) || `${slug} 工作台`,
       path: one.path,
       lastAt: (enrich && enrich.lastAt) || one.lastAt || '',
+      idleDefault: !!one.idleDefault,
     })
   }
-  /* 注册表读不到（桌面进程未必带 DSH_PROFILE，registration 为空）时才用台账补候选；
+  /* 注册表读不到（standalone/老宿主无 toolHost，registration 为空）时才用台账补候选；
    * 注册表读得到就以它为准（没注册的哪怕活着也不出现）。候选是否真挂载在本进程，
    * 仍由下面的探活裁决：没挂载的（别 profile 的残留）探不通就丢掉。 */
-  if (!registration.length) {
+  if (!registryLive && !registration.length) {
     for (const entry of readLedger().entries) {
       const target = ledgerPath(entry)
       if (!target || candidates.some((c) => c.path === target)) continue
@@ -391,13 +426,134 @@ async function surfaceContent(row, sid) {
   return hasContent
 }
 
-/** 给每行挂 `hasContent`（按会话）。没给会话 → 一律放行（旧行为）。 */
-async function withContent(rows, sid) {
+/** 给每行挂 `hasContent`（按会话）。没给会话 → 一律放行（旧行为）。
+ * modeInfo（{kind, explicit}）给出显式认领时，被选种类那一行豁免内容闸：
+ * 用户在展示墙上点了它，哪怕这个会话还没内容也要摆出来（hasContent=true，不探）。 */
+async function withContent(rows, sid, modeInfo) {
   const session = String(sid || '').trim()
   if (!session) return rows.map((row) => Object.assign({}, row, { hasContent: true }))
+  const exemptKind = modeInfo && modeInfo.explicit ? String(modeInfo.kind || '') : ''
   const out = []
-  for (const row of rows) out.push(Object.assign({}, row, { hasContent: await surfaceContent(row, session) }))
+  for (const row of rows) {
+    const exempt = !!exemptKind && String(row.slug || '') === exemptKind
+    out.push(Object.assign({}, row, { hasContent: exempt ? true : await surfaceContent(row, session) }))
+  }
   return out
+}
+
+/** 内置空态展示墙行：类型无关的占位选择器。idleDefault=true 让客户端空态兜底摆它；
+ * builtin=true 标明它是宿主半自带（非注册套件），hasContent 恒真（自己的页，不探活）。
+ * slug='wall'：墙页面与客户端都按它把墙自己滤掉。 */
+function builtinWallRow() {
+  return {
+    id: 'wall-builtin',
+    title: '选择要做什么',
+    path: `${WALL_PREFIX}/`,
+    slug: 'wall',
+    idleDefault: true,
+    builtin: true,
+    bridgePath: '',
+    lastAt: '',
+    hasContent: true,
+  }
+}
+
+/** 读内置墙静态资源（小文件，每次现读，改完刷新即生效，不做模块级缓存）。读不到 → null。 */
+function wallAsset(name) {
+  try {
+    return fs.readFileSync(path.join(HERE, 'wall', name), 'utf8')
+  } catch {
+    return null
+  }
+}
+
+/**
+ * serve 内置墙页面（前缀路由）。舞台把会话写在地址里：`/__portal_hud__/wall/s/<sid>/`，
+ * 相对资源随之变成 `…/s/<sid>/app.js`。这里不依赖 service-host 剥会话段（本包直接挂
+ * webServer），自己把 `/s/<sid>` 摘掉再映射到 wall/ 下的静态文件。
+ */
+function handleWall(req, res) {
+  const method = String(req.method || '').toUpperCase()
+  if (method !== 'GET' && method !== 'HEAD') return send(res, 405, { ok: false, error: '只接受 GET' })
+  let pathname = '/'
+  try {
+    pathname = new URL(req.url || '/', 'http://localhost').pathname
+  } catch {
+    pathname = '/'
+  }
+  let rel = pathname.startsWith(WALL_PREFIX) ? pathname.slice(WALL_PREFIX.length) : pathname
+  rel = rel.replace(/\/s\/[A-Za-z0-9][A-Za-z0-9._~-]{0,127}(?=\/|$)/, '')
+  if (rel === '' || rel === '/') rel = '/index.html'
+  const types = {
+    '/index.html': 'text/html; charset=utf-8',
+    '/app.js': 'text/javascript; charset=utf-8',
+    '/style.css': 'text/css; charset=utf-8',
+  }
+  const type = types[rel]
+  if (!type) return send(res, 404, { ok: false, error: 'not found' })
+  const body = wallAsset(rel.slice(1))
+  if (body == null) return send(res, 503, { ok: false, error: 'wall asset missing' })
+  res.writeHead(200, { 'content-type': type, 'cache-control': 'no-store', 'content-length': Buffer.byteLength(body) })
+  res.end(method === 'HEAD' ? '' : body)
+}
+
+/** 收请求体（限长，防滥用）。 */
+function readBody(req, limit = 64 * 1024) {
+  return new Promise((resolve, reject) => {
+    let text = ''
+    req.setEncoding('utf8')
+    req.on('data', (chunk) => {
+      text += chunk
+      if (text.length > limit) {
+        req.destroy()
+        reject(new Error('body too large'))
+      }
+    })
+    req.on('end', () => resolve(text))
+    req.on('error', reject)
+  })
+}
+
+/**
+ * 展示墙点选 → 显式认领会话模式。这是本包唯一的写入口，且只把写委托给 work-store：
+ * 校验 kind 是此刻注册的工作台 slug（不认未注册的、不认墙自己），再调
+ * claimSessionMode(sid, kind, 'portal-hud', {explicit:true})。底座缺席 → skipped 降级。
+ * 已固化为别的种类 → ok:false + lockedTo（墙页面据此提示「请新开会话」）。
+ */
+async function handleClaim(req, res) {
+  const method = String(req.method || '').toUpperCase()
+  if (method !== 'POST') return send(res, 405, { ok: false, error: '只接受 POST' })
+  let body = {}
+  try {
+    body = JSON.parse((await readBody(req)) || '{}')
+  } catch {
+    return send(res, 400, { ok: false, error: '请求体不是合法 JSON' })
+  }
+  const sid = String((body && body.sid) || '').trim()
+  const kind = String((body && body.kind) || '').trim()
+  if (!sid || !kind) return send(res, 400, { ok: false, error: '需要 sid 和 kind' })
+  if (kind === 'wall') return send(res, 400, { ok: false, error: '不能认领展示墙自身' })
+  let rows = []
+  try {
+    rows = await surfaceRows()
+  } catch {
+    rows = []
+  }
+  if (!rows.some((r) => String((r && r.slug) || '') === kind)) {
+    return send(res, 400, { ok: false, error: `未注册的工作台类型：${kind}` })
+  }
+  const ws = getWorkStore()
+  if (!ws || typeof ws.claimSessionMode !== 'function') return send(res, 200, { ok: true, kind, skipped: true })
+  let result
+  try {
+    result = ws.claimSessionMode(sid, kind, 'portal-hud', { explicit: true })
+  } catch (error) {
+    return send(res, 500, { ok: false, error: String((error && error.message) || error) })
+  }
+  if (result && result.ok) {
+    return send(res, 200, { ok: true, kind, fresh: !!result.fresh, skipped: !!result.skipped, explicit: !!result.explicit })
+  }
+  return send(res, 200, { ok: false, kind, lockedTo: (result && result.lockedTo) || '', error: '本会话已固化为其他类型' })
 }
 
 function send(res, status, body) {
@@ -420,13 +576,19 @@ async function handleState(req, res) {
     } catch {
       sid = ''
     }
-    const surfaces = await withContent(await surfaceRows(), sid)
     /* 会话绑定的主区模式：选择由它驱动（见客户端 defaultSurfaceRow），不由「装了哪些
-     * 工作台 + 谁最近用过」驱动。mode 每 sid 现算，与 surfaces 的成员/排序解耦。 */
-    const mode = sessionMode(sid)
+     * 工作台 + 谁最近用过」驱动。mode 每 sid 现算，与 surfaces 的成员/排序解耦。
+     * modeExplicit=显式认领（展示墙点选）：被选种类豁免内容闸（withContent）。 */
+    const modeInfo = sessionModeInfo(sid)
+    const surfaces = await withContent(await surfaceRows(), sid, modeInfo)
+    /* 内置空态墙：有真实工作台、又没注册任何 idleDefault 套件时补一扇内置选择墙。
+     * 装了 idleDefault 套件（独立 wall-suite）就优先它，内置墙不出现。
+     * 注意：mode 已认领后也保留这行——客户端「模式让位」要靠它在 surfaces 里认回
+     * 摆着的墙（idleDefault）才能收掉；抽掉它墙就收不掉了。 */
+    if (surfaces.length && !surfaces.some((r) => r && r.idleDefault)) surfaces.push(builtinWallRow())
     /* 把探内容用的 sid 原样回给客户端：它只认「为当前会话探过的那份」，
      * 换会话后旧数据先别动窗（见客户端内容闸 effect）。 */
-    send(res, 200, { ok: true, sid, mode, surfaces })
+    send(res, 200, { ok: true, sid, mode: modeInfo.kind, modeExplicit: modeInfo.explicit, surfaces })
   } catch (error) {
     /* 读盘出错就如实说，别伪装成「还没有界面」。 */
     send(res, 503, { ok: false, error: String((error && error.message) || error), surfaces: [] })
@@ -439,16 +601,15 @@ export function apply(ctx) {
       ? () => String(ctx.webServer.getOrigin() || '')
       : () => ''
   getWorkStore = () => safeGet(ctx, 'workStore')
-  const dispose = ctx.webServer.register({ kind: 'exact', path: `${PREFIX}/state`, handler: handleState })
-  ctx.effect(() => () => {
-    try {
-      dispose()
-    } catch {
-      /* 卸载期重复释放忽略 */
-    }
-  })
-  /* 诊断出口：控制台里 `__DSH_PORTAL_HUD__` 能看到宿主半当前读到的行。 */
-  globalThis.__DSH_PORTAL_HUD__ = {
+  getToolHost = () => safeGet(ctx, 'toolHost')
+  const disposers = [
+    ctx.webServer.register({ kind: 'exact', path: `${PREFIX}/state`, handler: handleState }),
+    ctx.webServer.register({ kind: 'prefix', path: WALL_PREFIX, handler: handleWall }),
+    ctx.webServer.register({ kind: 'exact', path: `${PREFIX}/claim`, handler: handleClaim }),
+  ]
+  /* 诊断出口：控制台里 `__DSH_PORTAL_HUD__` 能看到宿主半当前读到的行。
+   * 捕获成常量，卸载时按身份归还（只删自己装的那份，二次装载的新实例不误删）。 */
+  const diagnostics = {
     prefix: PREFIX,
     origin: () => origin(),
     profile: () => profileDir(),
@@ -457,6 +618,21 @@ export function apply(ctx) {
     surfaces: () => surfaceRows(),
     mode: (sid) => sessionMode(sid),
   }
+  globalThis.__DSH_PORTAL_HUD__ = diagnostics
+  ctx.effect(() => () => {
+    for (const dispose of disposers) {
+      try {
+        dispose()
+      } catch {
+        /* 卸载期重复释放忽略 */
+      }
+    }
+    try {
+      if (globalThis.__DSH_PORTAL_HUD__ === diagnostics) delete globalThis.__DSH_PORTAL_HUD__
+    } catch {
+      /* 忽略 */
+    }
+  })
 }
 
 /* 测试用：探活可以注入（真探活只认宿主源）。 */
@@ -495,7 +671,19 @@ export const __hudInternals = {
   },
   /* 会话模式锁：测试可注入底座（或直接 setWorkStore）。mode 不缓存，无需重置。 */
   sessionMode,
+  sessionModeInfo,
   setWorkStore(next) {
     getWorkStore = typeof next === 'function' ? next : () => next || null
   },
+  /* 单一真源注入：测试给 fake toolHost（带 listSurfaces）即走注册表成员；null 回退 manifest。 */
+  setToolHost(next) {
+    getToolHost = typeof next === 'function' ? next : () => next || null
+    surfaceCache = { at: 0, key: '', rows: [] }
+  },
+  /* 内置展示墙：空态行 + 页面 serve + 显式认领。测试可直接调 handler（伪造 req/res）。 */
+  WALL_PREFIX,
+  builtinWallRow,
+  handleState,
+  handleWall,
+  handleClaim,
 }

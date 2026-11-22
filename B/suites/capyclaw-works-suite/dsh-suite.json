@@ -1,0 +1,79 @@
+{
+  "name": "capyclaw-works-suite",
+  "version": "1.0.0",
+  "title": "Works 作品库套件",
+  "description": "把离线 ddr0 按 DSH 组合标准件打包，与 ppt-suite/canvas-suite 同等地位。零 agent 工具、零技能：纯宿主 + 浏览器 UI。公共基建（foundation/service-host/asset-service/work-store）由 @capyclaw/core 与 standalone work-store 统一声明，本套件只在 packages 里登记依赖与能力、不重复声明提供者行；功能行只有 offline-ddr0。媒体仓优先接共享 ctx.assets，呈现面走 attachSurface 嵌入握手。",
+  "packages": {
+    "@capyclaw/offline-ddr0": {
+      "role": "runtime",
+      "version": "^1.9.0",
+      "path": "../../official/capyclaw-offline-ddr0",
+      "requires": {
+        "capabilities": {
+          "host.http": "^1.0.0",
+          "workStore.store": "^1.2.0",
+          "assets.store": "^1.0.0"
+        }
+      },
+      "provides": {
+        "capabilities": {
+          "works.gallery": "1.0.0",
+          "works.offline": "1.0.0"
+        }
+      }
+    },
+    "@capyclaw/foundation": {
+      "role": "runtime",
+      "version": "^0.1.9"
+    },
+    "@capyclaw/service-host": {
+      "role": "provider",
+      "version": "^0.1.5",
+      "provides": {
+        "services": ["serviceHost"],
+        "capabilities": {
+          "host.http": "1.0.0"
+        }
+      }
+    },
+    "@capyclaw/asset-service": {
+      "role": "provider",
+      "version": "^0.1.4",
+      "provides": {
+        "services": ["assets"],
+        "capabilities": {
+          "assets.store": "1.0.0"
+        }
+      }
+    },
+    "@capyclaw/work-store": {
+      "role": "provider",
+      "version": "^0.3.0",
+      "provides": {
+        "services": ["workStore"],
+        "capabilities": {
+          "workStore.store": "1.2.0",
+          "workStore.catalog": "1.2.0",
+          "workStore.versions": "1.2.0",
+          "workStore.query": "1.2.0",
+          "workStore.artifacts": "1.2.0"
+        }
+      }
+    },
+    "@capyclaw/plugin-kit": {
+      "role": "support",
+      "version": "^0.2.0"
+    },
+    "@capyclaw/suite-kit": {
+      "role": "support",
+      "version": "^0.2.0"
+    }
+  },
+  "rows": [
+    {
+      "id": "offline-ddr0",
+      "name": "@capyclaw/offline-ddr0"
+    }
+  ],
+  "checks": []
+}

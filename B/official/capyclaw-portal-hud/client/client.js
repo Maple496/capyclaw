@@ -682,7 +682,12 @@ window.__ModuleLoader__.load({ id: '@capyclaw/portal-hud', factory: (require) =>
           }, 600)
           pendingRef.current = { sid: plan.sid, timer: timer }
           win.postMessage({ type: 'capyclaw:workbench:session', sid: plan.sid }, location.origin)
-          return
+          /* 卸载 / 再换地址：撤掉这条兜底定时器，别留一个延迟回调打进已卸载的组件。
+           * 身份校验（p.timer === timer）确保只清自己这条，不误清后续新挂的。 */
+          return function () {
+            var p = pendingRef.current
+            if (p && p.timer === timer) { clearTimeout(timer); pendingRef.current = null }
+          }
         }
       }
       loadedRef.current = false
@@ -932,10 +937,23 @@ window.__ModuleLoader__.load({ id: '@capyclaw/portal-hud', factory: (require) =>
 
     React.useEffect(function () {
       var el = null
+      /* 补过 position 的主区：记下 {panel, prev}，卸载 / 换主区时还回去。
+       * 旧实现只写 dataset 标记 + relative 却从不还原 ⇒ 停用后主区被永久改成 relative。 */
+      var marked = null
+      function unmark() {
+        if (!marked) return
+        try {
+          if (marked.panel.style) marked.panel.style.position = marked.prev
+          if (marked.panel.dataset) delete marked.panel.dataset.capyclawPosition
+        } catch (error) { /* 忽略 */ }
+        marked = null
+      }
       function attach() {
         var kit = WINDOW_KIT
         var panel = typeof kit.mainPanel === 'function' ? kit.mainPanel() : null
         if (!panel) return null
+        /* 主区被换掉（切会话）：先把旧主区上补的 relative 还回去，别留在脱挂节点上。 */
+        if (marked && marked.panel !== panel) unmark()
         var node = document.createElement('div')
         node.setAttribute('data-capyclaw-embedded-host', '')
         /* 宿主铺满主区；主区若不是定位元素就补一个 relative（卸载时还回去）。 */
@@ -946,8 +964,10 @@ window.__ModuleLoader__.load({ id: '@capyclaw/portal-hud', factory: (require) =>
         node.style.zIndex = HOST_Z
         try {
           if (panel.style && window.getComputedStyle(panel).position === 'static') {
+            var prevPos = panel.style.position || ''
             panel.dataset ? (panel.dataset.capyclawPosition = '1') : null
             panel.style.position = 'relative'
+            marked = { panel: panel, prev: prevPos }
           }
         } catch (error) { /* 拿不到计算样式就算了，主区多数本来就是定位元素 */ }
         panel.appendChild(node)
@@ -968,6 +988,8 @@ window.__ModuleLoader__.load({ id: '@capyclaw/portal-hud', factory: (require) =>
         if (timer) window.clearInterval(timer)
         setHost(null)
         if (el && el.parentNode) el.parentNode.removeChild(el)
+        /* 把补过的主区 position 还回去，别把 relative + dataset 标记留在页面上。 */
+        unmark()
         /* 这一页没了：底座的底色换回去，别把属性留在 <html> 上。 */
         setSeatUnderPage(false)
       }
@@ -1151,7 +1173,11 @@ window.__ModuleLoader__.load({ id: '@capyclaw/portal-hud', factory: (require) =>
    * 那扇窗，会话跟着钉成副窗。**摆哪扇由会话绑定的模式决定**（宿主半从 work-store
    * 会话模式锁读出 mode），不由「装了哪些工作台 + 谁最近用过」决定 —— 后者会让装上
    * browser-suite 后所有会话的主区都被最新那扇抢走。surfaces 只列这个 profile 注册了
-   * 的工作台，不硬编码某个具体类型；没绑定模式、或绑定的脚本没注册，就露背景板。
+   * 的工作台，不硬编码某个具体类型；绑定的脚本没注册，就露背景板。
+   *
+   * 空态兜底（展示墙）：会话没绑定模式（mode=''）时，若注册了带 idleDefault 标记的
+   * 工作台（选择器，列出已注册类型让用户点选认领），就摆它而不是露背景板。
+   * 只认标记不认类型；它是空态占位，会话一旦认领真实模式必须让位（见内容闸 effect）。
    *
    * 只挑工作台，不挑会话产物：产物是用户自己发布的东西，没人叫它的时候不该自己
    * 弹出来。没有可摆的工作台就返回 null —— 主区露宿主主题背景板（聊天窗），
@@ -1170,12 +1196,17 @@ window.__ModuleLoader__.load({ id: '@capyclaw/portal-hud', factory: (require) =>
     var surfaces = Array.isArray(view.surfaces) ? view.surfaces : []
     if (!surfaces.length) return null
     /* **选择由会话绑定的模式驱动**，不由「装了哪些工作台 + 谁最近用过」驱动：
-     *   - 会话没绑定模式（mode=''）→ null，露聊天窗；
+     *   - 会话没绑定模式（mode=''）→ 有 idleDefault（展示墙）就摆它，没有则 null 露聊天窗；
      *   - 绑定的那扇脚本没注册（surfaces 里没有同 slug 的）→ null，露聊天窗；
      *   - 注册着 → 挑它。摆不摆再由内容闸（autoOpenPlan 看 hasContent）决定。
      * 这样装没装 browser-suite 都不会把别的会话的主区抢走——每个会话只认自己绑定的那扇。 */
     var mode = String(view.mode || '')
-    if (!mode) return null
+    if (!mode) {
+      for (var j = 0; j < surfaces.length; j++) {
+        if (surfaces[j] && surfaces[j].idleDefault) return { one: surfaces[j], surface: true, sid: sid }
+      }
+      return null
+    }
     var one = null
     for (var i = 0; i < surfaces.length; i++) {
       if (surfaceSlug(surfaces[i]) === mode) { one = surfaces[i]; break }
@@ -1240,12 +1271,16 @@ window.__ModuleLoader__.load({ id: '@capyclaw/portal-hud', factory: (require) =>
       hudSid = sid
       /* 换会话 = 重新给一次自动恢复的机会（autoOpenSpent 本是每装载一次）。 */
       autoOpenSpent = false
+      /* 卸载 / 再换会话守卫：这一探的异步回调晚到时不再 setData / 改 knownSurfaces，
+       * 别把状态写进已卸载的组件、也别用旧会话的内容旗标污染新会话。 */
+      var cancelled = false
       /* 提速：换会话立刻探一次新会话的 /state，不等下一轮 1.5s 轮询，
        * 让内容闸 / 换地址在一个往返内就发生；常规轮询照常继续兜底。 */
       if (sid) {
         fetch(PREFIX + '/state?sid=' + encodeURIComponent(sid), { headers: { accept: 'application/json' } })
           .then(function (res) { return res.json() })
           .then(function (body) {
+            if (cancelled) return
             if (body && typeof body === 'object' && body.sid === sid) {
               setData(body)
               if (Array.isArray(body.surfaces)) knownSurfaces = body.surfaces
@@ -1253,6 +1288,7 @@ window.__ModuleLoader__.load({ id: '@capyclaw/portal-hud', factory: (require) =>
           })
           .catch(function () { /* 立即探失败由常规轮询兜底 */ })
       }
+      return function () { cancelled = true }
     }, [sid])
 
     React.useEffect(function () {
@@ -1287,13 +1323,15 @@ window.__ModuleLoader__.load({ id: '@capyclaw/portal-hud', factory: (require) =>
      * 换会话后旧数据先别动窗，等这一会话的内容旗标探回来再决定。
      *
      *   - 换会话：摆着的那扇在新会话没内容 → 收掉露板（会话副窗跟着放回主区）；有内容 → 指向新会话；
-     *   - 同一会话：不强行收窗（用户手动开的窗不被内容变化关掉）；
+     *   - 同一会话：不强行收窗（用户手动开的窗不被内容变化关掉）；唯一例外是模式认领
+     *     （''→某种类）时空态展示墙让位——它是占位不是用户请来的窗；
      *   - 一扇窗都没开且这个会话有内容 → 自动摆成铺满主区的窗（autoOpenPlan）。
      * 摆出来就是唯一形态（页面主区 + 会话副窗），没有第三种形态可收。
      * 每次轮询末尾 emitStage() 幂等同步：刷新后重钉会话副窗也走这里。
      * `data` 每次轮询都是新对象，所以内容晚一点才建出来也能补上这一下。
      */
     var lastSidRef = React.useRef(null)
+    var lastModeRef = React.useRef(null)
     React.useEffect(function () {
       var dataSid = (data && data.sid) || ''
       if (dataSid !== (sid || '')) return /* 旧会话的数据，等内容闸探回来 */
@@ -1301,6 +1339,7 @@ window.__ModuleLoader__.load({ id: '@capyclaw/portal-hud', factory: (require) =>
       lastSidRef.current = sid
       var view = stateView(data)
       var rows = (view.kind === 'list' && Array.isArray(view.surfaces)) ? view.surfaces : []
+      var modeNow = String(view.mode || '')
       if (switched) {
         var current = store.get()
         var shown = currentSurfaceWindow()
@@ -1309,19 +1348,43 @@ window.__ModuleLoader__.load({ id: '@capyclaw/portal-hud', factory: (require) =>
           for (var i = 0; i < rows.length; i++) {
             if (surfaceWindowId(rows[i]) === shown.id) { shownRow = rows[i]; break }
           }
-          if (!shownRow || shownRow.hasContent === false || surfaceSlug(shownRow) !== String(view.mode || '')) {
+          /* 展示墙例外：新会话也没绑定模式时，墙跟着指过去（它是空态占位，不是模式窗）。 */
+          var idleKeep = !!(shownRow && shownRow.idleDefault) && !modeNow
+          if (!shownRow || shownRow.hasContent === false || (surfaceSlug(shownRow) !== modeNow && !idleKeep)) {
             /* 那扇窗现在没注册（不在 surfaces 里）、新会话没内容、或新会话绑定的模式不是它：
              * 收掉露背景板。没注册还留着旧窗，就违背「按注册呈现、没注册露 dsh 背景」；
              * 模式不符还 retarget，就会把 browser 窗硬塞进 ppt 会话——正是要修的框架病。 */
             var dropped = dropSurfaceWindows(current, rows)
             if (dropped) store.set(dropped)
           } else {
-            /* 注册着、有内容、且正是新会话绑定的那扇：把这扇窗指向新会话。 */
+            /* 注册着、有内容、且正是新会话绑定的那扇（或同为空态的展示墙）：把这扇窗指向新会话。 */
             var retargeted = retargetSurfaces(current, sid, rows)
             if (retargeted) store.set(retargeted)
           }
         }
       }
+      /* 同会话内模式认领（''→某种类，展示墙点选或工具懒认领）：空态展示墙必须让位。
+       * 模式锁终生固化，同会话只会从无到有；摆着的是 idleDefault 占位就收掉，并重新给
+       * 真实工作台一次自动摆窗机会（显式认领已豁免内容闸，宿主半给 hasContent=true）。
+       * 用户手动开的窗（非 idleDefault）不动——同会话不强行收窗的旧语义保留。 */
+      if (!switched && lastModeRef.current !== null && lastModeRef.current !== modeNow && modeNow) {
+        var cur = store.get()
+        var shownNow = currentSurfaceWindow()
+        var shownRowNow = null
+        if (shownNow) {
+          for (var m = 0; m < rows.length; m++) {
+            if (surfaceWindowId(rows[m]) === shownNow.id) { shownRowNow = rows[m]; break }
+          }
+        }
+        if (!shownNow || (shownRowNow && shownRowNow.idleDefault)) {
+          if (shownNow) {
+            var droppedIdle = dropSurfaceWindows(cur, rows)
+            if (droppedIdle) store.set(droppedIdle)
+          }
+          autoOpenSpent = false
+        }
+      }
+      lastModeRef.current = modeNow
       var plan = autoOpenPlan(store.get(), view, sid, autoOpenSpent)
       if (plan.done) autoOpenSpent = true
       if (plan.pick) openPanelWith(plan.pick.one, plan.pick.surface, sid)
@@ -1492,28 +1555,42 @@ window.__ModuleLoader__.load({ id: '@capyclaw/portal-hud', factory: (require) =>
       /* 舞台大脑（order 90，无界面）+ 窗口层（order 91）挂整帧浮层；窗口层自己 portal 到 body。
        * 会话副窗（order 93）现在由 @capyclaw/chat-dock 自己挂，本包不再注册它。 */
       function StageDriverWithContext() { return e(StageDriver, { ctx: ctx }) }
-      WINDOW_KIT.mountOverlay(ctx, SLOT, [
+      /* mountOverlay 经 ctx.slots.inject 登记（cordis 随 ctx 卸载自动撤），另返回一个幂等
+       * 手动 disposer：收下来在卸载 effect 里再调一次，确保即使脱离 ctx 自动拆卸也收干净。 */
+      var overlayDisposer = WINDOW_KIT.mountOverlay(ctx, SLOT, [
         { spec: { name: SLOT, id: 'capyclaw-portal-hud', order: 90 }, render: StageDriverWithContext },
         { spec: { name: SLOT, id: 'capyclaw-portal-windows', order: 91 }, render: PortalWindows },
       ])
-      /* 听副窗的 hello；装载末尾发一次当前舞台（chat-dock 若已装载立刻钉上）。 */
-      try { window.addEventListener('capyclaw:dock', onDock) } catch (error) { /* 忽略 */ }
-      /* 通用链接拦截：产物页 / 工作台链接点一下开进主区舞台（捕获阶段，修饰键放行）。 */
+      /* 听副窗的 hello；装载末尾发一次当前舞台（chat-dock 若已装载立刻钉上）。
+       * cordis ctx.effect(cb) 会**立即**执行 cb，并把 cb 的**返回值**（函数）登记成卸载清理；
+       * cb 里直接摘监听会在装载当场就摘掉（监听根本没生效）。所以必须 return 一个清理函数。 */
+      try {
+        window.addEventListener('capyclaw:dock', onDock)
+        ctx.effect(function () {
+          return function () {
+            try { window.removeEventListener('capyclaw:dock', onDock) } catch (error) { /* 忽略 */ }
+          }
+        })
+      } catch (error) { /* 忽略 */ }
+      /* 通用链接拦截：产物页 / 工作台链接点一下开进主区舞台（捕获阶段，修饰键放行）。
+       * 同上：清理放进 return 的函数，否则装载当场就把刚加的 click 监听摘掉、拦截永不生效。 */
       try {
         document.addEventListener('click', onStageLinkClick, true)
         ctx.effect(function () {
-          try { document.removeEventListener('click', onStageLinkClick, true) } catch (error) { /* 忽略 */ }
+          return function () {
+            try { document.removeEventListener('click', onStageLinkClick, true) } catch (error) { /* 忽略 */ }
+          }
         })
       } catch (error) { /* 忽略 */ }
       emitStage()
       /* 给同一页里的其它插件（快捷键、控制台、探针）的入口。几何底座照发（与 chat-dock
        * 发的是同一引用）；会话副窗的 API 由 chat-dock 自己发 __CAPYCLAW_NATIVE_CHAT__。 */
       window.__CAPYCLAW_WINDOW_KIT__ = WINDOW_KIT
-      window.__CAPYCLAW_SURFACE_UI__ = {
+      var surfaceUi = {
         catalog: function () { return Promise.resolve(knownSurfaces.slice()) },
         swap: ensureMainForm,
       }
-      window.__CAPYCLAW_PORTAL_HUD__ = {
+      var portalHud = {
         open: function (surfaceLike) { return openSurfaceWindow(surfaceLike) },
         close: function (id) { if (id) removePanel(id) },
         place: function (id, rect) { return id ? placePanel(String(id), rect) : null },
@@ -1522,6 +1599,23 @@ window.__ModuleLoader__.load({ id: '@capyclaw/portal-hud', factory: (require) =>
         /* 旧名字保留，语义只剩「确保页面铺满主区 + 会话副窗」：重发舞台，幂等。 */
         swap: function () { return ensureMainForm() },
       }
+      window.__CAPYCLAW_SURFACE_UI__ = surfaceUi
+      window.__CAPYCLAW_PORTAL_HUD__ = portalHud
+      /* 卸载：撤浮层 entry + 归还本包独占的全局名（身份校验：只滚自己那份，二次装载不误删）。
+       * __CAPYCLAW_WINDOW_KIT__ 与 chat-dock 发的是同一引用，归还由 chat-dock 的页面账本管，
+       * 这里删会误伤对方仍在用的几何底座，故不动（见审计报告遗留项）。
+       * 清理放进 return 的函数（cordis ctx.effect 立即执行 cb、收返回值当卸载清理）。 */
+      try {
+        ctx.effect(function () {
+          return function () {
+            if (typeof overlayDisposer === 'function') {
+              try { overlayDisposer() } catch (error) { /* 忽略 */ }
+            }
+            try { if (window.__CAPYCLAW_SURFACE_UI__ === surfaceUi) delete window.__CAPYCLAW_SURFACE_UI__ } catch (error) { /* 忽略 */ }
+            try { if (window.__CAPYCLAW_PORTAL_HUD__ === portalHud) delete window.__CAPYCLAW_PORTAL_HUD__ } catch (error) { /* 忽略 */ }
+          }
+        })
+      } catch (error) { /* 忽略 */ }
     },
     __internals: {
       /* 几何底座只有 WINDOW_KIT 这一份表（require 自 @capyclaw/window-kit）。 */
@@ -1539,6 +1633,8 @@ window.__ModuleLoader__.load({ id: '@capyclaw/portal-hud', factory: (require) =>
       surfaceBaseAndSession: surfaceBaseAndSession,
       sessionSwitchPlan: sessionSwitchPlan,
       rememberSurfaces: function (rows) { knownSurfaces = Array.isArray(rows) ? rows : [] },
+      /* 只读快照：单测验证「卸载守卫挡住晚到的 /state 写入」时拿它对照。 */
+      knownSurfaces: function () { return knownSurfaces.slice() },
       conversationShown: conversationShown,
       /* 「主区被别页占着」的判据：嵌入页让位就靠它，单测直接调这一条。 */
       mainShowingOtherPage: mainShowingOtherPage,
@@ -1559,6 +1655,7 @@ window.__ModuleLoader__.load({ id: '@capyclaw/portal-hud', factory: (require) =>
       currentSurfaceWindow: currentSurfaceWindow,
       openSurfaceWindow: openSurfaceWindow,
       WindowsLayer: WindowsLayer,
+      EmbeddedPanel: EmbeddedPanel,
       PortalWindow: PortalWindow,
       PortalLayer: PortalLayer,
       portalsToBody: !!(ReactDOM && typeof ReactDOM.createPortal === 'function'),

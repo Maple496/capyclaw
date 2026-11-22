@@ -1,0 +1,5 @@
+# 由 @capyclaw/suite-kit 生成；改 dsh-suite.json 后重跑 compose。
+
+- insert:
+    - id: offline-ddr0
+      name: "@capyclaw/offline-ddr0"

@@ -1,0 +1,13 @@
+# offline-ddr0 bundle patch：把 port-8223 的离线版 ddr0 挂到共享宿主的 /offline-ddr0。
+#
+# foundation ABI 迁移后不再自己 createServer/listen：
+# - service-host 提供 os.net 共享宿主；
+# - foundation 提供 ctx.os；
+# - 本插件用 http-router 托管 static/index.html（单文件前端，SUB 已改写为 /offline-ddr0），
+#   /api/*、/config.json、/media/* 反代到离线镜像后端，并在回程把 config.json 的
+#   apiBaseUrl 改写成本挂载点。
+#
+# 可选配置：backendUrl（DSH_OFFLINE_DDR0_BACKEND_URL，默认 https://ddr0.com/apps/works/3904）。
+- insert:
+    - id: offline-ddr0
+      name: "@capyclaw/offline-ddr0"

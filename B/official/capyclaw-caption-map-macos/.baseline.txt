@@ -1,0 +1,24 @@
+﻿✔ darwin 展开态：strip 落侧栏 chrome 带（top44/left+12/width-24），两触发 + 预留栏位入 strip (9.7585ms)
+✔ darwin：工作区根/面板列表 fixed 摆位（独立标记），原父留白收掉 (2.1682ms)
+✔ captionExtra 四成员契约：acquire 交 mount/隐占位，release 对称，卸载 unprovide (2.9894ms)
+✔ 多租约：每个 owner 一枚独立 mount 按 acquire 序横排 (1.1815ms)
+✔ CSS：预留栏位拉伸修复（外盒 flex:1 占满 strip 尾部 + mount flex:1 1 0 均分），平行 Windows (1.3527ms)
+✔ 下拉开合互斥：开「其他」再开「工作区」收前者 (1.124ms)
+✔ 纯 web（无 data-platform）/ win32：整体 no-op，不 provide、不设 owner、无 strip (0.5652ms)
+✔ 折叠 / drawer：让位还原（strip 移除、宿主节点还原） (1.0751ms)
+✔ 展开 → 折叠：重排让位还原；卸载 cleanup 全还原 (3.997ms)
+✔ logoRow 流内占位走纯 CSS（键控 strip 在场），不钉宿主节点 inline (1.2808ms)
+✔ strip 带与内容顶不叠 invariant：topStrip52 + 占位22 = 74 > strip 底 72；FILL 同几何 (0.7539ms)
+✔ fixedSidebarWidth 默认关：不挂锁宽 attr；opt-in true 才锁首轨 (1.8812ms)
+✔ 区域隔离：单区域接管抛异常 → 让位 + warn 一次，其余区域与预留栏位不受累 (1.1277ms)
+✔ 内容顶实测补差：无 logoRow 宿主 → 新会话行 margin-top 补到 74，幂等且卸载还原 (1.1143ms)
+✔ 内容顶实测补差：有 logoRow 占位已让开（顶 74）→ 不写冗余补差 (0.5337ms)
+✔ 聊天停靠：欢迎页兜底 + 空槽隐藏 + 槽顶补差（源码结构） (0.3288ms)
+ℹ tests 16
+ℹ suites 0
+ℹ pass 16
+ℹ fail 0
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 141.0334

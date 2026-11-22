@@ -180,6 +180,30 @@ test('探不通的注册工作台直接不出现，行里只有相对路径', as
   assert.equal(rows[0].title, 'PPT 工作台', '标题从台账补')
 })
 
+test('idleDefault 标记透传：展示墙行带 idleDefault:true，普通工作台不带', async () => {
+  writeRegistration(
+    ['@capyclaw/ppt-suite', '@capyclaw/wall-suite'],
+    {
+      '@capyclaw/ppt-suite': suiteRows('ppt-workbench', '/capyclaw/ppt'),
+      /* 展示墙：config.idleDefault=true，类型无关只认标记。 */
+      '@capyclaw/wall-suite': [{ id: 'wall-workbench', name: '@capyclaw/wall-workbench', config: { mountPath: '/capyclaw/wall', idleDefault: true } }],
+    },
+  )
+  setProbe(async () => true)
+  const reg = readRegistration()
+  const wallReg = reg.find((one) => one.id === 'wall-workbench')
+  assert.equal(wallReg.idleDefault, true, '注册行读出 idleDefault')
+  const pptReg = reg.find((one) => one.id === 'ppt-workbench')
+  assert.equal(pptReg.idleDefault, false, '普通工作台不带标记')
+
+  const rows = await surfaceRows()
+  const wall = rows.find((one) => one.id === 'wall-workbench')
+  assert.equal(wall.idleDefault, true, 'surfaceRows 透传 idleDefault')
+  assert.equal(wall.slug, 'wall', 'slug 仍是 id 去 -workbench')
+  const ppt = rows.find((one) => one.id === 'ppt-workbench')
+  assert.equal(ppt.idleDefault, false)
+})
+
 test('探活结果有缓存：轮询不会每次都真打过去', async () => {
   writeRegistration(
     ['@capyclaw/ppt-suite', '@capyclaw/browser-suite', '@capyclaw/canvas-suite'],
@@ -197,8 +221,68 @@ test('探活结果有缓存：轮询不会每次都真打过去', async () => {
   assert.equal(calls, 3, '三条候选只探一轮，第二轮起走缓存')
 })
 
+test('单一真源：toolHost 注册表在场时成员只认 surface 投影（manifest/台账不再决定成员）', async () => {
+  /* manifest 注册了 ppt，台账记了 browser——但运行时注册表只有 capyclaw/conductor。
+   * 墙必须只摆注册表里的：注册即上墙，没注册的哪怕 manifest 有、台账有也不出现。 */
+  writeRegistration(['@capyclaw/ppt-suite'], { '@capyclaw/ppt-suite': suiteRows('ppt-workbench', '/capyclaw/ppt') })
+  writeLedger([
+    { id: 'browser-workbench', title: '浏览器工作台', url: `${origin}/capyclaw/browser/`, lastAt: '2026-11-12T01:00:00.000Z' },
+  ])
+  const { setToolHost } = __hudInternals
+  setToolHost({
+    listSurfaces: () => [
+      { id: 'capyclaw-workbench', title: 'CapyClaw 子会话工作台', path: '/capyclaw/capyclaw/', suite: 'capyclaw', lastAt: '' },
+      { id: 'conductor-workbench', title: 'Conductor 编排工作台', path: '/capyclaw/conductor/', suite: 'conductor', lastAt: '' },
+    ],
+  })
+  setProbe(async () => true)
+  try {
+    const rows = await surfaceRows()
+    assert.deepEqual(rows.map((one) => one.path).sort(), ['/capyclaw/capyclaw/', '/capyclaw/conductor/'])
+    const capy = rows.find((one) => one.id === 'capyclaw-workbench')
+    assert.equal(capy.title, 'CapyClaw 子会话工作台')
+    assert.equal(capy.slug, 'capyclaw', 'claim 用的 slug 仍是 id 去 -workbench')
+  } finally {
+    setToolHost(null)
+    resetCache()
+  }
+})
+
+test('单一真源：注册表里卸载一个能力面 → 墙上下掉；台账有历史也不兜底', async () => {
+  writeLedger([
+    { id: 'conductor-workbench', title: 'Conductor 编排工作台', url: `${origin}/capyclaw/conductor/`, lastAt: '2026-11-19T01:00:00.000Z' },
+  ])
+  const { setToolHost } = __hudInternals
+  let surfaces = [
+    { id: 'capyclaw-workbench', title: 'CapyClaw', path: '/capyclaw/capyclaw/', suite: 'capyclaw', lastAt: '' },
+    { id: 'conductor-workbench', title: 'Conductor', path: '/capyclaw/conductor/', suite: 'conductor', lastAt: '' },
+  ]
+  setToolHost({ listSurfaces: () => surfaces })
+  setProbe(async () => true)
+  try {
+    assert.equal((await surfaceRows()).length, 2)
+    surfaces = surfaces.filter((one) => one.suite !== 'conductor') /* 模拟卸载/反注册 */
+    resetCache()
+    const rows = await surfaceRows()
+    assert.deepEqual(rows.map((one) => one.path), ['/capyclaw/capyclaw/'], '台账里有 conductor 历史也不兜底')
+  } finally {
+    setToolHost(null)
+    resetCache()
+  }
+})
+
+test('toolHost 缺席（standalone/老宿主）：回退 manifest 派生，行为不变', async () => {
+  const { setToolHost } = __hudInternals
+  setToolHost(null)
+  writeRegistration(['@capyclaw/ppt-suite'], { '@capyclaw/ppt-suite': suiteRows('ppt-workbench', '/capyclaw/ppt') })
+  setProbe(async () => true)
+  const rows = await surfaceRows()
+  assert.deepEqual(rows.map((one) => one.path), ['/capyclaw/ppt/'])
+})
+
 test.after(() => {
   setProbe(null)
   setDescribe(null)
+  __hudInternals.setToolHost(null)
   rmSync(home, { recursive: true, force: true })
 })

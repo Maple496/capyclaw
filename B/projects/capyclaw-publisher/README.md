@@ -25,7 +25,7 @@ projects/capyclaw-publisher/
 │   ├── package.json      分发包清单（dsh.bundle.patch / dsh.client / files 白名单）
 │   ├── plugin.mjs        宿主半：raw@1 入口，注册 publisher_* 工具 + /publisher-drop 路由
 │   ├── server/           发布引擎：impl（闸门与批量发布）、drop（版本规划与 npm 调用）、
-│   │                     archive（zip/tgz/tar 解包）、routes（4 条 HTTP 路由）、tools（工具面）、relay
+│   │                     archive（zip/tgz/tar 解包）、routes（4 条 HTTP 路由）、tools（工具面）
 │   ├── client/client.js  浏览器半：插件页「拖拽发布」tab
 │   ├── locale/{zh,en}.json  插件管理器里的标题与简介
 │   ├── icon.svg          插件图标

@@ -63,7 +63,11 @@ function serveFile(req, res, file) {
     'x-content-type-options': 'nosniff',
   })
   if (req.method === 'HEAD') return res.end()
-  createReadStream(file).pipe(res)
+  const stream = createReadStream(file)
+  // stat 与读取之间文件可能消失（TOCTOU）：未处理的 'error' 会抛到进程级崩宿主。
+  // 这里切断响应即可，客户端会看到连接中断而非 500 崩溃。
+  stream.on('error', () => { res.destroy() })
+  stream.pipe(res)
 }
 
 // 只接受同源页面发来的 JSON
@@ -79,19 +83,29 @@ function readJson(req, max = 16 * 1024) {
     }
     let size = 0
     const chunks = []
+    let settled = false
+    const finish = (fn, arg) => { if (!settled) { settled = true; fn(arg) } }
     req.on('data', (c) => {
       size += c.length
-      if (size > max) req.destroy()
-      else chunks.push(c)
+      if (size > max) {
+        // 超限必须主动 reject：req.destroy() 不带 error 时 end/error 都不触发，
+        // 不在这里收尾 Promise 会永挂（请求悬挂 + socket 泄漏）。
+        finish(reject, Object.assign(new Error('too large'), { status: 413 }))
+        req.destroy()
+        return
+      }
+      chunks.push(c)
     })
     req.on('end', () => {
       try {
-        resolve(JSON.parse(Buffer.concat(chunks).toString('utf8') || '{}'))
+        finish(resolve, JSON.parse(Buffer.concat(chunks).toString('utf8') || '{}'))
       } catch (e) {
-        reject(Object.assign(e, { status: 400 }))
+        finish(reject, Object.assign(e, { status: 400 }))
       }
     })
-    req.on('error', reject)
+    req.on('error', (e) => finish(reject, e))
+    // 兜底：连接被提前关闭（客户端断开/destroy）时不让 Promise 悬挂。
+    req.on('close', () => finish(reject, Object.assign(new Error('closed'), { status: 400 })))
   })
 }
 
@@ -131,7 +145,8 @@ async function catalog() {
 }
 
 export function apply(ctx) {
-  for (const tool of TOOLS) ctx.tools.register(tool)
+  // tools.register 返回注销 disposer：必须经 ctx.effect 跟踪，否则热重载重挂会重复注册工具
+  for (const tool of TOOLS) ctx.effect(() => ctx.tools.register(tool))
 
   ctx.effect(() =>
     ctx.webServer.register({

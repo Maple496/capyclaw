@@ -1,0 +1,5 @@
+- insert:
+    - id: capyclaw-caption-map-macos
+      name: "@capyclaw/caption-map-macos"
+      config:
+        fixedSidebarWidth: false

@@ -170,6 +170,11 @@ window.__ModuleLoader__.load({
     /** 由 apply 安装：切换开关、调整强度时重画皮肤。 */
     var setSkin = function () {}
 
+    /** 活跃 palette 挂载的 setter registry（重复挂载保护）：每份 apply 装自己的
+     *  setter；卸载时移除自己并交接给幸存者，最后一份离开才完全还原现场。
+     *  否则先卸载的一份会把 setSkin 清成 noop、并摘掉另一份仍需要的属性/令牌层。 */
+    var paletteSetters = []
+
     function AuroraRow(props) {
       var translate = props && typeof props.t === 'function' ? props.t : function (key) {
         return (DICTS.zh && DICTS.zh[key]) || key
@@ -270,22 +275,38 @@ window.__ModuleLoader__.load({
             applyIntensity()
           }
 
-          setSkin = function (enabled, intensity) {
+          var mySetSkin = function (enabled, intensity) {
             state.enabled = enabled === true
             if (intensity !== undefined) {
               state.intensity = clamp(intensity, INTENSITY.min, INTENSITY.max, state.intensity)
             }
             paint()
           }
+          paletteSetters.push(mySetSkin)
+          setSkin = mySetSkin
           paint()
 
           return function () {
-            setSkin = function () {}
-            if (disposeLayer !== null) disposeLayer()
-            root.removeAttribute(ATTRIBUTE)
-            root.style.removeProperty('--ska-a')
-            root.style.removeProperty('--ska-b')
-            root.style.removeProperty('--ska-c')
+            var i = paletteSetters.indexOf(mySetSkin)
+            if (i < 0) return   // 幂等：同一份 cleanup 不重复执行
+            paletteSetters.splice(i, 1)
+            setSkin = paletteSetters.length > 0
+              ? paletteSetters[paletteSetters.length - 1]
+              : function () {}
+            if (disposeLayer !== null) {
+              disposeLayer()
+              disposeLayer = null
+            }
+            if (paletteSetters.length === 0) {
+              root.removeAttribute(ATTRIBUTE)
+              root.style.removeProperty('--ska-a')
+              root.style.removeProperty('--ska-b')
+              root.style.removeProperty('--ska-c')
+            } else {
+              // 仍有别的挂载活跃：用幸存 setter 重断言皮肤（宿主 overrideTokens
+              // 按 PACKAGE_ID 键控，dispose 本份层可能摘掉了共享令牌层）。
+              setSkin(state.enabled, state.intensity)
+            }
           }
         }, 'skin-aurora: palette layer')
 

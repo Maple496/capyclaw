@@ -340,3 +340,19 @@ test('prepare：坏 JSON 的 publish body 不会打崩路由', async () => {  aw
     assert.equal((await response.json()).error, 'bad-request')
   })
 })
+
+test('prepare：响应不泄漏本机路径（stagedDir 已移除，token 是唯一句柄）', async () => {
+  await withRoutes({}, async ({ origin }) => {
+    const { buffer } = pluginArchive()
+    const response = await postBytes(origin, 'prepare', buffer)
+    const text = await response.text()
+    const preview = JSON.parse(text)
+    assert.equal(preview.ok, true)
+    assert.equal('stagedDir' in preview, false)
+    assert.equal(/capyclaw-publisher[\\/]+drop/.test(text), false, '响应里不能出现 staging 根目录')
+    assert.equal(/[A-Za-z]:\\/.test(text), false, '响应里不能出现盘符路径')
+    assert.equal(/\/(home|Users)\//.test(text), false, '响应里不能出现 POSIX 家目录')
+    /* token 仍然是唯一句柄：拿着它能正常放弃 staging。 */
+    assert.deepEqual(await (await postJson(origin, 'discard', { token: preview.token })).json(), { ok: true, discarded: true })
+  })
+})

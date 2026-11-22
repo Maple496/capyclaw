@@ -145,3 +145,30 @@ test('publishStage：要求两步验证码 → otp-required', async () => {
   assert.equal(result.error, 'otp-required')
   cleanupStage(stage)
 })
+
+test('publishStage：回读 1.0.10 不能冒充 1.0.1（精确边界，不是 startsWith）', async () => {
+  const stage = staging()
+  const npm = async (args) => (
+    args[0] === 'publish'
+      ? { status: 0, stdout: '{}', stderr: '' }
+      : { status: 0, stdout: '1.0.10\n', stderr: '' } /* registry 上实际只有 1.0.10 */
+  )
+  const result = await publishStage(stage, { version: '1.0.1', npm, verifyAttempts: 2, verifyDelayMs: 1 })
+  assert.equal(result.ok, true) /* npm publish 本身被接受了 */
+  assert.equal(result.verified, false) /* 但回读对不上：绝不能宣称复核通过 */
+  assert.match(result.warning, /已提交发布/)
+  cleanupStage(stage)
+})
+
+test('publishStage：回读恰好相等（含首尾空白）→ verified:true', async () => {
+  const stage = staging()
+  const npm = async (args) => (
+    args[0] === 'publish'
+      ? { status: 0, stdout: '{}', stderr: '' }
+      : { status: 0, stdout: ' 1.0.1 \n', stderr: '' }
+  )
+  const result = await publishStage(stage, { version: '1.0.1', npm, verifyDelayMs: 1 })
+  assert.equal(result.ok, true)
+  assert.equal(result.verified, true)
+  cleanupStage(stage)
+})

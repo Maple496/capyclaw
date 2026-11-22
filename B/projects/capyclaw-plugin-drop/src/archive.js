@@ -8,14 +8,24 @@
  */
 import path from 'node:path'
 import os from 'node:os'
-import { mkdir, writeFile } from 'node:fs/promises'
+import { existsSync } from 'node:fs'
+import { mkdir, writeFile, rename, rm } from 'node:fs/promises'
 import { gunzipSync, inflateRawSync } from 'node:zlib'
+import { createHash } from 'node:crypto'
 
 const MAX_DEPTH = 3
+// 解压炸弹防护：32MB 的压缩包可能解出 GB 级内容。给解压总量与条目数设硬上限，
+// 超限即抛错（prepare 会归一成 unpack-failed），而不是把宿主内存吃光。
+const MAX_UNPACKED_BYTES = 128 * 1024 * 1024
+const MAX_ENTRIES = 4096
+const tooManyEntries = () => new Error(`压缩包里的文件太多，超出 ${MAX_ENTRIES} 的上限。`)
+const tooLarge = () => new Error(`压缩包解压后超过 ${Math.round(MAX_UNPACKED_BYTES / 1024 / 1024)} MB 上限。`)
 
 /** Read a .zip, .tgz, .tar.gz (or bare .tar) buffer into a flat entry list. */
 export function unpack(buffer, filename) {
-  if (buffer.length > 2 && buffer[0] === 0x1f && buffer[1] === 0x8b) return untar(gunzipSync(buffer))
+  if (buffer.length > 2 && buffer[0] === 0x1f && buffer[1] === 0x8b) {
+    return untar(gunzipSync(buffer, { maxOutputLength: MAX_UNPACKED_BYTES }))
+  }
   if (buffer.length > 4 && buffer[0] === 0x50 && buffer[1] === 0x4b && buffer[2] === 0x03 && buffer[3] === 0x04) {
     return unzip(buffer)
   }
@@ -31,6 +41,7 @@ function untar(buffer) {
   while (offset + 512 <= buffer.length) {
     const header = buffer.subarray(offset, offset + 512)
     if (header.every((byte) => byte === 0)) break
+    if (entries.length >= MAX_ENTRIES) throw tooManyEntries()
 
     const name = readCString(header, 0, 100)
     const prefix = readCString(header, 345, 155)
@@ -88,9 +99,11 @@ function unzip(buffer) {
   const directoryOffset = buffer.readUInt32LE(eocd + 16)
   const entries = []
   let cursor = directoryOffset
+  let total = 0
 
   for (let index = 0; index < count; index += 1) {
     if (cursor + 46 > buffer.length || buffer.readUInt32LE(cursor) !== 0x02014b50) break
+    if (entries.length >= MAX_ENTRIES) throw tooManyEntries()
     const method = buffer.readUInt16LE(cursor + 10)
     const compressedSize = buffer.readUInt32LE(cursor + 20)
     const nameLength = buffer.readUInt16LE(cursor + 28)
@@ -112,9 +125,15 @@ function unzip(buffer) {
     const raw = buffer.subarray(dataStart, Math.min(dataStart + compressedSize, buffer.length))
 
     let data
-    if (method === 0) data = Buffer.from(raw)
-    else if (method === 8) data = inflateRawSync(raw)
-    else throw new Error(`不支持的 ZIP 压缩方式（method ${method}）。`)
+    if (method === 0) {
+      if (total + raw.length > MAX_UNPACKED_BYTES) throw tooLarge()
+      data = Buffer.from(raw)
+      total += raw.length
+    } else if (method === 8) {
+      // maxOutputLength 让 zlib 在超出剩余额度时立刻抛错，而不是先解出巨量数据。
+      data = inflateRawSync(raw, { maxOutputLength: MAX_UNPACKED_BYTES - total })
+      total += data.length
+    } else throw new Error(`不支持的 ZIP 压缩方式（method ${method}）。`)
 
     entries.push({ path: name, data })
   }
@@ -221,28 +240,64 @@ export function storeRoot() {
   return path.join(base, 'dsh-drop-plugins')
 }
 
-/** Write the tree under one fresh folder and answer the plugin package directory inside it. */
+/** Write the tree under one content-addressed folder and answer the plugin package directory inside it. */
 export async function materialize(entries, packageDir) {
-  const stamp = new Date().toISOString().replace(/[:.]/g, '-')
-  const base = path.join(storeRoot(), stamp)
-  await mkdir(base, { recursive: true })
-
+  const normalized = []
   for (const entry of entries) {
     const relative = safeRelative(entry.path)
     if (!relative) continue
-    const target = path.join(base, ...relative.split('/'))
-    if (!isInside(base, target)) continue
-    if (entry.dir) {
-      await mkdir(target, { recursive: true })
-      continue
-    }
-    await mkdir(path.dirname(target), { recursive: true })
-    await writeFile(target, entry.data)
+    normalized.push({ relative, dir: !!entry.dir, data: entry.data })
+  }
+  normalized.sort((a, b) => (a.relative < b.relative ? -1 : a.relative > b.relative ? 1 : 0))
+
+  // 内容地址化：同一份压缩包永远落到同一个目录。修复前每次 prepare 都新建时间戳目录，
+  // 只增不减、重复安装不幂等、同毫秒还会碰撞合并树。
+  const hash = createHash('sha256')
+  for (const e of normalized) {
+    hash.update(e.relative)
+    hash.update(e.dir ? '\0dir' : '\0file')
+    if (!e.dir && e.data) hash.update(e.data)
+  }
+  const base = path.join(storeRoot(), hash.digest('hex'))
+  const target = packageDir ? path.join(base, ...packageDir.split('/')) : base
+
+  // 幂等复用：内容已落盘就直接返回，不再重复写盘。
+  if (existsSync(base)) {
+    await mkdir(target, { recursive: true })
+    return target
   }
 
-  const target = packageDir ? path.join(base, ...packageDir.split('/')) : base
-  await mkdir(target, { recursive: true })
-  return target
+  // 先写临时目录，成功后原子 rename 成内容地址目录；任何失败都清掉临时目录，不留半截垃圾。
+  const tmp = `${base}.tmp-${process.pid}-${Date.now()}`
+  try {
+    await mkdir(tmp, { recursive: true })
+    for (const e of normalized) {
+      const dest = path.join(tmp, ...e.relative.split('/'))
+      if (!isInside(tmp, dest)) continue
+      if (e.dir) {
+        await mkdir(dest, { recursive: true })
+        continue
+      }
+      await mkdir(path.dirname(dest), { recursive: true })
+      await writeFile(dest, e.data)
+    }
+    if (packageDir) await mkdir(path.join(tmp, ...packageDir.split('/')), { recursive: true })
+    try {
+      await rename(tmp, base)
+    } catch (err) {
+      // 并发：另一进程已抢先落盘同一内容 → 复用它的成果，清掉自己的临时目录。
+      if (existsSync(base)) {
+        await rm(tmp, { recursive: true, force: true })
+        await mkdir(target, { recursive: true })
+        return target
+      }
+      throw err
+    }
+    return target
+  } catch (err) {
+    await rm(tmp, { recursive: true, force: true }).catch(() => {})
+    throw err
+  }
 }
 
 function isInside(parent, target) {

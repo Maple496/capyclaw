@@ -1,0 +1,10 @@
+# @capyclaw/chat-dock bundle patch：把会话副窗这个纯客户端包挂进 Harness 的模块图。
+#
+# 宿主半（index.js）是空操作 —— 本包没有路由、没有模型面，只提供一个浏览器模块。
+# 浏览器半（client/client.js）注册 id 为 @capyclaw/chat-dock 的 factory：
+#   require('@capyclaw/window-kit') 取几何底座（provider 先装载、记忆化，单一真源）；
+#   挂一条 shell.overlay（NativePortal），听 capyclaw:stage、发 capyclaw:dock。
+# 与 @capyclaw/portal-hud 彼此不 require，只走这两条 window 事件契约。
+- insert:
+    - id: chat-dock
+      name: "@capyclaw/chat-dock"

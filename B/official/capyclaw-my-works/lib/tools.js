@@ -4,6 +4,7 @@
 // 模型的 bash/pwsh 沙箱写不进去。工具注册在根上，所有智能体预设都能继承。
 import { isAbsolute } from 'node:path'
 import { addWork, listWorks, removeWork } from './library.js'
+import { unpublish } from './gateway-bridge.js'
 
 const str = (description, extra = {}) => ({ type: 'string', description, ...extra })
 const text = (value) => [{ type: 'text', text: value }]
@@ -124,7 +125,11 @@ export const removeTool = {
   },
   async execute(args) {
     check(args, REMOVE_PARAMS)
-    return { ok: removeWork(args.id) }
+    const ok = removeWork(args.id)
+    // 与 HTTP /api/remove 一致：删登记后也注销网关条目，否则 /s/my-works/f/<id>/
+    // 仍可访问——删除不真删（网关条目泄漏）。
+    if (ok) await unpublish(args.id)
+    return { ok }
   },
 }
 

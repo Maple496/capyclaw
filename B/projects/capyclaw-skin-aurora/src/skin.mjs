@@ -15,7 +15,7 @@
 export const SKIN = {
   id: '@capyclaw/skin-aurora',
   pluginName: 'skin-aurora',
-  version: '0.1.1',
+  version: '0.1.2',
   title: '极光皮肤',
   titleEn: 'Aurora skin',
   description: '深空青紫极光配色：半透明星云底色、青绿主色、靛蓝状态色；设置 → 通用里可随时开关或调整光晕强度。',

@@ -1,0 +1,16 @@
+{
+  "apiBaseUrl": "/offline-ddr0",
+  "site": {
+    "key": "ddr0",
+    "name": "ddr0",
+    "title": "ddr0 离线镜像",
+    "offline": true
+  },
+  "auth": {
+    "guest": true,
+    "required": false
+  },
+  "community": {
+    "readable": true
+  }
+}

@@ -41,12 +41,25 @@ export function categoryOf(work) {
 }
 
 export function readLibrary() {
+  const file = libraryFile()
+  let raw
   try {
-    const data = JSON.parse(readFileSync(libraryFile(), 'utf8'))
-    return Array.isArray(data.works) ? data.works : []
+    raw = readFileSync(file, 'utf8')
   } catch {
-    return []
+    return [] // 文件不存在/不可读：空库（正常初始态）
   }
+  let data
+  try {
+    data = JSON.parse(raw)
+  } catch {
+    data = null
+  }
+  if (data && Array.isArray(data.works)) return data.works
+  // 文件存在但损坏 / schema 不符：先备份成 .corrupt（单一有界备份）再返回空，
+  // 否则下一次 addWork 会静默覆盖、抹掉全部旧登记（schema 无迁移的数据丢失）。
+  // 备份失败（如 Windows 上 .corrupt 已存在）不阻塞读取。
+  try { renameSync(file, `${file}.corrupt`) } catch { /* best-effort */ }
+  return []
 }
 
 function writeLibrary(works) {

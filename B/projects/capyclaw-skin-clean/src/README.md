@@ -4,7 +4,7 @@
 `CapyClaw.com` 字标，新会话欢迎页是同一枚 logo + `CapyClaw`，窗口标题也改成
 `CapyClaw`（桌面端即任务栏与 Alt+Tab 上的名字）。
 
-只换品牌标识，**不改配色、不动布局**：字标与 logo 底板都取固定/主题 token，
+只换品牌标识，**不改配色、不动布局**：字标取主题 token，logo 自带配色且背景透明，
 所以浅色/深色主题、其它主题插件都照常工作。
 
 - 分类：`ui`（纯前端皮肤，无服务、无端口、无工具）
@@ -24,9 +24,9 @@
 `data-plugin="@capyclaw/skin-clean"`，插件卸载或被禁用时整个标签被移除、
 `document.title` 还原成启用前的值，界面立即恢复原样，不需要刷新页面。
 
-logo 是 `src/logo.svg` 在构建期编码成的 data URI 内联进样式表（约 1 KiB，
-96×96 viewBox 上由 8 个图元拼成：耳朵、头、口鼻、眼、鼻、橘子、叶子，外加一层
-mask 挖出橘子嵌进头顶的缺口），所以装完即生效，不需要额外的静态资源路由。
+logo 是 `src/logo.svg` 在构建期编码成的 data URI 内联进样式表（约 4 KiB，
+96×96 viewBox 上 4 条路径：头、耳朵、眯眼、鼻孔；背景是透明通道，不铺底色），
+所以装完即生效，不需要额外的静态资源路由。
 
 窗口标题是唯一碰 DOM 的地方：CSS 改不了标题，只能写 `document.title`。
 写入后用 `MutationObserver` 钉住（别的插件或路由改回去会立刻改回来），
@@ -69,12 +69,12 @@ dsh plugin --profile desktop add /绝对路径/B/official/capyclaw-skin-clean
 capyclaw-skin-clean/
 ├── package.json        # dsh.bundle.patch + dsh.client + exports("./client") + ./icon + ./logo
 ├── cordis.patch.yml    # 插入 skin-clean 一行（含 brand/headline 配置）
-├── brand.mjs           # 唯一数据源：缺省文案、长度上限、字体/徽标/logo 底板配色 + config 收敛
+├── brand.mjs           # 唯一数据源：缺省文案、长度上限、字体/徽标配色 + config 收敛
 ├── index.js            # 宿主半：config → __DSH_SKIN_CLEAN__ 开机全局（重复挂载幂等）
 ├── client/client.js    # 浏览器半：品牌替换样式表 + 窗口标题（构建生成，勿手改）
 ├── locale/zh.json      # 插件管理/详情页文案
 ├── locale/en.json
-├── icon.svg            # 插件管理器里的图标（水豚贴纸）
+├── icon.svg            # 插件管理器里的图标（512 奶油底 + 水豚头，由 build/make-icon.mjs 从 logo.svg 生成）
 ├── logo.svg            # 界面内使用的水豚 logo（构建期内联成 data URI）
 ├── README.md
 └── LICENSE
@@ -94,14 +94,21 @@ npm run check          # 构建漂移检查 + 单测
 
 - 仅 Web 平台；桌面端（webview）用的是同一套 Web 前端，未单独验证；
 - 桌面端窗口标题跟随 `document.title`，所以任务栏与 Alt+Tab 上的**名字**会变成
-  `CapyClaw`；但窗口/任务栏上的**图标**来自 exe 内嵌图标（`resources/icon.png`
-  经 Electron 打包进 `DeepSeek Harness.exe`），插件任何一层都触达不到，
-  换它需要改安装目录里的可执行文件（会破坏签名、且应用更新会覆盖）；
+  `CapyClaw`；窗口/任务栏上的**图标**在插件层够不着（来自 Electron 主进程，
+  而主进程锁在 `resources/app.asar` 里），要换得用
+  `C/tools/capyclaw-desktop-icon` 那套安装目录补丁；
 - 依赖 `background-clip:text` 做渐变字，Chromium 111+ 可用；不支持时字标
   退化为纯色文字（`-webkit-text-fill-color` 生效前的后备是可读的实色）；
 - 与其它皮肤插件同时启用时，两边都只是在改品牌/配色，可能叠加，窗口标题
   以后挂载的插件为准；建议同一时间只启用一套皮肤；
 - 没有设置行：启用/禁用就是插件本身，禁用即恢复原样。
+
+## 验证
+
+浏览器半逻辑回归（无需浏览器/认证）：`node --test test/client.test.cjs`（9 项全过）。
+vm 沙箱 + mock document/MutationObserver，覆盖：钉标题/外部改写钉回/dispose 还原、
+重复挂载共享 observer 且最后一份卸载才还原（任意卸载顺序）、BOOT 注入、卸载后再装、
+cleanup 幂等。
 
 ## License
 

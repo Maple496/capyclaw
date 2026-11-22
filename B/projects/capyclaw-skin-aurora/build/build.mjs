@@ -42,6 +42,9 @@ const COPY_FILES = [
   'LICENSE',
 ]
 
+/** 随成品分发的回归测试（源 test/ 是唯一真源；readText 只读 src/，故从工程根读）。 */
+const TEST_FILES = ['test/client.test.cjs']
+
 const COLOR_RE = /^(#[0-9a-fA-F]{6}|rgba?\([^)]*\)|transparent)$/
 
 function fail(message) {
@@ -166,6 +169,7 @@ function generate() {
   const files = new Map()
   for (const relPath of COPY_FILES) files.set(relPath, readText(relPath))
   files.set('client.js', client)
+  for (const relPath of TEST_FILES) files.set(relPath, fs.readFileSync(path.join(PROJECT_ROOT, relPath), 'utf8'))
 
   syntaxCheck(files)
   return files

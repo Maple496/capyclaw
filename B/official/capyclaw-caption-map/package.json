@@ -1,0 +1,64 @@
+{
+  "name": "@capyclaw/caption-map",
+  "version": "0.3.0",
+  "description": "区域映射 + 侧栏宽度固定 + 聊天窗停靠：把侧栏底部入口行与面板列表映射到 Windows 标题栏；侧栏宽度锁定为拖拽上限（可配置）；并把会话面板整块搬进侧栏底部的槽里（跨平台常驻）。纯页面改动，停用即还原。",
+  "type": "module",
+  "main": "./index.js",
+  "exports": {
+    ".": "./index.js",
+    "./client": "./client/client.js",
+    "./package.json": "./package.json"
+  },
+  "dependencies": {
+    "@capyclaw/foundation": "^0.1.1",
+    "@capyclaw/window-kit": "^0.1.0"
+  },
+  "dsh": {
+    "bundle": {
+      "patch": "./cordis.patch.yml"
+    },
+    "client": {
+      "platform": "web",
+      "immediately": true,
+      "inject": [],
+      "external": [
+        "@capyclaw/window-kit"
+      ]
+    },
+    "category": "ui",
+    "platform": "web"
+  },
+  "meta": {
+    "title": "底栏映射 + 固定侧栏 + 侧栏聊天窗",
+    "description": "把底部入口行（更多 + 手机/电脑远程等 sidebar.footer.action 注册项）几何映射到 Windows 标题栏行；侧栏面板列表收成标题栏「其他」分组；侧栏宽度固定为拖拽上限 420px（fixedSidebarWidth 可关）；会话面板整块停靠在侧栏底部（含输入框）。占用方零改动，所有页面改动可撤销，停用立即还原。"
+  },
+  "files": [
+    "index.js",
+    "options.mjs",
+    "client/",
+    "cordis.patch.yml",
+    "README.md"
+  ],
+  "engines": {
+    "dsh": "^0.2.0-rc.2",
+    "node": ">=18"
+  },
+  "author": {
+    "name": "CapyClaw",
+    "url": "https://github.com/capyclaw",
+    "email": "support@capyclaw.dev"
+  },
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/Maple496/capyclaw.git",
+    "directory": "B/official/capyclaw-caption-map"
+  },
+  "bugs": {
+    "url": "https://github.com/Maple496/capyclaw/issues"
+  },
+  "homepage": "https://github.com/capyclaw/dsh-plugins",
+  "license": "MIT",
+  "publishConfig": {
+    "access": "public"
+  }
+}

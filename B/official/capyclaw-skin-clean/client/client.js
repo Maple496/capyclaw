@@ -4,7 +4,9 @@
  *
  * 一张只做品牌替换的样式表 + 一次标题改写：不改配色、不动布局。
  *
- * 1. 侧边栏左上角：隐藏 deepseek HARNESS 标识与鲸鱼图标，换成水豚 logo + 品牌字标；
+ * 1. 侧边栏左上角：水豚 logo 占官方 brandMark 槽、品牌字标挂 brandName::after，
+ *    官方鲸鱼与文字隐藏。logo 走真实槽位而非伪元素，caption-map 钉顶栏隐藏
+ *    brandName 后只剩 logo，与鲸鱼位对齐；
  * 2. 新会话欢迎页：把鲸鱼图标换成同一枚 logo，隐藏「预览版」徽章，
  *    把「探索未至之境」换成品牌名；
  * 3. 窗口名：把 document.title 改成品牌名 —— 桌面端（Electron）的窗口标题就是
@@ -52,22 +54,26 @@ window.__ModuleLoader__.load({
 
     var CSS = [
       /* —— 侧边栏左上角品牌 —— */
-      /* 隐藏官方标识与文字，只留自绘的 logo + 品牌名 */
-      '[class*="_brand"][class*="_wide"] [class*="_brandIdentity"]{display:none!important}',
-      '[class*="_brand"][class*="_wide"]{gap:8px!important}',
-      /* 前置的 logo：水豚头，透明底，直接压在侧栏底色上 */
-      '[class*="_brand"][class*="_wide"]::before{',
-      'content:"";flex:none;width:24px;height:24px;',
+      /* logo 占官方 brandMark 槽（藏鲸鱼子节点、换水豚底图）：caption-map 把品牌
+         钉上顶栏并隐藏 brandName 时，剩下的天然就是这枚 logo，与鲸鱼位对齐。
+         不用 ::before 画 logo——钉窄后它会和字标一起被裁切。 */
+      '[class*="_brand"][class*="_wide"] [class*="_brandMark"]{',
+      'flex:none;width:24px;height:24px;',
       'background:' + LOGO_URL + ' center/100% no-repeat;',
       '}',
-      /* 品牌字标 */
-      '[class*="_brand"][class*="_wide"]::after{',
+      '[class*="_brand"][class*="_wide"] [class*="_brandMark"]>*{display:none!important}',
+      /* 字标挂 brandName::after（官方文字与子节点收掉）：钉顶栏时 caption-map
+         整块隐藏 brandName，字标随之消失，不会残留在 28px 盒里被裁成碎字 */
+      '[class*="_brand"][class*="_wide"] [class*="_brandName"]{font-size:0!important;line-height:0!important}',
+      '[class*="_brand"][class*="_wide"] [class*="_brandName"]>*{display:none!important}',
+      '[class*="_brand"][class*="_wide"] [class*="_brandName"]::after{',
       'content:' + JSON.stringify(BRAND) + ';',
       'font-family:' + FONT + ';',
       'font-size:17px;font-weight:650;line-height:24px;letter-spacing:-.015em;',
       'white-space:nowrap;',
       FILL,
       '}',
+      '[class*="_brand"][class*="_wide"] [class*="_brandIdentity"]{gap:8px!important}',
       /* 折叠态左侧栏里的小鲸鱼 */
       '[class*="_railMark"]{display:none!important}',
 
@@ -96,19 +102,40 @@ window.__ModuleLoader__.load({
      * 只写 document.title，不碰 <body>：桌面端窗口标题即页面标题，
      * 这样任务栏/Alt+Tab 显示的就是 CapyClaw。卸载时若启用前本来就有别的标题
      * （不是我们写的那个），还原回去。
+     *
+     * 重复挂载保护：多份 apply 共享同一个 observer 与「首挂载启用前的标题」。
+     * 若每份各记各的 previous，后挂载者记到的已是品牌名（hadPrevious=false），
+     * 先卸载者还原后会被幸存 observer 钉回、最后卸载者又不还原——全部卸载后
+     * 标题永久残留品牌名。故只在首挂载捕获原标题/装 observer，最后一份卸载
+     * 才 disconnect 并还原。
      */
+    var titleMounts = 0
+    var titleOriginal = null
+    var titleObserver = null
     function pinWindowTitle() {
-      var previous = document.title
-      var hadPrevious = previous !== WINDOW_TITLE
       var pin = function () {
         if (document.title !== WINDOW_TITLE) document.title = WINDOW_TITLE
       }
-      pin()
-      var observer = new MutationObserver(pin)
-      observer.observe(document.head, { childList: true, subtree: true, characterData: true })
+      if (titleMounts === 0) {
+        titleOriginal = document.title
+        pin()
+        titleObserver = new MutationObserver(pin)
+        titleObserver.observe(document.head, { childList: true, subtree: true, characterData: true })
+      }
+      titleMounts += 1
+      var done = false
       return function () {
-        observer.disconnect()
-        if (hadPrevious) document.title = previous
+        if (done) return   // 幂等：同一份 cleanup 不重复计数
+        done = true
+        titleMounts -= 1
+        if (titleMounts > 0) return   // 仍有挂载活跃：不还原、不断 observer
+        titleMounts = 0
+        if (titleObserver !== null) {
+          titleObserver.disconnect()
+          titleObserver = null
+        }
+        if (titleOriginal !== null && titleOriginal !== WINDOW_TITLE) document.title = titleOriginal
+        titleOriginal = null
       }
     }
 

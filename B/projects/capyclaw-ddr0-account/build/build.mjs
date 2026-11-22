@@ -42,6 +42,9 @@ const COPY_FILES = [
   'LICENSE',
 ]
 
+/** 随成品分发的回归测试（源 test/ 是唯一真源；readText 只读 src/，故从工程根读）。 */
+const TEST_FILES = ['test/plugin.test.mjs']
+
 function fail(message) {
   const error = new Error(message)
   error.isBuildFailure = true
@@ -100,10 +103,12 @@ function validate({ pkg, patch, index, localeZh, localeEn, icon }) {
   const ownRow = rows.find((row) => row.id === PATCH_ROW_ID)
   if (!ownRow) fail(`cordis.patch.yml 缺少 id: ${PATCH_ROW_ID} 的 insert 行`)
   if (ownRow.name !== PLUGIN_ID) fail(`cordis.patch.yml 中该行的 name 应为 ${PLUGIN_ID}`)
-  if (typeof ownRow.config?.port !== 'number') fail('patch config.port 必须是数字')
+  if (ownRow.config?.port !== undefined) fail('patch config 不该再有 port：登录页挂在宿主网页端口的前缀下')
   if (!/^https:\/\//.test(ownRow.config?.origin ?? '')) fail('patch config.origin 必须是 https 地址')
 
   // ── 宿主半：服务名、账号注入点、余额换算、会话失效事件 ──────────────
+  if (!/export const inject = \['webServer'\]/.test(index)) fail("index.js 必须 inject ['webServer']：登录页挂在宿主网页端口上")
+  if (/createServer/.test(index)) fail('index.js 不得再自建 http server：登录页挂到 ctx.webServer 前缀下')
   const markers = [
     "export const name = 'ddr0-account'",
     "ctx.provide('deepseekAccount', service)",
@@ -141,6 +146,7 @@ function generate() {
 
   const files = new Map()
   for (const relPath of COPY_FILES) files.set(relPath, readText(relPath))
+  for (const relPath of TEST_FILES) files.set(relPath, fs.readFileSync(path.join(PROJECT_ROOT, relPath), 'utf8'))
 
   syntaxCheck(files)
   return files

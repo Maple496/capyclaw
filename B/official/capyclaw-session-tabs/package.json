@@ -1,0 +1,42 @@
+{
+  "name": "@capyclaw/session-tabs",
+  "version": "0.5.0",
+  "description": "Thin browser-style session tab bar mounted into the caption-map reserved slot (ctx.captionExtra mount anchor): pure presentation over the single ctx.sessionKeeper interface (@capyclaw/session-keeper); close stops a running session, trailing + always creates a brand-new independent session via sessions.create({workspaceId}) without sessionId (bypassing the host's blank-session reuse; workspace resolved from the workspaces.list snapshot: active -> most-recent -> first, falling back to startSession on failure). Chrome-like paint-first clicks: the optimistic highlight paints in the click task while the host's synchronous session swap is deferred two frames (latest-wins coalescing, active-tab click is a no-op); the main panel is left entirely to the host (no overlay, no snapshot, no observers).",
+  "type": "module",
+  "main": "index.js",
+  "exports": {
+    ".": "./index.js",
+    "./client": "./client/client.js"
+  },
+  "dsh": {
+    "client": {
+      "platform": "web",
+      "immediately": true
+    },
+    "bundle": {
+      "patch": "./cordis.patch.yml"
+    },
+    "category": "ui",
+    "platform": "web"
+  },
+  "dependencies": {
+    "@capyclaw/foundation": "^0.1.1"
+  },
+  "engines": {
+    "dsh": "^0.2.0-rc.2"
+  },
+  "meta": {
+    "title": "会话标签页",
+    "description": "会话标签条薄 UI：挂进 caption-map 预留栏位挂载锚（ctx.captionExtra），只经唯一接口 ctx.sessionKeeper 消费受管会话状态并呈现标签；关闭运行中标签即停止会话，末尾加号必新建独立会话（绕开宿主空白复用，连点可得多个互不影响的新标签；失败回退宿主 startSession）。点击标签立即乐观高亮；主区完全交给宿主默认背景与加载态（零附加图层、零观察器，不挡点击、不拖慢宿主渲染）。会话保活与心跳在 @capyclaw/session-keeper。"
+  },
+  "files": [
+    "index.js",
+    "client/",
+    "cordis.patch.yml",
+    "README.md"
+  ],
+  "license": "MIT",
+  "publishConfig": {
+    "access": "public"
+  }
+}

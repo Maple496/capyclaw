@@ -30,12 +30,34 @@ export { solveCaptcha, ddr0Login, ddr0Me }
 /* ddr0 Web API                                                        */
 /* ------------------------------------------------------------------ */
 
-/** 单次 HTTP 请求；返回 {status, body}，网络错误抛带 code 的 Error。 */
-async function requestJson(url, init = {}) {
+/**
+ * 合并「单次请求超时」与「插件生命周期」两个 signal：任一 abort 即 abort。
+ * node20+ 有 AbortSignal.any；engines 声明 node>=18，故备一个手动桥接（请求结束
+ * 或超时触发后清掉两侧监听，不在生命周期 signal 上累积监听）。
+ */
+function combinedSignal(timeoutMs, external) {
+  const timeout = AbortSignal.timeout(timeoutMs)
+  if (!external) return timeout
+  if (typeof AbortSignal.any === 'function') return AbortSignal.any([timeout, external])
+  const ac = new AbortController()
+  const onAbort = () => ac.abort()
+  const cleanup = () => {
+    timeout.removeEventListener('abort', onAbort)
+    external.removeEventListener('abort', onAbort)
+  }
+  ac.signal.addEventListener('abort', cleanup, { once: true })
+  if (timeout.aborted || external.aborted) { ac.abort(); return ac.signal }
+  timeout.addEventListener('abort', onAbort, { once: true })
+  external.addEventListener('abort', onAbort, { once: true })
+  return ac.signal
+}
+
+/** 单次 HTTP 请求；返回 {status, body}，网络错误抛带 code 的 Error。external 为插件生命周期 signal（可选）。 */
+async function requestJson(url, init = {}, external) {
   const response = await fetch(url, {
     ...init,
     redirect: 'error',
-    signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS),
+    signal: combinedSignal(REQUEST_TIMEOUT_MS, external),
   })
   const text = await response.text()
   let body
@@ -48,8 +70,8 @@ async function requestJson(url, init = {}) {
 }
 
 /** 取一个 ALTCHA 挑战并暴力求解 number。 */
-async function solveCaptcha(origin) {
-  const { ok, status, body } = await requestJson(`${origin}/api/auth/captcha-challenge`)
+async function solveCaptcha(origin, external) {
+  const { ok, status, body } = await requestJson(`${origin}/api/auth/captcha-challenge`, {}, external)
   if (!ok || !body || typeof body.challenge !== 'string' || typeof body.salt !== 'string') {
     throw new Error(`captcha-unavailable:${status}`)
   }
@@ -75,17 +97,17 @@ async function solveCaptcha(origin) {
 }
 
 /** 用户名+密码登录 ddr0；返回会话 token。 */
-async function ddr0Login(origin, username, password) {
-  const altcha = await solveCaptcha(origin)
-  const { ok, status, body, text } = await requestJson(`${origin}/api/auth/login`, {
+async function ddr0Login(origin, username, password, external) {
+  const altcha = await solveCaptcha(origin, external)
+  const { ok, status, body } = await requestJson(`${origin}/api/auth/login`, {
     method: 'POST',
     headers: { 'content-type': 'application/json', 'x-requested-with': 'XMLHttpRequest' },
     body: JSON.stringify({ username, password, altcha }),
-  })
+  }, external)
   if (status === 429) throw new Error('登录尝试过于频繁，请稍后再试')
   if (!ok) {
     const detail = body && typeof body.detail === 'string' ? body.detail : ''
-    throw new Error(detail || `登录失败（HTTP ${status}）${text ? '' : ''}`.trim())
+    throw new Error(detail || `登录失败（HTTP ${status}）`)
   }
   const token = body && body.session_token
   if (typeof token !== 'string' || token === '') throw new Error('登录响应缺少 session_token')
@@ -93,10 +115,10 @@ async function ddr0Login(origin, username, password) {
 }
 
 /** 读当前账号资料（含 points 余额）。 */
-async function ddr0Me(origin, session) {
+async function ddr0Me(origin, session, external) {
   const { ok, status, body } = await requestJson(`${origin}/api/auth/me`, {
     headers: { 'x-session-token': session },
-  })
+  }, external)
   if (status === 401 || status === 403) return { unauthorized: true }
   if (!ok || !body || typeof body !== 'object') throw new Error(`profile-failed:${status}`)
   // ddr0 的 /api/auth/me 对游客也返回 200（id=null 的 guest 载荷），
@@ -105,12 +127,12 @@ async function ddr0Me(origin, session) {
   return { me: body }
 }
 
-async function ddr0Logout(origin, session) {
+async function ddr0Logout(origin, session, external) {
   try {
     await requestJson(`${origin}/api/auth/logout`, {
       method: 'POST',
       headers: { 'x-session-token': session, 'x-requested-with': 'XMLHttpRequest' },
-    })
+    }, external)
   } catch {
     /* 退出登录的远端失败不影响本地清理 */
   }
@@ -176,7 +198,14 @@ export function apply(ctx, config = {}) {
     /* 首次运行没有状态文件 */
   }
 
+  /** 插件生命周期：dispose 时 abort 全部 in-flight fetch，并唤醒泊起的 watch。 */
+  const lifetime = new AbortController()
+  let disposed = false
+  /** 泊在 wake Promise 上的 watch 生成器的 resume 函数（dispose 时统一唤醒）。 */
+  const parked = new Set()
+
   function persist() {
+    if (disposed) return   // 卸载后不再写凭据文件（迟到的登录响应不得落盘）
     try {
       mkdirSync(dirname(stateFile), { recursive: true })
       writeFileSync(stateFile, JSON.stringify(state, null, 2), { mode: 0o600 })
@@ -189,6 +218,7 @@ export function apply(ctx, config = {}) {
   let attempt = null
   const listeners = new Set()
   function notify() {
+    if (disposed) return
     for (const listener of listeners) listener()
   }
 
@@ -247,6 +277,7 @@ export function apply(ctx, config = {}) {
   }
 
   function unauthorized() {
+    if (disposed) return null   // 卸载后迟到的 401 不再改状态/发事件
     state.account = null
     persist()
     attempt = null
@@ -263,7 +294,8 @@ export function apply(ctx, config = {}) {
     async getProfile() {
       if (state.account === null) return null
       try {
-        const result = await ddr0Me(origin, state.account.session)
+        const result = await ddr0Me(origin, state.account.session, lifetime.signal)
+        if (disposed) return { status: 'failed' }
         if (result.unauthorized) return unauthorized()
         return { status: 'ready', value: profileProjection(result.me) }
       } catch (error) {
@@ -275,7 +307,8 @@ export function apply(ctx, config = {}) {
     async getBalance() {
       if (state.account === null) return null
       try {
-        const result = await ddr0Me(origin, state.account.session)
+        const result = await ddr0Me(origin, state.account.session, lifetime.signal)
+        if (disposed) return { status: 'failed' }
         if (result.unauthorized) return unauthorized()
         const points = Number(result.me.points) || 0
         return {
@@ -298,6 +331,7 @@ export function apply(ctx, config = {}) {
     },
 
     async startSignIn() {
+      if (disposed) return accountView()
       if (state.account !== null) return accountView()
       if (attempt !== null && !isSettled(attempt) && Date.now() <= attempt.expiresAt) {
         return accountView()
@@ -318,6 +352,7 @@ export function apply(ctx, config = {}) {
     },
 
     async cancelSignIn(id) {
+      if (disposed) return accountView()
       if (attempt !== null && attempt.id === id && !isSettled(attempt)) {
         attempt = { ...attempt, phase: 'cancelled', authorizeUrl: undefined }
         notify()
@@ -326,45 +361,45 @@ export function apply(ctx, config = {}) {
     },
 
     async signOut() {
+      if (disposed) return accountView()
       const session = state.account && state.account.session
       state.account = null
       attempt = null
       persist()
       notify()
-      if (session) void ddr0Logout(origin, session)
+      if (session) void ddr0Logout(origin, session, lifetime.signal)
       return accountView()
     },
 
     async *watch(signal) {
       let pending = 0
       let wake = null
+      const resume = () => {
+        if (wake !== null) {
+          const r = wake
+          wake = null
+          r()
+        }
+      }
       const onChange = () => {
         pending += 1
-        if (wake !== null) {
-          const resume = wake
-          wake = null
-          resume()
-        }
+        resume()
       }
-      const onAbort = () => {
-        if (wake !== null) {
-          const resume = wake
-          wake = null
-          resume()
-        }
-      }
+      const onAbort = () => resume()
+      parked.add(resume)
       listeners.add(onChange)
       signal.addEventListener('abort', onAbort, { once: true })
       try {
-        while (!signal.aborted) {
+        while (!disposed && !signal.aborted) {
           pending = 0
           yield accountView()
-          if (signal.aborted) break
+          if (disposed || signal.aborted) break
           if (pending === 0) {
             await new Promise((resolve) => { wake = resolve })
           }
         }
       } finally {
+        parked.delete(resume)
         listeners.delete(onChange)
         signal.removeEventListener('abort', onAbort)
       }
@@ -448,11 +483,20 @@ export function apply(ctx, config = {}) {
     }
 
     if (req.method === 'POST' && pathname === '/login') {
-      let raw = ''
-      for await (const chunk of req) {
-        raw += chunk
-        if (raw.length > 4096) break
+      if (disposed) {
+        sendHtml(410, htmlPage('登录已失效', '<h1>登录已失效</h1><p class="sub">插件已卸载，回到 DSH 设置页重新点「登录」。</p>'))
+        return
       }
+      // 按字节收集再整体解码：逐块 toString 会把跨块的多字节 UTF-8 字符（中文用户名）截坏。
+      const chunks = []
+      let size = 0
+      for await (const chunk of req) {
+        const buf = Buffer.isBuffer(chunk) ? chunk : Buffer.from(chunk)
+        chunks.push(buf)
+        size += buf.length
+        if (size > 4096) break
+      }
+      const raw = Buffer.concat(chunks).toString('utf8')
       const form = new URLSearchParams(raw)
       const id = form.get('attempt') || ''
       const username = (form.get('username') || '').trim()
@@ -466,8 +510,14 @@ export function apply(ctx, config = {}) {
         return
       }
       try {
-        const session = await ddr0Login(origin, username, password)
-        const me = await ddr0Me(origin, session)
+        const session = await ddr0Login(origin, username, password, lifetime.signal)
+        const me = await ddr0Me(origin, session, lifetime.signal)
+        if (disposed) {
+          // 卸载发生在登录往返期间：凭据不落盘，远端会话顺手注销。
+          void ddr0Logout(origin, session, undefined)
+          sendHtml(410, htmlPage('登录已失效', '<h1>登录已失效</h1><p class="sub">插件已卸载，本次登录未保存。</p>'))
+          return
+        }
         if (me.unauthorized) throw new Error('登录成功但会话不可用，请重试')
         const account = {
           session,
@@ -521,7 +571,12 @@ export function apply(ctx, config = {}) {
 
   const dispose = ctx.provide('deepseekAccount', service)
   ctx.effect(() => () => {
-    for (const listener of listeners) listeners.delete(listener)
+    if (disposed) return   // 幂等
+    disposed = true
+    lifetime.abort()   // 取消全部 in-flight fetch（资料/余额/登录）
+    for (const resume of parked) resume()   // 唤醒泊起的 watch，让其走 finally 退订
+    parked.clear()
+    listeners.clear()
     if (typeof dispose === 'function') return dispose()
   }, 'ddr0-account: service')
 

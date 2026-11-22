@@ -6,8 +6,8 @@
   "description": "ddr0 账号插件源码工程：生成 B/official/capyclaw-ddr0-account，并由发布器打包成 B/dist zip。",
   "scripts": {
     "build": "node build/build.mjs",
-    "check": "node build/build.mjs --check && node test/account.test.mjs",
-    "test": "node test/account.test.mjs"
+    "check": "node build/build.mjs --check && node test/account.test.mjs && node --test test/plugin.test.mjs",
+    "test": "node test/account.test.mjs && node --test test/plugin.test.mjs"
   },
   "engines": {
     "node": ">=20"

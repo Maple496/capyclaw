@@ -55,6 +55,10 @@ addEventListener('message', (e) => {
 const head = (eyebrow, title, desc) => `<header class="head"><span class="eyebrow">${esc(eyebrow)}</span><h1>${esc(title)}</h1>${desc ? `<p>${esc(desc)}</p>` : ''}</header>`
 const secHead = (num, title, more) => `<div class="sec-head"><span class="num">${num}</span><h2>${esc(title)}</h2>${more ? `<a class="more" href="${more}">${t('more')}${icon('right')}</a>` : ''}</div>`
 
+// 装了统一入口网关时 catalog 会带 gatewayUrl，优先用它：地址里没有端口，
+// 也没有 /guizang-design 插件前缀。没装网关就退回老地址。
+const workHref = (w) => w.gatewayUrl || w.url
+
 function thumb(w) {
   if (w.missing) return `<div class="thumb missing">${t('work.missing')}</div>`
   if (w.thumb) return `<div class="thumb"><img src="${esc(w.thumb)}" alt="" loading="lazy"></div>`
@@ -62,14 +66,14 @@ function thumb(w) {
     const imgs = (w.files?.length ? w.files : [w.url]).slice(0, 3)
     return `<div class="thumb stack">${imgs.map((f) => `<img src="${esc(f)}" alt="" loading="lazy">`).join('')}</div>`
   }
-  return `<div class="thumb" data-live="${esc(w.url)}"></div>`
+  return `<div class="thumb" data-live="${esc(workHref(w))}"></div>`
 }
 
 // 点卡片 = 打开作品；「做同款」= 在新对话里按这份作品的主题和版式做一份新内容；垃圾桶 = 移出作品库（不删文件）
 function workCard(w) {
   const kicker = [skillTag(w.skill), w.files?.length > 1 ? `<span>${t('work.count', w.files.length)}</span>` : '', w.column ? `<span>${esc(w.column)}</span>` : ''].filter(Boolean).join('<span class="sep">·</span>')
   return `<article class="work">
-    ${w.missing ? `<div class="work-open">${thumb(w)}</div>` : `<a class="work-open" href="${esc(w.url)}" target="_blank" rel="noopener" data-open="${esc(w.id)}" title="${esc(t('work.open'))}">${thumb(w)}</a>`}
+    ${w.missing ? `<div class="work-open">${thumb(w)}</div>` : `<a class="work-open" href="${esc(workHref(w))}" target="_blank" rel="noopener" data-open="${esc(w.id)}" title="${esc(t('work.open'))}">${thumb(w)}</a>`}
     <div class="work-body">
       <div class="work-kicker mono">${kicker}</div>
       <div class="work-title">${esc(w.title)}</div>
@@ -298,7 +302,7 @@ function openViewer(w) {
   body.className = `viewer-body ${w.kind === 'image' ? 'images' : 'page'}`
   body.innerHTML = w.kind === 'image'
     ? (w.files?.length ? w.files : [w.url]).map((f) => `<img src="${esc(f)}" alt="">`).join('')
-    : `<iframe src="${esc(w.url)}" title="${esc(w.title)}" allow="fullscreen"></iframe>`
+    : `<iframe src="${esc(workHref(w))}" title="${esc(w.title)}" allow="fullscreen"></iframe>`
   viewer.hidden = false
   const frame = body.querySelector('iframe')
   // PPT 要键盘翻页，载入后把焦点交给作品

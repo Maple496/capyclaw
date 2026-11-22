@@ -73,7 +73,15 @@ plugin_manager({ action: 'remove_bundle', target: '@capyclaw/ddr0-account' })
 
 ## 自测
 
-测试与构建都在源码工程 `B/projects/capyclaw-ddr0-account/` 里，成品目录不带测试：
+成品目录自带一份最小回归（无需联网/真实 ddr0）：
+
+```bash
+node --test test/plugin.test.mjs   # 10 项：watch 随 dispose 终止、in-flight fetch 随 dispose abort、
+                                   # 卸载后登录 410 不落盘、登录失败消息、UTF-8 跨块用户名、
+                                   # signOut 清文件、坏会话清状态+事件、dispose 幂等、startSignIn 幂等
+```
+
+更完整的契约测试与构建在源码工程 `B/projects/capyclaw-ddr0-account/` 里：
 
 ```bash
 cd B/projects/capyclaw-ddr0-account

@@ -55,8 +55,9 @@ DSH 的账户面板由内置的 `deepseek-account` 插件提供。这个包要�
 1. **服务面照抄平台契约**。`getState / getProfile / getBalance / startSignIn / cancelSignIn /
    signOut / watch / resolveToken / rejectToken / getPlatformSession / getDeviceIdentity`
    一个不多一个不少 —— 上层界面只认这些方法，换实现不换形状。
-2. **登录走回环页，不碰浏览器里的密码**。`apply` 在 `127.0.0.1:41117` 上起一张表单页，
-   `startSignIn` 返回该页 URL；用户在自己机器上填账号密码，凭据直接进宿主。
+2. **登录走回环页，不碰浏览器里的密码**。`apply` 把一张表单页挂到 DSH 自带网页端口的
+   `/ddr0-account` 前缀下（不自己开端口），`startSignIn` 返回该页的绝对 URL；用户在自己
+   机器上填账号密码，凭据直接进宿主。
    页面上没有脚本、没有第三方资源，`Content-Security-Policy` 锁死。
 3. **令牌落盘 0600**。`<profile>/plugin-data/ddr0-account/state.json`，只存令牌与联系人摘要，
    **永不存密码**；测试里专门断言了这一点。
