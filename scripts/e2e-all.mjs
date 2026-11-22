@@ -9,9 +9,10 @@
  *   L5 发布链路层   scripts/e2e/l5-release.mjs  npm run release 全链 + 源标准校验（离线）
  *   L6 真浏览器层   canvas test:e2e（Playwright 全链路 + 性能预算）
  *   L7 宿主接线层   scripts/e2e/l7-host-wiring.mjs  patch → workbench → /capyclaw/<ns> → ctx.tools
+ *   L8 单端口会话层 scripts/e2e/l8-session-surface.mjs  foundation/service-host/own-server/tool-provider/gateway 同端口协同 + 每会话一个界面 + 状态跨重启
  *
  * 用法：
- *   node scripts/e2e-all.mjs                      # 全部七层
+ *   node scripts/e2e-all.mjs                      # 全部八层
  *   node scripts/e2e-all.mjs --layer l1,l3        # 只跑指定层
  *   node scripts/e2e-all.mjs --skip-browser       # 跳过 L6
  *   node scripts/e2e-all.mjs --skip-network       # 跳过需网络的部分（dry-run / 可安装性）
@@ -19,7 +20,7 @@
 const args = process.argv.slice(2)
 const hasFlag = (name) => args.includes(name)
 const layerArg = args[args.indexOf('--layer') + 1]
-const layers = layerArg && !layerArg.startsWith('--') ? layerArg.split(',').map((s) => s.trim()) : ['l1', 'l2', 'l3', 'l4', 'l5', 'l6', 'l7']
+const layers = layerArg && !layerArg.startsWith('--') ? layerArg.split(',').map((s) => s.trim()) : ['l1', 'l2', 'l3', 'l4', 'l5', 'l6', 'l7', 'l8']
 const skipBrowser = hasFlag('--skip-browser')
 const skipNetwork = hasFlag('--skip-network')
 
@@ -55,6 +56,7 @@ await layer('l2', '单元层（canvas node --test）', async () => {
 await layer('l3', '服务/MCP 冒烟层', async () => (await import('./e2e/l3-services.mjs')).runLayer())
 await layer('l4', 'broker 套件链路层', async () => (await import('./e2e/l4-broker.mjs')).runLayer())
 await layer('l7', '套件宿主接线层（patch → workbench → 宿主路由/工具）', async () => (await import('./e2e/l7-host-wiring.mjs')).runLayer())
+await layer('l8', '单端口会话层（基建同端口协同 + 每会话一个界面 + 状态跨重启）', async () => (await import('./e2e/l8-session-surface.mjs')).runLayer())
 await layer('l5', '发布链路层', async () => (await import('./e2e/l5-release.mjs')).runLayer({ skipNetwork }))
 if (!skipBrowser) {
   await layer('l6', '真浏览器层（canvas Playwright e2e）', async () => {

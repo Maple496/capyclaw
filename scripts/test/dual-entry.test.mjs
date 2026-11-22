@@ -72,7 +72,10 @@ test('宿主插件契约：声明 name / inject webServer，不再走 runtimeDri
     assert.match(src, new RegExp(`export const name = '${bridge.id}-workbench-host'`), `${bridge.id}: 插件名`)
     assert.match(src, /export const inject = \['webServer'\]/, `${bridge.id}: 依赖倒置——等宿主的路由，不等端口`)
     assert.doesNotMatch(src, /runtimeDriver|os\.proc|child_process/, `${bridge.id}: 不得再起子进程（这就是端口问题的来源）`)
-    assert.match(src, /tools\.register\(/, `${bridge.id}: 工具面必须在宿主里注册`)
+    /* 零工具宿主（如 wall 展示墙，bridges.mjs hasTools=false）没有工具面可注册。 */
+    if (bridge.hasTools !== false) {
+      assert.match(src, /tools\.register\(/, `${bridge.id}: 工具面必须在宿主里注册`)
+    }
   }
 })
 

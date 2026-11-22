@@ -2,17 +2,22 @@
 /**
  * CapyClaw 桌面图标补丁
  *
- * 把 assets/capyclaw.ico 放进桌面端 resources/，并在 app.asar 的 lib/main.js
+ * 把 assets/ 下的图标放进桌面端 resources/，并在 app.asar 的 lib/main.js
  * 里给 BrowserWindow 加一条守卫式选项：
  *
  *   existsSync(join(process.resourcesPath, "capyclaw.ico")) ? { icon: ... } : {}
  *
  * 守卫的意义：删掉 resources/capyclaw.ico，窗口图标立刻回退到 exe，
- * 补丁本身不需要回滚。只改 resources/ 下的两个文件，不动 exe、不破坏签名。
+ * 补丁本身不需要回滚。只改 resources/ 下的三个文件，不动 exe、不破坏签名。
+ *
+ * 放三个文件：
+ *   capyclaw.ico → 窗口 / 任务栏按钮 / Alt-Tab 图标（要靠 asar 里那一行才生效）
+ *   tray.ico     → 右下角托盘图标（含它的悬浮提示），纯文件替换
+ *   （app.asar 本身）
  *
  *   node apply-icon.mjs            试运行（构建 + 校验，不碰已安装的程序）
  *   node apply-icon.mjs --apply    真正写入（必须先完全退出 DeepSeek Harness）
- *   node apply-icon.mjs --restore  用 app.asar.orig 还原，并删掉 capyclaw.ico
+ *   node apply-icon.mjs --restore  用 app.asar.orig / tray.ico.orig 还原
  */
 import fs from 'node:fs';
 import path from 'node:path';
@@ -29,6 +34,9 @@ const ASAR = path.join(RES, 'app.asar');
 const ASAR_BAK = path.join(RES, 'app.asar.orig');
 const ICO_SRC = path.join(HERE, 'assets', 'capyclaw.ico');
 const ICO_DEST = path.join(RES, 'capyclaw.ico');
+const TRAY_SRC = path.join(HERE, 'assets', 'tray.ico');
+const TRAY_DEST = path.join(RES, 'tray.ico');
+const TRAY_BAK = path.join(RES, 'tray.ico.orig');
 
 const MAIN_ENTRY = 'lib/main.js';
 const ANCHOR = '\t\tshow,\n\t\t...process.platform === "win32" && primary ? {';
@@ -215,12 +223,20 @@ function main() {
     } else {
       log('· 没有 app.asar.orig，跳过 asar 还原');
     }
+    if (fs.existsSync(TRAY_BAK)) {
+      fs.copyFileSync(TRAY_BAK, TRAY_DEST);
+      fs.rmSync(TRAY_BAK, { force: true });
+      log('✓ 已用 tray.ico.orig 还原 resources/tray.ico');
+    } else {
+      log('· 没有 tray.ico.orig，跳过托盘图标还原');
+    }
     fs.rmSync(ICO_DEST, { force: true });
-    log('✓ 已删除 resources/capyclaw.ico，图标回退到 exe');
+    log('✓ 已删除 resources/capyclaw.ico，窗口图标回退到 exe');
     return;
   }
 
   if (!fs.existsSync(ICO_SRC)) fail(`缺少图标资产：${ICO_SRC}`);
+  if (!fs.existsSync(TRAY_SRC)) fail(`缺少托盘图标资产：${TRAY_SRC}（先跑 make-ico.mjs --sizes=... --out=assets/tray.ico）`);
   if (wantApply && isLocked(ASAR)) {
     fail('DeepSeek Harness 正在运行，请先完全退出（含托盘图标）再执行 --apply');
   }
@@ -251,8 +267,14 @@ function main() {
     }
     fs.copyFileSync(ICO_SRC, ICO_DEST);
     log(`✓ 已放置 ${ICO_DEST}`);
-    log('\n完成。重新打开 DeepSeek Harness，任务栏图标应变成水豚。');
-    log('还原：删掉 resources/capyclaw.ico 即可；彻底还原跑 --restore。');
+    if (fs.existsSync(TRAY_DEST) && !fs.existsSync(TRAY_BAK)) {
+      fs.copyFileSync(TRAY_DEST, TRAY_BAK);
+      log('· 备份 tray.ico → tray.ico.orig');
+    }
+    fs.copyFileSync(TRAY_SRC, TRAY_DEST);
+    log(`✓ 已放置 ${TRAY_DEST}`);
+    log('\n完成。重新打开 DeepSeek Harness，窗口/任务栏/托盘图标应变成水豚。');
+    log('还原：node apply-icon.mjs --restore；或删掉 resources/capyclaw.ico 让窗口图标回退到 exe。');
   } finally {
     if (!keep) fs.rmSync(workDir, { recursive: true, force: true });
     else log(`· 临时目录保留在 ${workDir}`);

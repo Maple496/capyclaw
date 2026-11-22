@@ -26,17 +26,16 @@ contract/my-contract.json # 契约快照（推荐）
 test/plugin.test.mjs      # 冒烟测试
 ```
 
-需要用户界面时，再加 `editor/`，由 `dsh-editor-host` 静态托管。
+需要用户界面时，再加 `editor/`，由 `@capyclaw/editor-host` 静态托管。
 
 **公共插件**（通过 `ctx.*` 注入，功能插件零成本接入）：
 
 | 服务 | 插件 | 用途 |
 |---|---|---|
-| `ctx.serviceHost` | `dsh-service-host` | HTTP、健康、指标、锁、复用、静态 |
-| `ctx.toolHost` | `dsh-tool-host` | 能力 DSL、注册表、校验、契约、MCP |
-| `ctx.state` | `@capyclaw/state-service` | 状态、journal、checkpoint、恢复 |
-| `ctx.assets` | `dsh-asset-service` | sha256 对象资产、`/assets` |
-| `ctx.editorHost` | `dsh-editor-host` | 编辑器托管、租约、心跳 |
+| `ctx.serviceHost` | `@capyclaw/service-host` | HTTP、健康、指标、锁、复用、静态 |
+| `ctx.toolHost` | `@capyclaw/tool-host` | 能力 DSL、注册表、校验、契约、MCP |
+| `ctx.assets` | `@capyclaw/asset-service` | sha256 对象资产、`/assets` |
+| `ctx.editorHost` | `@capyclaw/editor-host` | 编辑器托管、租约、心跳 |
 
 ## 2. 生命周期
 
@@ -61,14 +60,14 @@ export async function apply(ctx, config) {
 ## 3. 用脚手架生成
 
 ```bash
-cd plugin-development
-node create-plugin.mjs --help
+# 在仓库根目录执行（脚手架在 C/tools/capyclaw-plugin-generator）
+node C/tools/capyclaw-plugin-generator/bin/create-plugin.mjs --help
 ```
 
 最常用：
 
 ```bash
-node create-plugin.mjs \
+node C/tools/capyclaw-plugin-generator/bin/create-plugin.mjs \
   --name dsh-my-service \
   --type service \
   --title "My Service" \
@@ -123,8 +122,8 @@ suite 的 `checks` 用 `contract` 类型调用这个工具并校验 major 版本
 | `GET /metrics` | Prometheus 文本，至少 `<slug>_up`、`<slug>_uptime_seconds` |
 | `POST /mcp` | MCP Streamable HTTP；只支持 POST |
 | 绑定地址 | `127.0.0.1` |
-| 单实例 | 由 `dsh-service-host` 统一处理 |
-| 关闭 | 由 `dsh-service-host` 统一处理 |
+| 单实例 | 由 `@capyclaw/service-host` 统一处理 |
+| 关闭 | 由 `@capyclaw/service-host` 统一处理 |
 
 ## 6. 使用公共插件
 
@@ -140,12 +139,11 @@ node A/build/sync-shared.mjs \
 ```js
 import { createServiceApp } from './shared/service-host.mjs'
 import { defineTool, createRegistry } from './shared/tool-host.mjs'
-import { createFileBackend, replayPending } from './shared/state-service.mjs'
 import { createAssetRoutes } from './shared/asset-service.mjs'
 import { createEditorHost } from './shared/editor-host.mjs'
 ```
 
-同进程插件也可以直接 `inject: ['serviceHost', 'toolHost', 'state', 'assets', 'editorHost']`，由 DSH 加载公共插件，不需要快照。
+同进程插件也可以直接 `inject: ['serviceHost', 'toolHost', 'assets', 'editorHost']`，由 DSH 加载公共插件，不需要快照。状态持久化（journal/checkpoint）直接用 `@capyclaw/document-workbench/store/file-backend`，不再有 `ctx.state` 服务。
 
 公共插件版本升级后，重跑 `A/build/sync-shared.mjs`，并把 `server/shared/SHARED_MANIFEST.json` 一起提交，保证插件可独立分发。
 
@@ -235,13 +233,17 @@ node C/tools/capyclaw-plugin-generator/bin/pack-plugin.mjs ./my-plugins/my-servi
 ## 11. 常见问题
 
 **插件加载了但工具不出现？**
-检查 `cordis.patch.yml` 是否有 `@deepseek-ai/dsh-mcp-client` row，且 `url` 指向真实服务；`/healthz` 必须已可访问。
+检查入口是否用 `createPlugin(...)` 导出 `name / inject / apply`，且 `implements` 里的 `toolProvider(...)`
+确实注册了工具；`apply` 需要在 `ctx.os.mount` 之后执行（由 loader 保证）。
 
 **端口被占用？**
-标准 relay 会先探测同服务并复用；如果被其他服务占用会直接报错。请同时修改 `cordis.patch.yml` 和 `dsh-suite.json` 里的端口。
+工作台形态不监听端口（挂宿主路由），不存在这个问题。独立服务在 `services.json` / `dsh-suite.json`
+里写 `"auto"`，由 broker 现分配端口并从 discovery 读回；不要写死数字。
 
 **打包后缺少文件？**
-`package.json` 的 `files` 必须包含所有运行文件；公共插件快照在 `server/shared/` 会被 `server/` 一并包含。打包器会自检，不会静默产出坏包。
+`package.json` 的 `files` 必须包含所有运行文件。`server/shared/` 只是 `export * from '@capyclaw/...'`
+的零拷贝转发，真正的实现在 npm 依赖里，打 `files` 时不需要把实现源码打进去。
 
 **旧插件导入 `shared/` 怎么办？**
-`plugin-development/shared/` 仍然保留，但已废弃。新代码一律使用公共插件（`ctx.*` 或 `server/shared/*`）。
+`server/shared/` 现在只保留零拷贝转发层。新代码一律直接 import 公共包（`@capyclaw/plugin-kit`、
+`@capyclaw/tool-host` 等），不要再往 `shared/` 加实现。

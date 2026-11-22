@@ -29,7 +29,7 @@
   "cmd": ["node", "…/server/relay.mjs", "--port", "${PORT}"],
   "env": { "KEY": "${SOME_VAR}" },
   "cwd": "…",
-  "ports": { "main": 39311, "flow": "auto" },
+  "ports": { "main": "auto" },
   "url": "http://127.0.0.1:${PORT}",
   "healthPath": "/healthz",
   "keepAlive": true,
@@ -91,26 +91,12 @@ token 取 `DSH_BROKER_TOKEN`，没设时从 `$DSH_HOME/broker-token` 读（不�
 - 代码里写死**别人服务**的端口并直连 → 违例（应读 discovery 或经中间件）
 - 清单/安装脚本直接 spawn 服务 → 违例（只生成 spec 投递）
 
-### 唯一例外：MCP stdio 桥的冷启动（2026-11-08）
+### MCP 接入方式（2026-11-09 起）
 
-`A/build/mcp-stdio-bridge.mjs` 会在"注册表里没有健康实例"时自己拉起套件声明的服务。
-这不是绕过中间件，而是补一个中间件覆盖不到的时刻：
-
-- dsh 的 MCP 客户端**在握手时**就必须拿到工具列表，此刻还没有任何请求去碰 broker 的控制端点；
-- 历史故障：注册表写着 `state:"running"`、进程其实早没了 → 桥对着死端口握手 → 会话里 0 个工具，
-  插件"已启用"却完全不可用（2026-11-08 ppt-suite 事故）。
-
-约束（必须同时成立，否则就是真违例）：
-
-1. 只拉起**自己这个 serverName 对应的**服务（从套件 `services.json` 读 spec，不硬编码路径/端口）；
-2. 先验证再决定：`/healthz` 自报 `service|name|bridge` 必须等于自己，**不信**注册表的 `state`；
-3. 启动后把真实 pid/端口写回注册表（`ownership:"bridge"`），broker 的守护据此接管；
-4. 实例唯一性仍由服务自己的实例锁仲裁（ppt-workbench 的 `.relay-instance.lock`），
-   抢输的一方退出而不是双开；
-5. 服务活着时绝不重启（心跳只在解析不到健康端点时才动作）。
-
-体检：`npm run verify:mcp`（走已安装的 real patch → 真初始化 → 真 tools/list → 核对 pid 存活），
-任一服务拿不到工具即非零退出。
+工作台已改为**宿主进程内插件**：编辑器路由挂 `ctx.webServer` 前缀，工具直接 `ctx.tools.register`，
+没有 sidecar 进程，也就没有「端口被占 / 重启换端口 / 客户端指着旧端口」这一问题域。
+历史上的 `A/build/mcp-stdio-bridge.mjs`（MCP stdio 代理 + 冷启动拉起服务）已随该重构删除，
+`cordis.patch.yml` 里的 `mcp-*` 行也不再生成。
 
 ## domain runtime 的落地方式（2026-11-03）
 
@@ -126,13 +112,17 @@ token 取 `DSH_BROKER_TOKEN`，没设时从 `$DSH_HOME/broker-token` 读（不�
 4. broker 的 discovery 指向 `<runtime>/services.json`，dsh 进程通过 `DSH_DISCOVERY_FILE` 读同一张表；
 5. `stopRuntime` 先停 broker（防 keepAlive 复活），再按 discovery PID 补杀 detached 服务。
 
-PPT 是首个消费者：`dsh-ppt-suite/services.json` 里 `ppt-workbench` 声明 `portFrom: "content"`，
-relay standalone 入口从 `DSH_RUNTIME_FILE` 接上当前 runtime 的 workspace store，不再退化成全局文件库。
+`portFrom` / `dirFrom` 只是物化期的提示字段，物化后会被 `@capyclaw/suite-kit` 剥掉
+（`C/packages/capyclaw-suite-kit/src/activation-registry.mjs:57` 的 `delete next.portFrom`），
+所以查产物里的 `services.json` 看不到它们——想看真实取值就读物化后的 `service-manifest.json`。
+
+当前三个套件的 `services.json` 里已经没有 `portFrom`：工作台改为宿主进程内插件后不再经 broker 拉起，
+只有 `skills` 这类独立服务还在清单里，并且端口一律写 `"auto"`。
 
 ## 参考实现
 
 - 中间件：`C/packages/capyclaw-service-broker`（README 有全部端点与 spec 说明）
 - 服务标准件：`C/packages/capyclaw-service-host`（`createServiceApp`：路由/静态/
   healthz/metrics/单实例锁/优雅关闭）
-- 合规样板：`B/official/dsh-port-sidebar`（只注入 URL，不拉服务）
+- 合规样板：`B/official/capyclaw-port-sidebar`（只注入 URL，不拉服务）
 - 已迁移服务：`A/projects/ppt/artifacts/plugin/capyclaw-ppt-workbench`（relay standalone）

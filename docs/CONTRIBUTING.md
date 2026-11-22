@@ -55,7 +55,7 @@
 import { stagePlugin } from '@capyclaw/plugin-kit/packaging/pack'
 
 // ❌ 错误：直接引用内部路径
-import { stagePlugin } from '../../packages/capyclaw-plugin-kit/src/pack.mjs'
+import { stagePlugin } from '../../C/packages/capyclaw-plugin-kit/src/pack.mjs'
 ```
 
 ---

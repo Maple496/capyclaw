@@ -22,7 +22,8 @@ const logger = { info: (...a) => console.log('[agent]', ...a), warn: (...a) => c
 const input = new InputEngine({ logger, helper: arg('helper', 'auto') });
 const ready = await input.start();
 console.log('[local] input ready=', ready, 'helper=', input.helperKind, 'screen=', JSON.stringify(input.screen));
-const capture = new CaptureEngine({ screen: input.screen, logger, captureSource: arg('source', undefined) });
+const num = (n) => { const v = arg(n, undefined); return v == null ? undefined : Number(v); };
+const capture = new CaptureEngine({ screen: input.screen, logger, captureSource: arg('source', undefined), forceEncoder: arg('encoder', undefined), jpegFps: num('jpegfps'), h264Fps: num('h264fps'), bitrateKbps: num('bitrate'), jpegQuality: num('jpegq') });
 const probe = await capture.start();
 console.log('[local] capture ffmpeg=', probe.ffmpeg, 'source=', probe.source, 'encoder=', probe.encoder);
 const agent = createAgent({ token, host: '127.0.0.1', port, input, capture, logger });

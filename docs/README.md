@@ -19,7 +19,7 @@
 - **plugin-source-standard.md** - 插件源码标准
 - **plugin-structure.md** - 插件结构规范
 - **public-plugins.md** - 公共插件清单
-- **unification-verification.md** - 统一重构验证报告（e2e 六层矩阵 + 复杂度度量）
+- **unification-verification.md** - 统一重构验证报告（2026-11-09 快照：e2e 六层矩阵 + 复杂度度量）
 
 ### 顶层文档
 - [../README.md](../README.md) - 流水线总览
@@ -32,6 +32,8 @@
 - [reports/foundation-benchmark.md](reports/foundation-benchmark.md) - 新旧规则量化对比报告
 - [reports/real-dsh-verification.md](reports/real-dsh-verification.md) - 前期真实 dsh 环境验证（浏览器操控）
 - [reports/foundation-hardening.md](reports/foundation-hardening.md) - 生命周期/Host 加固、当前源码真实 dsh 验证及交付审计
+- [reports/no-new-ports.md](reports/no-new-ports.md) - 收敛端口：`os.web@1`、各插件改挂同源前缀、端口闸与可回滚说明
+- [reports/session-surface.md](reports/session-surface.md) - 每会话一个界面、状态跨重启、共享 HTTP 工具去重与 L8 单端口协同层
 - [PUBLISHING.md](PUBLISHING.md) - 发布到 npm
 - [PLUGIN_DISTRIBUTION.md](PLUGIN_DISTRIBUTION.md) - 插件分发机制
 - [SECURITY.md](SECURITY.md) - npm 包所有权与插件安全配置
@@ -46,3 +48,9 @@
 1. **唯一权威来源** - 每个主题只有一份权威文档
 2. **分层清晰** - 顶层（为什么）、guides（怎么做）、reference（是什么）
 3. **保持更新** - 文档与代码同步更新
+
+## 读之前先知道
+
+- **读者只有 agent**。这个仓没有「人类读者」这个角色：读文档的是写代码、调工具、答问题的 agent。所以文档要短、要准、不重复；能一句话讲清就不写一段。
+- **`history/` 是归档，不代表现状**。那里记录的是当时的事实（含曾经的端口方案），不要照着做；现状看 `reference/` 与 `ARCHITECTURE.md`。
+- **地址只有一种写法**：作品 `/s/<会话id>/...`、工作台 `/capyclaw/<名字>/`，都是同源相对路径，**不写端口**。守卫 `npm run check:address` 会把任何写死端口的说明判失败。

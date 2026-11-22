@@ -262,7 +262,58 @@ test('S8 broker 重启（跨进程）：上一代 broker 已死、服务仍活�
   const row = await engine.up(specFor(port))
   assert.equal(row.running, true)
   assert.equal(row.pid, first.pid, '新 broker 必须接管上一代留下的健康实例')
-  assert.equal(row.ownership, 'borrowed', '接管来的实例不能声称 own')
+  /* 收据身份已核验（adoptable）且 healthz 自报 pid 吻合 → 恢复 owned 权威。
+   * 旧行为一律 borrowed，导致重启后服务停不掉、shutdown stopAll 也停不掉（P1-1）。 */
+  assert.equal(row.ownership, 'owned', '收据可证明归属的跨重启接管应恢复 owned，而非 borrowed')
+  const stopped = await engine.stop('test-workbench')
+  assert.equal(stopped.stopped, true, '接管为 owned 后必须真的能停（回归 P1-1：重启后停不掉）')
+})
+
+test('S8b broker 重启（跨进程）+ 版本升级：必须替换旧实例，不得静默收编旧版本（P0）', async (t) => {
+  const dir = tmp(t, 'stab-restart-upgrade')
+  const port = await freePort()
+  const resultFile = path.join(dir, 'worker-result.json')
+
+  const { spawn } = await import('node:child_process')
+  const worker = spawn(process.execPath, [
+    path.join(import.meta.dirname, 'fixtures', 'broker-worker.mjs'),
+    '--engine', BROKER_ENGINE,
+    '--discovery', path.join(dir, 'services.json'),
+    '--logdir', path.join(dir, 'logs'),
+    '--result', resultFile,
+    '--port', String(port),
+    '--fixture', FIXTURE,
+  ], { stdio: 'ignore' })
+  await new Promise((resolve, reject) => {
+    const timer = setTimeout(() => reject(new Error('worker 超时')), 30000)
+    worker.on('exit', () => { clearTimeout(timer); resolve() })
+  })
+  const first = JSON.parse(fs.readFileSync(resultFile, 'utf8'))
+  t.after(() => { try { process.kill(first.pid, 'SIGKILL') } catch { /* 已被 retire */ } })
+
+  /* 上一代拉起的是 v1.0.0（夹具默认），broker 已死、服务还活着、收据还在。 */
+  const healthy = await waitHealthy(port)
+  assert.equal(healthy.version, '1.0.0')
+
+  /* 新 broker 期望 v2.0.0：旧行为会静默收编 v1.0.0 并删收据，之后既升不了也停不掉。
+   * 修复后必须凭收据证明归属 → 替换旧进程 → 拉起 v2.0.0。 */
+  const { engine } = makeEngine(dir)
+  t.after(() => cleanup(engine, 'test-workbench'))
+  const row = await engine.up(specFor(port, { version: '2.0.0', expectVersion: '2.0.0' }))
+  assert.equal(row.running, true)
+  assert.notEqual(row.pid, first.pid, '必须替换旧版本进程，而不是收编它')
+  assert.equal(row.ownership, 'owned', '新拉起的实例必须是 owned')
+  const after = await waitHealthy(port)
+  assert.equal(after.version, '2.0.0', '端口上必须真的是期望版本')
+  assert.equal(after.pid, row.pid)
+
+  /* 二次 up（同版本）应复用，不再重启。 */
+  const again = await engine.up(specFor(port, { version: '2.0.0', expectVersion: '2.0.0' }))
+  assert.equal(again.pid, row.pid, '同版本二次 up 必须复用')
+
+  /* 升级链路闭环：现在必须能停。 */
+  const stopped = await engine.stop('test-workbench')
+  assert.equal(stopped.stopped, true, '升级后的实例必须能停（P0 闭环）')
 })
 
 test('S9 broker 重启（跨进程）+ 服务已死：不得被死收据永久卡住', async (t) => {

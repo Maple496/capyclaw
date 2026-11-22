@@ -71,8 +71,8 @@
 
 ```json
 {
-  "name": "dsh-port-sidebar",
-  "version": "1.0.0",
+  "name": "@capyclaw/port-sidebar",
+  "version": "1.0.4",
   "title": "端口侧边栏",
   "description": "右侧边栏常驻展示指定端口……",
   "category": "ui",
@@ -81,7 +81,7 @@
   "client": true,
   "dsh": "^0.2.0-rc.2",
   "class": "B",
-  "file": "B/dist/dsh-port-sidebar-1.0.0.zip",
+  "file": "B/dist/capyclaw-port-sidebar-1.0.4.zip",
   "sha256": "80220358454d364b2206cf56ae9b7cc5ece7781d73cfb61cd0011181edce31d2",
   "size": 113878,
   "latest": true
@@ -90,7 +90,7 @@
 
 | 字段 | 必需 | 约束 |
 |---|---|---|
-| `name` | ✅ | 与 zip 内 `package.json.name` **完全一致**；匹配 `^(@[\w-]+\/)?dsh-[\w-]+$` |
+| `name` | ✅ | 与 zip 内 `package.json.name` **完全一致**；匹配 `^((@[\w.-]+\/)?dsh-[\w.-]+\|@capyclaw\/[\w.-]+)$` |
 | `version` | ✅ | 与 zip 内 `package.json.version` **完全一致**；严格 semver（可有预发布段） |
 | `file` | ✅ | **相对源根**的 zip 路径；禁止绝对路径与 `..` 上跳 |
 | `sha256` | ✅ | 64 位小写十六进制；**必须**等于 zip 字节的 SHA-256 |
@@ -206,7 +206,7 @@ zip 根 = 包根
 ## 5. 生产方（发布工具）
 
 ```bash
-npm run release-plugin -- dsh-port-sidebar   # 发单个（规范闸 + 发布闸 + 打包）
+npm run release-plugin -- @capyclaw/port-sidebar   # 发单个（规范闸 + 发布闸 + 打包）
 npm run release-all                          # 发全部"已就绪"且可直接消费的插件
 npm run release-index                        # 只重建 index.json（扫已有 zip）
 npm run release-source                       # 源 → 单一 zip（dist/source/）
@@ -297,18 +297,18 @@ POST /api/desktop/plugins/source
 | 7 | 多源切换 E2E | `bash backend/checks/run.sh e2e-plugin-sources` | 生产源(HTTP)/外部源(HTTP)/单一 zip 解压(目录) 三载体切换、坏源拒收、源宕机诚实降级 |
 | 8 | 仓闸 | `bash backend/checks/run.sh checks` | 物理隔离 + 网络出口闸 + 后端全量单测 + HTTP 契约冒烟 |
 
-**换源前三步**（推荐顺序）：
+**换源前三步**（推荐顺序）。`HOST` 是宿主 origin，由调用方传入——服务自己不知道也不该知道自己绑在哪。
 
 ```bash
 # 1) 生产中心侧先验（可选，任何机器都行）
 npm run verify-source -- https://your-source.example/plugins
 
 # 2) 消费方侧体检（不落库）
-curl -X POST http://127.0.0.1:3311/api/desktop/plugins/source/verify \
+curl -X POST "$HOST/api/desktop/plugins/source/verify" \
   -d '{"url":"https://your-source.example/plugins"}'
 
 # 3) 正式切换（内部还会再完整校验一遍，失败自动保持旧源）
-curl -X POST http://127.0.0.1:3311/api/desktop/plugins/source \
+curl -X POST "$HOST/api/desktop/plugins/source" \
   -d '{"url":"https://your-source.example/plugins"}'
 ```
 

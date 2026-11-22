@@ -58,7 +58,7 @@ export class WsConn extends EventEmitter {
     this._closeSent = false;
     this._maxPayload = opts.maxPayload ?? 16 * 1024 * 1024;
     this._dropped = 0;
-    this._backpressureLimit = opts.backpressureLimit ?? 4 * 1024 * 1024;
+    this._backpressureLimit = opts.backpressureLimit ?? 16 * 1024 * 1024;
     this.isAlive = true;
     this._hb = null;
 

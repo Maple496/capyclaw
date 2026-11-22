@@ -166,7 +166,8 @@ test('每个 JSON 的相对 $schema 都能解析到真实文件', () => {
     for (const entry of entries) {
       const full = path.join(dir, entry.name)
       if (entry.isDirectory()) {
-        if (!SKIP.has(entry.name)) walk(full)
+        /* .tmp* 是临时/备份目录（如 .tmp-tool-host-0.1.3.bak），不是手写源，不参与校验。 */
+        if (!SKIP.has(entry.name) && !entry.name.startsWith('.tmp')) walk(full)
         continue
       }
       if (!entry.name.endsWith('.json')) continue

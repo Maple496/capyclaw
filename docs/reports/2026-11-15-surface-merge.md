@@ -173,3 +173,14 @@ node scripts/e2e/client-boot-probe.mjs "<url>?token=<token>"
 - `index.json` 里 `@capyclaw/portal-hud` 仍是 0.1.12；0.2.0 需要重新打包发布才会生效。
 - 表面目录「吃进 dsh 自己的表面注册表」（去重清单旧第 2 条）仍然没做：现在两边都不再各认一遍，
   但目录本体还是 `portal-ledger.json` 推导出来的，不是查询出来的。
+
+## 后补：0.2.0 已打包进源索引（2026-11-15 晚）
+
+「后续」第 1 条的本地部分已完成：`node C/tools/capyclaw-plugin-release/bin/cli.mjs release @capyclaw/portal-hud`
+单包过闸（验证器 + 发布闸 + 依赖闭包实体化）打出 `B/dist/capyclaw-portal-hud-0.2.0.zip`
+（434,233 字节，sha256 `30156213445ab6eb80903b62012e1c87be6d9617e7b69e2c0029c3c468382bdb`，
+`bundledDependencies: ["@capyclaw/plugin-kit"]`；zip 内 `client/client.js` 与源码逐字节一致，206,284 字节）。
+根 `index.json` 重建（140 条）后 0.2.0 为 latest、0.1.12 降为 latest:false；
+`meta/capyclaw-registry.json` 经 gen-registry 同步到 0.2.0（顺带收口其它包的既有漂移）。
+活 desktop profile 本来就是 `link:` 到源码树，不受影响。npm 发布仍未做——按 docs/PUBLISHING.md
+走 dsh 内 `@capyclaw/publisher`（publisher_preview → publisher_execute confirm:true）。

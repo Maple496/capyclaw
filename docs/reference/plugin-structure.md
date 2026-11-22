@@ -46,7 +46,8 @@ cordis.patch.yml / dsh-suite.json / services.json 全部由 `A/build/bridge-buil
 `src/server/relay.mjs` 只剩 `createWorkbench({...})` 的业务钩子。
 
 **测试夹具不在 artifacts**：能力发掘快照（如 canvas 的 `test/fixtures/canvas-api.json`）
-属于测试夹具，由 `A/build/discover-api.mjs` 手工刷新，不进 `artifacts/`。
+属于测试夹具，由 `A/projects/canvas/build/discover-api.mjs` 手工刷新（`npm run discover`），
+不进 `artifacts/`。
 
 **三段流水线**：构建（`src/` 业务代码 → `artifacts/plugin/` 包源）→ 拼装
 （`A/artifacts/suites/<bridge>/package/`：成员与依赖入包）→ 打包（`A|B|C/dist/*.zip`，每个包解压可独立运行）。

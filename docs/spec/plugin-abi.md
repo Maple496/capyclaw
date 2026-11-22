@@ -169,22 +169,29 @@ export const { name, inject, apply } = createPlugin({
 
 ### 4.10 `own-server@1`（唯一性接口）
 
-由宿主 `service-host` 托管一个独立 loopback origin，适合凭据中转/代理：
+托管一个 HTTP 面。**宿主有网页端口时（`os.web@1`，dsh 即 `ctx.webServer`），该面挂到
+该端口的路径前缀下，不新起端口**；只有拿不到网页端口的宿主才退回 service-host 的独立
+loopback origin（凭据中转等必须独立 origin 的场景）：
 
 | 字段 | 类型 | 必填 | 说明 |
 |---|---|---|---|
 | `id` | kebab | ✓ | 全局唯一 |
-| `port` | number/string/function | ✓ | 固定端口、`"auto"` 或 `({config}) => number` |
-| `host` | string | | 默认 127.0.0.1 |
 | `handler` | function | ✓ | `(req, res, {spec, config, log, os, url})` |
-| `start` / `stop` | function | | 监听后/关闭前钩子，可异步 |
+| `mount` | `/...` | | 前缀，默认 `/plugins/<id>`；仅在挂到网页端口时生效 |
+| `port` | number/string/function | | 独立 origin 才有意义：固定端口、`"auto"` 或 `({config}) => number`；内嵌时被忽略 |
+| `host` | string | | 默认 127.0.0.1，仅独立 origin 有效 |
+| `start` / `stop` | function | | 挂载后/关闭前钩子，可异步 |
 
 监听、端口锁、健康检查、关闭全部归 service-host；应用不自己 listen。
+钩子拿到的 `info` 带 `mode: 'embedded' | 'standalone'`，内嵌时 `url` 是
+`http://127.0.0.1:<宿主端口><mount>`。
 
 ### 4.11 `raw@1`（逃生舱）
 
 `{ apply: function }`。只能单独使用，且必须在 `meta/foundation.allowlist.json` 的
-`raw` 段登记，带 `reason` 与 `until`。当前仓库的 `raw` 清单为空。
+`raw` 段登记，带 `reason` 与 `until`。当前仓库有 2 个 raw 插件：
+`@capyclaw/publisher`（拖拽发布必须挂同源 `ctx.webServer`，且 raw 不能与 `tool-provider@1` 混用）
+与 `@capyclaw/gateway`（同一入口要同时提供读面、控制面与三个工具）。
 
 - `apply({ ctx, spec, config, log, baseUrl, os })` 拿到插件自己的 Cordis ctx 与内核门面；
 - 返回值可以是 disposer、`{ start, dispose }` 或 Promise（Promise 结果按同规则归一）；
@@ -268,6 +275,7 @@ dispose 幂等；纯同步 disposer 的副作用立即执行；异步回收必�
 | `os.events` / `os.log` / `os.caps` | 恒有 | 内核自身 |
 | `os.skills` | `ctx.skills.registerProvider` | dsh skills 服务 |
 | `os.net` | `ctx.serviceHost.createSharedHost` + `createApp` | service-host |
+| `os.web` | `ctx.webServer.register` | 宿主网页端口（dsh web），有它就别再起端口 |
 | `os.tools` | `ctx.toolHost.registerWithDsh` | tool-host |
 | `os.proc` | `ctx.serviceBroker.start/stop` | service-broker |
 | `os.ui` | `ctx.editorHost.createEditorHost` | editor-host |

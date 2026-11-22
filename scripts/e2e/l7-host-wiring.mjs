@@ -200,6 +200,37 @@ export async function runLayer() {
           String(text).slice(0, 120))
       }
 
+      /* 5.5 媒体地址回归（ppt）：稿件图片必须带挂载前缀，否则编辑器与导出都 404。
+       * 2026-11-10 实测：routes() 早于 ctx.mountPath 赋值时，src 会漏掉 /capyclaw/ppt。 */
+      if (ns === 'ppt') {
+        const pngFile = path.join(homes[0], 'dot.png')
+        fs.writeFileSync(pngFile, Buffer.from(
+          'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==',
+          'base64',
+        ))
+        const writeTool = host.tools.get('ppt_write')
+        rec.check(`${label} 宿主工具表里有 ppt_write`, Boolean(writeTool))
+        if (writeTool) {
+          const wrote = await writeTool.execute({
+            src: `---\ntitle: l7\npreset: clean\n---\n\n## 一页 {#p1 layout=bullets}\n\n- 一项\n\n![点](${pngFile.replace(/\\/g, '/')})\n`,
+          })
+          const wroteText = typeof wrote === 'string' ? wrote : wrote?.text ?? JSON.stringify(wrote)
+          rec.check(`${label} 稿件写入成功`, /"wrote":true|已写入/.test(wroteText), String(wroteText).slice(0, 120))
+
+          const deckResponse = await fetch(`${host.origin}${mount}/api/desktop/works/ppt-bridge`, { signal: AbortSignal.timeout(5000) })
+          const deck = await deckResponse.json()
+          const imgSrc = String((deck.deck?.slides || [])
+            .flatMap((slide) => (slide.elements || []).filter((el) => el.type === 'image').map((el) => el.src))[0] || '')
+          rec.check(`${label} 稿件图片 src 带挂载前缀`, imgSrc.startsWith(`${mount}/`), imgSrc.slice(0, 120))
+          if (imgSrc) {
+            const imageResponse = await fetch(new URL(imgSrc, host.origin), { signal: AbortSignal.timeout(5000) })
+            rec.check(`${label} 图片地址可取（${imgSrc.slice(mount.length)}）`,
+              imageResponse.status === 200 && String(imageResponse.headers.get('content-type')).startsWith('image/'),
+              `${imageResponse.status} ${imageResponse.headers.get('content-type')}`)
+          }
+        }
+      }
+
       /* 6. dispose 清场：路由与工具都不许残留。 */
       await dispose()
       dispose = null

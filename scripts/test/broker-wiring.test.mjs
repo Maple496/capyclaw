@@ -111,7 +111,7 @@ test('套件 patch 不再重复声明基建行（卸载守卫要求）', () => {
 })
 
 test('core patch：broker 行用 discover:suites（多套件共存），且排在 service-host 之后', () => {
-  const patchFile = path.join(ROOT, 'D/official/capyclaw-core/cordis.patch.yml')
+  const patchFile = path.join(ROOT, 'D/projects/capyclaw-core/src/cordis.patch.yml')
   const doc = parseYaml(fs.readFileSync(patchFile, 'utf8'))
   const rows = doc.flatMap((op) => op.insert)
   const brokerIndex = rows.findIndex((row) => row.id === 'service-broker')

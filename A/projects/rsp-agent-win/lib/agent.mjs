@@ -46,7 +46,7 @@ export function createAgent(opts = {}) {
       screen: { width, height, format: 'jpeg', fps: jpegFps, maxWidth, codecs },
       control: { enabled: controlEnabled },
       viewers: screenViewers.size,
-      engine: { ready: engineReady(), axTrusted: true, screenCapture: !!capture?.available, input: !!input?.ready, encoder: capture?.encoder ?? null },
+      engine: { ready: engineReady(), axTrusted: true, screenCapture: !!capture?.available, input: !!input?.ready, encoder: capture?.encoder ?? null, gpuDirect: !!capture?.gpuDirect, h264Fps: capture?.h264Fps ?? h264Fps },
     };
   }
 
@@ -182,10 +182,17 @@ export function createAgent(opts = {}) {
 
   function setupH264Ws(ws) {
     const { width, height } = logical();
-    ws.sendText(JSON.stringify({ protocol: 'rsp/1', kind: 'hello', format: 'h264', width, height, fps: h264Fps }));
-    const BP_LIMIT = 2 * 1024 * 1024;
+    // Report the ACTUAL channel fps: CaptureEngine lifts h264Fps to 60 for gpuDirect
+    // after the agent was constructed, so read it live rather than the stale ctor value.
+    ws.sendText(JSON.stringify({ protocol: 'rsp/1', kind: 'hello', format: 'h264', width, height, fps: capture?.h264Fps ?? h264Fps }));
+    // Zero-drop delivery: NEVER terminate on backpressure. Terminating mid-GOP
+    // forces a reconnect + IDR replay = visible stutter and lost frames (the
+    // "same-machine screen share drops frames" bug). Every NAL is sent in order;
+    // the socket buffers brief bursts. A 64MB ceiling is a last-resort safety valve
+    // for a genuinely dead/stalled peer (loopback viewers drain in microseconds).
+    const BP_LIMIT = 64 * 1024 * 1024;
     const sendNal = (nal) => {
-      if (ws.bufferedAmount > BP_LIMIT) { ws.terminate(); return; } // drop-free: reconnect for fresh GOP
+      if (ws.bufferedAmount > BP_LIMIT) { ws.terminate(); return; }
       ws.sendBinary(nal);
     };
     const off = capture.subscribe('h264', sendNal, (headNal) => { ws.sendBinary(headNal); });

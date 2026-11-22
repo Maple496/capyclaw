@@ -18,7 +18,6 @@ export const SUPPORT_LIBS = [
   'C/packages/capyclaw-plugin-kit',
   'C/packages/capyclaw-suite-kit',
   'C/packages/capyclaw-document-workbench',
-  'C/packages/capyclaw-state-service',
   'C/packages/capyclaw-host-shell',
   'C/packages/capyclaw-skills-service',
   /* 桌面小窗能力：被 service-broker / core 依赖的纯库（无 dsh 字段，不单独分发） */

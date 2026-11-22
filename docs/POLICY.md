@@ -61,7 +61,7 @@ export const { name, inject, apply } = createPlugin({
 
 ### 1.3 Host 驱动层（基建插件）
 
-`asset-service` / `editor-host` / `service-broker` / `service-host` / `state-service` /
+`asset-service` / `editor-host` / `service-broker` / `service-host` /
 `tool-host` 是 foundation 的驱动实现。它们**使用 `defineDriver`**（同一 ABI 的驱动入口），
 但**不 inject `os`**，避免出现“驱动等内核、内核等驱动”的启动环：
 
@@ -135,14 +135,14 @@ export const { name, inject, apply } = defineDriver({
 `npm run check:foundation` 的稳定输出：
 
 ```text
-33 个插件，标准迁移 27，raw 0，driver 6，豁免 0（阶段 P0），跳过 suite 4
+32 个插件，标准迁移 27，raw 0，driver 5，豁免 0（阶段 P0），跳过 suite 4
 ```
 
 | 分类 | 数量 | 插件 |
 |---|---:|---|
 | 标准接口 | 27 | 15 个 bridge skill + publisher + ddr0-client + port-sidebar + launchpad + launch-engine + plugin-sync + scrapling + llm-tempkey + 3 个 workbench + windows-control |
 | raw 逃生舱 | 0 | 当前没有插件需要 raw；能力保留给未来受控例外 |
-| driver 驱动层 | 6 | asset-service、editor-host、service-broker、service-host、state-service、tool-host |
+| driver 驱动层 | 5 | asset-service、editor-host、service-broker、service-host、tool-host |
 | 模糊豁免 | 0 | `grandfathered` 必须保持为空 |
 
 raw 逃生舱本身保留（登记、reason、until 规则不变），但当前清单为空。

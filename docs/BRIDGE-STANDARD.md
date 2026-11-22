@@ -133,7 +133,7 @@ export * from '@capyclaw/plugin-kit/service/http'
   `service-host / tool-host / asset-service / editor-host`（浏览器套件不含 editor-host）
 - 持久化后端 `FileStateBackend` 从 `state-service` 移入
   `@capyclaw/document-workbench/store/file-backend`，桥不再依赖 state 插件包
-  （state-service 反过来 re-export，旧导入保持不变）
+  （state-service 已于 2026-11-15 退役删包，这里是唯一实现源）
 - 漂移闸 `A/build/check-suite-drift.mjs` 校验转发文件与包版本一致；
   `check:self-contained` 校验 tarball 闭包包含这些依赖
 

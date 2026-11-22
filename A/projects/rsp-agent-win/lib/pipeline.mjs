@@ -9,9 +9,15 @@
 // (RustDesk `scrap`, Sunshine, OBS all use DXGI Desktop Duplication on Windows):
 //   ddagrab  = DXGI Desktop Duplication, event-driven, low latency, low CPU.
 //   gdigrab  = legacy GDI polling fallback (older ffmpeg / no D3D11).
-// Encoder choice prefers hardware then a constant-fps, single-slice software
-// encoder (libx264 zerolatency). h264_mf is LAST resort: Media Foundation drops
-// duplicate frames, collapsing idle fps to a slideshow (measured ~5.6fps idle).
+// Encoder choice is evidence-based (lib/hwprobe.mjs): a vendor ladder of
+// functional probes at the target resolution + an idle-stability gate, cached
+// per ffmpeg/driver environment, with runtime crash降级. Hardware encoders are
+// preferred; libx264 zerolatency (single slice) is the software workhorse.
+// h264_mf_hw = Media Foundation with -hw_encoding true + nv12: on NVIDIA/AMD/
+// Intel this drives the GPU's dedicated encoder silicon (works even when the
+// nvenc API version is too new for the installed driver) AND keeps duplicate
+// frames at idle (~28fps measured). Plain h264_mf (software MFT) is LAST resort:
+// it drops duplicate frames, collapsing idle fps to a slideshow (~5.6fps).
 
 import { spawn } from 'node:child_process';
 import { existsSync } from 'node:fs';
@@ -21,8 +27,9 @@ export const DEFAULTS = {
   captureSource: 'ddagrab',
   maxWidth: 1280,
   h264MaxWidth: 1920,
-  jpegFps: 15,
+  jpegFps: 30, // was 15; self-loop bench: glass-to-glass p50 37ms@15 → 33ms@30 → 30ms@60 (encode keeps up; ~1 core at 30)
   h264Fps: 30,
+  gpuDirectFps: 60, // pure-GPU direct encode keeps up with a 60 Hz desktop; viewer gets 60 fps
   bitrateKbps: 4000,
   jpegQuality: 4,
 };
@@ -71,8 +78,17 @@ export const CAPTURE_SOURCES = {
       '-frames:v', '2', '-f', 'null', '-',
     ],
     input: () => ['-fflags', '+genpts', '-init_hw_device', 'd3d11va'],
-    // hwdownload to BGRA then software scale (scale_d3d11 crashes on some drivers).
-    filter: (fps, w, h) => `ddagrab=0:framerate=${fps}:draw_mouse=1,hwdownload,format=bgra,scale=${w}:${h}`,
+    // Default: hwdownload to BGRA then software scale (scale_d3d11 crashes on
+    // some drivers). When hwprobe verified GPU scaling works (o.gpuScale), keep
+    // the resize on the GPU and download the SMALLER frame (4x less PCIe traffic
+    // at 4K→1080p, and no CPU scale cost).
+    // gpuDirect (h264 only): keep the ddagrab D3D11 texture on the GPU all the
+    // way into the hardware encoder — no hwdownload, no CPU scale, zero readback.
+    filter: (fps, w, h, o = {}) => o.gpuDirect && o.channel === 'h264'
+      ? `ddagrab=0:framerate=${fps}:draw_mouse=1`
+      : o.gpuScale
+      ? `ddagrab=0:framerate=${fps}:draw_mouse=1,scale_d3d11=${w}:${h}:format=bgra,hwdownload,format=bgra`
+      : `ddagrab=0:framerate=${fps}:draw_mouse=1,hwdownload,format=bgra,scale=${w}:${h}`,
   },
   gdigrab: {
     kind: 'vf',
@@ -102,31 +118,60 @@ export async function selectSource(ffmpeg, preferred, region, logger) {
   return null;
 }
 
-// ---- encoders (ordered preference) ----
-export const ENCODER_CANDIDATES = ['h264_nvenc', 'h264_amf', 'h264_qsv', 'libx264', 'h264_mf'];
+// ---- encoders ----
+// `hardware` marks GPU-silicon encoders (hwprobe prefers them); `pixFmt` is the
+// pixel format the encoder must receive (MF hardware MFT only accepts nv12/d3d11,
+// NOT yuv420p — feeding yuv420p fails format negotiation).
+export const ENCODER_CANDIDATES = ['h264_nvenc', 'h264_amf', 'h264_qsv', 'h264_mf_hw', 'libx264', 'h264_mf'];
 export const ENCODERS = {
   // threads=1 forces ONE slice per frame. -tune zerolatency otherwise enables
   // sliced-threads (~12 slice NALs/frame), which breaks simple clients that treat
   // each VCL NAL as a whole frame (WebCodecs flicker). Single thread also removes
   // frame-thread latency; 1080p30 ultrafast is well within one core.
-  libx264: { args: () => ['-preset', 'ultrafast', '-tune', 'zerolatency', '-threads', '1', '-x264-params', 'slices=1'] },
-  h264_nvenc: { args: () => ['-preset', 'p1', '-tune', 'ull', '-rc', 'cbr', '-rc-lookahead', '0', '-delay', '0'] },
-  h264_qsv: { args: () => ['-preset', 'veryfast', '-look_ahead', '0'] },
-  h264_amf: { args: () => ['-usage', 'ultralowlatency', '-quality', 'speed'] },
-  h264_mf: { args: () => [] },
+  libx264: { hardware: false, args: () => ['-preset', 'ultrafast', '-tune', 'zerolatency', '-threads', '1', '-x264-params', 'slices=1'] },
+  h264_nvenc: { hardware: true, args: () => ['-preset', 'p1', '-tune', 'ull', '-rc', 'cbr', '-rc-lookahead', '0', '-delay', '0'] },
+  h264_qsv: { hardware: true, args: () => ['-preset', 'veryfast', '-look_ahead', '0'] },
+  h264_amf: { hardware: true, args: () => ['-usage', 'ultralowlatency', '-quality', 'speed'] },
+  // Media Foundation HARDWARE path: -hw_encoding true selects the GPU vendor's
+  // MFT (NVIDIA/AMD/Intel); display_remoting scenario is tuned for screen share;
+  // nv12 is the only system-memory format the HW MFT accepts. Keeps dup frames.
+  h264_mf_hw: { hardware: true, pixFmt: 'nv12', ffmpegName: 'h264_mf', args: () => ['-hw_encoding', 'true', '-scenario', 'display_remoting', '-rate_control', 'cbr'] },
+  // Software MFT last resort (drops duplicate frames → idle slideshow).
+  h264_mf: { hardware: false, args: () => [] },
 };
 
-export async function selectEncoder(ffmpeg, logger) {
-  for (const enc of ENCODER_CANDIDATES) {
-    const ok = await runProbe(ffmpeg, [
-      '-hide_banner', '-loglevel', 'error',
-      '-f', 'lavfi', '-i', 'testsrc2=size=320x240:rate=30',
-      '-frames:v', '5', '-c:v', enc, '-f', 'null', '-',
-    ], 8000);
-    if (ok) { logger?.info?.('[rsp-agent] h264 encoder: ' + enc); return enc; }
+// Smart, evidence-based selection (hwprobe). Kept under the original name for
+// the injected-pipeline contract; opts.smart===false forces the legacy ladder.
+export async function selectEncoder(ffmpeg, logger, opts = {}) {
+  if (opts.smart === false) {
+    for (const enc of ENCODER_CANDIDATES) {
+      const ok = await runProbe(ffmpeg, [
+        '-hide_banner', '-loglevel', 'error',
+        '-f', 'lavfi', '-i', 'testsrc2=size=320x240:rate=30',
+        '-frames:v', '5', '-c:v', enc, '-f', 'null', '-',
+      ], 8000);
+      if (ok) { logger?.info?.('[rsp-agent] h264 encoder: ' + enc); return enc; }
+    }
+    logger?.warn?.('[rsp-agent] no working h264 encoder; h264 channel disabled');
+    return null;
   }
-  logger?.warn?.('[rsp-agent] no working h264 encoder; h264 channel disabled');
-  return null;
+  const sel = await selectChannels(ffmpeg, logger, opts);
+  return sel.encoder;
+}
+
+// Richer selection result for CaptureEngine: encoder + whether GPU scaling was
+// verified + probe metadata (surfaced in /stats for observability).
+export async function selectChannels(ffmpeg, logger, opts = {}) {
+  const { selectHardware } = await import('./hwprobe.mjs');
+  const sel = await selectHardware({
+    ffmpeg, logger,
+    screen: opts.screen, fps: opts.h264Fps ?? DEFAULTS.h264Fps,
+    maxWidth: opts.h264MaxWidth ?? DEFAULTS.h264MaxWidth,
+    gpuDirectFps: opts.gpuDirectFps ?? DEFAULTS.gpuDirectFps,
+    exclude: opts.exclude, reprobe: opts.reprobe, cacheDir: opts.cacheDir,
+    forceEncoder: opts.forceEncoder,
+  });
+  return { encoder: sel.encoder, gpuScale: !!sel.gpuScale, gpuDirect: !!sel.gpuDirect, info: sel };
 }
 
 // ---- target dims (even height for yuv420) ----
@@ -140,29 +185,40 @@ export function targetDims(screen, capWidth) {
 export function buildChannelArgs(o) {
   const src = CAPTURE_SOURCES[o.source];
   if (!src) throw new Error('unknown capture source: ' + o.source);
+  const gpuDirect = !!(o.gpuDirect && o.channel === 'h264' && o.source === 'ddagrab');
   const fps = o.channel === 'jpeg' ? o.jpegFps : o.h264Fps;
-  const { w, h } = targetDims(o.screen, o.channel === 'jpeg' ? o.maxWidth : o.h264MaxWidth);
+  // gpuDirect encodes the NATIVE desktop resolution (no scale stage exists).
+  const { w, h } = gpuDirect
+    ? { w: o.screen.width, h: o.screen.height }
+    : targetDims(o.screen, o.channel === 'jpeg' ? o.maxWidth : o.h264MaxWidth);
   const args = ['-hide_banner', '-loglevel', 'error', ...src.input(fps, o.screen)];
-  const filter = src.filter(fps, w, h);
+  const filter = src.filter(fps, w, h, { ...o, gpuDirect });
   if (src.kind === 'filter_complex') args.push('-filter_complex', filter);
   else args.push('-vf', filter);
-  // Cap output to the target fps (CFR). ddagrab is event-driven: on a constantly
-  // changing desktop (e.g. a window live-mirroring another stream) it otherwise
-  // runs uncapped (~368fps measured), pinning bitrate at maxrate and burning CPU.
-  args.push('-fps_mode', 'cfr', '-r', String(fps));
+  // Zero-drop pacing for ALL channels: ddagrab's framerate= already caps acquisition
+  // and dup_frames fills the grid, so passthrough encodes EVERY captured frame. CFR
+  // (-r) re-times onto a fixed grid and DROPS frames whose timestamps collide — the
+  // root cause of "same-machine screen share drops frames". passthrough never drops.
+  args.push('-fps_mode', 'passthrough');
   if (o.channel === 'jpeg') {
     args.push('-pix_fmt', 'yuvj420p', '-c:v', 'mjpeg', '-q:v', String(o.jpegQuality), '-f', 'image2pipe', 'pipe:1');
   } else {
     const enc = ENCODERS[o.encoder];
     if (!enc) throw new Error('unknown encoder: ' + o.encoder);
     const g = Math.max(2, Math.round(o.h264Fps * 2));
-    args.push('-c:v', o.encoder, '-b:v', `${o.bitrateKbps}k`, '-maxrate', `${o.bitrateKbps}k`,
-      '-bufsize', `${o.bitrateKbps * 2}k`, '-g', String(g), '-bf', '0', '-pix_fmt', 'yuv420p',
-      ...enc.args(), '-f', 'h264', 'pipe:1');
+    // gpuDirect: native-resolution hardware encode needs bitrate scaled by pixel
+    // area (4K = 4x 1080p), and NO -pix_fmt (frames stay D3D11 textures end-to-end).
+    const kbps = gpuDirect
+      ? Math.max(o.bitrateKbps, Math.round(o.bitrateKbps * (w * h) / (1920 * 1080)))
+      : o.bitrateKbps;
+    args.push('-c:v', enc.ffmpegName ?? o.encoder, '-b:v', `${kbps}k`, '-maxrate', `${kbps}k`,
+      '-bufsize', `${kbps * 2}k`, '-g', String(g), '-bf', '0');
+    if (!gpuDirect) args.push('-pix_fmt', enc.pixFmt ?? 'yuv420p');
+    args.push(...enc.args(), '-f', 'h264', 'pipe:1');
   }
   return args;
 }
 
 // The injected interface CaptureEngine consumes (dependency inversion seam).
-export const pipeline = { DEFAULTS, CAPTURE_SOURCES, ENCODERS, runProbe, resolveFfmpeg, selectSource, selectEncoder, buildChannelArgs, targetDims };
+export const pipeline = { DEFAULTS, CAPTURE_SOURCES, ENCODERS, runProbe, resolveFfmpeg, selectSource, selectEncoder, selectChannels, buildChannelArgs, targetDims };
 export default pipeline;

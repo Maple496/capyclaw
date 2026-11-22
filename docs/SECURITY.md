@@ -145,11 +145,8 @@ Settings → Collaborators and teams
 #### 3. 保护 Secrets
 
 ```
-Settings → Secrets and variables → Actions
-
-添加 NPM_TOKEN：
-- 只有你能看到这个值
-- GitHub Actions 使用它自动发布
+发布机上用 npm 登录态或环境变量 NODE_AUTH_TOKEN，不落仓库、不进 GitHub Secrets：
+- 只有发布机持有这个值
 - 定期轮换（每 90 天）
 ```
 
@@ -178,38 +175,12 @@ npm token create --cidr=0.0.0.0/0
 # ✅ 定期轮换 token
 ```
 
-#### 2. GitHub Actions 配置
+#### 2. 不再有 CI 发布流水线
 
-在 `.github/workflows/publish-plugins.yml` 中：
-
-```yaml
-# 只在打标签时触发
-on:
-  push:
-    tags:
-      - 'capyclaw-*-v*.*.*'
-    branches-ignore:
-      - '**'  # 不在普通推送时发布
-
-# 使用环境保护
-environment:
-  name: production
-  # 需要手动批准才能发布
-```
-
-#### 3. 环境保护规则
-
-```
-Settings → Environments → New environment
-
-名称：production
-
-Protection rules:
-☑ Required reviewers
-  └─ 添加你自己
-☑ Wait timer: 5 minutes
-  └─ 发布前等待 5 分钟，给你时间取消
-```
+仓库里**没有**发布工作流：`.github/workflows/` 只保留 `ci.yml`（跑测试与验证），
+原 `publish-plugins.yml` 已随「构建 → 打包 → 手动发布 npm」流水线收敛而删除。
+发布动作只发生在发布机上，由 dsh 内的 `@capyclaw/publisher` 插件执行，
+所以上面第 1 条讲的 token 只需要配在发布机，不需要配成 GitHub Actions Secret。
 
 ---
 

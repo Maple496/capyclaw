@@ -6,12 +6,12 @@
 
 ```text
 功能插件（业务）
-  ├─ C/tools/ + impl/ + editor/ + skills/
+  ├─ src/ + server/ + editor/ + skills/
   ├─ lib/host.mjs（生命周期）
   └─ server/relay.mjs（业务装配，~60-80 行）
         │
         ├─ 同进程：ctx.serviceHost / ctx.toolHost / ctx.state / ctx.assets / ctx.editorHost
-        └─ 独立分发：server/shared/* 公共插件源码快照
+        └─ 独立分发：server/shared/* 零拷贝转发（export * from '@capyclaw/...'）
               │
               └─ @capyclaw/plugin-kit（底层协议/传输/存储算法）
 ```
@@ -22,7 +22,6 @@
 |---|---|---|---|
 | `@capyclaw/service-host` | `ctx.serviceHost` | HTTP 路由、`/healthz`、`/metrics`、静态资源、单实例锁、端口复用、discovery、优雅关闭；standalone/embedded 双模式 | 业务状态、工具、资产 |
 | `@capyclaw/tool-host` | `ctx.toolHost` | `defineTool`/`defineCapability`、能力注册表、参数校验、契约报告、MCP 协议壳、instructions 模板 | HTTP 监听、业务实现 |
-| `@capyclaw/state-service` | `ctx.state` | 原子状态、journal（2MB 轮转）、命名 checkpoint、崩溃恢复 | work 文件归属（属于 workspace） |
 | `@capyclaw/asset-service` | `ctx.assets` | sha256 对象仓库、`/assets/<id>`、base64 上传、content-type | 作品目录、版本 |
 | `@capyclaw/editor-host` | `ctx.editorHost` | 编辑器静态托管、租约仲裁、心跳、连接状态 | 编辑器业务 UI |
 
@@ -53,7 +52,7 @@ dsh-my-plugin/
 │  ├─ relay.mjs              # ~60-80 行，只装配业务
 │  ├─ tools.mjs              # defineTool / defineCapability / createRegistry
 │  ├─ impl.mjs               # 业务
-│  └─ shared/                # 公共插件 + kit 快照（生成）
+│  └─ shared/                # 公共包零拷贝转发（构建期生成）
 ├─ contract/
 ├─ editor/                   # 可选
 └─ skills/                   # 可选
@@ -62,14 +61,15 @@ dsh-my-plugin/
 生成方式：
 
 ```bash
-cd plugin-development
-node create-plugin.mjs --name dsh-my-service --type service --port 39500 \
+# 在仓库根目录执行
+node C/tools/capyclaw-plugin-generator/bin/create-plugin.mjs \
+  --name dsh-my-service --type service --port 39500 \
   --out ./my-plugins --domain my-service --yes
 ```
 
 编辑器类插件在公共插件之上再加 `@capyclaw/document-workbench`：不要复制 PPT 的 `server/store`、`server/routes/bridge`、`src/editor/session.js`，只实现领域文档、op、HTTP 投影和浏览器 adapter。
 
-更新公共插件快照：
+更新公共包转发层（正常不需要手动跑，`bridge-build.mjs` 每次构建都会先同步）：
 
 ```bash
 node A/build/sync-shared.mjs --out <plugin>/server/shared --force
@@ -99,15 +99,15 @@ assertServiceApi(ctx.serviceHost, { name: 'serviceHost', major: 1 })
 
 ## 组合方式
 
-`dsh-ppt-suite` 不再复制公共插件的 C/packages/rows，而是用 `components` 引用它们自己的 suite manifest：
+`@capyclaw/ppt-suite` 不再复制公共插件的 C/packages/rows，而是用 `components` 引用它们自己的 suite manifest
+（路径是**相对套件目录**解析的；下例是 `A/projects/ppt/artifacts/plugin/capyclaw-ppt-suite/` 的实际层级）：
 
 ```json
 "components": [
-  "../../../../packages/capyclaw-service-host",
-  "../../../../packages/capyclaw-tool-host",
-  "../../../../packages/capyclaw-state-service",
-  "../../../../packages/capyclaw-asset-service",
-  "../../../../packages/capyclaw-editor-host"
+  "../../../../../../C/packages/capyclaw-service-host",
+  "../../../../../../C/packages/capyclaw-tool-host",
+  "../../../../../../C/packages/capyclaw-asset-service",
+  "../../../../../../C/packages/capyclaw-editor-host"
 ]
 ```
 
@@ -123,16 +123,17 @@ assertServiceApi(ctx.serviceHost, { name: 'serviceHost', major: 1 })
 ## 版本与依赖
 
 - 公共插件 `package.json` 声明 `@capyclaw/plugin-kit` 依赖，源码使用包名 import。
-- 本地开发执行 `node scripts/link-workspace.mjs` 建立仓库根 `node_modules` junction；发布时由 npm 正常安装。
-- `dsh-ppt-suite` 版本 `2.3.0`，`composition.lock.json` 记录实际解析到的包版本和 apiVersion。
+- 本地开发执行仓库根的 `npm install` 建立 workspace 链接；发布时由 npm 正常安装。
+- `@capyclaw/ppt-suite` 版本 `2.5.63`，`composition.lock.json` 记录实际解析到的包版本和 apiVersion。
 
 ## PPT 的两种运行形态
 
-- **DSH 内（当前套件安装）**：`dsh-ppt-suite` 的 C/packages/rows 包含 5 个公共插件；
-  `capyclaw-ppt-workbench` 通过 `ctx.serviceHost` / `ctx.toolHost` / `ctx.state` / `ctx.assets` / `ctx.editorHost` 使用它们。
-- **独立运行/打包**：`capyclaw-ppt-workbench/server/shared/` 保留公共插件源码快照，无 DSH 时自动回退。
-- 升级公共插件后，运行 `node A/build/sync-shared.mjs --out A/projects/ppt/artifacts/plugin/capyclaw-ppt-workbench/server/shared --force`，
-  再跑 `node A/projects/ppt/build/build-plugin.mjs` 和全量测试。
+- **DSH 内（当前套件安装）**：公共基建（service-host / tool-host / asset-service / editor-host）的行
+  由 `@capyclaw/core` 统一声明，套件本身不再声明；
+  `capyclaw-ppt-workbench` 通过 `ctx.serviceHost` / `ctx.toolHost` / `ctx.assets` / `ctx.editorHost` 使用它们。
+- **独立运行/打包**：`capyclaw-ppt-workbench/server/shared/` 保留公共插件的**零拷贝转发**（`export * from '@capyclaw/...'`），
+  无 DSH 时这条转发直接解析到 npm 依赖。
+- 升级公共插件后，跑 `npm run build`（`A/build/sync-shared.mjs` 由 `bridge-build.mjs` 自动调用，不需要手工同步）。
 
 ## PPTist 抽取映射
 
@@ -143,7 +144,7 @@ assertServiceApi(ctx.serviceHost, { name: 'serviceHost', major: 1 })
 | `server/mcp/handler.mjs`、`dispatch.mjs`、`validate.mjs` | `@capyclaw/tool-host` |
 | `server/tools/kernel/{define,registry}.mjs` | `@capyclaw/tool-host` |
 | `server/contract.mjs` 的报告结构 | `@capyclaw/tool-host` |
-| `server/store/backends/file-backend.mjs`、`runtime/recovery.mjs` | `@capyclaw/state-service`（backend）/ `@capyclaw/document-workbench/session`（recover） |
+| `server/store/backends/file-backend.mjs`、`runtime/recovery.mjs` | `@capyclaw/document-workbench/store/file-backend`（backend）/ `@capyclaw/document-workbench/session`（recover） |
 | `server/store/{doc,index,sanitize,lease,checkpoints}.mjs` | `@capyclaw/document-workbench/session` |
 | `server/routes/bridge.mjs`、`server/runtime/watch.mjs` | `@capyclaw/document-workbench/bridge` / `session` |
 | `core/ops/*` | `@capyclaw/document-workbench/ops` |
@@ -161,43 +162,36 @@ assertServiceApi(ctx.serviceHost, { name: 'serviceHost', major: 1 })
 
 ## 版本化安装与回滚
 
-公共插件可以打包成本地 artifact，并按精确版本安装：
+> **2026-11 起已简化**：仓库收敛为「构建 → 打包 → 手动发布 npm」，
+> 历史上的 `scripts/artifact-store.mjs`、`A/projects/ppt/build/install-plugin-suite.mjs`
+> 已随该重构删除。现在安装走 dsh 自带的插件安装，版本回滚靠 `dsh-composition.lock.json` 快照。
 
 ```bash
-# 打包公共插件（默认 ~/.dsh-store/artifacts，可用 DSH_ARTIFACT_STORE 覆盖）
-node scripts/artifact-store.mjs pack --all
-node scripts/artifact-store.mjs list
-
-# 安装时覆盖某个包的版本
-node A/projects/ppt/build/install-plugin-suite.mjs \
-  --profile web --package @capyclaw/state-service@0.1.0
-
-# 按 profile 的历史组合锁回滚
-node A/projects/ppt/build/install-plugin-suite.mjs \
-  --profile web --rollback-to ~/.dsh/profiles/web/dsh-composition.lock.json.bak-<时间>
+# 构建产物
+npm run build
+# 装到 profile
+dsh plugin --profile <profile> install A/projects/ppt/artifacts/plugin/capyclaw-ppt-suite
+# 或装打包产物（dist/A 下的 zip）
+dsh plugin --profile <profile> install dist/A/capyclaw-ppt-suite-<version>.zip
 ```
-
-`installSuites` 会：
-- 解析 `name@version` 到 artifact store；
-- 把实际版本写入 `dsh-composition.lock.json`；
-- 对比旧 lock，报告 `updated` / `api-major` / `suite-updated`；
-- `--rollback-to` 逐包解析历史版本并重新安装。
 
 ## 单模块演化探针
 
-```bash
-node scripts/module-probe.mjs state
-node scripts/module-probe.mjs asset --health-url http://127.0.0.1:39311
-node scripts/module-probe.mjs all
-```
+> `scripts/module-probe.mjs` 已删除。要单独看某个公共包的影响面，直接跑它自己的测试
+> （注意 asset-service / tool-host / service-broker 目前没有 `test` script）：
 
-探针先跑模块自己的测试，再可选抓取运行时 `/healthz`；适合独立优化时快速看影响面。
+```bash
+npm --prefix C/packages/capyclaw-service-host test
+npm --prefix C/packages/capyclaw-editor-host test
+npm --prefix C/packages/capyclaw-plugin-kit test
+npm --prefix C/packages/capyclaw-foundation test
+```
 
 ## 状态与租约边界
 
-- `ctx.workspace` 管作品文件（work manifest / 版本 / 归属）；`ctx.state` 管插件运行状态（doc / journal / checkpoint / recovery）。两者不要同时写同一份 `state.json`。
+- `ctx.workspace` 管作品文件（work manifest / 版本 / 归属）；插件运行状态（doc / journal / checkpoint / recovery）由 `@capyclaw/document-workbench/store/file-backend` 直接落盘。两者不要同时写同一份 `state.json`。
 - PPT 的 `server/store/lease.mjs` 是 **deck owner 租约**（谁在操作这份 deck）；`ctx.editorHost.lease` 是 **编辑器标签页租约**（哪个浏览器页面是活动页）。语义不同，不要混用。
-- PPT 当前使用 workspace backend 存 deck；`ctx.state` 主要用于没有 workspace-service 的独立运行/测试。
+- PPT 当前使用 workspace backend 存 deck；原 `ctx.state` 服务已随 state-service 于 2026-11-15 退役。
 
 ## 非目标
 

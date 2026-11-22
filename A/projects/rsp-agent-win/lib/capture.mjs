@@ -64,15 +64,22 @@ export class CaptureEngine {
     this.h264MaxWidth = opts.h264MaxWidth ?? D.h264MaxWidth;
     this.jpegFps = opts.jpegFps ?? D.jpegFps;
     this.h264Fps = opts.h264Fps ?? D.h264Fps;
+    this._h264FpsExplicit = opts.h264Fps != null;
+    this.gpuDirectFps = opts.gpuDirectFps ?? D.gpuDirectFps ?? 60;
     this.bitrateKbps = opts.bitrateKbps ?? D.bitrateKbps;
     this.jpegQuality = opts.jpegQuality ?? D.jpegQuality;
     this.graceMs = opts.graceMs ?? 4000;
     this.heartbeatMs = opts.heartbeatMs ?? 5000;
     this.preferredSource = opts.captureSource ?? D.captureSource;
+    this.forceEncoder = opts.forceEncoder ?? null;
     this.ffmpeg = null;
     this.ffmpegConfigured = opts.ffmpeg ?? null;
     this.source = null;
     this.encoder = null;
+    this.gpuScale = false;
+    this.gpuDirect = false;
+    this.encoderInfo = null;
+    this._blacklist = [];
     this.available = false;
     this._stopped = false;
     this._startPromise = null;
@@ -97,10 +104,19 @@ export class CaptureEngine {
       this.ffmpeg = await P.resolveFfmpeg(this.ffmpegConfigured, this.logger);
       if (this.ffmpeg) {
         this.source = await P.selectSource(this.ffmpeg, this.preferredSource, this.screen, this.logger);
-        this.encoder = await P.selectEncoder(this.ffmpeg, this.logger);
+        const selOpts = { screen: this.screen, h264Fps: this.h264Fps, h264MaxWidth: this.h264MaxWidth, gpuDirectFps: this.gpuDirectFps, exclude: this._blacklist, forceEncoder: this.forceEncoder };
+        if (P.selectChannels) {
+          const sel = await P.selectChannels(this.ffmpeg, this.logger, selOpts);
+          this.encoder = sel.encoder; this.gpuScale = !!sel.gpuScale; this.gpuDirect = !!sel.gpuDirect; this.encoderInfo = sel.info ?? null;
+          // Pure-GPU direct encode sustains the display refresh rate; lift the
+          // viewer channel to 60fps unless the operator pinned h264Fps explicitly.
+          if (this.gpuDirect && !this._h264FpsExplicit) this.h264Fps = this.gpuDirectFps;
+        } else {
+          this.encoder = await P.selectEncoder(this.ffmpeg, this.logger);
+        }
       }
       this.available = !!this.ffmpeg && !!this.source;
-      return { ffmpeg: this.ffmpeg, source: this.source, encoder: this.encoder };
+      return { ffmpeg: this.ffmpeg, source: this.source, encoder: this.encoder, gpuScale: this.gpuScale, gpuDirect: this.gpuDirect, h264Fps: this.h264Fps };
     })();
     return this._startPromise;
   }
@@ -108,6 +124,7 @@ export class CaptureEngine {
   _channelOpts(channel) {
     return {
       channel, source: this.source, encoder: this.encoder, screen: this.screen,
+      gpuScale: this.gpuScale, gpuDirect: this.gpuDirect,
       maxWidth: this.maxWidth, h264MaxWidth: this.h264MaxWidth,
       jpegFps: this.jpegFps, h264Fps: this.h264Fps,
       bitrateKbps: this.bitrateKbps, jpegQuality: this.jpegQuality,
@@ -122,17 +139,43 @@ export class CaptureEngine {
     const proc = spawn(this.ffmpeg, args, { stdio: ['ignore', 'pipe', 'pipe'], windowsHide: true });
     ch.proc = proc;
     ch.buf = Buffer.alloc(0);
+    ch.spawnedAt = performance.now();
     proc.stdout.on('data', (d) => this._onData(channel, d));
     proc.stderr.on('data', (d) => { ch.stderr.push(d.toString()); if (ch.stderr.length > 10) ch.stderr.shift(); });
     proc.on('error', (err) => { this.logger?.warn?.(`[rsp-agent] ${channel} ffmpeg error: ${err.message}`); ch.proc = null; });
     proc.on('exit', (code) => {
       ch.proc = null;
-      if (!this._stopped && ch.viewers.size > 0) {
-        this.logger?.warn?.(`[rsp-agent] ${channel} ffmpeg exited (code=${code}); restarting in 1s`);
-        ch.restartTimer = setTimeout(() => { if (ch.viewers.size > 0) this._spawnChannel(channel); }, 1000);
-        ch.restartTimer.unref?.();
+      if (this._stopped || ch.viewers.size === 0) return;
+      // Runtime health降级 (Sunshine-style): an encoder that dies within 3s of
+      // spawn, twice running, is unhealthy on THIS machine right now (driver
+      // contention, GPU reset). Blacklist it and re-probe the ladder without it.
+      const early = performance.now() - (ch.spawnedAt ?? 0) < 3000;
+      ch.earlyFails = early ? (ch.earlyFails ?? 0) + 1 : 0;
+      if (channel === 'h264' && ch.earlyFails >= 2 && this.encoder && this.pipeline.selectChannels) {
+        this._blacklist.push(this.encoder);
+        this.logger?.warn?.(`[rsp-agent] h264 encoder ${this.encoder} crashed early x${ch.earlyFails}; blacklisting and re-probing`);
+        ch.earlyFails = 0;
+        this._reselectEncoder().then(() => { if (ch.viewers.size > 0 && this.encoder) this._spawnChannel(channel); });
+        return;
       }
+      this.logger?.warn?.(`[rsp-agent] ${channel} ffmpeg exited (code=${code}); restarting in 1s`);
+      ch.restartTimer = setTimeout(() => { if (ch.viewers.size > 0) this._spawnChannel(channel); }, 1000);
+      ch.restartTimer.unref?.();
     });
+  }
+
+  async _reselectEncoder() {
+    try {
+      const sel = await this.pipeline.selectChannels(this.ffmpeg, this.logger, {
+        screen: this.screen, h264Fps: this.h264Fps, h264MaxWidth: this.h264MaxWidth,
+        exclude: this._blacklist, reprobe: true,
+      });
+      this.encoder = sel.encoder; this.gpuScale = !!sel.gpuScale; this.encoderInfo = sel.info ?? null;
+      this.logger?.info?.(`[rsp-agent] re-probed encoder → ${this.encoder ?? 'none'} (gpuScale=${this.gpuScale})`);
+    } catch (e) {
+      this.logger?.warn?.('[rsp-agent] encoder re-probe failed: ' + e.message);
+      this.encoder = null;
+    }
   }
 
   _onData(channel, chunk) {
@@ -217,6 +260,10 @@ export class CaptureEngine {
       ffmpeg: this.ffmpeg,
       source: this.source,
       encoder: this.encoder,
+      gpuScale: this.gpuScale,
+      gpuDirect: this.gpuDirect,
+      h264Fps: this.h264Fps,
+      encoderInfo: this.encoderInfo ? { hardware: this.encoderInfo.hardware, idleFps: this.encoderInfo.idleFps, msPerFrame: this.encoderInfo.msPerFrame, gpuDirect: this.encoderInfo.gpuDirect, gpuDirectFps: this.encoderInfo.gpuDirectFps, probedAt: this.encoderInfo.probedAt } : null,
       region: { width: this.screen.width, height: this.screen.height, maxWidth: this.maxWidth, h264MaxWidth: this.h264MaxWidth },
       jpeg: { viewers: j.viewers.size, running: !!j.proc, captured: j.frames, sent: j.sent, dupSkipped: j.dup, fps: j.fps, lastFrameAgeMs: j.lastArrival ? Math.round(performance.now() - j.lastArrival) : null },
       h264: { viewers: h.viewers.size, running: !!h.proc, nals: h.nals, bytes: h.bytes, fps: h.fps, gopHead: h.gopHead.length, lastFrameAgeMs: h.lastArrival ? Math.round(performance.now() - h.lastArrival) : null },

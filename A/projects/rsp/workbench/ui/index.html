@@ -245,15 +245,19 @@ async function startH264() {
   const abort = new AbortController()
   const canvas = $('video')
   const ctx = canvas.getContext('2d')
-  let pending = null, raf = 0, sps = null, pps = null, configured = false, ts = 0, decoded = 0, fpsT = performance.now()
+  let sps = null, pps = null, configured = false, ts = 0, decoded = 0, fpsT = performance.now(), lastOut = 0
   const decoder = new VideoDecoder({
     output: (frame) => {
       if (canvas.width !== frame.displayWidth || canvas.height !== frame.displayHeight) {
         canvas.width = frame.displayWidth; canvas.height = frame.displayHeight
       }
-      if (pending) pending.close()
-      pending = frame
-      if (!raf) raf = requestAnimationFrame(() => { raf = 0; if (pending) { ctx.drawImage(pending, 0, 0); pending.close(); pending = null; if (!h264Live) { h264Live = true; showLayer('video') } } })
+      // Zero-drop rendering: draw EVERY decoded frame immediately (no rAF gate that
+      // coalesces/drops frames when 2 arrive per refresh). drawImage is GPU-backed;
+      // the browser presents the latest at vsync. Closing the previous pending frame
+      // only releases an already-rendered surface, never an unshown one.
+      ctx.drawImage(frame, 0, 0)
+      frame.close()
+      if (!h264Live) { h264Live = true; showLayer('video') }
       decoded++
       const now = performance.now()
       if (now - fpsT >= 1000) { h264Fps = Math.round(decoded * 1000 / (now - fpsT)); decoded = 0; fpsT = now }
@@ -277,14 +281,19 @@ async function startH264() {
       if (!configured) {
         if (!sps || !pps) return
         const s = nalBody(sps)
-        decoder.configure({ codec: 'avc1.' + hex2(s[1]) + hex2(s[2]) + hex2(s[3]), description: buildAvcC(sps, pps), optimizeForLatency: true })
+        decoder.configure({ codec: 'avc1.' + hex2(s[1]) + hex2(s[2]) + hex2(s[3]), description: buildAvcC(sps, pps), optimizeForLatency: true, hardwareAcceleration: 'prefer-hardware' })
         configured = true
       }
       const body = nalBody(nal)
       const data = new Uint8Array(4 + body.length)
       new DataView(data.buffer).setUint32(0, body.length)
       data.set(body, 4)
-      ts += 33333
+      // Dynamic presentation timestamps from the real inter-frame interval (works at
+      // 30/55/60fps; the old fixed 33333µs assumed 30fps and mis-timed 60fps streams).
+      // bf=0 + optimizeForLatency means no reorder buffer, so ts only orders output.
+      const nowUs = Math.round(performance.now() * 1000)
+      ts = lastOut ? ts + Math.max(1000, Math.min(100000, nowUs - lastOut)) : nowUs
+      lastOut = nowUs
       decoder.decode(new EncodedVideoChunk({ type: t === 5 ? 'key' : 'delta', timestamp: ts, data }))
     }
     for (;;) {

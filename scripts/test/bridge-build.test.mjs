@@ -31,6 +31,8 @@ import {
   REPO_AUTHOR,
   REPO_ROOT,
   mcpReconnectCoverageMs,
+  renderEditorEntry,
+  renderEditorPackage,
   renderSkillPlugin,
   renderSuiteEntry,
   renderSuiteManifest,
@@ -156,6 +158,23 @@ test('renderWorkbenchHost：默认挂宿主路由（webServer + mountPath），�
   assertParsesAsModule(t, src, 'workbench-host')
 })
 
+test('renderWorkbenchHost：headless 分支只在声明 editorPackage 时织入（canvas/browser 字节等价）', (t) => {
+  /* 不声明 editorPackage（canvas/browser 形态）：不得出现拆包 headless 逻辑，
+   * 保证共享模板改动不影响其它 bridge 的产物字节。 */
+  const plain = renderWorkbenchHost({ ...WORKBENCH_CFG, ns: 'canvas' })
+  assert.doesNotMatch(plain, /editorAvailable/, '未拆包的 bridge 不得出现 editorAvailable')
+  assert.match(plain, /const portal = await loadPortal\(\)/, '未拆包时台账无条件解析')
+  assertParsesAsModule(t, plain, 'workbench-host-plain')
+
+  /* 声明 editorPackage（ppt 形态）：headless 分支织入。 */
+  const split = renderWorkbenchHost({ ...WORKBENCH_CFG, ns: 'ppt', editorPackage: { dir: 'capyclaw-ppt-editor', pkgName: '@capyclaw/ppt-editor' } })
+  assert.match(split, /editorAvailable: relay\.editorAvailable !== false/, '__host__ 自检要报 editorAvailable')
+  assert.match(split, /relay\.editorAvailable === false \? null : await loadPortal\(\)/, 'headless 时不记台账')
+  assert.match(split, /未安装编辑器成员包（headless）/, 'headless 日志要有提示')
+  assert.doesNotMatch(split, /\bundefined\b/)
+  assertParsesAsModule(t, split, 'workbench-host-split')
+})
+
 // ---------------------------------------------------------------------------
 // 已生成的套件 patch（workbench 不再单独出 patch，2026-11-08）
 // ---------------------------------------------------------------------------
@@ -194,10 +213,16 @@ test('套件 cordis.patch.yml（产物）：工作台是宿主路由行，只 in
     false,
     '不再声明 mcp-client 行（工具由插件在宿主里 register 注册）',
   )
+  /* skill 行逐个插入：期望值取自 src/skills 真源（2026-11 技能合并 8→2 后
+   * 不再硬编码个数，避免技能增删时 golden 腐烂）。 */
+  const skillsRoot = path.join(REPO_ROOT, 'A/projects', 'ppt', 'src', 'skills')
+  const skillCount = fs.readdirSync(skillsRoot, { withFileTypes: true })
+    .filter((e) => e.isDirectory() && fs.existsSync(path.join(skillsRoot, e.name, 'SKILL.md')))
+    .length
   assert.equal(
     rows.filter((r) => /^ppt-skill-/.test(String(r.id))).length,
-    8,
-    'skill 行仍逐个插入',
+    skillCount,
+    'skill 行仍逐个插入（每个 src/skills 技能一行）',
   )
   /* 端口/MCP 桥彻底退场：套件包里不该再有 bridge/ 载荷。 */
   assert.equal(fs.existsSync(path.join(path.dirname(patchFile), 'bridge')), false, '套件包不再带 bridge/ 载荷')
@@ -273,6 +298,137 @@ test('renderWorkbenchPackage：dependencies 按名字排序，workspaceDeps 自�
 })
 
 // ---------------------------------------------------------------------------
+// renderEditorPackage / renderEditorEntry（UI 与运行时拆包：可选界面成员包）
+// ---------------------------------------------------------------------------
+
+test('renderEditorPackage：ui 成员包外壳——member 无 patch、定位模块为 main、独立 semver', (t) => {
+  const pkgDir = path.join(REPO_ROOT, 'A/projects', 'ppt', 'artifacts', 'plugin', 'capyclaw-ppt-editor')
+  const json = renderEditorPackage({
+    cfg: {
+      pkgName: '@capyclaw/ppt-editor',
+      description: 'PPT 编辑器静态资产',
+      license: 'AGPL-3.0-or-later',
+      meta: { title: 'PPT 编辑器' },
+      files: ['lib/', 'index.html', 'app.js'],
+      workspaceDeps: ['@capyclaw/plugin-kit'],
+    },
+    pkgDir,
+    version: '1.2.0',
+  })
+  const pkg = JSON.parse(json)
+
+  assert.equal(pkg.name, '@capyclaw/ppt-editor')
+  assert.equal(pkg.version, '1.2.0', 'UI 线独立 semver：版本由 editorPackage.version 传入，不与 workbench 锁步')
+  assert.equal(pkg.main, './lib/index.mjs')
+  assert.deepEqual(pkg.exports, { '.': './lib/index.mjs', './package.json': './package.json' },
+    'exports 必须含 ./package.json：server 侧 createRequire 解析靠它')
+  assert.equal(pkg.dsh.member, true)
+  assert.equal(pkg.dsh.category, 'ui')
+  assert.equal(pkg.dsh.bundle, undefined, '成员包不得声明 bundle.patch（不占 cordis 行）')
+  assert.equal(pkg.publishConfig.access, 'public')
+  /* 发布闸 PLUGIN_KIT_REQUIRED：非 suite 包必须依赖 foundation 或 plugin-kit。 */
+  const kitVersion = JSON.parse(
+    fs.readFileSync(path.join(REPO_ROOT, 'C/packages', 'capyclaw-plugin-kit', 'package.json'), 'utf8'),
+  ).version
+  assert.equal(pkg.dependencies['@capyclaw/plugin-kit'], '^' + kitVersion)
+  assert.ok(!pkg.repository.directory.includes('\\'))
+  assert.equal(json, JSON.stringify(pkg, null, 2) + '\n', '必须是 2 空格缩进的稳定 JSON')
+})
+
+test('renderEditorEntry：定位模块零 import 依赖、editorDir 指向包根（合法模块）', (t) => {
+  const src = renderEditorEntry({ ns: 'ppt' })
+  assert.match(src, /export const name = 'ppt-editor'/)
+  assert.match(src, /export const editorDir = fileURLToPath\(new URL\('\.\.\/', import\.meta\.url\)\)/,
+    '资产在包根：lib/index.mjs 的上一级就是 editorDir')
+  assert.doesNotMatch(src, /from '@capyclaw/, '定位模块不得引入运行时依赖（纯静态包）')
+  assert.match(src, /export function apply\(\) \{\}/,
+    'verify-standalone 要求 main 导出 name/apply：空 apply 满足形状闸且不占 cordis 行')
+  assertParsesAsModule(t, src, 'editor-entry')
+})
+
+test('renderSuiteManifest：声明 editorPackage 时加 ui 成员（无 row），不声明时行为不变', () => {
+  const manifest = {
+    name: 'capyclaw-ppt-suite',
+    version: '2.5.0',
+    title: 'PPT 工作台套件',
+    description: 'PPT 工作台套件',
+    pkgName: '@capyclaw/ppt-suite',
+    workbench: { pkgName: '@capyclaw/ppt-workbench', editorHost: true },
+    services: ['skills'],
+    components: [],
+    support: [],
+  }
+  const suitePkgDir = path.join(REPO_ROOT, 'A/projects', 'ppt', 'artifacts', 'plugin', 'capyclaw-ppt-suite')
+  const baseCfg = { ns: 'ppt', workbenchDir: 'capyclaw-ppt-workbench', bridge: { editor: 'optional' } }
+
+  const withEditor = renderSuiteManifest({
+    cfg: {
+      ...baseCfg,
+      editorPackage: { dir: 'capyclaw-ppt-editor', pkgName: '@capyclaw/ppt-editor', version: '1.2.0' },
+    },
+    manifest, packageVersion: '2.4.5', contractVersion: '2.4.0', skillPackages: [], suitePkgDir,
+  })
+  const editor = withEditor.packages['@capyclaw/ppt-editor']
+  assert.ok(editor, '声明 editorPackage 必须进清单')
+  assert.equal(editor.role, 'ui')
+  assert.equal(editor.version, '^1.2.0', 'UI 线独立 semver：用 editorPackage.version，不跟 workbench 锁步')
+  assert.equal(editor.requires['@capyclaw/ppt-workbench'], undefined,
+    '兼容判定走 capability 区间，不再要求包版本相等')
+  assert.deepEqual(editor.requires.capabilities, { 'ppt.runtime': '^2.4.0' },
+    'editor 只依赖运行时契约能力（ppt.runtime），区间判兼容')
+  assert.deepEqual(editor.provides.capabilities, { 'ppt.editor': '2.4.0' })
+  assert.equal(withEditor.rows.find((row) => row.name === '@capyclaw/ppt-editor'), undefined,
+    'editor 是静态资产包，不占 cordis 行')
+  assert.equal(withEditor.rows.length, 1, 'rows 仍只有工作台一行')
+
+  /* 不声明 editorPackage 的 bridge（canvas/browser）：清单不得多出 editor 条目。 */
+  const without = renderSuiteManifest({
+    cfg: baseCfg, manifest, packageVersion: '2.4.5', contractVersion: '2.4.0', skillPackages: [], suitePkgDir,
+  })
+  assert.equal(without.packages['@capyclaw/ppt-editor'], undefined)
+})
+
+/**
+ * 单向依赖守卫（双轨契约的硬约束）：运行时（workbench）永不依赖界面（editor），
+ * 界面只经 capability 依赖运行时契约。这样 headless 纯 MCP 产品可单独装 workbench，
+ * UI 改版不拖着运行时发版。两个方向都断言，防止将来有人把依赖接反。
+ */
+test('单向依赖：workbench 永不依赖 editor，editor 只经 capability 依赖运行时契约', () => {
+  const manifest = {
+    name: 'capyclaw-ppt-suite',
+    version: '2.5.0',
+    title: 'PPT 工作台套件',
+    description: 'PPT 工作台套件',
+    pkgName: '@capyclaw/ppt-suite',
+    workbench: { pkgName: '@capyclaw/ppt-workbench', editorHost: true },
+    services: ['skills'],
+    components: [],
+    support: [],
+  }
+  const suitePkgDir = path.join(REPO_ROOT, 'A/projects', 'ppt', 'artifacts', 'plugin', 'capyclaw-ppt-suite')
+  const m = renderSuiteManifest({
+    cfg: {
+      ns: 'ppt', workbenchDir: 'capyclaw-ppt-workbench', bridge: { editor: 'optional' },
+      editorPackage: { dir: 'capyclaw-ppt-editor', pkgName: '@capyclaw/ppt-editor', version: '1.2.0' },
+    },
+    manifest, packageVersion: '2.4.5', contractVersion: '2.4.0', skillPackages: [], suitePkgDir,
+  })
+  const wb = m.packages['@capyclaw/ppt-workbench']
+  const ed = m.packages['@capyclaw/ppt-editor']
+
+  /* 方向一：workbench 的 requires 里不得出现 editor 包名（headless 可独立装）。 */
+  assert.equal(wb.requires['@capyclaw/ppt-editor'], undefined,
+    'workbench 不得依赖 editor 包——否则 headless 纯 MCP 产品装不起来')
+  assert.equal(wb.requires.capabilities?.['ppt.editor'], undefined,
+    'workbench 也不得经 capability 依赖 editor（界面是可选投影，不是运行时前提）')
+
+  /* 方向二：editor 不得以包名依赖 workbench，只经 capability 区间。 */
+  assert.equal(ed.requires['@capyclaw/ppt-workbench'], undefined,
+    'editor 不得以包版本锁步依赖 workbench')
+  assert.ok(ed.requires.capabilities?.['ppt.runtime'], 'editor 必须经运行时契约能力声明兼容')
+})
+
+// ---------------------------------------------------------------------------
 // renderSuiteServices
 // ---------------------------------------------------------------------------
 
@@ -290,7 +446,7 @@ test('renderSuiteServices：只剩技能服务；工作台在宿主进程内，�
 
   const skills = services.find((s) => s.id === 'dsh-skills')
   assert.ok(skills, 'manifest.services 含 skills 时必须起技能服务')
-  assert.equal(skills.ports.main, 39321)
+  assert.equal(skills.ports.main, 'auto', '端口必须交给 broker 分配，不得写死数字')
   assert.equal(skills.cmd[1], '${PACKAGE_DIR}/node_modules/@capyclaw/skills-service/server.mjs')
 
   /* 反例：不含 skills 的套件（canvas/browser）不得凭空多起一个进程 */

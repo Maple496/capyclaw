@@ -36,7 +36,7 @@ npm run bootstrap -- --full
 npm run build            # 构建全部项目产物（ppt + canvas + browser → A/projects/<id>/artifacts/plugin/）
 npm run check            # 构建漂移 + exports/patches/foundation + 产物位置与新鲜度 + publisher 等价性 + npm 清单
 npm run validate-all     # 全部插件结构校验
-npm run test:e2e         # 六层验证（静态/构建漂移/单元/服务/MCP/broker/发布/浏览器）
+npm run test:e2e         # 七层验证（静态/单元/服务/broker/发布/真浏览器/宿主接线）
 npm run verify:install   # 沙箱安装形态验证（见下）
 npm run release          # zip + index + 整源包 + 源校验 + registry/npm 清单（不发布）
 npm run clean            # dist 回收计划（dry-run）；clean:apply 执行
@@ -100,8 +100,9 @@ dsh plugin --profile <name> add @capyclaw/canvas-suite
 # 或本地联调：编辑 ~/.dsh/profiles/<name>/package.json 用 link: 指向本仓包目录
 ```
 
-联调端口约定：canvas 39313 / ppt 39311 / browser 39315 / skills 39321。
-L4 在固定端口被本机实例占用时会自动把临时清单的端口重映射到空闲端口，不再跳过。
+端口不约定：三个工作台都是宿主进程内插件（挂路由、不监听端口），其余独立服务
+（如 skills）一律在清单里写 `"auto"`，由 broker 现分配并从
+`~/.dsh/services.json`（discovery）读回真实端口。源码与文档里都不该再出现固定端口号。
 
 ### 发布前真实 dsh 复验（建议每次迁移/发布都跑）
 
@@ -131,7 +132,7 @@ dsh --profile realtest --port 0 --no-open
 | 症状 | 处置 |
 |---|---|
 | L6 全挂：浏览器未安装 | `npx playwright install chromium`（bootstrap 第 3 步） |
-| L4 跳过：固定端口被占用 | 停掉本机 393xx 段服务（dsh 实例），或 `--layer` 跳过 L4 |
+| L4 跳过：broker 起不来 | 端口已改成清单里写 `"auto"` 由 broker 现分配，不再有固定端口冲突；若仍失败，看 discovery 文件 `~/.dsh/services.json` 与 broker 日志 |
 | Windows 上 symlink 报权限 | 不应出现（用的是 junction）；若出现说明跑在非 NTFS 盘 |
 | `npm install` 后 e2e 找不到 workspace 包 | 确认在仓库根执行（workspace 根 hoist） |
 | L5 / 网络层失败 | 网络不通 registry.npmjs.org 时加 `--skip-network` |

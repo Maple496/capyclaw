@@ -144,7 +144,7 @@ test('raw / grandfathered 只剩登记在案的例外，且每条都带 until + 
    * 只能另起 origin，raw@1 又不能与 tool-provider@1 混用——这是设计上的真例外，不是漏迁移。
    * grandfathered 则是几个纯 UI / 第三方插件，没有工具面与服务面。
    * 于是把断言改成"例外必须登记且带期限与理由"，并把名单钉死：新增例外必须先改这张表。 */
-  const knownRaw = ['@capyclaw/publisher']
+  const knownRaw = ['@capyclaw/gateway', '@capyclaw/publisher']
   const knownGrandfathered = [
     '@capyclaw/ddr0-account',
     '@capyclaw/my-works',

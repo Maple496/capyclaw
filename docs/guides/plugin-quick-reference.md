@@ -3,18 +3,20 @@
 ## 创建
 
 ```bash
-cd plugin-development
-
+# 在仓库根目录执行
 # service + suite + domain
-node create-plugin.mjs --name dsh-my-service --type service --port 39500 \
+node C/tools/capyclaw-plugin-generator/bin/create-plugin.mjs \
+  --name dsh-my-service --type service --port 39500 \
   --out ./my-plugins --domain my-service --yes
 
 # 带 UI
-node create-plugin.mjs --name dsh-my-ui --type ui --port 39501 \
+node C/tools/capyclaw-plugin-generator/bin/create-plugin.mjs \
+  --name dsh-my-ui --type ui --port 39501 \
   --out ./my-plugins --domain my-ui --yes
 
 # 只有生命周期
-node create-plugin.mjs --name dsh-mini --type minimal --out ./my-plugins --yes
+node C/tools/capyclaw-plugin-generator/bin/create-plugin.mjs \
+  --name dsh-mini --type minimal --out ./my-plugins --yes
 ```
 
 ## 标准目录
@@ -97,7 +99,7 @@ export const callTool = (name, args) => registry.TOOL_IMPL[name]?.(args)
       config:
         serverName: my-service
         transport: streamable-http
-        url: http://127.0.0.1:39500/mcp
+        url: "<HOST>/mcp"          # <HOST> 由调用方传入，实际 origin 见启动日志
         failOnStartupError: false
         toolCallTimeoutMs: 120000
 ```
@@ -124,7 +126,7 @@ export const callTool = (name, args) => registry.TOOL_IMPL[name]?.(args)
     { "id": "my-service-host", "name": "dsh-my-service" }
   ],
   "checks": [
-    { "id": "my-health", "type": "http", "url": "http://127.0.0.1:39500/healthz", "expectStatus": 200 }
+    { "id": "my-health", "type": "http", "url": "<HOST>/healthz", "expectStatus": 200 }
   ]
 }
 ```
@@ -166,9 +168,10 @@ npm run verify:standalone   # D：逐个 zip 解压 校验/加载/起服务
 ## 调试
 
 ```bash
-curl http://127.0.0.1:39500/healthz
-curl http://127.0.0.1:39500/metrics
-curl -X POST http://127.0.0.1:39500/mcp \
+# HOST 是宿主 origin（由调用方传入；服务自己不知道也不该知道端口）
+curl "$HOST/healthz"
+curl "$HOST/metrics"
+curl -X POST "$HOST/mcp" \
   -H 'content-type: application/json' \
   -d '{"jsonrpc":"2.0","id":1,"method":"tools/list"}'
 ```

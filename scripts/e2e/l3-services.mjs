@@ -2,10 +2,10 @@
  * L3 服务/MCP 冒烟层（双 bridge 对称）：
  *   - 双 relay：/healthz（pid/contractsOk）+ /mcp 握手（initialize/tools/list/能力探测）
  *     + 编辑器页 + /assets 上传回读，干净关停
- *   - skills-service：/healthz（providers=8）+ /skills + SKILL 正文
+ *   - skills-service：/healthz（providers 数 = ppt skill 包数）+ /skills + SKILL 正文
  *   - scrapling 爬虫工作台：独立服务 + /healthz/metrics + 离线自爬 + 二次提取 + 单测
  *   - workbench host.mjs 模板产物：mock ctx 调 apply() 真实拉起 relay 再 dispose
- *   - 12 个 skill 包：mock ctx 注册 provider，list/get 与契约 note 豁免规则
+ *   - 各 skill 包：mock ctx 注册 provider，list/get 与契约 note 豁免规则
  */
 import fs from 'node:fs'
 import path from 'node:path'
@@ -17,27 +17,31 @@ const RELAYS = [
   {
     ns: 'browser',
     dir: path.join(ROOT, 'A/projects/browser/artifacts/plugin/capyclaw-browser-workbench'),
-    toolCount: 17,
     capTool: 'browser_capabilities',
     editorFiles: ['/index.html', '/app.js', '/style.css', '/demo/form.html'],
   },
   {
     ns: 'ppt',
     dir: path.join(ROOT, 'A/projects/ppt/artifacts/plugin/capyclaw-ppt-workbench'),
-    toolCount: 32,
     capTool: 'ppt_capabilities',
     editorFiles: ['/index.html', '/app.js', '/ppt-full-app.js'],
   },
   {
     ns: 'canvas',
     dir: path.join(ROOT, 'A/projects/canvas/artifacts/plugin/capyclaw-canvas-workbench'),
-    toolCount: 22,
     capTool: 'canvas_capabilities',
     editorFiles: ['/index.html', '/app.js', '/canvas-full-app.js'],
   },
 ]
 
-async function relaySmoke(rec, { ns, dir, toolCount, capTool, editorFiles }) {
+/* 工具数的单一真源 = 各项目契约快照的 tools 数组（技能/工具增删不再需要改这里）。 */
+function contractToolCount(ns, dir) {
+  const contract = JSON.parse(fs.readFileSync(path.join(dir, 'contract', `${ns}-contract.json`), 'utf8'))
+  return contract.tools.length
+}
+
+async function relaySmoke(rec, { ns, dir, capTool, editorFiles }) {
+  const toolCount = contractToolCount(ns, dir)
   const port = randomPort()
   const state = tempDir(`l3-${ns}`)
   const relay = path.join(dir, 'server/relay.mjs')
@@ -134,8 +138,10 @@ async function browserRealSmoke(rec) {
     const afterFill = uRef ? await call('browser_fill', { ref: uRef, text: 'e2e-冒烟' }) : ''
     rec.check('browser fill 用户名（返回新快照）', !!uRef && afterFill.includes('已填写'), afterFill.split('\n')[0])
 
-    const afterSelect = selRef ? await call('browser_select', { ref: selRef, value: 'shenzhen' }) : ''
-    rec.check('browser select 城市=深圳', !!selRef && afterSelect.includes('已选择'), afterSelect.split('\n')[0])
+    /* ref 只在其来源快照里有效：fill 返回了新快照，城市下拉框的 ref 要从新快照重取。 */
+    const selRef2 = findRef(afterFill || nav, 'combobox "所在城市"') || selRef
+    const afterSelect = selRef2 ? await call('browser_select', { ref: selRef2, value: 'shenzhen' }) : ''
+    rec.check('browser select 城市=深圳', !!selRef2 && afterSelect.includes('已选择'), afterSelect.split('\n')[0])
 
     const submitRef = findRef(afterSelect || nav, 'button "提交注册"')
     const afterSubmit = submitRef ? await call('browser_click', { ref: submitRef }) : ''
@@ -178,12 +184,16 @@ async function skillsServiceSmoke(rec) {
     },
   })
   try {
+    /* providers/技能数的单一真源 = ppt skill 产物包目录（skills-service 只聚合
+     * capyclaw-ppt-skill-*；2026-11 技能合并 8→2 后不再硬编码个数）。 */
+    const expected = fs.readdirSync(path.join(ROOT, 'A/projects/ppt/artifacts/plugin'), { withFileTypes: true })
+      .filter((e) => e.isDirectory() && e.name.startsWith('capyclaw-ppt-skill-')).length
     const h = await getJson(`http://127.0.0.1:${port}/healthz`)
-    rec.check('skills-service /healthz（service=dsh-skills, providers=8）',
-      h.service === 'dsh-skills' && h.providers === 8, JSON.stringify({ service: h.service, providers: h.providers }))
+    rec.check(`skills-service /healthz（service=dsh-skills, providers=${expected}）`,
+      h.service === 'dsh-skills' && h.providers === expected, JSON.stringify({ service: h.service, providers: h.providers }))
     const skills = await getJson(`http://127.0.0.1:${port}/skills`)
     const list = skills.skills || []
-    rec.check('skills-service /skills = 8 个技能', list.length === 8, `实际 ${list.length}`)
+    rec.check(`skills-service /skills = ${expected} 个技能`, list.length === expected, `实际 ${list.length}`)
     const one = list.find((s) => s.name === 'ppt') || list[0]
     const detail = await getJson(`http://127.0.0.1:${port}/skills/${encodeURIComponent(one.name)}`)
     rec.check(`skills-service /skills/${one.name} 返回正文`,
@@ -344,7 +354,7 @@ async function skillProviderSmoke(rec) {
       try { kernel?.dispose() } catch { /* 尽力回收 */ }
     }
   }
-  rec.check(`15 个 skill 包 mock-ctx 加载 + provider list/get + 契约注豁免（通过 ${okCount}/${pkgs.length}）`,
+  rec.check(`${pkgs.length} 个 skill 包 mock-ctx 加载 + provider list/get + 契约注豁免（通过 ${okCount}/${pkgs.length}）`,
     failures.length === 0, failures.join(' | '))
 }
 
@@ -367,7 +377,7 @@ export async function runLayer() {
   rec.section('host.mjs 统一模板（进程内兼容入口）')
   for (const relay of RELAYS) await hostTemplateSmoke(rec, relay)
 
-  rec.section('15 个生成 skill 包')
+  rec.section('各生成 skill 包')
   await skillProviderSmoke(rec)
 
   return rec.summary()

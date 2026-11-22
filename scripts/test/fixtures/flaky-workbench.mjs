@@ -48,6 +48,10 @@ if (mode === 'hang') {
   log('out', 'hanging without listening')
   process.on('SIGTERM', () => process.exit(0))
   process.on('SIGINT', () => process.exit(0))
+  /* 必须用一个真实定时器撑住事件循环：只靠未决的顶层 await，Node 在事件循环
+   * 清空时会以 code 13 退出（Detected unsettled top-level await），"永远不就绪"
+   * 的病态服务就变成了"启动即崩"，测不到有限等待本身。 */
+  setInterval(() => {}, 60_000)
   await new Promise(() => {})
 }
 
@@ -57,6 +61,11 @@ let degraded = false
 if (degradeAfterMs > 0) setTimeout(() => { degraded = true; log('err', 'simulated degradation: healthz now 500') }, degradeAfterMs)
 
 /* no-tools：健康端点正常，但 tools/list 返回空 —— 模拟"服务起来了但工具没注册"。 */
+
+/* exit-after：先健康，N ms 后进程退出（默认 1500ms）——模拟「跑一会儿就死」的
+ * 崩溃循环，给守护的重启退避/error 恢复回归用。比 listen-then-exit（50ms）长，
+ * 确保 up 的健康轮询（300ms 间隔）能先看到健康。 */
+const exitAfterMs = Number(arg('exit-after', '0'))
 
 if (mode === 'listen-then-exit') {
   const server = http.createServer((req, res) => {
@@ -107,6 +116,7 @@ if (mode === 'listen-then-exit') {
     })
     server.listen(port, '127.0.0.1', () => {
       log('out', `ready on ${server.address().port} after ${Date.now() - start}ms`)
+      if (exitAfterMs > 0) setTimeout(() => { log('err', `simulated crash: exiting after ${exitAfterMs}ms`); process.exit(3) }, exitAfterMs)
     })
     const shutdown = () => server.close(() => process.exit(0))
     process.on('SIGTERM', shutdown)

@@ -8,7 +8,10 @@
  * 断言分组：启动期（无 web boot 失败页 / 壳层渲染 / 插件客户端入口 / 浮标 / 控制台干净）、
  * 插件路由、会话浮窗真的钉住 dsh 自己的会话面板、PPT 工作台页面。任一断言失败时退出码为 1。
  *
- * 说明：`@capyclaw/surface-suite` 已经并进 `@capyclaw/portal-hud`（0.2.0）。
+ * 说明：`@capyclaw/surface-suite` 已经并进 `@capyclaw/portal-hud`（0.2.0）；0.3.0 又把
+ * 会话副窗拆成 `@capyclaw/chat-dock`、几何底座拆成 `@capyclaw/window-kit`。所以这里断言的
+ * 四个全局入口由两个包共同挂出：kit/surfaceUi/portalHud 来自 portal-hud，frame/nativeChat
+ * 来自 chat-dock（window-kit 是两者共用的底座）。两包都装载时入口才齐全。
  * 这个探针以前还会去点「主区画布」的 promote / demote —— 那块中间态早就删了，
  * 表面目录接口 `/capyclaw/surface/api/*` 也随之不存在；现在只认本包自己的入口。
  */
@@ -69,7 +72,7 @@ const shell = await boot.page.evaluate(() => {
 record('没有 web boot 失败页', !shell.bootFailed, shell.textHead.replace(/\n/g, ' | '))
 record('壳层已渲染', shell.hasFrame)
 record(
-  '窗口外壳 / 互换 / 会话浮窗三个入口都在',
+  '窗口外壳 / 表面 UI / 会话浮窗三个入口都在',
   shell.kit === 'object' && shell.frame === 'function' && shell.surfaceUi === 'object' && shell.nativeChat === 'object',
   `kit=${shell.kit} frame=${shell.frame} ui=${shell.surfaceUi} native=${shell.nativeChat}`,
 )
@@ -97,7 +100,7 @@ const routes = await boot.page.evaluate(async () => {
 record('portal-hud 路由', routes.portalHud.status === 200, `status=${routes.portalHud.status}`)
 record('表面目录旧接口已随包删除', routes.surfaceGone.status === 404, `status=${routes.surfaceGone.status}`)
 record('ppt 工作台路由', routes.ppt.status === 200, `status=${routes.ppt.status} len=${routes.ppt.len}`)
-record('chatbox 路由存在（非 404）', routes.chatbox.status !== 404, `status=${routes.chatbox.status}`)
+record('chatbox 旧小窗路由已随包删除', routes.chatbox.status === 404, `status=${routes.chatbox.status}`)
 
 /* 阶段 C：会话浮窗（把 dsh 自己的会话面板钉到副窗矩形上）*/
 const pin = await boot.page.evaluate(async () => {

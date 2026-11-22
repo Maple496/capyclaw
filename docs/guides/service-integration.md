@@ -27,7 +27,7 @@
   "config": {
     "serverName": "github",
     "transport": "streamable-http",
-    "url": "http://127.0.0.1:39400/mcp",
+    "url": "http://127.0.0.1:${PORT}/mcp",
     "headers": {
       "Authorization": "!!js `Bearer ${process.env.GITHUB_TOKEN}`"
     },
@@ -77,8 +77,8 @@ node C/packages/capyclaw-suite-kit/bin/dsh-suite.mjs validate <suite-dir>
 ### 1. 生成
 
 ```bash
-cd plugin-development
-node create-plugin.mjs \
+# 在仓库根目录执行
+node C/tools/capyclaw-plugin-generator/bin/create-plugin.mjs \
   --name dsh-my-service \
   --type service \
   --title "My Service" \
@@ -149,7 +149,8 @@ node C/packages/capyclaw-suite-kit/bin/dsh-suite.mjs install \
 ## 方案 C：带 UI 的插件
 
 ```bash
-node create-plugin.mjs --name dsh-my-ui --type ui --port 39501 \
+node C/tools/capyclaw-plugin-generator/bin/create-plugin.mjs \
+  --name dsh-my-ui --type ui --port 39501 \
   --out ./my-plugins --domain my-ui --yes
 ```
 
@@ -157,7 +158,7 @@ node create-plugin.mjs --name dsh-my-ui --type ui --port 39501 \
 
 - 打开即工作，不显示“未连接/待命/重连”；
 - 多窗口后打开者自动抢占，旧窗口静默待命；
-- 使用 `ctx.editorHost` 做静态托管与租约仲裁（底层 `@capyclaw/plugin-kit/editor/lease.mjs`）。
+- 使用 `ctx.editorHost` 做静态托管与租约仲裁（底层 `@capyclaw/plugin-kit/editor/lease`）。
 
 ---
 

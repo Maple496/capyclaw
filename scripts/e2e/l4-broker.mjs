@@ -40,7 +40,8 @@ const SUITES = [
       ['skills-service', path.join(ROOT, 'C/packages/capyclaw-skills-service')],
     ],
     services: [
-      { id: 'dsh-skills', port: 39321, service: 'dsh-skills' },
+      /* 端口交给 broker 分配（`'auto'`）：套件产物里不该出现写死的数字。 */
+      { id: 'dsh-skills', port: 'auto', service: 'dsh-skills' },
     ],
   },
 ]
@@ -68,20 +69,15 @@ async function suiteViaBroker(rec, { ns, suiteDir, linkPackages, services }) {
     rec.check(`${ns}: services.json 声明项 = ${services.map((s) => s.id).join(' + ') || '（无）'}`,
       JSON.stringify(declared) === JSON.stringify(services.map((s) => s.id)), JSON.stringify(declared))
 
-    /* 1. 端口：优先原样消费；被外部进程占用时只重映射端口，结构保持不变。 */
-    const remapped = []
-    let manifestText = manifestText0
+    /* 1. 端口：产物里不许写死数字——`'auto'`（或不声明）交给 broker 现分配。
+     *    写死端口会让多套件/多实例互抢，也会把用户和文档绑在一个数字上。 */
+    const manifestText = manifestText0
+    const declaredSpecs = JSON.parse(manifestText).services || []
     for (const target of targets) {
-      if (await portFree(target.port)) continue
-      const next = await freePort()
-      const pattern = new RegExp(`("main"\\s*:\\s*)${target.port}\\b`, 'g')
-      const before = manifestText
-      manifestText = manifestText.replace(pattern, `$1${next}`)
-      if (manifestText === before) throw new Error(`services.json 里找不到可重映射的端口 ${target.port}`)
-      remapped.push(`${target.id}: ${target.port}→${next}`)
-      target.port = next
+      const main = (declaredSpecs.find((s) => s.id === target.id) || {}).ports?.main
+      rec.check(`${ns}: ${target.id} 端口交给 broker 分配（产物 ${JSON.stringify(main)}）`,
+        main === 'auto' || main === undefined || main === null, String(main))
     }
-    rec.check(`${ns}: 端口可用（${remapped.length ? '外部占用，已重映射 ' + remapped.join('，') : targets.length ? '原样 ' + targets.map((s) => s.port).join('/') : '无需端口'}）`, true)
 
     /* 2. 伪造安装态套件根：services.json + node_modules junction（${PACKAGE_DIR} 展开基准）。 */
     fs.writeFileSync(path.join(stage, 'services.json'), manifestText)
@@ -116,9 +112,23 @@ async function suiteViaBroker(rec, { ns, suiteDir, linkPackages, services }) {
         Array.isArray(list.services) && list.services.length === 0, JSON.stringify(list).slice(0, 120))
       rec.check(`${ns}: 空清单不写 discovery`, !fs.existsSync(discovery))
     } else {
-      /* 4. 逐服务断言：healthz（pid + 服务名）+ discovery 收编。 */
+      /* 4. 逐服务断言：healthz（pid + 服务名）+ discovery 收编。
+       *    端口由 broker 现分配，真实端口从 discovery 读回，不信清单里的声明。 */
+      await waitFor(async () => (fs.existsSync(discovery) ? true : null), {
+        timeoutMs: 45000,
+        label: `${ns} discovery 写出`,
+      })
+      const rows = JSON.parse(fs.readFileSync(discovery, 'utf8')).services || {}
+      const portOf = (id) => rows[id]?.ports?.main
+      for (const [id, row] of Object.entries(rows)) {
+        rec.check(`${ns}: ${id} 的端口由 broker 分配（${row.ports?.main}）`,
+          Number.isInteger(row.ports?.main) && row.ports.main > 0, String(row.ports?.main))
+      }
       for (const s of targets) {
-        const h = await waitFor(async () => getJson(`http://127.0.0.1:${s.port}/healthz`, 3000).catch(() => null), {
+        const port = portOf(s.id)
+        rec.check(`${ns}: ${s.id} 进 discovery 且端口非空`, Number.isInteger(port), String(port))
+        if (!Number.isInteger(port)) continue
+        const h = await waitFor(async () => getJson(`http://127.0.0.1:${port}/healthz`, 3000).catch(() => null), {
           timeoutMs: 45000,
           label: `${ns} ${s.id} 被 broker 拉起`,
         })
@@ -139,6 +149,7 @@ async function suiteViaBroker(rec, { ns, suiteDir, linkPackages, services }) {
 
       /* 5. /control/stop 回收 + 端口释放。 */
       const first = targets[0]
+      const firstPort = portOf(first.id)
       const stop = await fetch(`http://127.0.0.1:${brokerPort}/control/stop`, {
         method: 'POST',
         headers: { 'content-type': 'application/json', 'x-broker-token': BROKER_TOKEN },
@@ -146,7 +157,7 @@ async function suiteViaBroker(rec, { ns, suiteDir, linkPackages, services }) {
         signal: AbortSignal.timeout(20000),
       })
       const stopJson = await stop.json().catch(() => ({}))
-      await waitFor(async () => (await portFree(first.port)) ? true : null, { timeoutMs: 20000, label: `${first.id} 端口释放` })
+      await waitFor(async () => (Number.isInteger(firstPort) && await portFree(firstPort)) ? true : null, { timeoutMs: 20000, label: `${first.id} 端口释放` })
       rec.check(`${ns}: /control/stop 回收 ${first.id}（端口已释放）`, stopJson.stopped !== false, JSON.stringify(stopJson).slice(0, 120))
     }
   } catch (error) {

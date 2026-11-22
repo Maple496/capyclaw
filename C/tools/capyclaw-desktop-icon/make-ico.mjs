@@ -1,6 +1,8 @@
-﻿#!/usr/bin/env node
-// 由皮肤 logo 生成 Windows 任务栏/窗口图标所用的 .ico（PNG-in-ICO，七个尺寸）。
-// 用法：node make-ico.mjs [logo.svg 路径]
+#!/usr/bin/env node
+// 由皮肤 logo 生成 Windows 窗口/任务栏/托盘图标所用的 .ico（PNG-in-ICO）。
+// 用法：node make-ico.mjs [logo.svg 路径] [--sizes=16,24,...] [--out=assets/xxx.ico]
+//   默认窗口图标：16/24/32/48/64/128/256 → assets/capyclaw.ico
+//   托盘图标：node make-ico.mjs --sizes=16,20,24,32,40,48,64 --out=assets/tray.ico
 import { execFileSync } from 'node:child_process';
 import { mkdtempSync, readFileSync, writeFileSync, existsSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -9,10 +11,13 @@ import { fileURLToPath } from 'node:url';
 
 const here = dirname(fileURLToPath(import.meta.url));
 const repo = resolve(here, '..', '..', '..');
-const logoPath = resolve(process.argv[2] ?? join(repo, 'B/official/capyclaw-skin-clean/logo.svg'));
-const outPath = join(here, 'assets', 'capyclaw.ico');
-const SIZES = [16, 24, 32, 48, 64, 128, 256];
-const TILE = '#EEF3FA';
+const argv = process.argv.slice(2);
+const flag = (name) => argv.find((a) => a.startsWith(`--${name}=`))?.slice(name.length + 3);
+const positional = argv.filter((a) => !a.startsWith('--'));
+const logoPath = resolve(positional[0] ?? join(repo, 'B/official/capyclaw-skin-clean/logo.svg'));
+const outPath = resolve(here, flag('out') ?? 'assets/capyclaw.ico');
+const SIZES = (flag('sizes') ?? '16,24,32,48,64,128,256').split(',').map(Number);
+const TILE = '#FFFFFF';
 
 if (!existsSync(logoPath)) {
   console.error(`找不到 logo：${logoPath}`);
@@ -37,7 +42,7 @@ const work = mkdtempSync(join(tmpdir(), 'capyclaw-ico-'));
 const pngs = [];
 for (const size of SIZES) {
   const radius = Math.round(size * 0.22);
-  const inset = Math.round(size * 0.07);
+  const inset = Math.round(size * 0.13);
   const inner = size - inset * 2;
   const html = `<!doctype html><meta charset="utf-8"><style>
 html,body{margin:0;padding:0;background:transparent;overflow:hidden}

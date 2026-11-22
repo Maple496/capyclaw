@@ -173,7 +173,7 @@ dsh 服务名全部收进 `lib/host/dsh.mjs`；`lib/host/memory.mjs` 作为非 d
 
 ```
 [foundation] ready（abi v1）
-dsh web: http://127.0.0.1:5997/?token=…
+dsh web: <启动日志打印的 origin>/?token=…
 ```
 
 插件面板与模型输出均未变化，模型仍列出：

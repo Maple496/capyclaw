@@ -19,21 +19,32 @@
 `npm run check:foundation` 的稳定输出：
 
 ```text
-33 个插件，标准迁移 27，raw 0，driver 6，豁免 0（阶段 P0），跳过 suite 4
+基石层准入通过：22 个插件，标准迁移 10，raw 2，driver 5，豁免 5（阶段 P0），跳过 suite 1
 ```
 
 | 分类 | 数量 | 说明 |
 |---|---:|---|
-| 标准接口 | 27 | 15 个 bridge skill + publisher + ddr0-client + port-sidebar + launchpad + launch-engine + plugin-sync + scrapling + llm-tempkey + 3 个 workbench + windows-control |
-| raw 逃生舱 | 0 | 能力保留，当前无插件使用 |
-| driver 驱动层 | 6 | asset-service、editor-host、service-broker、service-host、state-service、tool-host |
-| 模糊豁免 | 0 | `grandfathered` 必须为空 |
+| 标准接口 | 10 | ddr0-client、launch-engine、launchpad、llm-tempkey、plugin-sync、port-sidebar、scrapling、skin-aurora、skin-clean、windows-control |
+| raw 逃生舱 | 2 | publisher（拖拽发布必须挂同源 `ctx.webServer`）、gateway（同一入口要同时提供读面、控制面与三个工具），见 allowlist 的 reason |
+| driver 驱动层 | 5 | asset-service、editor-host、service-broker、service-host、tool-host |
+| 模糊豁免 | 5 | ddr0-account、my-works、plugin-drop、portal-hud、dsh-guizang-design（均已登记 until + reason） |
 
-已落地的基础设施：六标准接口 + `host-event@1` + `client-panel@1` + `service-provider@1` +
-`own-server@1` + 可执行 `raw@1` + `defineDriver` 驱动入口、Host v1 适配器、能力探测、
-生命周期、loader 同步校验/异步就绪/逆序回收。
-`ctx.os` 已暴露：events / log / caps / skills / net / tools / proc / ui / plugins / assets。
-仍未暴露：`os.state` / `os.fs` / `os.config`（v2.1 计划，不在当前插件迁移的阻塞项内）。
+统计口径是 `C/packages` + `B/official` 下带 `dsh.bundle` / `dsh.client` 的包；`-suite` 是分发清单不算插件，
+`@capyclaw/foundation` 自身不计入。`A/projects/<id>/src` 是三桥源码，产物在 `artifacts/plugin/`，不进这张表。
+
+已落地的基础设施：11 个标准接口（`skill-provider` / `tool-provider` / `runtime-driver` / `http-router` /
+`ui-panel` / `lifecycle-hook` / `host-event` / `client-panel` / `own-server` / `service-provider` / `raw`）
++ `defineDriver` 驱动入口、Host v1 适配器、能力探测、生命周期、loader 同步校验/异步就绪/逆序回收。
+接口清单以 `abi/kinds.mjs` 为准，逐个签名见 [spec/plugin-abi.md](spec/plugin-abi.md)。
+
+`ctx.os` 已暴露：version / abi / host / hostVersion / mount / report / events / log / hooks / net /
+proc / plugins / assets / caps。
+能力侧另有 `os.web@1`（宿主网页端口 = dsh 的 `ctx.webServer`）：`own-server@1` 与 `http-router@1`
+拿到它就挂到该端口的前缀下（`os.web` 是有能力才用，不是必需 accessor），拿不到才退回 `os.net`
+的独立 loopback origin。**这是「基建不再自己开端口」的收口点。**
+仍未暴露：`os.state` / `os.fs` / `os.config` / `os.tools` / `os.skills` / `os.ui`（v2.1 计划，不在当前
+插件迁移的阻塞项内）；`tools` / `skills` 目前由 adapter 直接消费宿主服务（`ctx.toolHost`、`ctx.skills`），
+没有挂到 `os` 对象上。
 
 ---
 
@@ -92,7 +103,7 @@
 `./runtime` 是唯一给宿主用的入口（独立技能服务、测试夹具）：它导出 `createKernel`，
 让宿主以与 dsh 完全相同的方式装配插件。**应用插件不得 import 它**，准入闸会拒绝。
 
-选一个包而不是两个，是因为当前 33 个插件（27 个应用 + 6 个驱动）全在一仓、`release-all` 一起发，单版本号是资产而非负担。
+选一个包而不是两个，是因为当前 23 个插件（17 个应用 + 6 个驱动）全在一仓、`release-all` 一起发，单版本号是资产而非负担。
 但 `./kit` 这个子路径必须现在就留：将来第三方生态需要独立演进时，它可以原地变成 re-export，
 消费方一行不改。这是唯一"现在不做、以后会疼"的点。
 
@@ -112,7 +123,7 @@ C/packages/capyclaw-foundation/
 │     ├─ tools.mjs           委托 tool-host
 │     ├─ skills.mjs          委托 skills service
 │     ├─ assets.mjs          委托 asset-service
-│     ├─ state.mjs           委托 state-service
+│     ├─ state.mjs           取消：journal/checkpoint 归 document-workbench
 │     ├─ events.mjs          新增
 │     ├─ log.mjs             新增
 │     ├─ config.mjs          合并两份 tuning
@@ -132,21 +143,24 @@ sha256 机制继续有效。
 
 ## 三、ABI：`ctx.os` 的系统调用面（v1 草案）
 
-应用插件 `inject = ['os']`，只拿一个依赖边。子系统按命名空间收拢：
+应用插件 `inject = ['os']`，只拿一个依赖边。子系统按命名空间收拢。
+**下表是目标形态**：标 ✅ 的已实现（`lib/kernel.mjs`），标 ⏳ 的是规划，插件不能假定其存在。
 
 ```js
-ctx.os.fs      // 工作区文件：read / write / list / tmp / atomic
-ctx.os.store   // 持久化：blob.put / blob.get / journal.append / journal.read
-ctx.os.net     // 协议：route() / mcp() / fetch() / sharedHost()
-ctx.os.proc    // 进程：spawn() / stop() / list() / status()
-ctx.os.tools   // 工具：define() / registry() / report()
-ctx.os.skills  // 技能：provide(provider)
-ctx.os.assets  // 资源：put / get / url
-ctx.os.state   // 状态：get / set / scope
-ctx.os.events  // 事件：on / once / emit
-ctx.os.log     // 日志：child({ plugin }) → { debug, info, warn, error }
-ctx.os.config  // 配置：get(key, fallback)
-ctx.os.caps    // 能力：require(names, ranges) / report()
+ctx.os.net     // ✅ 协议：route() / mcp() / fetch() / sharedHost()
+ctx.os.proc    // ✅ 进程：start() / stop() / list()（门面，实现在 service-broker）
+ctx.os.assets  // ✅ 资源：put / get / url
+ctx.os.events  // ✅ 事件：on / once / emit
+ctx.os.log     // ✅ 日志：child({ plugin }) → { debug, info, warn, error }
+ctx.os.caps    // ✅ 能力：list() / has() / version() / report()
+ctx.os.plugins // ✅ 宿主插件控制面：listBundles / listPlugins / setBundleEnabled / setPluginEnabled
+ctx.os.hooks   // ✅ 生命周期钩子登记
+ctx.os.fs      // ⏳ 工作区文件：read / write / list / tmp / atomic
+ctx.os.store   // ⏳ 持久化：blob.put / blob.get / journal.append / journal.read
+ctx.os.tools   // ⏳ 工具：define() / registry() / report()
+ctx.os.skills  // ⏳ 技能：provide(provider)
+ctx.os.state   // ⏳ 状态：get / set / scope
+ctx.os.config  // ⏳ 配置：get(key, fallback)
 ```
 
 ### 签名约定
@@ -165,10 +179,12 @@ ctx.os.caps    // 能力：require(names, ranges) / report()
 ctx.os.net.route({ method: 'POST', path: '/api/render', handler: async (req) => {...} })
 
 // 拉起一个长驻子进程（不再自己 spawn + 重试 + 健康检查）
-const relay = await ctx.os.proc.spawn({
+// 端口不写死：交给 broker 分配，真实端口从 discovery 读回
+const relay = await ctx.os.proc.start({
   id: 'browser-relay',
   cmd: process.execPath, args: ['server/relay.mjs'],
-  health: { type: 'http', url: 'http://127.0.0.1:39315/healthz', timeoutMs: 3000 },
+  ports: { main: 'auto' },
+  health: { type: 'http', path: '/healthz', timeoutMs: 3000 },
   restart: { max: 3, backoffMs: 500 },
 })
 
@@ -200,25 +216,25 @@ ctx.os.net.mcp({ name: 'browser', tools: ['browser_*'], mount: '/mcp' })
 
 ### 入口
 
-应用插件不写装配代码，只导出描述符（详见第五节）：
+应用插件不写装配代码，只导出 `createPlugin` 生成的 `name / inject / apply`（详见第五节）。
+真实样板见 `B/official/capyclaw-ddr0-client/plugin.mjs`：
 
 ```js
 // browser-workbench/plugin.mjs
-import { defineToolProvider, defineRuntimeDriver, defineUiPanel } from '@capyclaw/foundation/abi'
+import { createPlugin, toolProvider, uiPanel } from '@capyclaw/foundation/abi'
 
-export default [
-  defineToolProvider({ namespace: 'browser', tools: './server/tools.mjs' }),
-  defineRuntimeDriver({
-    start: './server/relay.mjs',
-    health: { type: 'http', url: '/healthz', expect: { ok: true, contractsOk: true } },
-    port: 39315,
-  }),
-  defineUiPanel({ root: './ui', mount: '/' }),
-]
+export const { name, inject, apply } = createPlugin({
+  name: 'browser-workbench',
+  requires: ['os.net@^1'],
+  implements: [
+    toolProvider({ namespace: 'browser', tools: './server/tools.mjs' }),
+    uiPanel({ root: './ui', mount: '/' }),
+  ],
+}, import.meta.url)
 ```
 
-确实需要手写装配的极少数插件，用 `defineRawPlugin({ apply })` 走同一条 loader，
-并在 `meta/foundation.allowlist.json` 登记豁免。
+确实需要手写装配的极少数插件，用 `rawPlugin(apply)` 走同一条 loader，
+并在 `meta/foundation.allowlist.json` 的 `raw` 段登记（当前只有 publisher 一条）。
 
 ### 应用插件禁止清单
 
@@ -252,74 +268,89 @@ export default [
 
 ```js
 // 插件的全部代码：plugin.mjs
-import { defineSkillProvider } from '@capyclaw/foundation/abi'
+import { createPlugin, skillProvider } from '@capyclaw/foundation/abi'
 
-export default defineSkillProvider({
+export const { name, inject, apply } = createPlugin({
   name: 'canvas',
-  skill: './skills/canvas',
-  contract: './contract/canvas-contract.json',
-  requires: { 'canvas.runtime': '^1.0.0' },
-})
+  requires: ['canvas.runtime@^1.0.0'],
+  implements: [
+    skillProvider({ skill: './skills/canvas', contract: './contract/canvas-contract.json' }),
+  ],
+}, import.meta.url)
 ```
 
-`defineSkillProvider` 返回的是**描述符（descriptor）**，不是 Cordis 插件：
+`skillProvider(...)` 返回的是**描述符（descriptor）**，不是 Cordis 插件：
 
 ```js
-{ kind: 'skill-provider@1', apiVersion: 1, name: 'canvas', ... }
+{ kind: 'skill-provider@1', skill: './skills/canvas', ... }
 ```
 
-内核在加载时把描述符编译成真正的插件：`inject`、`apply`、provider 对象、frontmatter 校验、
+`createPlugin` 在加载时把描述符编译成真正的插件：`inject`、`apply`、provider 对象、frontmatter 校验、
 contract note、patch 行，全部按接口生成。**应用插件不再手写 `apply`——入口里的 `apply`
 是 `createPlugin` 生成的，作者只填描述符。**
 
-### 5.3 六个接口 = 六种插件形状
+### 5.3 11 个接口 = 11 种插件形状
 
-| 接口 | 描述符 | 应用要写的 | 内核负责的 |
+接口清单以 `C/packages/capyclaw-foundation/abi/kinds.mjs` 为准，逐个签名见
+[spec/plugin-abi.md](spec/plugin-abi.md) 第四节。
+
+| 接口 | 构建器 | 应用要写的 | 内核负责的 |
 |---|---|---|---|
-| skill-provider | `defineSkillProvider(spec)` | SKILL.md 路径 | provider、frontmatter 校验、契约注记 |
-| tool-provider | `defineToolProvider(spec)` | 工具 DSL + 实现 | 注册表、参数校验、MCP 壳、能力报告 |
-| runtime-driver | `defineRuntimeDriver(spec)` | start / health / stop | 进程拉起、重启、端口分配、就绪等待 |
-| http-router | `defineHttpRouter(spec)` | 路由表 | 挂载共享宿主、前缀冲突检测 |
-| ui-panel | `defineUiPanel(spec)` | 静态根目录 | 挂载点、缓存头、404 兜底 |
-| lifecycle-hook | `defineLifecycleHook(spec)` | 四个钩子实现 | 安装/启动/停止/升级的时序与幂等 |
+| skill-provider | `skillProvider(spec)` | SKILL.md 路径 | provider、frontmatter 校验、契约注记 |
+| tool-provider | `toolProvider(spec)` | 工具 DSL + 实现 | 注册表、参数校验、MCP 壳、能力报告 |
+| runtime-driver | `runtimeDriver(spec)` | start / health / stop | 进程拉起、重启、端口分配、就绪等待 |
+| http-router | `httpRouter(spec)` | 路由表 | 挂载共享宿主、前缀冲突检测 |
+| ui-panel | `uiPanel(spec)` | 静态根目录 | 挂载点、缓存头、404 兜底 |
+| lifecycle-hook | `lifecycleHook(spec)` | 四个钩子实现 | 安装/启动/停止/升级的时序与幂等 |
+| host-event | `hostEvent(spec)` | 事件名 + handler | 宿主事件总线对接 |
+| client-panel | `clientPanel(spec)` | client 侧渲染入口 | 注入宿主 shell |
+| own-server | `ownServer(spec)` | 自有 server 装配 | 生命周期与端口回收 |
+| service-provider | `serviceProvider(spec)` | ctx 服务实现 | `ctx.provide` 与依赖排序 |
+| raw（逃生舱） | `rawPlugin(apply)` | `apply` 函数 | 原样挂载，必须登记 allowlist |
 
 多个接口可以组合，一个包就是一组描述符：
 
 ```js
-export default [
-  defineToolProvider({ ... }),
-  defineRuntimeDriver({ ... }),
-  defineLifecycleHook({ ... }),
-]
+export const { name, inject, apply } = createPlugin({
+  name: 'browser-workbench',
+  requires: ['os.net@^1'],
+  implements: [
+    toolProvider({ ... }),
+    httpRouter({ ... }),
+    lifecycleHook({ ... }),
+  ],
+}, import.meta.url)
 ```
 
 ### 5.4 为什么这是"围绕基础插件开发"的最终形态
 
 - 插件作者**没有机会**忘记 `inject`、忘记能力声明、忘记健康检查——这些不再是他写的东西。
 - 内核**第一次拥有统一入口**：所有插件在同一个 loader 里实例化，日志、trace、超时、错误边界只写一次。
-- 新增一种插件形态 = 在 ABI 加一个 `define*`，存量插件一行不改。
-- 形状要变 = 改 ABI 一处 + 全量重生，而不是改 29 个包。
+- 新增一种插件形态 = 在 ABI 加一个构建器，存量插件一行不改。
+- 形状要变 = 改 ABI 一处 + 全量重生，而不是改 23 个包。
 
 ### 5.5 强制与逃生舱
 
 - 加载器只接受 `kind` 在白名单内的描述符；描述符形状不对 → `E_PLUGIN_SHAPE`。
 - 入口只允许导出 `createPlugin` 生成的 `name/inject/apply`：由 CI 静态扫描把关
   （loader 只看得到描述符，看不到模块导出，所以这条闸必须在构建侧）。
-- `define*` 只从 `@capyclaw/foundation/abi` 导出；import 白名单之外拿不到。
-- 极少数确实需要非常规行为的插件用 `defineRawPlugin({ apply })`：仍走 loader，但必须在
-  `meta/foundation.allowlist.json` 登记并 review，且不计入"接口覆盖率"。
+- 构建器只从 `@capyclaw/foundation/abi` 导出；import 白名单之外拿不到。
+- 极少数确实需要非常规行为的插件用 `rawPlugin(apply)`：仍走 loader，但必须在
+  `meta/foundation.allowlist.json` 的 `raw` 段登记并 review，且不计入"接口覆盖率"。
 - 描述符在加载时按接口 schema 校验，签名记入 `abi.snapshot.json`：新增放行，删除或改签名失败。
 
-### 5.6 对现有 34 个包的影响
+### 5.6 迁移前的包结构（2026-11 快照，供对照）
 
 | 类型 | 数量 | 迁移成本 |
 |---|---|---|
 | skill 包 | 15 | 机械：生成 6 行 `plugin.mjs`，删除 `lib/index.mjs` 与 `lib/provider.mjs` |
 | workbench | 3 | 手写 driver 描述符，把现有 start / health / stop 收进接口 |
 | suite | 3 | patch 行由描述符派生，`cordis.patch.yml` 不再手写 |
-| 其余 official 插件 | 8 | 按接口归类；无对应接口者用 `defineRawPlugin` 并登记 |
+| 其余 official 插件 | 8 | 按接口归类；无对应接口者用 `rawPlugin` 并登记 |
 
-迁移完成后，仅 skill 包一项就有 **1305 行重复代码归零**。
+skill 包一项当年就有 1305 行逐字节重复。这条迁移已完成：现在 15 个 skill 包
+（ppt 8 / canvas 4 / browser 3）的 `plugin.mjs` 全由 `A/build/bridge-build.mjs` 生成
+（`createPlugin` + `skillProvider`），源码里已经没有手写的 `lib/index.mjs` / `lib/provider.mjs`。
 
 ---
 
@@ -340,10 +371,10 @@ export default [
 
 | 组件 | 现状 | 目标动作 |
 |---|---|---|
-| `plugin-kit`（13 个导出） | 纯库，已被三桥拼接 | 迁入 `foundation/kit`，加导出白名单 |
+| `plugin-kit`（39 个导出） | 纯库，已被三桥拼接 | 迁入 `foundation/kit`，加导出白名单 |
 | `service-host`（`createServiceApi` 1.0.0） | 有 app/sharedHost/health/lock | 成为 `os.net` 驱动，不动源码 |
 | `tool-host`（`defineTool`/`createRegistry`） | 工具 DSL + MCP 壳 | 成为 `os.tools` 驱动，不动源码 |
-| `state-service`（journal/checkpoint） | 已 1.0.0 | 成为 `os.state` 驱动 |
+| `state-service`（journal/checkpoint） | 2026-11-15 退役：引擎并入 document-workbench，包已删除 | 不再设 `os.state` 驱动 |
 | `asset-service` | 已 1.0.0 | 成为 `os.assets` 驱动 |
 | `editor-host` | 已 1.0.0 | 成为 `os.fs` + `os.net` 的专用驱动 |
 | `service-broker`（control/engine/recovery） | 进程管理已成型 | 成为 `os.proc`，补统一 `spawn()` 门面 |
@@ -385,7 +416,7 @@ export default [
 
 ### P3 接口即插件定义（skill 包已完成；宿主耦合插件走 raw）
 
-- 六个 `define*` 描述符 + loader + 接口 schema 校验 + 冲突检测。
+- 11 个描述符构建器 + `createPlugin` + loader + 接口 schema 校验 + 冲突检测。
 - 加载器拒绝导出 `apply` 的应用插件（`E_PLUGIN_SHAPE`）。
 - 15 个 skill 包机械迁移：删 `lib/index.mjs` 与 `lib/provider.mjs`，换成 6 行 `plugin.mjs`。
 - `bridge-build` 模板改为产出描述符，`cordis.patch.yml` 由 loader 派生。
@@ -419,7 +450,7 @@ export default [
 6. 每个 `provides.capabilities` 都有对应接口实现，无空声明。
 7. 加载一个纯 skill 插件后，新增监听端口数为 0、新增子进程数为 0（惰性装配）。
 8. `B/**` 的 import 只命中白名单；豁免项必须能在 `meta/foundation.allowlist.json` 找到且未过期。
-9. 应用插件入口不导出 `apply`，只导出描述符或描述符数组（`defineRawPlugin` 豁免除外）。
+9. 应用插件入口不导出裸 `apply`，只导出 `createPlugin` 生成的 `name/inject/apply`（`rawPlugin` 豁免除外）。
 10. 每个描述符的 `kind` 都能在 `abi/interfaces.mjs` 找到对应 schema。
 
 第 2 条是最容易被绕过的一条，也是最有价值的一条——它把"声明"和"实际"钉在一起。

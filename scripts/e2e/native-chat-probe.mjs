@@ -1,6 +1,9 @@
 #!/usr/bin/env node
 /**
- * 「原生会话搬进浮窗」验收探针（这份 API 现在由 @capyclaw/portal-hud 自己发：surface-suite 并进来之后见 docs/reports/2026-11-15-surface-merge.md）。
+ * 「原生会话搬进副窗」验收探针。这份 API（window.__CAPYCLAW_NATIVE_CHAT__）0.2.0 起由
+ * @capyclaw/portal-hud 发（surface-suite 并进来，见 docs/reports/2026-11-15-surface-merge.md）；
+ * 0.3.0 拆包后改由 @capyclaw/chat-dock 发，几何底座在 @capyclaw/window-kit。
+ * 注意：单形态清理已删掉副窗的 ⠿ 把手与拖动/缩放，下面若仍断言「手柄出现 / 拖动落盘」属旧形态遗留。
  *
  * 用法:
  *   node scripts/e2e/native-chat-probe.mjs "http://127.0.0.1:<port>/?token=<token>"
