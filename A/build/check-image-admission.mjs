@@ -155,6 +155,6 @@ if (JSON_OUT) {
   }
   const bad = report.copies.filter((c) => !c.ok).length
   console.log(`\n${report.drift ? '✗ 存在未接线/损坏副本' : '✓ 全部副本已接图像准入'}：${report.copies.length} 份副本，${bad} 份不合格`)
-  if (report.drift) console.log('  修复：node patch-tool-host.cjs --apply（外科补丁），或升级到 @capyclaw/tool-host ≥0.3.0 后重装套件。')
+  if (report.drift) console.log('  修复：确认 profile 的 @capyclaw/tool-host 已 link 到仓库源码（≥0.3.0 含图像准入与引用计数修复），再重装/重组装套件。')
 }
 process.exit(report.drift ? 1 : 0)

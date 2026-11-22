@@ -1,0 +1,332 @@
+{
+  "at": "2026-11-19T01:28:51.705Z",
+  "node": "v25.2.1",
+  "config": {
+    "headless": true,
+    "allowEvaluate": false,
+    "channel": "",
+    "executablePath": "",
+    "navigationTimeoutMs": 20000,
+    "actionTimeoutMs": 10000,
+    "maxSnapshotChars": 40000,
+    "viewportWidth": 1280,
+    "viewportHeight": 800,
+    "screencastQuality": 60,
+    "idleTimeoutMs": 1800000,
+    "maxRunningEngines": 6,
+    "reapIntervalMs": 30000,
+    "restoreTabs": false,
+    "maxRestoreTabs": 8,
+    "reapOrphans": false,
+    "launchTimeoutMs": 60000,
+    "shutdownTimeoutMs": 15000,
+    "maxScreenshotFiles": 200,
+    "hostTtlMs": 600000,
+    "loginVault": true,
+    "humanize": true,
+    "humanizeProfile": "fast",
+    "minClickHoldMs": 0,
+    "stealth": true,
+    "stealthDriver": "",
+    "polite": true,
+    "navGapMs": 900,
+    "navGapJitterMs": 400,
+    "maxConcurrentNav": 2,
+    "actionRate": 8,
+    "backoffBaseMs": 4000,
+    "backoffMaxMs": 60000
+  },
+  "cold": 538.1,
+  "raw": [
+    {
+      "page": "article",
+      "wall": 14.6,
+      "total": 3,
+      "query": 0.5,
+      "style": 0.3,
+      "name": 0.5,
+      "path": 0.7,
+      "entries": 13,
+      "visited": 13,
+      "hidden": 0,
+      "chars": 412,
+      "payload": 595
+    },
+    {
+      "page": "simple",
+      "wall": 7.8,
+      "total": 3.3,
+      "query": 0.3,
+      "style": 0.2,
+      "name": 0.3,
+      "path": 1.7,
+      "entries": 5,
+      "visited": 5,
+      "hidden": 0,
+      "chars": 148,
+      "payload": 201
+    },
+    {
+      "page": "list",
+      "wall": 21.7,
+      "total": 12.2,
+      "query": 0.7,
+      "style": 2,
+      "name": 0.6,
+      "path": 6,
+      "entries": 301,
+      "visited": 301,
+      "hidden": 0,
+      "chars": 10309,
+      "payload": 18301
+    },
+    {
+      "page": "heavy",
+      "wall": 20.4,
+      "total": 11.2,
+      "query": 0.7,
+      "style": 2.9,
+      "name": 0.8,
+      "path": 5.5,
+      "entries": 907,
+      "visited": 907,
+      "hidden": 0,
+      "chars": 26398,
+      "payload": 46420
+    },
+    {
+      "page": "spa",
+      "wall": 4,
+      "total": 1,
+      "query": 0.1,
+      "style": 0.1,
+      "name": 0,
+      "path": 0.8,
+      "entries": 41,
+      "visited": 41,
+      "hidden": 0,
+      "chars": 1206,
+      "payload": 2237
+    },
+    {
+      "page": "blank",
+      "wall": 8.1,
+      "total": 0.3,
+      "query": 0.3,
+      "style": 0,
+      "name": 0,
+      "path": 0,
+      "entries": 0,
+      "visited": 0,
+      "hidden": 0,
+      "chars": 0,
+      "payload": 0
+    }
+  ],
+  "rows": [
+    {
+      "label": "navigate /simple",
+      "n": 4,
+      "p50": 1110,
+      "p95": 1210.6,
+      "min": 1033.4,
+      "max": 1210.6,
+      "note": ""
+    },
+    {
+      "label": "snapshot /simple",
+      "n": 4,
+      "p50": 0.9,
+      "p95": 1,
+      "min": 0.9,
+      "max": 1,
+      "note": ""
+    },
+    {
+      "label": "click #btn (selector)",
+      "n": 4,
+      "p50": 34.9,
+      "p95": 915.4,
+      "min": 16.1,
+      "max": 915.4,
+      "note": ""
+    },
+    {
+      "label": "click ref e4",
+      "n": 4,
+      "p50": 34.5,
+      "p95": 35,
+      "min": 15.8,
+      "max": 35,
+      "note": ""
+    },
+    {
+      "label": "press Tab",
+      "n": 4,
+      "p50": 17.1,
+      "p95": 48.8,
+      "min": 10.8,
+      "max": 48.8,
+      "note": ""
+    },
+    {
+      "label": "screenshot",
+      "n": 4,
+      "p50": 48.8,
+      "p95": 849.5,
+      "min": 30.5,
+      "max": 849.5,
+      "note": ""
+    },
+    {
+      "label": "navigate /form",
+      "n": 4,
+      "p50": 1187.3,
+      "p95": 1214.8,
+      "min": 1026.2,
+      "max": 1214.8,
+      "note": ""
+    },
+    {
+      "label": "fill ref e2",
+      "n": 4,
+      "p50": 15.6,
+      "p95": 45.4,
+      "min": 14.8,
+      "max": 45.4,
+      "note": ""
+    },
+    {
+      "label": "act 3 步 (fill,fill,click)",
+      "n": 4,
+      "p50": 50.7,
+      "p95": 849.6,
+      "min": 31.1,
+      "max": 849.6,
+      "note": ""
+    },
+    {
+      "label": "navigate /list",
+      "n": 4,
+      "p50": 1134.8,
+      "p95": 1176,
+      "min": 1055.2,
+      "max": 1176,
+      "note": ""
+    },
+    {
+      "label": "snapshot /list (300)",
+      "n": 4,
+      "p50": 3.8,
+      "p95": 4.2,
+      "min": 3.8,
+      "max": 4.2,
+      "note": ""
+    },
+    {
+      "label": "scroll /list",
+      "n": 4,
+      "p50": 32.9,
+      "p95": 927.8,
+      "min": 22.4,
+      "max": 927.8,
+      "note": ""
+    },
+    {
+      "label": "navigate /heavy",
+      "n": 2,
+      "p50": 1258.6,
+      "p95": 1258.6,
+      "min": 1053.3,
+      "max": 1258.6,
+      "note": ""
+    },
+    {
+      "label": "snapshot /heavy (900)",
+      "n": 2,
+      "p50": 8.3,
+      "p95": 8.3,
+      "min": 7.3,
+      "max": 8.3,
+      "note": ""
+    },
+    {
+      "label": "navigate /article (0 交互)",
+      "n": 2,
+      "p50": 1001.3,
+      "p95": 1001.3,
+      "min": 887.4,
+      "max": 1001.3,
+      "note": ""
+    },
+    {
+      "label": "snapshot /article (0 交互)",
+      "n": 2,
+      "p50": 4.7,
+      "p95": 4.7,
+      "min": 1.1,
+      "max": 4.7,
+      "note": ""
+    },
+    {
+      "label": "navigate /spa (250ms 后渲染)",
+      "n": 2,
+      "p50": 1290.1,
+      "p95": 1290.1,
+      "min": 1122.4,
+      "max": 1290.1,
+      "note": ""
+    },
+    {
+      "label": "navigate /blank (0 元素/300ms)",
+      "n": 2,
+      "p50": 1092.3,
+      "p95": 1092.3,
+      "min": 1019.8,
+      "max": 1092.3,
+      "note": ""
+    },
+    {
+      "label": "snapshot /blank (0 元素)",
+      "n": 2,
+      "p50": 1.1,
+      "p95": 1.1,
+      "min": 1,
+      "max": 1.1,
+      "note": ""
+    },
+    {
+      "label": "tabs new (带 url)",
+      "n": 2,
+      "p50": 1146.7,
+      "p95": 1146.7,
+      "min": 1009.3,
+      "max": 1146.7,
+      "note": ""
+    },
+    {
+      "label": "tabs list",
+      "n": 2,
+      "p50": 0.2,
+      "p95": 0.2,
+      "min": 0.1,
+      "max": 0.2,
+      "note": ""
+    }
+  ],
+  "sweep": {
+    "listMs": 575.1,
+    "procs": 256,
+    "emptyMs": 0.1,
+    "oneMs": 505.8,
+    "killed": 0
+  },
+  "counters": {
+    "actions": 90,
+    "errors": 0,
+    "snapshots": 85,
+    "inputs": 0,
+    "orphansKilled": 0
+  },
+  "tabs": 4
+}

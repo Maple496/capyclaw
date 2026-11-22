@@ -1,0 +1,121 @@
+{
+  "profile": "fast",
+  "n": 20,
+  "rounds": 2,
+  "at": "2026-11-19T01:12:25.321Z",
+  "node": "v25.2.1",
+  "scenarios": {
+    "static": {
+      "attempts": 20,
+      "onclickHits": 20,
+      "inRect": 20,
+      "subpixel": 0,
+      "trusted": 20,
+      "uniqueTsRatio": 0.867,
+      "moveCountMed": 2,
+      "gapMedMs": 0.1,
+      "dwellMedMs": 4.3,
+      "holdMedMs": 6.8,
+      "wallMs": 8165.7
+    },
+    "thin": {
+      "attempts": 20,
+      "onclickHits": 20,
+      "inRect": 20,
+      "subpixel": 0,
+      "trusted": 20,
+      "uniqueTsRatio": 0.9,
+      "moveCountMed": 2,
+      "gapMedMs": 0.1,
+      "dwellMedMs": 5.8,
+      "holdMedMs": 11.4,
+      "wallMs": 8031.3
+    },
+    "shift": {
+      "attempts": 10,
+      "onclickHits": 10,
+      "inRect": 10,
+      "subpixel": 0,
+      "trusted": 10,
+      "uniqueTsRatio": 0.85,
+      "moveCountMed": 2,
+      "gapMedMs": 0.1,
+      "dwellMedMs": 4.7,
+      "holdMedMs": 10.8,
+      "wallMs": 10465.6
+    },
+    "overlay": {
+      "attempts": 8,
+      "onclickHits": 8,
+      "inRect": 8,
+      "subpixel": 0,
+      "trusted": 8,
+      "uniqueTsRatio": 0.813,
+      "moveCountMed": 2,
+      "gapMedMs": 0.1,
+      "dwellMedMs": 4.6,
+      "holdMedMs": 11,
+      "wallMs": 8316.2
+    },
+    "smooth": {
+      "attempts": 10,
+      "onclickHits": 10,
+      "inRect": 10,
+      "subpixel": 0,
+      "trusted": 10,
+      "uniqueTsRatio": 0.75,
+      "moveCountMed": 2,
+      "gapMedMs": 0.1,
+      "dwellMedMs": 4.2,
+      "holdMedMs": 7.5,
+      "wallMs": 11099.2
+    },
+    "anim": {
+      "attempts": 20,
+      "onclickHits": 20,
+      "wallMs": 39464.7
+    },
+    "spa": {
+      "lateRendered": false,
+      "wallMs": 39
+    },
+    "churn": {
+      "tabsLeft": 1,
+      "screenshots": 8,
+      "wallMs": 13110.2
+    },
+    "suspend": {
+      "cycles": [
+        {
+          "suspendMs": 86,
+          "resumeMs": 1118.8,
+          "tabs": 1,
+          "running": true,
+          "suspended": true
+        },
+        {
+          "suspendMs": 83.8,
+          "resumeMs": 942.2,
+          "tabs": 1,
+          "running": true,
+          "suspended": true
+        }
+      ],
+      "wallMs": 2450.5
+    }
+  },
+  "problems": [
+    "spa: 250ms 延迟渲染的按钮没被 observe 兜底拍到",
+    "spa 场景异常：选择器没有匹配到元素：#late",
+    "suspend 第1轮：恢复后点击未命中",
+    "suspend 第2轮：恢复后点击未命中"
+  ],
+  "counters": {
+    "actions": 342,
+    "errors": 1,
+    "snapshots": 135,
+    "inputs": 0,
+    "orphansKilled": 0
+  },
+  "finalTabs": 1
+}

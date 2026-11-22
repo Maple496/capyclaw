@@ -77,3 +77,7 @@ B/official/capyclaw-ink-capture/
 
 # A 类拼装中间产物
 A/artifacts/
+
+# Bench artifacts (regenerable, keep scripts tracked)
+A/projects/browser/bench/out/
+A/projects/browser/bench/tmp/

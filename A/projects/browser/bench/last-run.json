@@ -1,0 +1,319 @@
+{
+  "at": "2026-11-17T17:16:45.766Z",
+  "node": "v25.2.1",
+  "config": {
+    "headless": true,
+    "allowEvaluate": false,
+    "channel": "",
+    "executablePath": "",
+    "navigationTimeoutMs": 20000,
+    "actionTimeoutMs": 10000,
+    "maxSnapshotChars": 40000,
+    "viewportWidth": 1280,
+    "viewportHeight": 800,
+    "screencastQuality": 60,
+    "idleTimeoutMs": 1800000,
+    "maxRunningEngines": 6,
+    "reapIntervalMs": 30000,
+    "restoreTabs": false,
+    "maxRestoreTabs": 8,
+    "reapOrphans": false,
+    "humanize": true,
+    "humanizeProfile": "fast",
+    "stealth": true,
+    "stealthDriver": ""
+  },
+  "cold": 464,
+  "raw": [
+    {
+      "page": "article",
+      "wall": 12.4,
+      "total": 3,
+      "query": 0.5,
+      "style": 0.6,
+      "name": 0.9,
+      "path": 0.3,
+      "entries": 13,
+      "visited": 13,
+      "hidden": 0,
+      "chars": 412,
+      "payload": 595
+    },
+    {
+      "page": "simple",
+      "wall": 8.8,
+      "total": 1.2,
+      "query": 0.2,
+      "style": 0.3,
+      "name": 0.2,
+      "path": 0.3,
+      "entries": 5,
+      "visited": 5,
+      "hidden": 0,
+      "chars": 148,
+      "payload": 201
+    },
+    {
+      "page": "list",
+      "wall": 11.5,
+      "total": 7.8,
+      "query": 0.1,
+      "style": 2,
+      "name": 0.3,
+      "path": 4.3,
+      "entries": 301,
+      "visited": 301,
+      "hidden": 0,
+      "chars": 10309,
+      "payload": 18301
+    },
+    {
+      "page": "heavy",
+      "wall": 13.1,
+      "total": 8.2,
+      "query": 0.2,
+      "style": 1.8,
+      "name": 1.3,
+      "path": 3.9,
+      "entries": 907,
+      "visited": 907,
+      "hidden": 0,
+      "chars": 26398,
+      "payload": 46420
+    },
+    {
+      "page": "spa",
+      "wall": 12.7,
+      "total": 2.7,
+      "query": 0.1,
+      "style": 0.9,
+      "name": 0.3,
+      "path": 0.9,
+      "entries": 41,
+      "visited": 41,
+      "hidden": 0,
+      "chars": 1206,
+      "payload": 2237
+    },
+    {
+      "page": "blank",
+      "wall": 6.9,
+      "total": 0.2,
+      "query": 0.2,
+      "style": 0,
+      "name": 0,
+      "path": 0,
+      "entries": 0,
+      "visited": 0,
+      "hidden": 0,
+      "chars": 0,
+      "payload": 0
+    }
+  ],
+  "rows": [
+    {
+      "label": "navigate /simple",
+      "n": 4,
+      "p50": 21.5,
+      "p95": 22.3,
+      "min": 18.2,
+      "max": 22.3,
+      "note": ""
+    },
+    {
+      "label": "snapshot /simple",
+      "n": 4,
+      "p50": 1.5,
+      "p95": 2.2,
+      "min": 1.4,
+      "max": 2.2,
+      "note": ""
+    },
+    {
+      "label": "click #btn (selector)",
+      "n": 4,
+      "p50": 52.4,
+      "p95": 68.9,
+      "min": 37.5,
+      "max": 68.9,
+      "note": ""
+    },
+    {
+      "label": "click ref e4",
+      "n": 4,
+      "p50": 29.6,
+      "p95": 34.5,
+      "min": 21.9,
+      "max": 34.5,
+      "note": ""
+    },
+    {
+      "label": "press Tab",
+      "n": 4,
+      "p50": 17.5,
+      "p95": 20.3,
+      "min": 13.1,
+      "max": 20.3,
+      "note": ""
+    },
+    {
+      "label": "screenshot",
+      "n": 4,
+      "p50": 43.1,
+      "p95": 48.2,
+      "min": 29,
+      "max": 48.2,
+      "note": ""
+    },
+    {
+      "label": "navigate /form",
+      "n": 4,
+      "p50": 18.2,
+      "p95": 20.2,
+      "min": 17.7,
+      "max": 20.2,
+      "note": ""
+    },
+    {
+      "label": "fill ref e2",
+      "n": 4,
+      "p50": 35.9,
+      "p95": 40.6,
+      "min": 16.7,
+      "max": 40.6,
+      "note": ""
+    },
+    {
+      "label": "act 3 步 (fill,fill,click)",
+      "n": 4,
+      "p50": 71.4,
+      "p95": 96.7,
+      "min": 50.4,
+      "max": 96.7,
+      "note": ""
+    },
+    {
+      "label": "navigate /list",
+      "n": 4,
+      "p50": 67.9,
+      "p95": 85.3,
+      "min": 28.2,
+      "max": 85.3,
+      "note": ""
+    },
+    {
+      "label": "snapshot /list (300)",
+      "n": 4,
+      "p50": 4.4,
+      "p95": 5,
+      "min": 3.7,
+      "max": 5,
+      "note": ""
+    },
+    {
+      "label": "scroll /list",
+      "n": 4,
+      "p50": 50.5,
+      "p95": 59.8,
+      "min": 27.3,
+      "max": 59.8,
+      "note": ""
+    },
+    {
+      "label": "navigate /heavy",
+      "n": 2,
+      "p50": 34.8,
+      "p95": 34.8,
+      "min": 33.7,
+      "max": 34.8,
+      "note": ""
+    },
+    {
+      "label": "snapshot /heavy (900)",
+      "n": 2,
+      "p50": 7.3,
+      "p95": 7.3,
+      "min": 7.3,
+      "max": 7.3,
+      "note": ""
+    },
+    {
+      "label": "navigate /article (0 交互)",
+      "n": 2,
+      "p50": 19.8,
+      "p95": 19.8,
+      "min": 17.2,
+      "max": 19.8,
+      "note": ""
+    },
+    {
+      "label": "snapshot /article (0 交互)",
+      "n": 2,
+      "p50": 0.9,
+      "p95": 0.9,
+      "min": 0.9,
+      "max": 0.9,
+      "note": ""
+    },
+    {
+      "label": "navigate /spa (250ms 后渲染)",
+      "n": 2,
+      "p50": 20.5,
+      "p95": 20.5,
+      "min": 19.6,
+      "max": 20.5,
+      "note": ""
+    },
+    {
+      "label": "navigate /blank (0 元素/300ms)",
+      "n": 2,
+      "p50": 334.6,
+      "p95": 334.6,
+      "min": 332.9,
+      "max": 334.6,
+      "note": ""
+    },
+    {
+      "label": "snapshot /blank (0 元素)",
+      "n": 2,
+      "p50": 1.1,
+      "p95": 1.1,
+      "min": 1,
+      "max": 1.1,
+      "note": ""
+    },
+    {
+      "label": "tabs new (带 url)",
+      "n": 2,
+      "p50": 93.3,
+      "p95": 93.3,
+      "min": 92.7,
+      "max": 93.3,
+      "note": ""
+    },
+    {
+      "label": "tabs list",
+      "n": 2,
+      "p50": 0,
+      "p95": 0,
+      "min": 0,
+      "max": 0,
+      "note": ""
+    }
+  ],
+  "sweep": {
+    "listMs": 626.9,
+    "procs": 249,
+    "emptyMs": 0.1,
+    "oneMs": 568.5,
+    "killed": 0
+  },
+  "counters": {
+    "actions": 90,
+    "errors": 0,
+    "snapshots": 85,
+    "inputs": 0,
+    "orphansKilled": 0
+  },
+  "tabs": 4
+}
