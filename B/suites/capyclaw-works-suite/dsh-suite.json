@@ -1,6 +1,6 @@
 {
   "name": "capyclaw-works-suite",
-  "version": "1.0.0",
+  "version": "1.0.1",
   "title": "Works 作品库套件",
   "description": "把离线 ddr0 按 DSH 组合标准件打包，与 ppt-suite/canvas-suite 同等地位。零 agent 工具、零技能：纯宿主 + 浏览器 UI。公共基建（foundation/service-host/asset-service/work-store）由 @capyclaw/core 与 standalone work-store 统一声明，本套件只在 packages 里登记依赖与能力、不重复声明提供者行；功能行只有 offline-ddr0。媒体仓优先接共享 ctx.assets，呈现面走 attachSurface 嵌入握手。",
   "packages": {

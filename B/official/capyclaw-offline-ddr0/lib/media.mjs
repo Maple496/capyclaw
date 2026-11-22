@@ -38,13 +38,13 @@ const EXT_BY_MIME = {
   'audio/flac': '.flac', 'audio/aac': '.aac',
 }
 
-/** 本地媒体资产仓（自有目录，离线优先，不依赖 ctx.assets 是否配置）。 */
+/** 本地媒体资产仓（自有目录，离线优先，不依赖共享 assets 服务是否配置）。 */
 export function createMediaStore({ dir }) {
   return createFileAssetStore({ dir })
 }
 
 /**
- * 媒体仓装配（套件化复用公共基建）：优先共享 ctx.assets，离线优先兜底。
+ * 媒体仓装配（套件化复用公共基建）：优先共享 assets 服务，离线优先兜底。
  *  1) assets.store 是可用 store（has/put/get 齐全）→ 直接用共享池（跨套件 sha256 去重）；
  *  2) 否则 assets.createFileStore 是工厂 → 用共享实现开私有目录（core 默认无 dir 时走这条）；
  *  3) 都没有（无 asset-service 的离线单装）→ createMediaStore 私有仓兜底。
@@ -53,7 +53,7 @@ export function createMediaStore({ dir }) {
 export function resolveMediaStore({ assets, dir, log }) {
   const usable = (s) => s && typeof s.put === 'function' && typeof s.get === 'function' && typeof s.has === 'function'
   if (usable(assets?.store)) {
-    log?.info?.('[media] 媒体仓接共享 ctx.assets.store')
+    log?.info?.('[media] 媒体仓接共享 assets.store')
     return assets.store
   }
   if (typeof assets?.createFileStore === 'function') {

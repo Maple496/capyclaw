@@ -1,7 +1,7 @@
 {
   "name": "@capyclaw/session-tabs",
-  "version": "0.5.0",
-  "description": "Thin browser-style session tab bar mounted into the caption-map reserved slot (ctx.captionExtra mount anchor): pure presentation over the single ctx.sessionKeeper interface (@capyclaw/session-keeper); close stops a running session, trailing + always creates a brand-new independent session via sessions.create({workspaceId}) without sessionId (bypassing the host's blank-session reuse; workspace resolved from the workspaces.list snapshot: active -> most-recent -> first, falling back to startSession on failure). Chrome-like paint-first clicks: the optimistic highlight paints in the click task while the host's synchronous session swap is deferred two frames (latest-wins coalescing, active-tab click is a no-op); the main panel is left entirely to the host (no overlay, no snapshot, no observers).",
+  "version": "0.8.0",
+  "description": "Thin browser-style session tab bar mounted into the caption-map reserved slot (ctx.captionExtra mount anchor): pure presentation over the single ctx.sessionKeeper interface (@capyclaw/session-keeper); close stops a running session, trailing + always creates a brand-new independent session via sessions.create({workspaceId}) without sessionId (bypassing the host's blank-session reuse; workspace resolved from the workspaces.list snapshot: active -> most-recent -> first, falling back to startSession on failure). Chrome-like input-first clicks (v0.7): pointerdown activates immediately (mouse/pen; touch stays on click), the optimistic highlight paints in the press task while the host's synchronous session swap is deferred past one painted frame plus a 160ms trailing settle window (latest-wins coalescing: a burst of clicks triggers a single host rebuild; active-tab click is a no-op); reveal scrolls only the tab strip's own scrollLeft; the main panel is left entirely to the host (no overlay, no snapshot, no observers). Chrome-like drag reorder (v0.8): HTML5 native DnD with before/after insertion indicators drawn on the tabs themselves (inset shadow, zero extra layers); drop on the empty/+ zone moves to end; Alt+Arrow keyboard reorder; order truth lives in keeper.move(id,toIndex) (persisted there).",
   "type": "module",
   "main": "index.js",
   "exports": {
@@ -27,7 +27,7 @@
   },
   "meta": {
     "title": "会话标签页",
-    "description": "会话标签条薄 UI：挂进 caption-map 预留栏位挂载锚（ctx.captionExtra），只经唯一接口 ctx.sessionKeeper 消费受管会话状态并呈现标签；关闭运行中标签即停止会话，末尾加号必新建独立会话（绕开宿主空白复用，连点可得多个互不影响的新标签；失败回退宿主 startSession）。点击标签立即乐观高亮；主区完全交给宿主默认背景与加载态（零附加图层、零观察器，不挡点击、不拖慢宿主渲染）。会话保活与心跳在 @capyclaw/session-keeper。"
+    "description": "会话标签条薄 UI：挂进 caption-map 预留栏位挂载锚（ctx.captionExtra），只经唯一接口 ctx.sessionKeeper 消费受管会话状态并呈现标签；关闭运行中标签即停止会话，末尾加号必新建独立会话（绕开宿主空白复用，连点可得多个互不影响的新标签；失败回退宿主 startSession）。按下标签立即乐观高亮（v0.7 输入优先调度：pointerdown 即激活、连点静置合并、宿主交换落在画过一帧后的静置窗口）；主区完全交给宿主默认背景与加载态（零附加图层、零观察器，不挡点击、不拖慢宿主渲染）。会话保活与心跳在 @capyclaw/session-keeper。左右拖拽标签排序（v0.8：HTML5 原生 DnD，插入指示线画在标签/滚动口自身、零附加图层；空白/加号区放置=末尾；Alt+←→ 键盘兜底；序真源 keeper.move 落盘）。"
   },
   "files": [
     "index.js",

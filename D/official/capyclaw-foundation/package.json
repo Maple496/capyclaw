@@ -1,6 +1,6 @@
 {
   "name": "@capyclaw/foundation",
-  "version": "0.1.6",
+  "version": "0.1.10",
   "description": "dsh 插件基石层：接口 ABI、插件加载器与内核服务 ctx.os。应用插件只声明接口，不写装配代码。",
   "type": "module",
   "main": "./lib/host.mjs",

@@ -191,9 +191,12 @@ export function definePlugin(options = {}) {
   const requiresEntries = requires.map((entry) => parseCapability(entry, 'requires'))
   const providesEntries = provides.map((entry) => parseCapability(entry, 'provides'))
   for (const entry of providesEntries) {
-    if (/^[\^~<>=]/.test(entry.range)) {
+    /* 白名单而非黑名单：provides 必须是完整 x.y.z（可带 prerelease）。旧实现只拒
+     * ^~<>= 前缀，'1.x' / '1.*' / 裸 '1' 漏网被当成版本发布，消费方 parseVersion
+     * 解析不了 → satisfies 恒 false，能力永远「不可用」。 */
+    if (!/^\d+\.\d+\.\d+(?:-[0-9A-Za-z.-]+)?$/.test(entry.range)) {
       throw new AbiError(ERROR_CODES.E_PLUGIN_SHAPE,
-        `provides 必须写精确版本，不能写范围：${entry.raw}`, { entry: entry.raw })
+        `provides 必须写精确版本（x.y.z），不能写范围：${entry.raw}`, { entry: entry.raw })
     }
   }
 

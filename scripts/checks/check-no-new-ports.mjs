@@ -68,9 +68,17 @@ const ALLOWED = new Map([
   /* ── 本地调试 CLI ─────────────────────────────────────────────── */
   ['A/projects/ppt/src/manuscript/cli.mjs',
     '稿件预览 CLI：本地调试工具，不随插件分发；要预览就自己开一个临时端口'],
+  ['A/projects/rsp-agent-win/lib/agent.mjs',
+    'RSP/1 被控端独立进程：跑在被控设备上，必须自己监听端口供控制端连接（画面流 + 操控通道），不装进 DSH 宿主'],
+  ['A/projects/rsp/workbench/lib/host.mjs',
+    '工作台承载入口：app 是 service-host createServiceApp 的产物，app.listen({webServer,basePath}) 内嵌模式不监听；独立模式为调试入口'],
+  ['A/projects/conductor/workbench/lib/host.mjs',
+    '工作台承载入口：app 是 service-host createServiceApp 的产物，app.listen({webServer,basePath}) 内嵌模式不监听；独立模式为调试入口'],
+  ['A/projects/capyclaw/workbench/lib/host.mjs',
+    '工作台承载入口：app 是 service-host createServiceApp 的产物，app.listen({webServer,basePath}) 内嵌模式不监听；独立模式为调试入口'],
 ])
 
-const SKIP_DIRS = new Set(['node_modules', '.git', 'dist', 'artifacts', 'test', 'coverage'])
+const SKIP_DIRS = new Set(['node_modules', '.git', 'dist', 'artifacts', 'test', 'coverage', 'bench'])
 const ROOTS = ['C/packages', 'B/official', 'A/projects']
 
 function readJson(file) {

@@ -118,17 +118,17 @@
     },
     "@capyclaw/foundation": {
       "role": "runtime",
-      "version": "^0.1.9",
+      "version": "^0.1.10",
       "path": "../../../../../../C/packages/capyclaw-foundation"
     },
     "@capyclaw/plugin-kit": {
       "role": "support",
-      "version": "^0.2.6",
+      "version": "^0.2.7",
       "path": "../../../../../../C/packages/capyclaw-plugin-kit"
     },
     "@capyclaw/service-broker": {
       "role": "runtime",
-      "version": "^0.2.25",
+      "version": "^0.2.26",
       "path": "../../../../../../C/packages/capyclaw-service-broker",
       "provides": {
         "services": [

@@ -35,8 +35,13 @@ export function createEvents({ onError } = {}) {
     let delivered = 0
     for (const handler of [...bucket]) {
       try {
-        handler(payload)
+        const result = handler(payload)
         delivered++
+        /* async 订阅者的 rejection 也要接住：旧实现只 catch 同步抛错，
+         * async handler 的 rejected promise 无人处理 → unhandledRejection。 */
+        if (result && typeof result.then === 'function') {
+          result.catch((error) => onError?.(error, topic))
+        }
       } catch (error) {
         onError?.(error, topic)
       }

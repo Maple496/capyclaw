@@ -7,7 +7,7 @@
   "packages": {
     "@capyclaw/service-host": {
       "role": "provider",
-      "version": "^0.1.4",
+      "version": "^0.1.6",
       "path": ".",
       "provides": {
         "services": [

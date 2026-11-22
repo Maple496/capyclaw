@@ -46,13 +46,13 @@
   "license": "MIT",
   "scripts": {},
   "dependencies": {
-    "@capyclaw/asset-service": "^0.1.4",
+    "@capyclaw/asset-service": "^0.1.5",
     "@capyclaw/document-workbench": "^0.2.3",
-    "@capyclaw/editor-host": "^0.1.5",
-    "@capyclaw/foundation": "^0.1.9",
-    "@capyclaw/plugin-kit": "^0.2.6",
-    "@capyclaw/service-host": "^0.1.5",
-    "@capyclaw/tool-host": "^0.3.0",
+    "@capyclaw/editor-host": "^0.1.6",
+    "@capyclaw/foundation": "^0.1.10",
+    "@capyclaw/plugin-kit": "^0.2.7",
+    "@capyclaw/service-host": "^0.1.6",
+    "@capyclaw/tool-host": "^0.3.1",
     "playwright-core": "^1.60.0"
   },
   "author": {

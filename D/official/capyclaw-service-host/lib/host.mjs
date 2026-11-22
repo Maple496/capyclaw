@@ -1,5 +1,5 @@
 /**
- * dsh-service-host 宿主插件：向同进程插件提供 ctx.serviceHost。
+ * @capyclaw/service-host 宿主插件：向同进程插件提供 ctx.serviceHost。
  *
  * 功能插件：
  *   export const inject = ['serviceHost']

@@ -1,6 +1,6 @@
 {
   "name": "@capyclaw/caption-map-macos",
-  "version": "0.1.2",
+  "version": "0.1.3",
   "description": "macOS 版区域映射 + 侧栏宽度锁定（可选） + 聊天窗停靠：把侧栏底部入口行与面板列表收进侧栏顶部 chrome 带的「其他」下拉，工作区树收进「工作区」下拉，会话标签条挂进预留栏位（ctx.captionExtra）；侧栏宽度可锁拖拽上限（默认关、尊重宿主默认宽）；会话面板整块搬进侧栏底部的槽并占满，没开会话时兜底搬欢迎页整块；内容顶让开按钮条不依赖宿主 logoRow 存在（实测补差兜底）。仅在 macOS 桌面（html[data-platform=darwin]）生效，纯 web / Windows 自动 no-op；与 @capyclaw/caption-map 互斥让位。纯页面改动，停用即还原。",
   "type": "module",
   "main": "./index.js",

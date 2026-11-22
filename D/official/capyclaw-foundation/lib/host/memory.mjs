@@ -11,18 +11,26 @@ import { BASE_CAPABILITIES } from './caps.mjs'
 
 const NOOP_LOG = { debug() {}, info() {}, warn() {}, error() {} }
 
+/* 内存宿主也要有界：app 不 dispose、asset 只 put 不 delete 的用法会让数组/Map
+ * 无限增长。app 提供 dispose() 摘除自己；assets 提供 delete() 与上限 LRU 淘汰。 */
+const DEFAULT_MAX_ASSETS = 1024
+
 export function createMemoryHost(options = {}) {
   const state = {
     providers: [],
     tools: [],
     apps: [],
     mounts: new Map(),
+    web: [],
     services: new Map(),
     assets: new Map(),
     bundles: [],
     plugins: [],
   }
   const log = options.log ?? NOOP_LOG
+  const maxAssets = Number(options.maxAssets) > 0 ? Number(options.maxAssets) : DEFAULT_MAX_ASSETS
+  /* 单调序号：不能用 size+1 拼 id——淘汰后 size 回落，同毫秒内会撞掉已有资产。 */
+  let assetSeq = 0
 
   function http() {
     return {
@@ -40,6 +48,11 @@ export function createMemoryHost(options = {}) {
             }
           },
           async dispatch() {},
+          dispose() {
+            const index = state.apps.indexOf(app)
+            if (index >= 0) state.apps.splice(index, 1)
+            routes.length = 0
+          },
         }
         state.apps.push(app)
         return app
@@ -60,6 +73,21 @@ export function createMemoryHost(options = {}) {
     }
   }
 
+  /** 参考宿主的「网页端口」：内存里只记录注册，证明内核走了同源前缀而非新端口。 */
+  function web() {
+    return {
+      port: 0,
+      register({ kind, path, handler } = {}) {
+        const entry = { kind, path, handler }
+        state.web.push(entry)
+        return () => {
+          const index = state.web.indexOf(entry)
+          if (index >= 0) state.web.splice(index, 1)
+        }
+      },
+    }
+  }
+
   return {
     kind: 'memory',
     version: '1.0.0',
@@ -68,6 +96,7 @@ export function createMemoryHost(options = {}) {
       ...BASE_CAPABILITIES,
       'os.skills': '1.0.0',
       'os.net': '1.0.0',
+      'os.web': '1.0.0',
       'os.tools': '1.0.0',
       'os.proc': '1.0.0',
       'os.ui': '1.0.0',
@@ -96,6 +125,7 @@ export function createMemoryHost(options = {}) {
       },
     }),
     http,
+    web,
     proc: () => ({
       async start(serviceSpec) {
         state.services.set(serviceSpec.id, serviceSpec)
@@ -131,12 +161,27 @@ export function createMemoryHost(options = {}) {
     }),
     assets: () => ({
       async put(value, contentType = 'application/octet-stream') {
-        const id = `asset-${state.assets.size + 1}`
         const buffer = Buffer.isBuffer(value) ? value : Buffer.from(String(value))
+        /* Map 保持插入序：超限淘汰最旧（LRU 近似），get 命中会刷新到队尾。 */
+        while (state.assets.size >= maxAssets) {
+          const oldest = state.assets.keys().next().value
+          state.assets.delete(oldest)
+        }
+        const id = `asset-${++assetSeq}`
         state.assets.set(id, { data: buffer, contentType })
         return { id, url: `/assets/${id}`, size: buffer.length, contentType }
       },
-      get(id) { return state.assets.get(id) },
+      get(id) {
+        const entry = state.assets.get(id)
+        if (entry) { state.assets.delete(id); state.assets.set(id, entry) }
+        return entry
+      },
+      delete(id) { return state.assets.delete(id) },
+      gc() {
+        const removed = state.assets.size
+        state.assets.clear()
+        return { removed }
+      },
     }),
   }
 }

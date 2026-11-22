@@ -62,14 +62,21 @@ export function createRuntimeDriverAdapter({ host, config, log }) {
         ...(impl.args || []),
       ]
 
+      /* keepAlive 由声明推导：restart.max===0 表示「不要自动重启」，对应 keepAlive:false。
+       * 旧实现恒 true，应用声明 restart:{max:0} 仍被 broker 拉起，切换/回收行为与声明不符。 */
+      const keepAlive = !(impl.restart && impl.restart.max === 0)
       const serviceSpec = {
         id: impl.id,
         cmd,
         ports: { main: port },
         url: 'http://127.0.0.1:${PORT}/',
-        keepAlive: true,
+        keepAlive,
       }
       if (impl.health?.path) serviceSpec.healthPath = impl.health.path
+      /* 声明的健康期望/超时与重启策略必须透传给 broker，不能被静默丢弃。 */
+      if (impl.health?.expect && typeof impl.health.expect === 'object') serviceSpec.expect = impl.health.expect
+      if (impl.health?.timeoutMs) serviceSpec.waitMs = impl.health.timeoutMs
+      if (impl.restart) serviceSpec.restart = impl.restart
       if (impl.dir) {
         serviceSpec.cwd = fileURLToPath(new URL(impl.dir, mountContext.context.baseUrl))
       }

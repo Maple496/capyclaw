@@ -1,6 +1,6 @@
 {
   "name": "@capyclaw/portal-hud",
-  "version": "0.4.0",
+  "version": "0.4.1",
   "description": "DSH 主区舞台：把工作台 / 会话产物铺满主区那扇窗，会话跟着钉成副窗（副窗那半截在 @capyclaw/chat-dock）。无界面浮标——装载后按内容闸自动摆当前会话注册的工作台；手动入口是通用链接拦截：点聊天里发布的产物链接（/s/<会话id>/…）或工作台地址就开进主区。两包彼此不依赖，只走 capyclaw:stage / capyclaw:dock 两条事件契约协调。几何算式与 DOM 探针都在底座 @capyclaw/window-kit。宿主半只读，不写文件、不开系统窗口。",
   "type": "module",
   "main": "./index.js",
@@ -16,7 +16,9 @@
     "client": {
       "platform": "web",
       "immediately": true,
-      "external": ["@capyclaw/window-kit"]
+      "external": [
+        "@capyclaw/window-kit"
+      ]
     },
     "category": "ui",
     "platform": "web"

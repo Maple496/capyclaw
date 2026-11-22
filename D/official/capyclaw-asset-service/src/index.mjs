@@ -1,5 +1,5 @@
 /**
- * dsh-asset-service —— 通用对象资产仓库。
+ * @capyclaw/asset-service —— 通用对象资产仓库。
  *
  * 功能插件不再各自实现 `/assets/<sha256>`、base64 上传、content-type 与缓存头。
  * 资产按 sha256 去重，url 为 `/assets/<id>`。
@@ -107,16 +107,82 @@ export function createFileAssetStore({ dir } = {}) {
       if (!validId(id)) return false
       try { return fs.existsSync(path.join(dir, path.basename(String(id)))) } catch { return false }
     },
+    /** 删除单个对象（data + meta）。内容寻址仓库此前只增不删，磁盘无界增长。 */
+    async delete(id) {
+      if (!validId(id)) return false
+      const file = path.join(dir, path.basename(String(id)))
+      let existed = false
+      try {
+        existed = fs.existsSync(file)
+        fs.rmSync(file, { force: true })
+        fs.rmSync(file + '.meta.json', { force: true })
+      } catch { /* 尽力删除 */ }
+      return existed
+    },
+    /**
+     * 垃圾回收：清崩溃残留的孤儿 .tmp、按 mtime 龄淘汰、按总量 LRU 淘汰。
+     * keepIds 里的对象（仍被引用）永不删。返回 {removed, freedBytes, orphanTmpRemoved}。
+     */
+    async gc({ maxAgeMs = 0, maxBytes = 0, keepIds = [] } = {}) {
+      const keep = new Set(keepIds)
+      const now = Date.now()
+      let removed = 0
+      let freedBytes = 0
+      let orphanTmpRemoved = 0
+      let names
+      try { names = fs.readdirSync(dir) } catch { return { removed, freedBytes, orphanTmpRemoved } }
+      /* 孤儿 tmp：put 中途崩溃留下的半成品，超过 1h 宽限才清（避免误删在途写入）。 */
+      for (const name of names) {
+        if (!name.includes('.tmp-')) continue
+        const full = path.join(dir, name)
+        try {
+          const st = fs.statSync(full)
+          if (now - st.mtimeMs > 3600000) { fs.rmSync(full, { force: true }); orphanTmpRemoved += 1 }
+        } catch { /* 忽略 */ }
+      }
+      const objects = []
+      for (const name of fs.readdirSync(dir)) {
+        if (!validId(name)) continue
+        const full = path.join(dir, name)
+        try { const st = fs.statSync(full); objects.push({ id: name, full, size: st.size, mtime: st.mtimeMs }) } catch { /* 忽略 */ }
+      }
+      const removeObject = (o) => {
+        try {
+          fs.rmSync(o.full, { force: true })
+          fs.rmSync(o.full + '.meta.json', { force: true })
+          removed += 1
+          freedBytes += o.size
+        } catch { /* 忽略 */ }
+      }
+      if (maxAgeMs > 0) {
+        for (const o of objects) {
+          if (!keep.has(o.id) && now - o.mtime > maxAgeMs) removeObject(o)
+        }
+      }
+      if (maxBytes > 0) {
+        const alive = objects.filter((o) => fs.existsSync(o.full)).sort((a, b) => a.mtime - b.mtime)
+        let total = alive.reduce((sum, o) => sum + o.size, 0)
+        for (const o of alive) {
+          if (total <= maxBytes) break
+          if (keep.has(o.id)) continue
+          removeObject(o)
+          total -= o.size
+        }
+      }
+      return { removed, freedBytes, orphanTmpRemoved }
+    },
   }
 }
 
-/** 防止 text/html / svg 在 loopback 同源执行脚本；图片仍按原 MIME 内联。 */
+/** 防止 text/html / svg 在 loopback 同源执行脚本；图片仍按原 MIME 内联。
+ *  安全类型保留原始参数（charset 等），不再一刀切剥掉——否则文本资产 charset 丢失。 */
 function safeContentType(type) {
-  const base = String(type || '').split(';')[0].trim().toLowerCase() || 'application/octet-stream'
+  const raw = String(type || '').replace(/[\r\n]/g, '').trim()
+  const base = raw.split(';')[0].trim().toLowerCase() || 'application/octet-stream'
   if (base === 'text/html' || base === 'application/xhtml+xml' || base === 'image/svg+xml') {
     return 'text/plain; charset=utf-8'
   }
-  return base
+  return raw || 'application/octet-stream'
 }
 
 /**
@@ -134,7 +200,12 @@ export function createAssetRoutes({ assetStore, basePath = '', maxUploadBytes = 
       const getPrefix = getPrefixes.find((candidate) => p.startsWith(candidate))
       if (getPrefix) {
         if (!assetStore) { send(req, res, 404, { error: 'asset store unavailable' }); return true }
-        const id = decodeURIComponent(p.slice(getPrefix.length))
+        let id
+        try { id = decodeURIComponent(p.slice(getPrefix.length)) } catch {
+          /* 畸形百分号编码（如 /assets/%zz）：decodeURIComponent 抛 URIError，
+           * 不包会一路冒成 500。这是客户端错误，回 400。 */
+          send(req, res, 400, { error: 'malformed asset id encoding' }); return true
+        }
         if (!validId(id)) { send(req, res, 404, { error: 'asset not found' }); return true }
         const asset = assetStore.get(id)
         if (!asset) { send(req, res, 404, { error: 'asset not found' }); return true }
@@ -162,9 +233,16 @@ export function createAssetRoutes({ assetStore, basePath = '', maxUploadBytes = 
         return true
       }
       const buffer = Buffer.from(body.data, 'base64')
+      /* 严格 base64：非法字符 / 错误填充 / 非规范编码一律 400，不再宽松解码把损坏
+       * 字节静默入库（B 轴 P0-7）。round-trip 比对同时挡住非规范填充位。 */
+      if (!/^[A-Za-z0-9+/]*={0,2}$/.test(body.data) || body.data.length % 4 !== 0 || buffer.toString('base64') !== body.data) {
+        send(req, res, 400, { error: '图片数据不是合法 base64' })
+        return true
+      }
       if (!buffer.length) { send(req, res, 400, { error: '图片数据为空' }); return true }
       const asset = await assetStore.put(buffer, body.contentType || 'application/octet-stream')
-      send(req, res, 200, { ok: true, ...asset })
+      /* 回给与 GET 一致的 sanitized content-type（保留 charset、script 类转 text/plain）。 */
+      send(req, res, 200, { ok: true, ...asset, contentType: safeContentType(asset.contentType) })
       return true
     }
     return false
@@ -178,8 +256,14 @@ export function createAssetHost(config = {}) {
       ? createFileAssetStore({ dir: config.dir })
       : null
 
+  /* 能力标签如实申报：gc/delete 仅当底层 store 支持时才 advertise（file store 有，
+   * workspace store 无），避免「声明满足、活实例缺方法」。 */
+  const tags = ['workspace-store', 'file-store', 'routes', 'sha256', 'mount']
+  if (typeof defaultStore?.gc === 'function') tags.push('gc')
+  if (typeof defaultStore?.delete === 'function') tags.push('delete')
+
   return {
-    api: createServiceApi('assets', '1.0.0', ['workspace-store', 'file-store', 'routes', 'sha256', 'mount']),
+    api: createServiceApi('assets', '1.0.0', tags),
     version: '0.1.0',
     createStore: createWorkspaceAssetStore,
     createFileStore: createFileAssetStore,
@@ -212,6 +296,14 @@ export function createAssetHost(config = {}) {
     get(id) {
       if (!defaultStore) throw new Error('asset-service: 未配置 storeClient/dir')
       return defaultStore.get(id)
+    },
+    async delete(id) {
+      if (typeof defaultStore?.delete !== 'function') throw new Error('asset-service: 当前 store 不支持 delete')
+      return defaultStore.delete(id)
+    },
+    async gc(options) {
+      if (typeof defaultStore?.gc !== 'function') throw new Error('asset-service: 当前 store 不支持 gc')
+      return defaultStore.gc(options)
     },
   }
 }

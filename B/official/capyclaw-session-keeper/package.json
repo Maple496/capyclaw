@@ -1,7 +1,7 @@
 {
   "name": "@capyclaw/session-keeper",
-  "version": "0.1.0",
-  "description": "Session keep-alive and heartbeat service for the DSH web shell: one external interface (ctx.sessionKeeper), internally only retention keep-alive plus periodic liveness beats.",
+  "version": "0.3.0",
+  "description": "Session keep-alive and heartbeat service for the DSH web shell: one external interface (ctx.sessionKeeper: manage/unmanage/move/subscribe/getState), internally only retention keep-alive, periodic liveness beats, and drag-reorder persistence (move).",
   "type": "module",
   "main": "index.js",
   "exports": {
@@ -27,7 +27,7 @@
   },
   "meta": {
     "title": "会话保活心跳",
-    "description": "纯会话管理服务：对外唯一接口 ctx.sessionKeeper（manage/unmanage/subscribe/getState），对内只做受管会话的 retain 保活与周期心跳判活（alive/stalled/missing），不含任何 UI。"
+    "description": "纯会话管理服务：对外唯一接口 ctx.sessionKeeper（manage/unmanage/move/subscribe/getState），对内只做受管会话的 retain 保活与周期心跳判活（alive/stalled/missing），不含任何 UI。move(id,toIndex)（v0.8）只重排标签序并落盘+publish，是拖拽排序的序真源，不碰保活。"
   },
   "files": [
     "index.js",

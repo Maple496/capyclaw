@@ -1,5 +1,5 @@
 /**
- * dsh-service-host —— 通用服务宿主。
+ * @capyclaw/service-host —— 通用服务宿主。
  *
  * 功能插件只声明“我有哪些路由、健康字段、指标”，不再自己写：
  *   - http server / listen / 端口扫描 / strictPort
@@ -18,22 +18,8 @@ import path from 'node:path'
 import crypto from 'node:crypto'
 import { listen, send, sendText, readBody } from '@capyclaw/plugin-kit/service/http'
 import { createServiceApi } from '@capyclaw/plugin-kit/service/api'
+import { isLoopbackOrigin as sharedIsLoopbackOrigin, mimeFor } from '@capyclaw/plugin-kit/util/http'
 import { tuning } from './tuning.mjs'
-
-const MIME = {
-  '.html': 'text/html; charset=utf-8',
-  '.js': 'text/javascript; charset=utf-8',
-  '.mjs': 'text/javascript; charset=utf-8',
-  '.css': 'text/css; charset=utf-8',
-  '.json': 'application/json; charset=utf-8',
-  '.svg': 'image/svg+xml',
-  '.png': 'image/png',
-  '.jpg': 'image/jpeg',
-  '.jpeg': 'image/jpeg',
-  '.webp': 'image/webp',
-  '.woff2': 'font/woff2',
-  '.map': 'application/json; charset=utf-8',
-}
 
 function slugOf(id) {
   return String(id || 'service').toLowerCase().replace(/[^a-z0-9]+/g, '_').replace(/^_+|_+$/g, '') || 'service'
@@ -44,16 +30,18 @@ function pidAlive(pid) {
   try { process.kill(pid, 0); return true } catch (error) { return error.code === 'EPERM' }
 }
 
-/** 浏览器跨源写请求防护：只允许本机 loopback 页面 POST。 */
-function isLoopbackOrigin(origin) {
-  if (!origin) return true
-  try {
-    const parsed = new URL(origin)
-    return parsed.hostname === '127.0.0.1' || parsed.hostname === 'localhost' || parsed.hostname === '::1' || parsed.hostname === '[::1]'
-  } catch {
-    return false
-  }
-}
+/** 浏览器跨源写请求防护：只允许本机 loopback 页面 POST（空 Origin 视为同源导航，放行）。 */
+const isLoopbackOrigin = sharedIsLoopbackOrigin
+
+/**
+ * 挂载前缀之后的可选会话段：`<prefix>/s/<会话id>/…`。
+ *
+ * 「每个会话一个地址」不该由每个插件各自拼 query，而是基建默认行为：工作台挂到
+ * `/capyclaw/ppt/` 之后，`/capyclaw/ppt/s/<sid>/` 自动可用，页面用自己的
+ * pathname 就知道该在哪个会话里呈现。形状与网关 `/s/<会话id>/` 一致，sid 也只
+ * 放行安全字符（与 gateway 的 SID_RE 同形），不引入路径分隔歧义。
+ */
+const SESSION_PATH = /^\/s\/([A-Za-z0-9][A-Za-z0-9._~-]{0,127})(?=\/|$)/
 
 /**
  * 抢占实例锁。
@@ -90,9 +78,12 @@ async function acquireLock(lockFile, { healthPath, id } = {}) {
         const alive = pidAlive(info.pid)
         if (alive) {
           if (Number(info.port) > 0 && healthPath) {
-            const existing = await probeExisting(`http://127.0.0.1:${Number(info.port)}`, healthPath, id)
-            if (existing) return null
-            /* pid 活着但锁里的端口没人应答 ⇒ pid 是被复用的号码，锁是残留。 */
+            const probe = await probeExisting(`http://127.0.0.1:${Number(info.port)}`, healthPath, id)
+            if (probe.verdict === 'found') return null
+            /* 探针不可结论（超时等）≠ 端口没人：保守拒绝抢锁，宁可本次不起，
+             * 也不把可能活着的实例顶成双开（split-brain）。 */
+            if (probe.verdict === 'inconclusive') return null
+            /* pid 活着但锁里的端口明确拒绝连接 ⇒ pid 是被复用的号码，锁是残留。 */
           } else if (age < startingGraceMs) {
             return null
           }
@@ -128,11 +119,18 @@ function releaseLock(lock) {
 async function probeExisting(origin, healthPath, id) {
   try {
     const res = await fetch(`${origin}${healthPath}`, { signal: AbortSignal.timeout(tuning().reuseProbeTimeoutMs) })
-    if (!res.ok) return null
+    if (!res.ok) return { verdict: 'absent' }
     const info = await res.json()
-    if (info?.service === id || info?.name === id || info?.bridge === id) return info
-  } catch { /* 端口没有本服务 */ }
-  return null
+    if (info?.service === id || info?.name === id || info?.bridge === id) return { verdict: 'found', info }
+    return { verdict: 'absent' }
+  } catch (error) {
+    /* 只有「连接被拒绝」能证明端口上没有服务；超时/连接重置等是「不可结论」——
+     * 锁持有者可能只是应答慢。把不可结论当成「没人」会回收活锁，让两个实例同时
+     * 跑起来（split-brain）。调用方对 inconclusive 必须保守拒绝，而不是抢锁。 */
+    const code = error?.cause?.code || error?.code
+    if (code === 'ECONNREFUSED') return { verdict: 'absent' }
+    return { verdict: 'inconclusive' }
+  }
 }
 
 function safeJoin(root, rel) {
@@ -169,6 +167,7 @@ export function createServiceApp(options = {}) {
   let listeningPort = 0
   let url = ''
   let closed = false
+  let workdir = ''
 
   const app = {
     id,
@@ -212,9 +211,17 @@ export function createServiceApp(options = {}) {
         if (req.method !== 'GET' && req.method !== 'HEAD') return false
         if (cleanPrefix && u.pathname !== cleanPrefix && !u.pathname.startsWith(cleanPrefix + '/')) return false
         const relRaw = cleanPrefix ? u.pathname.slice(cleanPrefix.length) : u.pathname
-        const rel = relRaw === '' || relRaw === '/' ? index : decodeURIComponent(relRaw.replace(/^\/+/, ''))
+        let rel
+        try {
+          rel = relRaw === '' || relRaw === '/' ? index : decodeURIComponent(relRaw.replace(/^\/+/, ''))
+        } catch {
+          /* 畸形百分号编码 → URIError，不包会冒成 500；客户端错误回 400。 */
+          res.writeHead(400, { 'content-type': 'text/plain; charset=utf-8' })
+          res.end(req.method === 'HEAD' ? undefined : 'malformed path encoding')
+          return true
+        }
         let file = null
-        let type = MIME[path.extname(rel).toLowerCase()] || 'application/octet-stream'
+        let type = mimeFor(rel)
         if (files) {
           const hit = files[relRaw === '' ? '/' : relRaw] || files[relRaw]
           if (!hit) return false
@@ -257,6 +264,7 @@ export function createServiceApp(options = {}) {
         contractVersion,
         pid: process.pid,
         port: listeningPort,
+        ...(workdir ? { workdir } : {}),
         uptimeSec: Math.max(0, Math.round((Date.now() - startedAt) / 1000)),
       }
     },
@@ -296,6 +304,27 @@ export function createServiceApp(options = {}) {
         if (stripPrefix && (u.pathname === stripPrefix || u.pathname.startsWith(stripPrefix + '/'))) {
           u.pathname = u.pathname.slice(stripPrefix.length) || '/'
         }
+        /* 挂载前缀之后再允许一层会话段：`<prefix>/s/<会话id>/…`。
+         * 剥掉它再交给工作台自己的路由，相对资源和相对 API 因此一行都不用改；
+         * 会话 id 同时挂在 `u.sessionId` / `req.sessionId` 上，需要区分的路由直接读。 */
+        const session = SESSION_PATH.exec(u.pathname)
+        if (session) {
+          const sid = session[1]
+          const rest = u.pathname.slice(session[0].length)
+          if (!rest) {
+            /* `<prefix>/s/<sid>` 少了尾斜杠：相对地址会被解析成 `<prefix>/s/<文件>`，
+             * 页面里的 ./app.js 直接 404。和静态宿主一样 301 补齐。 */
+            const location = `${stripPrefix || ''}${u.pathname}/${u.search || ''}`
+            try {
+              res.writeHead(301, { location, 'cache-control': 'no-store' })
+              res.end()
+            } catch { res.destroy() }
+            return
+          }
+          u.sessionId = sid
+          req.sessionId = sid
+          u.pathname = rest
+        }
         if (u.pathname === '/healthz') {
           return send(req, res, 200, await app.health())
         }
@@ -327,6 +356,9 @@ export function createServiceApp(options = {}) {
      */
     async listen(listenOptions = {}) {
       if (app.running) throw new Error(`service-host ${id}: 已经在运行`)
+      /* close 之后允许再次 listen：复位 closed，否则第二次 close 变空操作，
+       * 注册/锁/discovery 全部泄漏（历史故障形态）。 */
+      closed = false
       const host = listenOptions.host || '127.0.0.1'
       const port = Number(listenOptions.port ?? 0)
       const strictPort = !!listenOptions.strictPort
@@ -349,27 +381,31 @@ export function createServiceApp(options = {}) {
       }
 
       const hostDir = listenOptions.hostDir || path.join(os.tmpdir(), `dsh-${id}`)
+      workdir = path.resolve(hostDir)
       const lockFile = listenOptions.lockFile || path.join(hostDir, 'service.lock')
       const publicBasePath = basePath
       const healthPath = `${publicBasePath}/healthz` || '/healthz'
 
       if (allowReuse && port > 0) {
-        const existing = await probeExisting(`http://127.0.0.1:${port}`, healthPath, id)
+        const probe = await probeExisting(`http://127.0.0.1:${port}`, healthPath, id)
+        const existing = probe.verdict === 'found' ? probe.info : null
         /* 复用必须“同身份”：契约版本相同只说明协议兼容，不代表跑的是当前代码。
          * 历史故障：套件升级到 0.2.1 后，9 小时前的 0.2.0 进程因 contractVersion
-         * 同为 1.0.0 被复用，新代码根本没跑起来。身份 = 包版本 + 契约版本。 */
+         * 同为 1.0.0 被复用，新代码根本没跑起来。身份 = 包版本 + 契约版本 + 数据目录。
+         * workdir 不同 = 同版本但指向另一份数据，静默复用会把请求打进错实例。 */
         const sameContract = !!existing?.contractVersion && existing.contractVersion === contractVersion
         const sameVersion = !existing?.version || existing.version === version
-        if (existing && sameContract && sameVersion) {
+        const sameWorkdir = !existing?.workdir || path.resolve(existing.workdir) === workdir
+        if (existing && sameContract && sameVersion && sameWorkdir) {
           listeningPort = port
           url = `http://127.0.0.1:${port}${publicBasePath}`
           return { url, port, reused: true, mode: 'standalone', stop: async () => {} }
         }
-        if (existing && !(sameContract && sameVersion)) {
-          const old = `pid ${existing.pid || '?'}，version ${existing.version || '?'}，contract ${existing.contractVersion || '?'}`
+        if (existing && !(sameContract && sameVersion && sameWorkdir)) {
+          const old = `pid ${existing.pid || '?'}，version ${existing.version || '?'}，contract ${existing.contractVersion || '?'}，workdir ${existing.workdir || '?'}`
           throw new Error(
-            `${id} 端口 ${port} 被不同版本的实例占用（${old}；当前 ${version} / ${contractVersion}）。` +
-            `为避免“新套件 + 旧进程”的假启动，已拒绝复用：请结束 ${existing.pid || '该'} 进程或重启 DSH 后再启动。`,
+            `${id} 端口 ${port} 被不同身份的实例占用（${old}；当前 ${version} / ${contractVersion} / ${workdir}）。` +
+            `为避免“新套件 + 旧进程”或“同版本 + 错数据目录”的假启动，已拒绝复用：请结束 ${existing.pid || '该'} 进程或重启 DSH 后再启动。`,
           )
         }
       }

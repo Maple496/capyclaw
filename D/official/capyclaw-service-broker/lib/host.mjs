@@ -1,5 +1,5 @@
 /**
- * dsh-service-broker：中间件插件（cordis 入口）。
+ * @capyclaw/service-broker：中间件插件（cordis 入口）。
  *
  * 这是 dsh 进程内**唯一**允许存在的插件角色——它不承载任何业务，
  * 只做三件事：
@@ -145,6 +145,12 @@ export const { name, inject, apply } = defineDriver({
     controlServer = createControlServer(engine, {
       token: process.env.DSH_BROKER_TOKEN,
       manifestPath: config.manifest,
+    })
+    /* listen 是 async：端口冲突会变 rejected/error 事件。不接住就是未捕获异常，
+     * 被 cordis 当 load failure 杀掉整个宿主（与 conductor 2026-11-19 事故同类）。
+     * embedded 降级：控制面不可用但服务照常守护，绝不把端口冲突升级成宿主崩溃（P1-6）。 */
+    controlServer.on('error', (err) => {
+      console.error(`[service-broker] 控制端点启动失败（${err.code || err.message}）：控制面不可用，服务照常守护；端口冲突请调整 controlPort`)
     })
     controlServer.listen(Number(config.controlPort), '127.0.0.1', () => {
       console.log(`[service-broker] 控制端点 http://127.0.0.1:${config.controlPort}/control/*`)

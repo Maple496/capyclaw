@@ -1,5 +1,5 @@
 /**
- * dsh-editor-host —— 通用浏览器编辑器宿主。
+ * @capyclaw/editor-host —— 通用浏览器编辑器宿主。
  *
  * 功能插件只提供 editor/ 静态目录，不再自己写：
  *   - 静态文件路由 / content-type / 404
@@ -15,20 +15,7 @@ import zlib from 'node:zlib'
 import { createEditorLease } from '@capyclaw/plugin-kit/editor/lease'
 import { send, readBody } from '@capyclaw/plugin-kit/service/http'
 import { createServiceApi } from '@capyclaw/plugin-kit/service/api'
-
-const MIME = {
-  '.html': 'text/html; charset=utf-8',
-  '.js': 'text/javascript; charset=utf-8',
-  '.mjs': 'text/javascript; charset=utf-8',
-  '.css': 'text/css; charset=utf-8',
-  '.json': 'application/json; charset=utf-8',
-  '.svg': 'image/svg+xml',
-  '.png': 'image/png',
-  '.jpg': 'image/jpeg',
-  '.jpeg': 'image/jpeg',
-  '.webp': 'image/webp',
-  '.woff2': 'font/woff2',
-}
+import { mimeFor } from '@capyclaw/plugin-kit/util/http'
 
 function safeJoin(root, rel) {
   const target = path.resolve(root, `.${path.sep}${rel}`)
@@ -36,9 +23,7 @@ function safeJoin(root, rel) {
   return target === base || target.startsWith(base + path.sep) ? target : null
 }
 
-function contentType(file) {
-  return MIME[path.extname(file).toLowerCase()] || 'application/octet-stream'
-}
+const contentType = mimeFor
 
 /**
  * @param {{ id: string, dir: string, basePath?: string, index?: string, files?: Record<string,string|string[]> }} options
@@ -71,6 +56,15 @@ export function createEditorHost({ id, dir, basePath = '', index = 'index.html',
   const staticRoutes = async function editorStatic(req, res, u) {
     if (req.method !== 'GET' && req.method !== 'HEAD') return false
     if (prefix && u.pathname !== prefix && !u.pathname.startsWith(prefix + '/')) return false
+    /* 目录式入口必须带尾斜杠，否则整页白：页面里的 `./app-v*.js` 按 document.baseURI
+     * 解析，`/capyclaw/ppt` 的 baseURI 是 `/capyclaw/`，脚本会去要
+     * `/capyclaw/app-v*.js` → 404，只剩顶栏 + 「正在装载编辑器…」。
+     * my-works 早就踩过同一个坑（B/official/capyclaw-my-works/lib/index.js:151）。 */
+    if (prefix && u.pathname === prefix) {
+      res.writeHead(301, { location: `${prefix}/${u.search || ''}`, 'cache-control': 'no-store' })
+      res.end()
+      return true
+    }
     const relRaw = prefix ? u.pathname.slice(prefix.length) : u.pathname
     let rel
     try {
@@ -124,7 +118,10 @@ export function createEditorHost({ id, dir, basePath = '', index = 'index.html',
     const statusPath = `${prefix}/status`
     if (u.pathname === claimPath && req.method === 'POST') {
       const body = await readBody(req)
-      const result = lease.claim(String(body.id || ''), !!body.force)
+      const clientId = String(body.id || '')
+      /* 空 id 不得认领：否则多个匿名窗口互相覆盖租约，仲裁失去意义。 */
+      if (!clientId) { send(req, res, 400, { ok: false, error: 'claim 需要非空 id' }); return true }
+      const result = lease.claim(clientId, !!body.force)
       send(req, res, result.ok ? 200 : 409, result)
       return true
     }
@@ -156,7 +153,9 @@ export function createEditorHost({ id, dir, basePath = '', index = 'index.html',
 
 export function createEditorHostService(config = {}) {
   return {
-    api: createServiceApi('editorHost', '1.0.0', ['static', 'lease', 'heartbeat', 'status']),
+    /* 能力如实申报：只声明真正实现的端点。旧实现含 'heartbeat' 但根本没有
+     * /heartbeat 端点（心跳走 document-workbench 桥），属虚标，移除。 */
+    api: createServiceApi('editorHost', '1.0.0', ['static', 'lease', 'status']),
     version: '0.1.0',
     createEditorHost,
     createLease: createEditorLease,

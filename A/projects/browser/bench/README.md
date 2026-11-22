@@ -8,7 +8,7 @@ node bench/probe-click.mjs             # 单次点击的 Playwright 环节拆解
 node bench/probe-xfer.mjs              # 回传体积/形状对 CDP 的影响
 node bench/probe-real.mjs              # 真实站点抽样（需要外网；离线环境会全超时）
 node bench/tmp-server.mjs 8901         # 起一个本地计时站（/simple /list /heavy）
-node bench/live-check.mjs              # 对**已部署**的工作台做端到端计时（默认 http://127.0.0.1:12939/capyclaw/browser）
+node bench/live-check.mjs              # 对**已部署**的工作台做端到端计时（默认同源前缀 /capyclaw/browser（origin 取当前宿主））
 ```
 
 - `bench/baseline.json` 是优化前的存档，`bench/last-run.json` 是最近一次结果（每次 `bench-engine.mjs` 覆盖）。

@@ -1,4 +1,4 @@
-/** dsh-asset-service 插件：向同进程插件提供 ctx.assets。 */
+/** @capyclaw/asset-service 插件：向同进程插件提供 ctx.assets。 */
 import { defineDriver } from '@capyclaw/foundation/abi'
 import { createAssetHost } from '../src/index.mjs'
 

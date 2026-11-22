@@ -9,7 +9,7 @@
  * 惰性：os.net 只在第一次挂路由时创建共享宿主并 listen。
  */
 import { ABI_MAJOR } from '../abi/kinds.mjs'
-import { AbiError, ERROR_CODES } from '../abi/errors.mjs'
+import { AbiError, ERROR_CODES, toAbiError } from '../abi/errors.mjs'
 import { createLoader } from '../abi/loader.mjs'
 import { BASE_CAPABILITIES, detectDshCapabilities } from './host/caps.mjs'
 import { createDshHost } from './host/dsh.mjs'
@@ -161,9 +161,22 @@ export function createKernel(ctx, config = {}, options = {}) {
       if (disposal) return disposal
       closed = true
       const cleanup = loader.disposeAll()
-      events.clear()
       disposal = Promise.resolve(cleanup).then(async (result) => {
-        await net.dispose()
+        /* net.dispose 失败不得吞掉 loader 的清理结果，也不得让整体 disposal reject
+         * （宿主会据此误判卸载失败）：并入 errors，始终返回 loader 结果。 */
+        let netError = null
+        try {
+          await net.dispose()
+        } catch (error) {
+          netError = error
+        }
+        /* events.clear 移到结算后：旧实现在 dispose 完成前就 clear，
+         * 卸载期间 onStop 等 emit 会丢失。 */
+        events.clear()
+        if (netError) {
+          const errors = [...(result?.errors || []), toAbiError(netError, ERROR_CODES.E_ADAPTER_THREW, { phase: 'net.dispose' })]
+          return { ...(result || {}), ok: false, errors }
+        }
         return result
       })
       return disposal

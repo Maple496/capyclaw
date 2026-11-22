@@ -82,6 +82,3 @@ A/artifacts/
 A/projects/browser/bench/out/
 A/projects/browser/bench/tmp/
 
-# Generated release metadata (allowlist is hand-maintained input, tracked)
-meta/capyclaw-registry.json
-meta/npm-table.md

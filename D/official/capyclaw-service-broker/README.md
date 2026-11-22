@@ -39,13 +39,13 @@ cordis insert 唯一一行（`cordis.patch.yml`），config：
 ```yaml
 - insert:
     - id: service-broker
-      name: "dsh-service-broker"
+      name: "@capyclaw/service-broker"
       config:
         manifest: "C:/…/services.json"   # 开机清单（可省略=待命）
         controlPort: 0                    # >0 时embedded 也开控制端点
         stopOnUnload: false               # true=插件卸载时全停（默认服务独立存活）
         skills:
-          url: "http://127.0.0.1:39321"   # 可选：ctx.skills 瘦客户端数据源
+          url: "http://127.0.0.1:<真实端口>"   # 可选：ctx.skills 瘦客户端数据源（从 discovery 读回）
 ```
 
 ## 服务规格 spec（与桌面后端 works_services 契约对齐）

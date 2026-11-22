@@ -1,6 +1,6 @@
 {
   "name": "@capyclaw/work-store",
-  "version": "0.3.0",
+  "version": "0.3.1",
   "description": "DSH 通用作品持久化底座：SQLite(node:sqlite) 作品目录 + 不可变版本 + journal + checkpoint + 前端查询面，向插件提供 ctx.workStore；非结构化字节委托内容寻址 blob 仓（ctx.assets），正文只存引用。",
   "type": "module",
   "main": "./lib/host.mjs",

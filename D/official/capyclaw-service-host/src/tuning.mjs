@@ -1,5 +1,5 @@
 /**
- * dsh-service-host 运行时调优层。
+ * @capyclaw/service-host 运行时调优层。
  *
  * 默认值与进化搜索（evolution/ NSGA-II）的 founder 基线保持一致；
  * 生产环境可用 DSH_TUNING_JSON 覆盖（按包名分组），测试/评估用 setTuning 注入。

@@ -27,7 +27,7 @@ whenToUse: 用户要求远程操控另一台设备、远程桌面、看/操作�
 
 ## 操控本机（自控）
 
-被控端就是**当前这台机器**时，不必向用户要令牌：本机 RSP agent 首启会把 url+token 写进它自己的 host 目录（默认 `~/.dsh-rsp-agent/agent.json`，见 rsp-agent-win `resolveToken()`：config.token > hostDir/agent.json > 随机）。读该文件取 `token`，`rsp_connect` 到 `http://127.0.0.1:8765`。
+被控端就是**当前这台机器**时，不必向用户要令牌：本机 RSP agent 首启会把 url+token 写进它自己的 host 目录（默认 `~/.dsh-rsp-agent/agent.json`，见 rsp-agent-win `resolveToken()`：config.token > hostDir/agent.json > 随机）。读该文件取 `url` 与 `token`，`rsp_connect` 到该 `url`（本机自控默认监听 8765）。
 - 记住的目标（remembered）里的旧 token 可能已失效（401）——**以 agent.json 当前值为准**，不要信 saved。
 - 令牌仍须保密，不在回复明文回显。
 

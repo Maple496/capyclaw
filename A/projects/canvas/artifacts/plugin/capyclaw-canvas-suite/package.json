@@ -16,19 +16,19 @@
     "access": "public"
   },
   "dependencies": {
-    "@capyclaw/asset-service": "^0.1.4",
+    "@capyclaw/asset-service": "^0.1.5",
     "@capyclaw/canvas-skill-api": "^0.3.3",
     "@capyclaw/canvas-skill-authoring": "^0.3.3",
     "@capyclaw/canvas-skill-canvas": "^0.3.3",
     "@capyclaw/canvas-skill-editing": "^0.3.3",
     "@capyclaw/canvas-workbench": "^0.2.22",
     "@capyclaw/document-workbench": "^0.2.3",
-    "@capyclaw/editor-host": "^0.1.5",
-    "@capyclaw/foundation": "^0.1.9",
-    "@capyclaw/plugin-kit": "^0.2.6",
-    "@capyclaw/service-broker": "^0.2.25",
-    "@capyclaw/service-host": "^0.1.5",
-    "@capyclaw/tool-host": "^0.3.0"
+    "@capyclaw/editor-host": "^0.1.6",
+    "@capyclaw/foundation": "^0.1.10",
+    "@capyclaw/plugin-kit": "^0.2.7",
+    "@capyclaw/service-broker": "^0.2.26",
+    "@capyclaw/service-host": "^0.1.6",
+    "@capyclaw/tool-host": "^0.3.1"
   },
   "dsh": {
     "bundle": {

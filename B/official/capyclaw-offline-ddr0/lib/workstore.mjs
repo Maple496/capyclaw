@@ -71,7 +71,7 @@ export function createWorkStoreSource({ dir, mirrorDir, log, env, index, store: 
   const mirrorIndex = index || (mirrorDir ? createMirrorIndex(mirrorDir, { log }) : null)
 
   /* ---- work-store 句柄 ----
-     注入式（宿主提供 ctx.workStore，STANDARD v2）：用共享服务，不自开句柄、不负责 close。
+     注入式（宿主提供 workStore 服务，STANDARD v2）：用共享服务，不自开句柄、不负责 close。
      独立式（测试/旧用法）：懒开只读句柄，失败降级为空，绝不让宿主崩。 */
   let ownStore = null
   let storeFailed = false
@@ -238,7 +238,7 @@ export function createWorkStoreSource({ dir, mirrorDir, log, env, index, store: 
     try { return s.getDocument(workId, 'deck') } catch { return null }
   }
 
-  /** SPA WorkView 的 ctx.viewDoc：view.source 分节原文（幻灯片 JSON / 预装 view_source）。 */
+  /** SPA WorkView 的 viewDoc：view.source 分节原文（幻灯片 JSON / 预装 view_source）。 */
   function getViewSource(numericId) {
     const deck = getDeck(numericId)
     if (deck) return JSON.stringify(deck)
@@ -313,8 +313,8 @@ export function createWorkStoreSource({ dir, mirrorDir, log, env, index, store: 
     const safe = String(name).replace(/[<>&]/g, '')
     return `(function () {
   var DOC = ${JSON.stringify(`「${safe}」的看点在顶图：点顶图开 PPT 幻灯片只读放映（数据来自本地 work-store）。`)};
-  function mount(ctx) {
-    var stage = ctx && ctx.stage;
+  function mount(view) {
+    var stage = view && view.stage;
     if (stage) stage.innerHTML = '<div style="padding:32px;font:14px/1.7 system-ui;color:#555">' + DOC + '</div>';
   }
   if (typeof window !== 'undefined' && window.Work && typeof window.Work.register === "function") {

@@ -7,7 +7,7 @@
   "packages": {
     "@capyclaw/asset-service": {
       "role": "provider",
-      "version": "^0.1.3",
+      "version": "^0.1.5",
       "path": ".",
       "provides": {
         "services": [

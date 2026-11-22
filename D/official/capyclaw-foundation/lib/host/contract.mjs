@@ -1,11 +1,13 @@
 /** Executable Host v1 boundary; validation never registers, listens or starts resources. */
 import { parseVersion } from '../../abi/version.mjs'
+import { AbiError, ERROR_CODES } from '../../abi/errors.mjs'
 
 const ACCESSORS = ['capabilities', 'log', 'skills', 'tools', 'http', 'proc', 'ui']
 const SERVICES = {
   'os.skills': ['skills', ['registerProvider']],
   'os.tools': ['tools', ['register']],
   'os.net': ['http', ['createApp', 'createSharedHost']],
+  'os.web': ['web', ['register']],
   'os.proc': ['proc', ['start', 'stop']],
   'os.ui': ['ui', ['createEditorHost']],
   'os.plugins': ['plugins', ['listBundles', 'listPlugins', 'setBundleEnabled', 'setPluginEnabled']],
@@ -13,7 +15,9 @@ const SERVICES = {
 }
 
 function invalid(path, expectation) {
-  throw new TypeError(`Host v1 contract: ${path} ${expectation}`)
+  /* 归一成 AbiError（稳定 code + detail），不再让裸 TypeError 穿透 mount/report。
+   * message 保留 path+expectation 原文，既有按文案断言的测试不受影响。 */
+  throw new AbiError(ERROR_CODES.E_KERNEL_MISSING, `Host v1 contract: ${path} ${expectation}`, { contract: 'host-v1', path, expectation })
 }
 
 function record(value) {
@@ -32,7 +36,7 @@ function version(value, path) {
 
 /**
  * Validate a live capability snapshot and its advertised service methods.
- * Returns host unchanged; throws TypeError with the failing path. All accessors
+ * Returns host unchanged; throws AbiError (E_KERNEL_MISSING) with the failing path. All accessors
  * are synchronous, side-effect-free lookups. Unadvertised optional services are
  * not probed, so late service injection remains possible. Call at construction
  * and before consuming a fresh capabilities() snapshot, not just once at boot.

@@ -38,7 +38,7 @@
   "license": "AGPL-3.0-or-later",
   "scripts": {},
   "dependencies": {
-    "@capyclaw/plugin-kit": "^0.2.6"
+    "@capyclaw/plugin-kit": "^0.2.7"
   },
   "author": {
     "name": "CapyClaw",

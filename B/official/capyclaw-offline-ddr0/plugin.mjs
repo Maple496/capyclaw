@@ -141,10 +141,10 @@ export const { name, inject, apply } = createPlugin({
         // 装配层只面向 LocalWorkRepository 契约（lib/repository.mjs），JSON↔work-store 切换零改路由。
         const { storage } = resolveConfig(config)
         const storeDir = resolveStoreDir()
-        // work-store 公共服务（ctx.workStore）：跨隔离安全探测；不在场给 null。
+        // work-store 公共服务（workStore）：跨隔离安全探测；不在场给 null。
         let workStoreService = null
         try { workStoreService = (typeof service === 'function' && service('workStore')) || null } catch { /* 服务不在场 */ }
-        // asset-service 公共服务（ctx.assets）：媒体仓优先接共享池/共享工厂；不在场给 null（私有仓兜底）。
+        // asset-service 公共服务（assets）：媒体仓优先接共享池/共享工厂；不在场给 null（私有仓兜底）。
         let assetsService = null
         try { assetsService = (typeof service === 'function' && service('assets')) || null } catch { /* 服务不在场 */ }
 
@@ -179,7 +179,7 @@ export const { name, inject, apply } = createPlugin({
 
         // 本地媒体资产仓（内容寻址，sha256 去重）：同步时把外部/源站媒体物化进来，
         // 本地直出路由先于 mirror——外部源失效不影响离线放映。两种存储模式都可用。
-        // 套件化复用公共基建：优先共享 ctx.assets（store/工厂），无服务时私有仓兜底（离线优先）。
+        // 套件化复用公共基建：优先共享 assets 服务（store/工厂），无服务时私有仓兜底（离线优先）。
         const mediaStore = resolveMediaStore({ assets: assetsService, dir: path.join(storeDir, 'media-assets'), log })
         const mediaHandler = createMediaHandler({ store: mediaStore, log })
 

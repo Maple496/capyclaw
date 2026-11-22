@@ -18,7 +18,7 @@ RSP/1 **被控端**插件（Windows）。安装启用后，本机成为一个可
   /control.ws、POST /control），§5 事件校验、§5.5 断线自动补 up、token 鉴权。
 - **性能诊断**：`GET /stats`（鉴权）暴露注入延迟分位数、采集 fps、去重数、编码器。
 
-## 端点（默认 http://127.0.0.1:8765）
+## 端点（默认回环监听 8765）
 | 路径 | 说明 |
 |---|---|
 | `GET /info` | 协议/屏幕/操控/引擎状态（鉴权） |
@@ -37,7 +37,7 @@ RSP/1 **被控端**插件（Windows）。安装启用后，本机成为一个可
 
 ## 令牌
 首次启动生成随机 token，存于 `hostDir/agent.json`。控制端用 `?token=` 或
-`Authorization: Bearer` 携带。本机自控：读取该文件后 `rsp_connect` 到 127.0.0.1:8765。
+`Authorization: Bearer` 携带。本机自控：读取该文件后 `rsp_connect` 到 agent.json 里的 `url`（本机默认监听 8765）。
 
 ## 测试 / 基准
 ```

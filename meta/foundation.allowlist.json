@@ -36,6 +36,11 @@
       "service": "toolHost",
       "until": "P5",
       "reason": "Host 驱动层：为 ctx.toolHost 提供实现，foundation 的 os.tools 由它承载"
+    },
+    "@capyclaw/work-store": {
+      "service": "workStore",
+      "until": "P5",
+      "reason": "Host 驱动层：为 ctx.workStore 提供实现（SQLite 作品目录 + 不可变版本 + journal + checkpoint），foundation 通过 Host 适配层消费；非结构化字节委托 ctx.assets"
     }
   },
   "grandfathered": {
@@ -58,6 +63,22 @@
     "dsh-guizang-design": {
       "until": "P5",
       "reason": "第三方设计插件，随包分发、不参与本仓构建，改动会与上游冲突"
+    },
+    "@capyclaw/window-kit": {
+      "until": "P5",
+      "reason": "窗口几何底座库（移动/缩放/钉住/overlay 台账 + pageLedger 回滚）：纯 client 侧窗口操作，无工具面与服务面；被 chat-dock/portal-hud 共享，套 foundation ABI 反而把底座库耦合到宿主内核"
+    },
+    "@capyclaw/chat-dock": {
+      "until": "P5",
+      "reason": "聊天停靠栏 GUI：client 半挂 shell 停靠与标题栏 inset，宿主半只用原生 ctx 挂静态面与几何；无工具面与服务面，与 my-works/portal-hud 同类 GUI 件"
+    },
+    "@capyclaw/session-keeper": {
+      "until": "P5",
+      "reason": "会话保活台账：心跳判活 + localStorage 受管集合，纯 client 侧状态机 + 只读宿主会话快照；无工具面与服务面"
+    },
+    "@capyclaw/session-tabs": {
+      "until": "P5",
+      "reason": "会话标签栏 GUI：client 半挂 caption 预留栏位，宿主半只读会话列表；无工具面与服务面，与 my-works 同类 GUI 件"
     }
   }
 }

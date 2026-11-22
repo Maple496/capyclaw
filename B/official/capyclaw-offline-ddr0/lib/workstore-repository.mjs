@@ -39,7 +39,7 @@ const workIdOf = (kind, num) => `${SUITE}:${kind}:${num}`
 
 /**
  * @param {{ store: object, dir: string, log?: object }} opts
- *   store = ctx.workStore 服务（assertServiceApi 校验后的 work-store API）；
+ *   store = workStore 服务（assertServiceApi 校验后的 work-store API）；
  *   dir   = profile 级 plugin-data/offline-ddr0（inbox/done/endpoint.json 仍落这里）。
  */
 export function createWorkStoreRepository({ store, dir, log } = {}) {

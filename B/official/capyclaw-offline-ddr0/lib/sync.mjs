@@ -51,7 +51,7 @@ function extOf(ct, p) {
 
 /**
  * @param {object} opts
- * @param {object} opts.store        ctx.workStore 服务（含 tx/getMeta/setMeta/...）
+ * @param {object} opts.store        workStore 服务（含 tx/getMeta/setMeta/...）
  * @param {object} opts.remote       lib/remote.mjs 客户端（get/getJson/fetchUrl）
  * @param {string} opts.mirrorDir    mirror/ 目录（manifest.json + files/）
  * @param {object} [opts.wsSource]   画廊桥（同步后清代码缓存，可选）

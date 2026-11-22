@@ -1,6 +1,6 @@
 {
   "name": "@capyclaw/caption-map",
-  "version": "0.3.0",
+  "version": "0.3.1",
   "description": "区域映射 + 侧栏宽度固定 + 聊天窗停靠：把侧栏底部入口行与面板列表映射到 Windows 标题栏；侧栏宽度锁定为拖拽上限（可配置）；并把会话面板整块搬进侧栏底部的槽里（跨平台常驻）。纯页面改动，停用即还原。",
   "type": "module",
   "main": "./index.js",

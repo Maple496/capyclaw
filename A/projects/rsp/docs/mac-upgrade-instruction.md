@@ -13,7 +13,7 @@
 
 ## 1. 目标与验收标准（必须全部满足）
 
-1. 新增 `WS /screen.h264.ws`（同端口 8765、同令牌鉴权），持续变化下 **≥25 fps**、帧间隔 p50 **≤50 ms**。
+1. 新增 `WS /screen.h264.ws`（与现有 screen 通道同一监听口（8765）、同令牌鉴权），持续变化下 **≥25 fps**、帧间隔 p50 **≤50 ms**。
 2. 新观众连接 **≤1 s** 内起播（先补发 SPS/PPS/IDR）。
 3. 现有 `GET /info`、`GET /screen`(MJPEG)、`WS /screen.ws`(JPEG)、`POST /control`、`WS /control.ws` 的
    名称/类型/语义**零改动**，原有 RSP/1 符合性测试全部仍通过。

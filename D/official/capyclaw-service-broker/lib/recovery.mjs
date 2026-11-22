@@ -114,6 +114,43 @@ export function queryWindowsIdentity(script, validate, run = runPowerShellSync) 
   return null
 }
 
+/**
+ * 同步跑一次 ps 查询（POSIX），返回 { status, stdout }，永不抛。
+ * 与 PowerShell 版同口径走文件重定向：受限环境下管道可能被拒（EPERM），
+ * 身份查询失败会让 broker 拒绝启动所有服务，不能把环境限制放大成整体不可用。
+ * LC_ALL=C 钉死 lstart 的英文日期格式（否则本地化月份/星期会破坏校验与比对）。
+ */
+export function runPsSync(args) {
+  return withTempFile((file, fd) => {
+    let r
+    try {
+      r = spawnSync('ps', args, {
+        stdio: ['ignore', fd, fd],
+        timeout: QUERY_TIMEOUT_MS,
+        env: { ...process.env, LC_ALL: 'C' },
+      })
+    } catch {
+      return { status: -1, stdout: '' }
+    }
+    let out = ''
+    try { out = fs.readFileSync(file, 'utf8') } catch { /* 读不到就当空 */ }
+    return { status: r?.status ?? -1, stdout: out }
+  })
+}
+
+/** macOS 进程创建身份：ps lstart（秒级创建时间，C locale 固定格式）。
+ *  pid + 创建时间足以区分 PID 复用；重启后 PID 归零但日期不同，跨重启天然失配。
+ *  run 可注入以便单测（不依赖真实 ps）。 */
+export function darwinMarker(pid, run = runPsSync) {
+  if (!Number.isSafeInteger(pid) || pid <= 0) return null
+  const v = queryWindowsIdentity(
+    ['-o', 'lstart=', '-p', String(pid)],
+    value => /^[A-Za-z]{3} [A-Za-z]{3} +\d{1,2} \d{2}:\d{2}:\d{2} \d{4}$/.test(value),
+    run,
+  )
+  return v ? `darwin:${v}` : null
+}
+
 export function marker(pid) {
   if (!Number.isSafeInteger(pid) || pid <= 0) return null
   try {
@@ -127,6 +164,9 @@ export function marker(pid) {
       const boot = fs.readFileSync('/proc/sys/kernel/random/boot_id', 'utf8').trim()
       return fields[19] && boot ? `linux:${boot}:${fields[19]}` : null
     }
+    if (process.platform === 'darwin') {
+      return darwinMarker(pid)
+    }
   } catch {}
   return null
 }
@@ -139,6 +179,9 @@ export function marker(pid) {
  */
 export async function markerAsync(pid) {
   if (!Number.isSafeInteger(pid) || pid <= 0) return null
+  /* 死 pid 短路：进程已不在就不必白烧 3 次 PowerShell（实测死 pid 查询约 600ms）。
+   * absent 用 kill(pid,0)，ESRCH=确死；EPERM（活着但无权限）仍走查询。 */
+  if (absent(pid)) return null
   if (process.platform !== 'win32') return marker(pid)
   const v = await queryWindowsIdentityAsync(
     `$p = Get-Process -Id ${pid} -ErrorAction Stop; $p.StartTime.ToUniversalTime().Ticks.ToString()`,
@@ -229,54 +272,4 @@ export async function waitReceiptResolvable(receipt, ports, timeoutMs = 3000) {
     if (Date.now() >= deadline) return false
     await new Promise((resolve) => setTimeout(resolve, 200))
   }
-}
-
-// Caller must serialize against starting a replacement broker and supply the
-// identity captured when it spawned this broker. An absent PID alone is not a receipt.
-export async function recoverServices(discovery, broker) {
-  const unresolved = [], stopped = []
-  if (!broker?.pid || !broker?.marker || !broker?.recoveryMarker || !absent(broker.pid)) return { stopped, unresolved: ['broker:not-confirmed-absent'] }
-  let discovered = {}
-  try { discovered = JSON.parse(fs.readFileSync(discovery, 'utf8'))?.services || {} } catch { /* discovery 缺失时只能依赖收据自身 */ }
-  let entries
-  try { entries = fs.readdirSync(receiptDir(discovery)) } catch (e) {
-    return { stopped, unresolved: [e.code === 'ENOENT' ? 'ownership:missing' : 'ownership:unreadable'] }
-  }
-  for (const name of entries) {
-    if (!name.endsWith('.json')) { unresolved.push(`ownership:${name}:unrecognized`); continue }
-    let r
-    try { r = JSON.parse(fs.readFileSync(path.join(receiptDir(discovery), name), 'utf8')) } catch { unresolved.push(`ownership:${name}:unreadable`); continue }
-    if (!r || `${r.id}.json` !== name || !/^[a-z0-9][a-z0-9._-]*$/i.test(r.id) || r.brokerPid !== broker.pid || r.brokerMarker !== broker.recoveryMarker || r.state !== 'spawned' || !Number.isSafeInteger(r.pid) || r.pid <= 0 || !r.identity) {
-      unresolved.push(`ownership:${name}:unverified`); continue
-    }
-    if (!absent(broker.pid)) { unresolved.push('broker:not-confirmed-absent'); break }
-    if (absent(r.pid)) {
-      // Dead root: only a receipt whose declared ports are all free can be
-      // resolved; any listener may be an unverified descendant.
-      if (await waitReceiptResolvable(r, discovered[r.id]?.ports)) {
-        removeReceipt(discovery, r.id)
-        stopped.push(r.id)
-      } else unresolved.push(`service:${r.id}:already-exited-descendants-unverified`)
-      continue
-    }
-    if (!absent(r.pid)) {
-      if (marker(r.pid) !== r.identity) { unresolved.push(`service:${r.id}:identity-unverified`); continue }
-      if (process.platform === 'win32') {
-        const result = spawnSync('taskkill', ['/PID', String(r.pid), '/F'], { stdio: 'ignore', timeout: 10000, windowsHide: true })
-        if (result.status !== 0 && !absent(r.pid)) { unresolved.push(`service:${r.id}:stop-failed`); continue }
-      } else {
-        try { process.kill(r.pid, 'SIGTERM') } catch (e) { if (e.code !== 'ESRCH') { unresolved.push(`service:${r.id}:stop-failed`); continue } }
-      }
-      for (let i = 0; i < 50 && !absent(r.pid); i++) await new Promise(resolve => setTimeout(resolve, 100))
-      if (!absent(r.pid)) { unresolved.push(`service:${r.id}:still-running`); continue }
-    }
-    // Root exit alone does not prove its descendants exited. It is safe to
-    // resolve once none of the declared ports is still listening; otherwise
-    // keep the receipt as evidence (fail closed).
-    if (await waitReceiptResolvable(r, discovered[r.id]?.ports)) {
-      removeReceipt(discovery, r.id)
-      stopped.push(r.id)
-    } else unresolved.push(`service:${r.id}:descendants-unverified`)
-  }
-  return { stopped, unresolved }
 }

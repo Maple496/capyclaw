@@ -2,7 +2,7 @@
 import { ABI_MAJOR, getInterfaceKind } from './kinds.mjs'
 import { validateInterface } from './validate.mjs'
 import { AbiError, ERROR_CODES, toAbiError } from './errors.mjs'
-import { satisfies } from './version.mjs'
+import { satisfies, isValidRange } from './version.mjs'
 
 const thenable = (value) => value && typeof value.then === 'function'
 
@@ -24,7 +24,9 @@ export function createLoader({ adapters = {}, capabilities = {}, log = null, abi
   const plugins = new Map()
   const uniques = new Map()
   const providers = new Map()
-  const failures = []
+  /* 失败按插件 name 键控：同一插件重试成功后清除旧失败，健康检查不再永久红。
+   * 旧实现是只增数组，一次瞬时失败就让 failures.length===0 的断言永远失败。 */
+  const failures = new Map()
   let shuttingDown = false
   let shutdown
 
@@ -35,7 +37,7 @@ export function createLoader({ adapters = {}, capabilities = {}, log = null, abi
   function capture(reason, plugin, kind, phase) {
     const normalized = toAbiError(reason, ERROR_CODES.E_ADAPTER_THREW, { plugin, kind, phase })
     normalized.detail = { ...normalized.detail, plugin, kind, phase }
-    failures.push(normalized)
+    failures.set(plugin, normalized)
     log?.error?.(`[foundation] ${normalized.message}`)
     return normalized
   }
@@ -107,7 +109,8 @@ export function createLoader({ adapters = {}, capabilities = {}, log = null, abi
       return record.cleanupResult
     }
     if (thenable(clean)) {
-      clean.then(done)
+      /* done 必达：即便清理序列意外 reject，也要结算 cleanupTask，避免挂起。 */
+      clean.then(done, done)
       return record.cleanupTask
     }
     return done()
@@ -133,7 +136,12 @@ export function createLoader({ adapters = {}, capabilities = {}, log = null, abi
     }
     // An in-flight start must settle before stop, otherwise resources could reappear after unload.
     const result = record.inStart ? record.startSettled.then(finish) : finish()
-    Promise.resolve(result).then(settle)
+    /* settle 必达：result 一旦 reject（如 startSettled 链意外抛错），旧 .then(settle)
+     * 不会执行 → disposal 永久挂起 + unhandledRejection。这里补 rejection 分支。 */
+    Promise.resolve(result).then(settle, (reason) => {
+      record.status = 'failed'
+      settle({ ok: false, errors: [toAbiError(reason, ERROR_CODES.E_ADAPTER_THREW, { plugin: record.spec.name, phase: 'dispose' })] })
+    })
     return record.disposal
   }
 
@@ -155,6 +163,13 @@ export function createLoader({ adapters = {}, capabilities = {}, log = null, abi
       // 这里摘掉它并尽力回收，否则「关掉插件再启用」会永久失败在 E_DUP_PLUGIN。
       plugins.delete(spec.name)
       void previous.handle?.dispose?.()
+    }
+    /* 非法范围单独报 E_SCHEMA：旧实现把「range 写错」和「能力真缺」都归成
+     * E_CAP_MISSING「能力不可用」，误导排障。先区分两者。 */
+    const badRanges = spec.requires.filter((need) => need.name.startsWith('os.') && !isValidRange(need.range))
+    if (badRanges.length) {
+      throw error(ERROR_CODES.E_SCHEMA, `插件 ${spec.name} 能力范围非法：${badRanges.map((r) => r.raw).join(', ')}`,
+        { plugin: spec.name, invalid: badRanges })
     }
     const missing = spec.requires.filter((need) => need.name.startsWith('os.')
       && !satisfies(capabilityMap()[need.name] || '', need.range))
@@ -219,6 +234,7 @@ export function createLoader({ adapters = {}, capabilities = {}, log = null, abi
     const hasStart = record.entries.some((entry) => typeof entry.instance.start === 'function')
     if (!hasStart) {
       record.status = 'ready'
+      failures.delete(spec.name)
       publishProvides(record)
     }
     record.startSettled = Promise.resolve().then(async () => {
@@ -250,6 +266,7 @@ export function createLoader({ adapters = {}, capabilities = {}, log = null, abi
         if (plugins.get(spec.name) === record) plugins.delete(spec.name)
       } else {
         record.status = 'ready'
+        failures.delete(spec.name)
         publishProvides(record)
       }
     })
@@ -294,7 +311,7 @@ export function createLoader({ adapters = {}, capabilities = {}, log = null, abi
         requires: record.spec.requires.map((r) => r.raw), provides: record.spec.provides.map((p) => p.raw),
       })),
       capabilities: capabilityView(), unresolved: unresolved(),
-      failures: failures.map((reason) => ({ code: reason.code, message: reason.message, detail: reason.detail })),
+      failures: [...failures.values()].map((reason) => ({ code: reason.code, message: reason.message, detail: reason.detail })),
     }
   }
 
@@ -312,6 +329,24 @@ export function createLoader({ adapters = {}, capabilities = {}, log = null, abi
     return shutdown
   }
 
-  const api = Object.freeze({ mount, report, capability, disposeAll, get size() { return plugins.size } })
+  /**
+   * 显式强制释放出口（运维/HMR 用）：dispose 失败时「保留所有权」是有意设计，
+   * 但一次清理失败会把 name/unique 永久锁死，重挂永远撞 E_DUP_INTERFACE。
+   * 这里提供一个人工出口：释放 name/unique/provides 占用，让重挂得以进行。
+   * 它**不假装资源已清理**——cleanupErrors 原样保留并返回，调用方须知情。
+   */
+  function forceRelease(name) {
+    const record = plugins.get(name)
+    if (!record) return { ok: false, reason: 'no-record' }
+    releaseClaims(record)
+    removeProvides(record)
+    record.resourcesReleased = true
+    record.status = 'disposed'
+    plugins.delete(name)
+    failures.delete(name)
+    return { ok: true, forced: true, cleanupErrors: [...record.cleanupErrors] }
+  }
+
+  const api = Object.freeze({ mount, report, capability, disposeAll, forceRelease, get size() { return plugins.size } })
   return api
 }
