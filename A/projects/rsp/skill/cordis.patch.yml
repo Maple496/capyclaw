@@ -1,0 +1,4 @@
+# @capyclaw/rsp-skill-remote-screen bundle patch：只注册 remote-screen 一个 skill provider。
+- insert:
+    - id: rsp-skill-remote-screen
+      name: "@capyclaw/rsp-skill-remote-screen"

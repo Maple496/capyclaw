@@ -1,0 +1,51 @@
+{
+  "contractVersion": "0.1.0",
+  "packageVersion": "0.1.0",
+  "editorUrl": "",
+  "editorPath": "",
+  "toolCount": 4,
+  "tools": [
+    {
+      "name": "conductor_guide",
+      "kind": "read",
+      "since": "0.1.0",
+      "capability": "conductor.guide",
+      "description": "能力路由引导：从活描述符面派生每个能力的直接工具/conductor 桥接 step/域/模式可见性与提供方工作台，不硬编码套件。",
+      "inputSchema": { "type": "object", "properties": {}, "additionalProperties": false }
+    },
+    {
+      "name": "conductor_discover",
+      "kind": "read",
+      "since": "0.1.0",
+      "capability": "conductor.orchestrate",
+      "description": "按类型/名字发现已注册能力（公共描述符面）。",
+      "inputSchema": { "type": "object", "properties": {}, "additionalProperties": false }
+    },
+    {
+      "name": "conductor_plan",
+      "kind": "control",
+      "since": "0.1.0",
+      "capability": "conductor.orchestrate",
+      "description": "创建编排计划（步骤用 name/capability/produces 指定提供方）。",
+      "inputSchema": { "type": "object", "properties": {}, "additionalProperties": false }
+    },
+    {
+      "name": "conductor_run",
+      "kind": "write",
+      "since": "0.1.0",
+      "capability": "conductor.orchestrate",
+      "description": "执行计划/单步；高风险无授权停确认闸。",
+      "inputSchema": { "type": "object", "properties": {}, "additionalProperties": false }
+    }
+  ],
+  "features": ["guide", "discover", "plan", "run"],
+  "capabilities": [
+    {
+      "id": "conductor.guide",
+      "title": "能力路由引导",
+      "description": "注册表驱动的能力发现与任务→手段路由。",
+      "tags": ["routing", "guide", "discovery"],
+      "tools": ["conductor_guide", "conductor_discover", "conductor_plan", "conductor_run"]
+    }
+  ]
+}

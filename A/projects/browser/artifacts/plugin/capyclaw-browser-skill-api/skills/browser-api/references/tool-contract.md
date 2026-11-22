@@ -1,8 +1,8 @@
 # Browser Workbench 工具契约
 
-- contractVersion: `1.2.0`
-- packageVersion: `0.1.15`
-- toolCount: 17
+- contractVersion: `1.3.0`
+- packageVersion: `0.1.20`
+- toolCount: 18
 - features: `browser.contract`, `browser.navigation`, `browser.snapshot`, `browser.interaction`, `browser.tabs`, `browser.screenshot`, `browser.session`, `browser.evaluate`
 
 ## 能力
@@ -10,13 +10,13 @@
 - `contract`（契约探测）：`[object Object]`
 - `navigation`（导航）：`[object Object]`
 - `snapshot`（页面快照）：`[object Object]`
-- `interaction`（页面交互）：`[object Object]`, `[object Object]`, `[object Object]`, `[object Object]`, `[object Object]`, `[object Object]`, `[object Object]`
+- `interaction`（页面交互）：`[object Object]`, `[object Object]`, `[object Object]`, `[object Object]`, `[object Object]`, `[object Object]`, `[object Object]`, `[object Object]`
 - `tabs`（标签页管理）：`[object Object]`
 - `screenshot`（页面截图）：`[object Object]`
 - `session`（会话管理）：`[object Object]`, `[object Object]`, `[object Object]`, `[object Object]`
 - `evaluate`（页面脚本）：`[object Object]`
 
-> 本文件由 scripts/build-plugin.mjs 生成，禁止手改。
+> 本文件由 npm run build 生成，禁止手改。
 
 ## `browser_capabilities`
 
@@ -24,12 +24,21 @@
 - since: `1.0.0`
 - capability: `contract`
 
-返回工作台契约版本、工具清单、能力清单与引擎状态。skill 加载后先调用一次；工具缺失或 major 版本不一致时停止并提示升级。
+返回工作台契约版本、工具清单、能力清单与引擎状态。skill 加载后先调用一次；工具缺失或 major 版本不一致时停止并提示升级。默认紧凑模式（只给名字/状态，省 token）；需要能力描述与 tags 时传 detail="full"。
 
 ```json
 {
   "type": "object",
-  "properties": {},
+  "properties": {
+    "detail": {
+      "type": "string",
+      "enum": [
+        "compact",
+        "full"
+      ],
+      "description": "报告详细度，默认 compact"
+    }
+  },
   "additionalProperties": false
 }
 ```
@@ -293,6 +302,50 @@
   "required": [
     "ref",
     "value"
+  ],
+  "additionalProperties": false
+}
+```
+
+## `browser_upload`
+
+- kind: `write`
+- since: `1.3.0`
+- capability: `interaction`
+
+给文件上传控件（<input type="file">）设置本机文件。ref/selector 定位上传控件；files 是本机绝对路径数组（可多选），空数组=清空已选。闭环里 ppt 等套件产出的文件先物化成本机路径再传这里。成功后返回新快照。
+
+```json
+{
+  "type": "object",
+  "properties": {
+    "ref": {
+      "type": "string",
+      "maxLength": 16,
+      "description": "上传控件的 ref（首选）"
+    },
+    "selector": {
+      "type": "string",
+      "maxLength": 300,
+      "description": "CSS 选择器兜底，如 input[type=file]"
+    },
+    "files": {
+      "type": "array",
+      "items": {
+        "type": "string",
+        "maxLength": 1000
+      },
+      "maxItems": 20,
+      "description": "本机绝对路径数组；空数组=清空已选"
+    },
+    "tab": {
+      "type": "string",
+      "maxLength": 16,
+      "description": "目标标签页 id（缺省=当前活动标签页）"
+    }
+  },
+  "required": [
+    "files"
   ],
   "additionalProperties": false
 }
@@ -598,7 +651,7 @@
 - since: `1.0.0`
 - capability: `session`
 
-关闭浏览器（所有标签页）。登录态与 profile 持久化，下次 navigate 自动重启浏览器并保留登录。任务结束或页面卡死时用它重置。
+关闭浏览器（所有标签页）并清空标签页记录——这是一次显式重置：登录态保留在 profile，但下次 navigate 是干净浏览器（不恢复旧标签）。空闲回收/服务重启则会自动恢复上次标签页。任务结束或页面卡死时用它重置。
 
 ```json
 {

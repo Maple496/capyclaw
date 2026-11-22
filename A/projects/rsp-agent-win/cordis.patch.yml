@@ -1,0 +1,8 @@
+# @local/rsp-agent-win — RSP/1 Windows 被控端插件
+# 单条目 host 插件：启动一个独立 HTTP+WebSocket 服务（默认 127.0.0.1:8765），
+# 让本机成为可被 RSP 工作台观察与操控的被控端。零外部依赖。
+
+- insert:
+    - id: rsp-agent-win
+      name: "@local/rsp-agent-win"
+      config: {"host":"127.0.0.1","port":8765}

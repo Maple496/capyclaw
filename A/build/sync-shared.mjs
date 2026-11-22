@@ -81,11 +81,6 @@ export function sharedRequiredFiles(prefix = 'server/shared/') {
   ]
 }
 
-/* 历史导出：曾经用于把包名导入改写成相对路径；现在导入的就是包，保留空实现兼容调用方。 */
-export function rewriteSharedImports(text) {
-  return String(text)
-}
-
 function sha256(text) {
   return crypto.createHash('sha256').update(text).digest('hex')
 }

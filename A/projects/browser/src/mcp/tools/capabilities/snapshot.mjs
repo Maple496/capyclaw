@@ -23,7 +23,7 @@ export const snapshotCapability = defineCapability({
       since: '1.0.0',
       handler: async (args, ctx) => runTool(async () => {
         const out = await ctx.engine.snapshot({ tab: args.tab })
-        return `# ${out.title || '(无标题)'}\n${out.url}（标签页 ${out.tab}，${out.elements} 个元素${out.truncated ? '，已截断' : ''}）\n\n${out.text}`
+        return `# ${out.title || '(无标题)'}\n${out.url}（标签页 ${out.tab}，${out.elements} 个元素${out.truncated ? '，已截断' : ''}）${out.note ? `\n⚠ ${out.note}` : ''}\n\n${out.text}`
       }),
     }),
   ],

@@ -17,9 +17,10 @@ export const sessionCapability = defineCapability({
       inputSchema: { type: 'object', properties: {}, additionalProperties: false },
       kind: 'read',
       since: '1.0.0',
-      handler: async (_args, ctx) => runTool(() => {
-        const status = ctx.engine.status()
-        return JSON.stringify({ ...status, recentActions: ctx.engine.actionLog().slice(0, 8) }, null, 2)
+      handler: async (_args, ctx) => runTool(async () => {
+        const status = await ctx.engine.status()
+        const log = await ctx.engine.actionLog()
+        return JSON.stringify({ ...status, recentActions: log.slice(0, 8) }, null, 2)
       }),
     }),
     defineTool({
@@ -43,7 +44,7 @@ export const sessionCapability = defineCapability({
           : args.ms
             ? `已等待 ${args.ms}ms`
             : '已等到页面 load'
-        return `${head}（标签页 ${out.tab}）——下面是等待后的快照\n\n${out.snapshot.text}`
+        return `${head}（标签页 ${out.tab}）——下面是等待后的快照${out.snapshot.authWall ? `\n⚠ ${out.snapshot.authWall}` : ''}\n\n${out.snapshot.text}`
       }),
     }),
     defineTool({
@@ -62,12 +63,12 @@ export const sessionCapability = defineCapability({
       handler: async (args, ctx) => runTool(async () => {
         const out = await ctx.engine.history({ action: args.action, tab: args.tab })
         const label = args.action === 'reload' ? '已重载' : args.action === 'forward' ? '已前进到' : '已后退到'
-        return `${label} ${out.url}（标签页 ${out.tab}）\n\n${out.snapshot.text}`
+        return `${label} ${out.url}（标签页 ${out.tab}）${out.note ? `\n⚠ ${out.note}` : ''}\n\n${out.snapshot.text}`
       }),
     }),
     defineTool({
       name: 'browser_close',
-      description: '关闭浏览器（所有标签页）。登录态与 profile 持久化，下次 navigate 自动重启浏览器并保留登录。任务结束或页面卡死时用它重置。',
+      description: '关闭浏览器（所有标签页）并清空标签页记录——这是一次显式重置：登录态保留在 profile，但下次 navigate 是干净浏览器（不恢复旧标签）。空闲回收/服务重启则会自动恢复上次标签页。任务结束或页面卡死时用它重置。',
       inputSchema: { type: 'object', properties: {}, additionalProperties: false },
       kind: 'control',
       since: '1.0.0',

@@ -28,7 +28,7 @@ export const navigationCapability = defineCapability({
         const head = out.timedOut
           ? `[NAV_TIMEOUT] ${out.timeoutMs}ms 内没等到 domcontentloaded（站点慢或被拦）。下面是当前已渲染的内容，可先用 ref 继续操作，或 browser_screenshot 确认。\n已打开 ${out.url} — ${out.title || '(无标题)'}（标签页 ${out.tab}）`
           : `已打开 ${out.url} — ${out.title || '(无标题)'}（标签页 ${out.tab}）`
-        return `${head}\n\n${out.snapshot.text}`
+        return `${head}${out.note ? `\n⚠ ${out.note}` : ''}\n\n${out.snapshot.text}`
       }),
     }),
   ],

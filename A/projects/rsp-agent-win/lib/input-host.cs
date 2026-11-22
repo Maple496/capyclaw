@@ -1,0 +1,220 @@
+// RSP/1 Windows input host — compiled fast path (optional).
+// Same stdin/stdout JSON-line protocol as input-helper.ps1, but without the
+// PowerShell runspace / ConvertFrom-Json overhead per event.
+// Build (once, .NET Framework 4.x csc):
+//   csc /nologo /optimize+ /target:exe /out:RspInputHost.exe /r:System.Web.Extensions.dll input-host.cs
+// lib/input.mjs prefers this exe when present and falls back to PowerShell.
+using System;
+using System.Collections.Generic;
+using System.Diagnostics;
+using System.IO;
+using System.Runtime.InteropServices;
+using System.Text;
+using System.Web.Script.Serialization;
+
+public static class RspInput
+{
+    [StructLayout(LayoutKind.Sequential)]
+    public struct MOUSEINPUT { public int dx; public int dy; public uint mouseData; public uint dwFlags; public uint time; public IntPtr dwExtraInfo; }
+    [StructLayout(LayoutKind.Sequential)]
+    public struct KEYBDINPUT { public ushort wVk; public ushort wScan; public uint dwFlags; public uint time; public IntPtr dwExtraInfo; }
+    [StructLayout(LayoutKind.Sequential)]
+    public struct HARDWAREINPUT { public uint uMsg; public ushort wParamL; public ushort wParamH; }
+    [StructLayout(LayoutKind.Explicit)]
+    public struct InputUnion { [FieldOffset(0)] public MOUSEINPUT mi; [FieldOffset(0)] public KEYBDINPUT ki; [FieldOffset(0)] public HARDWAREINPUT hi; }
+    [StructLayout(LayoutKind.Sequential)]
+    public struct INPUT { public int type; public InputUnion u; }
+
+    [DllImport("user32.dll", SetLastError = true)]
+    public static extern uint SendInput(uint nInputs, INPUT[] pInputs, int cbSize);
+    [DllImport("user32.dll")]
+    public static extern int GetSystemMetrics(int nIndex);
+    [DllImport("user32.dll")]
+    public static extern bool SetProcessDpiAwarenessContext(IntPtr value);
+    [DllImport("user32.dll")]
+    public static extern bool SetProcessDPIAware();
+
+    const uint MOVE = 0x0001, ABSOLUTE = 0x8000, VIRTUALDESK = 0x4000;
+    const uint WHEEL = 0x0800, HWHEEL = 0x1000;
+    const uint KEYUP = 0x0002, UNICODE = 0x0004, EXTENDED = 0x0001;
+
+    static int vx, vy, vw, vh, pw, ph;
+    static readonly Dictionary<string, int> VK = new Dictionary<string, int>();
+    static readonly HashSet<string> Ext = new HashSet<string>();
+
+    static RspInput()
+    {
+        for (int i = 0; i < 26; i++) VK["Key" + (char)('A' + i)] = 0x41 + i;
+        for (int i = 0; i < 10; i++) VK["Digit" + i] = 0x30 + i;
+        VK["Minus"] = 0xBD; VK["Equal"] = 0xBB; VK["BracketLeft"] = 0xDB; VK["BracketRight"] = 0xDD;
+        VK["Backslash"] = 0xDC; VK["Semicolon"] = 0xBA; VK["Quote"] = 0xDE; VK["Comma"] = 0xBC;
+        VK["Period"] = 0xBE; VK["Slash"] = 0xBF; VK["Backquote"] = 0xC0;
+        VK["Enter"] = 0x0D; VK["Tab"] = 0x09; VK["Space"] = 0x20; VK["Backspace"] = 0x08;
+        VK["Escape"] = 0x1B; VK["CapsLock"] = 0x14; VK["Delete"] = 0x2E; VK["Insert"] = 0x2D;
+        VK["Home"] = 0x24; VK["End"] = 0x23; VK["PageUp"] = 0x21; VK["PageDown"] = 0x22;
+        VK["ArrowLeft"] = 0x25; VK["ArrowUp"] = 0x26; VK["ArrowRight"] = 0x27; VK["ArrowDown"] = 0x28;
+        VK["ShiftLeft"] = 0xA0; VK["ShiftRight"] = 0xA1; VK["ControlLeft"] = 0xA2; VK["ControlRight"] = 0xA3;
+        VK["AltLeft"] = 0xA4; VK["AltRight"] = 0xA5; VK["MetaLeft"] = 0x5B; VK["MetaRight"] = 0x5C;
+        for (int i = 1; i <= 20; i++) VK["F" + i] = 0x6F + i;
+        for (int i = 0; i < 10; i++) VK["Numpad" + i] = 0x60 + i;
+        VK["NumpadDivide"] = 0x6F; VK["NumpadMultiply"] = 0x6A; VK["NumpadSubtract"] = 0x6D;
+        VK["NumpadAdd"] = 0x6B; VK["NumpadEnter"] = 0x0D; VK["NumpadDecimal"] = 0x6E;
+        foreach (var k in new[] { "Delete", "Insert", "Home", "End", "PageUp", "PageDown",
+            "ArrowLeft", "ArrowUp", "ArrowRight", "ArrowDown", "ControlRight", "AltRight",
+            "MetaLeft", "MetaRight", "NumpadDivide", "NumpadEnter" }) Ext.Add(k);
+    }
+
+    public static string Init()
+    {
+        try { SetProcessDpiAwarenessContext((IntPtr)(-4)); } catch { }
+        try { SetProcessDPIAware(); } catch { }
+        pw = GetSystemMetrics(0); ph = GetSystemMetrics(1);
+        vx = GetSystemMetrics(76); vy = GetSystemMetrics(77); vw = GetSystemMetrics(78); vh = GetSystemMetrics(79);
+        if (vw <= 0 || vh <= 0) { vx = 0; vy = 0; vw = pw; vh = ph; }
+        return "{\"kind\":\"hello\",\"width\":" + pw + ",\"height\":" + ph +
+               ",\"vx\":" + vx + ",\"vy\":" + vy + ",\"vw\":" + vw + ",\"vh\":" + vh + "}";
+    }
+
+    static INPUT MoveInput(double x, double y)
+    {
+        int nx = (int)Math.Round((x - vx) * 65535.0 / Math.Max(1, vw - 1));
+        int ny = (int)Math.Round((y - vy) * 65535.0 / Math.Max(1, vh - 1));
+        if (nx < 0) nx = 0; if (nx > 65535) nx = 65535;
+        if (ny < 0) ny = 0; if (ny > 65535) ny = 65535;
+        var mi = new MOUSEINPUT { dx = nx, dy = ny, mouseData = 0, dwFlags = MOVE | ABSOLUTE | VIRTUALDESK, time = 0, dwExtraInfo = IntPtr.Zero };
+        return new INPUT { type = 0, u = new InputUnion { mi = mi } };
+    }
+    static INPUT ButtonInput(uint flag)
+    {
+        var mi = new MOUSEINPUT { dx = 0, dy = 0, mouseData = 0, dwFlags = flag, time = 0, dwExtraInfo = IntPtr.Zero };
+        return new INPUT { type = 0, u = new InputUnion { mi = mi } };
+    }
+    static INPUT WheelInput(int delta, bool horizontal)
+    {
+        var mi = new MOUSEINPUT { dx = 0, dy = 0, mouseData = unchecked((uint)delta), dwFlags = horizontal ? HWHEEL : WHEEL, time = 0, dwExtraInfo = IntPtr.Zero };
+        return new INPUT { type = 0, u = new InputUnion { mi = mi } };
+    }
+    static void ButtonFlags(string button, out uint down, out uint up)
+    {
+        if (button == "right") { down = 0x0008; up = 0x0010; }
+        else if (button == "middle") { down = 0x0020; up = 0x0040; }
+        else { down = 0x0002; up = 0x0004; }
+    }
+    static void Send(INPUT[] inputs)
+    {
+        if (inputs == null || inputs.Length == 0) return;
+        SendInput((uint)inputs.Length, inputs, Marshal.SizeOf(typeof(INPUT)));
+    }
+
+    public static void Mouse(string action, double x, double y, string button, double dx, double dy)
+    {
+        if (action == "scroll")
+        {
+            var list = new List<INPUT>(3);
+            if (!double.IsNaN(x) && !double.IsNaN(y)) list.Add(MoveInput(x, y));
+            if (dy != 0) list.Add(WheelInput((int)dy, false));
+            if (dx != 0) list.Add(WheelInput((int)dx, true));
+            Send(list.ToArray());
+            return;
+        }
+        if (action == "move") { Send(new[] { MoveInput(x, y) }); return; }
+        uint d, u; ButtonFlags(button, out d, out u);
+        if (action == "down") { Send(new[] { MoveInput(x, y), ButtonInput(d) }); return; }
+        if (action == "up") { Send(new[] { ButtonInput(u) }); return; } // never move on release
+        if (action == "click") { Send(new[] { MoveInput(x, y), ButtonInput(d), ButtonInput(u) }); return; }
+    }
+
+    public static void KeyCode(string code, bool down)
+    {
+        int vk; if (!VK.TryGetValue(code, out vk)) return;
+        uint flags = 0;
+        if (Ext.Contains(code)) flags |= EXTENDED;
+        if (!down) flags |= KEYUP;
+        var ki = new KEYBDINPUT { wVk = (ushort)vk, wScan = 0, dwFlags = flags, time = 0, dwExtraInfo = IntPtr.Zero };
+        Send(new[] { new INPUT { type = 1, u = new InputUnion { ki = ki } } });
+    }
+
+    static INPUT UnicodeInput(char c, bool up)
+    {
+        uint flags = UNICODE; if (up) flags |= KEYUP;
+        var ki = new KEYBDINPUT { wVk = 0, wScan = c, dwFlags = flags, time = 0, dwExtraInfo = IntPtr.Zero };
+        return new INPUT { type = 1, u = new InputUnion { ki = ki } };
+    }
+    public static void Text(string s)
+    {
+        if (string.IsNullOrEmpty(s)) return;
+        var list = new List<INPUT>(s.Length * 2);
+        foreach (char c in s) { list.Add(UnicodeInput(c, false)); list.Add(UnicodeInput(c, true)); }
+        Send(list.ToArray());
+    }
+}
+
+public static class Program
+{
+    static readonly JavaScriptSerializer Json = new JavaScriptSerializer();
+
+    static double D(Dictionary<string, object> o, string k, double def)
+    {
+        object v; if (!o.TryGetValue(k, out v) || v == null) return def;
+        return Convert.ToDouble(v);
+    }
+    static string S(Dictionary<string, object> o, string k)
+    {
+        object v; if (!o.TryGetValue(k, out v) || v == null) return null;
+        return Convert.ToString(v);
+    }
+
+    static void Dispatch(Dictionary<string, object> ev)
+    {
+        string cmd = S(ev, "cmd");
+        if (cmd == "mouse")
+        {
+            string action = S(ev, "action");
+            string btn = S(ev, "button"); if (string.IsNullOrEmpty(btn)) btn = "left";
+            if (action == "scroll") RspInput.Mouse(action, D(ev, "x", double.NaN), D(ev, "y", double.NaN), btn, D(ev, "dx", 0), D(ev, "dy", 0));
+            else RspInput.Mouse(action, D(ev, "x", 0), D(ev, "y", 0), btn, 0, 0);
+        }
+        else if (cmd == "key") RspInput.KeyCode(S(ev, "code"), S(ev, "action") == "down");
+        else if (cmd == "text") RspInput.Text(S(ev, "text"));
+        else if (cmd == "screen") RspInput.Init();
+        else if (cmd == "ping") { }
+        else if (cmd == "batch")
+        {
+            object evs;
+            if (ev.TryGetValue("events", out evs))
+            {
+                var list = evs as System.Collections.IEnumerable;
+                if (list != null) foreach (var e in list) { var d = e as Dictionary<string, object>; if (d != null) Dispatch(d); }
+            }
+        }
+        else throw new Exception("unknown cmd");
+    }
+
+    public static int Main()
+    {
+        Json.MaxJsonLength = 8 * 1024 * 1024;
+        var utf8 = new UTF8Encoding(false);
+        var inp = new StreamReader(Console.OpenStandardInput(), utf8);
+        var outp = new StreamWriter(Console.OpenStandardOutput(), utf8);
+        outp.AutoFlush = true;
+        outp.WriteLine(RspInput.Init());
+        string line;
+        while ((line = inp.ReadLine()) != null)
+        {
+            if (line.Length == 0) continue;
+            long id = -1; bool ok = true;
+            var sw = Stopwatch.StartNew();
+            try
+            {
+                var ev = Json.Deserialize<Dictionary<string, object>>(line);
+                object idv; if (ev.TryGetValue("id", out idv) && idv != null) id = Convert.ToInt64(idv);
+                Dispatch(ev);
+            }
+            catch { ok = false; }
+            sw.Stop();
+            long us = (long)Math.Round(sw.Elapsed.TotalMilliseconds * 1000.0);
+            outp.WriteLine("{\"id\":" + (id < 0 ? "null" : id.ToString()) + ",\"ok\":" + (ok ? "true" : "false") + ",\"us\":" + us + "}");
+        }
+        return 0;
+    }
+}

@@ -1,6 +1,6 @@
 /**
  * relay 服务契约单测（mock 引擎，不拉浏览器）：
- * healthz（诚实能力标志）/ metrics / MCP 握手（17 工具 + capabilities 调用）/
+ * healthz（诚实能力标志）/ metrics / MCP 握手（18 工具 + capabilities 调用）/
  * 工作台静态页 / 演示页 / api 路由 / 未知接口 404 / 干净关停。
  */
 import test from 'node:test'
@@ -76,15 +76,15 @@ test('metrics：browser_workbench_* Prometheus 指标', () => withRelay(async (p
   assert.match(text, /browser_workbench_engine_running 0/)
 }))
 
-test('MCP：initialize + tools/list=17 + capabilities 真实调用', () => withRelay(async (port) => {
+test('MCP：initialize + tools/list=18 + capabilities 真实调用', () => withRelay(async (port) => {
   const init = await rpc(port, 'initialize', { protocolVersion: '2025-03-26', capabilities: {} })
   assert.equal(init.result.serverInfo.name, 'browser-workbench')
   const listed = await rpc(port, 'tools/list')
-  assert.equal(listed.result.tools.length, 17)
+  assert.equal(listed.result.tools.length, 18)
   const cap = await rpc(port, 'tools/call', { name: 'browser_capabilities', arguments: {} })
   const report = JSON.parse(cap.result.content[0].text)
-  assert.equal(report.contractVersion, '1.2.0')
-  assert.equal(report.toolCount, 17)
+  assert.equal(report.contractVersion, '1.3.0')
+  assert.equal(report.toolCount, 18)
   assert.equal(report.engineRunning, false)
   assert.ok(report.editorUrl.includes('127.0.0.1'), 'capabilities 报告工作台地址')
 }))

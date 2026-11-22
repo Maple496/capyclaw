@@ -96,7 +96,20 @@ async function sendClaim() {
     }
     
     const data = await response.json();
-    
+
+    /* HTTP 200 但 ok:false = 租约已被其他窗口抢走（claim 被拒）。
+     * 不能当成功：停止心跳并通知主线程回到待命，否则被抢占的窗口会一直
+     * 以为自己还是 owner，继续写共享画面。 */
+    if (data && data.ok === false) {
+      active = false;
+      if (intervalHandle) {
+        clearInterval(intervalHandle);
+        intervalHandle = null;
+      }
+      self.postMessage({ type: 'lost', owner: data.owner, epoch: data.epoch });
+      return;
+    }
+
     // 成功：重置失败计数
     if (consecutiveFailures > 0) {
       consecutiveFailures = 0;

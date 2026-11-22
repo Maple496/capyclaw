@@ -1,4 +1,4 @@
-﻿import { compileManuscript } from '../../src/core/manuscript/compile.mjs'
+import { compileManuscript } from '../../src/core/manuscript/compile.mjs'
 import { auditDeck } from '../../src/core/audit.js'
 
 const SRC = `---

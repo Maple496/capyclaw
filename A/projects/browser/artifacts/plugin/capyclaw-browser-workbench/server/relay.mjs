@@ -10,8 +10,13 @@
  * 也可脱离 dsh 独立运行：node server/relay.mjs [--port 39315] [--dir <hostDir>]
  */
 import path from 'node:path'
+import fs from 'node:fs'
 import { declareBridge } from '@capyclaw/foundation/abi'
-import { createBrowserEngine, readEnginePrefs, resolveEngineConfig } from './engine.mjs'
+import { createSessionDispatch, bindToolsToCallerSession } from '@capyclaw/document-workbench/session-context'
+import { createSessionModeRegistry, bindToolsToSessionMode } from '@capyclaw/document-workbench/session-mode'
+import { createBrowserEngine, readEnginePrefs, resolveEngineConfig, resolveHeadlessPolicy } from './engine.mjs'
+import { createProcessOps, reapOrphanBrowsers } from './orphans.mjs'
+import { createSessionEngines } from './session-engines.mjs'
 import { CONTRACT_VERSION, PACKAGE_VERSION } from './contract.mjs'
 import { DEFAULT_PORT } from './constants.mjs'
 import { createMcpRoutes } from './routes/mcp.mjs'
@@ -40,16 +45,51 @@ export const startRelay = createWorkbench({
   createStore: () => ({}),
   createAssetStore: ({ hostDir }) => createFileAssetStore({ dir: path.join(hostDir, 'assets') }),
 
-  /* 引擎是业务资源：懒启动、有头可见、登录态持久化。
-     有头/无头优先级：显式环境变量 > 工作台里点过的偏好（<hostDir>/engine.json）> 默认有头。 */
+  /* 引擎是业务资源：懒启动、登录态持久化。
+     有头/无头裁决见 engine.mjs resolveHeadlessPolicy：嵌入式（有 serviceHost，挂主区）
+       **强制无头**——用户契约「浏览器只在主区镜像、不弹外部窗口」；有头偏好
+       （<hostDir>/engine.json）在嵌入式不再生效，登录/验证码走主区镜像 + /api/input 回放。
+       显式环境变量 DSH_BROWSER_HEADLESS 是两种形态的调试逃生口。
+       standalone（开发/调试，无 serviceHost）保持旧优先级：偏好 > cordis 配置 > 默认有头。
+     F2 每会话隔离：每个会话各持一个引擎（独立 profile/标签页/动作队列），
+     会话身份由 createSessionDispatch（HTTP）/ bindToolsToCallerSession（工具）缝入 ALS。 */
   prepare: async (ctx) => {
-    if (ctx.engine) return { engine: ctx.engine }
     const config = resolveEngineConfig(process.env, ctx.engineConfig)
-    if (!process.env.DSH_BROWSER_HEADLESS) {
-      const prefs = readEnginePrefs(ctx.hostDir)
-      if (typeof prefs.headless === 'boolean') config.headless = prefs.headless
+    config.headless = resolveHeadlessPolicy({
+      env: process.env,
+      serviceHost: ctx.serviceHost || null,
+      engineConfig: ctx.engineConfig || null,
+      prefs: readEnginePrefs(ctx.hostDir),
+    })
+    /* 注入引擎（测试/旧装配）时全会话共享该实例，避免测试真起浏览器。 */
+    const injected = ctx.engine || null
+    /* 孤儿兜底（服务级）：上次宿主崩溃/被强杀时，各会话的浏览器可能还活着并占着
+       profile 锁。启动后延时扫一遍各会话 profile 的「真孤儿」（父进程已死）。
+       只杀真孤儿，不碰别的活宿主；注入引擎的测试形态跳过。best-effort。 */
+    if (config.reapOrphans && !injected) {
+      /* 放后台且不 await：Windows 枚举一次进程约 800ms，不能拖慢服务就绪；
+         真撞 profile 锁时引擎启动路径会强制清扫并重试，这里只做顺手清理。 */
+      setTimeout(async () => {
+        try {
+          const sessionsDir = path.join(ctx.hostDir, 'sessions')
+          const profileDirs = fs.existsSync(sessionsDir)
+            ? fs.readdirSync(sessionsDir, { withFileTypes: true })
+              .filter((d) => d.isDirectory())
+              .map((d) => path.join(sessionsDir, d.name, 'profile'))
+            : []
+          const swept = await reapOrphanBrowsers({ profileDirs, processOps: ctx.processOps || createProcessOps() })
+          if (swept.killed.length) console.log(`[browser-workbench] 清理孤儿浏览器进程 ${swept.killed.length} 个（上次宿主未正常退出）`)
+        } catch { /* 枚举失败不影响服务 */ }
+      }, 2000).unref?.()
     }
-    return { engine: await createBrowserEngine({ hostDir: ctx.hostDir, config }) }
+    const sessionEngines = createSessionEngines({
+      hostDir: ctx.hostDir,
+      config,
+      createEngine: injected ? () => injected : createBrowserEngine,
+    })
+    /* 兼容句柄：health/metrics/resultExtras 等进程级诊断仍拿一个引擎实例（default 会话）。 */
+    const engine = injected || await sessionEngines.forSession('default')
+    return { sessionEngines, engine }
   },
 
   routes: (ctx) => {
@@ -58,21 +98,29 @@ export const startRelay = createWorkbench({
     if (ctx.assetService?.mount) out.push(...many(ctx.assetService.mount(ctx.app, { store: ctx.assetStore })))
     else if (ctx.assetStore) out.push(...many(createAssetRoutes({ assetStore: ctx.assetStore })))
     out.push(...many(createWorkbenchRoutes({ packageDir: ctx.packageDir })))
-    out.push(...many(createApiRoutes({ engine: ctx.engine })))
-    return out
+    out.push(...many(createApiRoutes({ getEngine: (req) => ctx.sessionEngines.forSession(req.sessionId || ''), embedded: !!ctx.serviceHost })))
+    /* 外层只做一件事：从 URL 的 /s/<sid> 段定下这次请求属于哪个会话（ALS），
+     * 内层路由/引擎解析都在该会话上下文里跑。browser 无文档 store，stores 传 null。 */
+    return [createSessionDispatch(out, null)]
   },
 
   tools: async (ctx) => {
     try {
       const tools = await import('./tools.mjs')
-      tools.setEngine(ctx.engine)
+      /* F2：绑定解析器而非实例——每次工具调用现场按调用者会话（ALS）解析引擎。 */
+      tools.setEngine(() => ctx.sessionEngines.current())
       const registry = tools.createRegistry(tools.CAPABILITIES, {
         enabled: ctx.capabilities,
         toolHost: ctx.toolHost,
         serverBaseUrl: ctx.editorUrl,
       })
       ctx.capabilitiesList = registry.CAPABILITIES || []
-      return { ...registry, exemptTool: (name) => name === 'browser_capabilities' }
+      /* F3：工具写闸——非 read 工具执行前认领本会话为 browser（已固化为别的工作台则硬拒）。
+       * 必须在会话缝入之前包：那样守卫跑在调用者会话的 ALS 上下文里。 */
+      bindToolsToSessionMode(registry, { kind: 'browser', modeRegistry: createSessionModeRegistry(ctx.getWorkStore) })
+      /* 工具调用不经过 HTTP：会话身份从执行上下文（exec.agent.session.id）来，
+       * 这样会话 A 的工具只会动 A 的那个浏览器，不受「谁在最前面」影响。 */
+      return { ...bindToolsToCallerSession(registry), exemptTool: (name) => name === 'browser_capabilities' }
     } catch (e) {
       /* 工具面装不上就别装作健康：服务起、/healthz 绿、tools/list 空是最难查的一种坏。 */
       console.error('[browser-workbench] 工具面装载失败（先跑 npm run build 生成 artifacts）:', e.message)
@@ -132,9 +180,9 @@ export const startRelay = createWorkbench({
     engine: ctx.engine,
   }),
 
-  /* 停服前先关浏览器，避免僵尸进程。 */
+  /* 停服前先关掉所有会话的浏览器，避免僵尸进程。 */
   beforeStop: async (ctx) => {
-    try { await ctx.engine.close() } catch { /* 浏览器已退出时忽略 */ }
+    try { await ctx.sessionEngines.closeAll() } catch { /* 浏览器已退出时忽略 */ }
   },
 })
 

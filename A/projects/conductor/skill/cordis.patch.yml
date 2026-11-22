@@ -1,0 +1,4 @@
+# @capyclaw/conductor-skill-router bundle patch：只注册 capability-router 一个 skill provider。
+- insert:
+    - id: conductor-skill-router
+      name: "@capyclaw/conductor-skill-router"

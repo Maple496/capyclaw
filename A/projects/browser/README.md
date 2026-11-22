@@ -15,7 +15,7 @@ browser/
 │   │   ├── tools.mjs               # 工具 facade
 │   │   ├── tools/kernel/           # define/registry/ports/output（I/O 端口注入）
 │   │   ├── tools/capabilities/     # 8 个能力模块 → 17 个 browser_* 工具
-│   │   └── shared/                 # 公共插件快照（构建期 sync-shared 生成）
+│   │   └── shared/                 # 公共插件零拷贝转发（构建期 sync-shared 生成）
 │   ├── server/                     # 手写服务端运行时：relay / routes / mcp / constants
 │   └── skills/                     # 3 个技能源：browser / browser-api / browser-ops
 ├── build/
@@ -39,7 +39,7 @@ npm run build:plugin      # 构建 5 个包
 npm run check:plugin      # 构建产物漂移检查
 npm run lint:skills       # 技能 lint
 npm test                  # 33 项单测
-npm run start:workbench   # 仅开发：起独立 relay（http://127.0.0.1:39315/）
+npm run start:workbench   # 仅开发：起独立 relay（绑定地址见启动日志）
 ```
 
 ## 设计口径
@@ -55,9 +55,9 @@ npm run start:workbench   # 仅开发：起独立 relay（http://127.0.0.1:39315
 
 ## 地址
 
-- 生产：`http://127.0.0.1:<dsh 端口>/capyclaw/browser/`（宿主路由，无独立端口）
+- 生产：`/capyclaw/browser/`（宿主前缀路由，同源相对路径）
 - 工具：dsh 原生工具名 `browser_*`（17 个）
-- 仅开发：`npm run start:workbench` → 独立端口 39315，自带 `/mcp`
+- 仅开发：`npm run start:workbench` → 自起独立 relay，绑定地址见启动日志，自带 `/mcp`
 
 ## 测试接入
 

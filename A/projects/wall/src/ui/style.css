@@ -1,0 +1,74 @@
+/* 展示墙选择器：中性纸面 + 单一强调色，铺满主区容器（无窗壳）。 */
+:root {
+  --paper: #f7f7f5;
+  --ink: #1c1e21;
+  --muted: #6b7075;
+  --line: #e3e4e0;
+  --accent: #2f6f4f;
+  --accent-soft: #eaf2ec;
+  --warn: #8a5a00;
+  --ok: #2f6f4f;
+}
+
+* { box-sizing: border-box; }
+
+html, body {
+  margin: 0;
+  height: 100%;
+  background: var(--paper);
+  color: var(--ink);
+  font-family: "Segoe UI", "Microsoft YaHei", system-ui, sans-serif;
+}
+
+.wall {
+  min-height: 100%;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  padding: 48px 24px 96px; /* 底部留白避开抬高的输入框底座 */
+}
+
+.wall-head { text-align: center; margin-bottom: 32px; }
+.wall-head h1 { font-size: 28px; font-weight: 600; margin: 0 0 8px; letter-spacing: .02em; }
+.wall-sub { margin: 0; color: var(--muted); font-size: 14px; }
+
+.cards {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(200px, 260px));
+  gap: 16px;
+  justify-content: center;
+  width: 100%;
+  max-width: 900px;
+}
+
+.card {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  align-items: flex-start;
+  padding: 20px 22px;
+  background: #fff;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  cursor: pointer;
+  text-align: left;
+  font: inherit;
+  color: inherit;
+  transition: border-color .15s ease, box-shadow .15s ease, transform .15s ease;
+}
+.card:hover:not(:disabled) {
+  border-color: var(--accent);
+  box-shadow: 0 4px 16px rgba(28, 30, 33, .08);
+  transform: translateY(-2px);
+}
+.card:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.card:disabled { opacity: .55; cursor: default; }
+.card-busy { border-color: var(--accent); background: var(--accent-soft); }
+
+.card-title { font-size: 17px; font-weight: 600; }
+.card-slug { font-size: 12px; color: var(--muted); font-family: Consolas, monospace; }
+
+.status { margin-top: 28px; min-height: 20px; font-size: 14px; color: var(--muted); text-align: center; }
+.status-ok { color: var(--ok); }
+.status-warn { color: var(--warn); }

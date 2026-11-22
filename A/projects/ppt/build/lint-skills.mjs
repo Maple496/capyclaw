@@ -1,11 +1,12 @@
 #!/usr/bin/env node
 /**
  * 技能 lint：frontmatter、正文长度、工具名与契约交叉校验。
- * 公共核在 build/lint-skills-core.mjs；本文件只保留 PPT 侧路由规则。
+ * 公共核在 build/lint-skills-core.mjs；本文件只保留 PPT 侧规则。
+ * 2026-11 技能合并为 2 个（pptist-api / pptmaster-proposal），路由技能已删，
+ * 不再做「路由必须提到每个子技能」的检查。
  *
  * 用法：node build/lint-skills.mjs [--check]
  */
-import { readFileSync } from 'node:fs'
 import { dirname, join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 
@@ -28,12 +29,6 @@ const coreLint = createSkillLinter({
     }
     for (const stale of ['slideIndex', 'themeColors=', 'ppt_style(op']) {
       if (body.includes(stale)) warnings.push(`${dir}: 可能过时的写法 "${stale}"`)
-    }
-  },
-  afterAll({ names, errors, skillsRoot }) {
-    const router = readFileSync(join(skillsRoot, 'ppt', 'SKILL.md'), 'utf8')
-    for (const name of names) {
-      if (name !== 'ppt' && !router.includes(name)) errors.push(`ppt 路由没有提到子技能 ${name}`)
     }
   },
 })

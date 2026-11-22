@@ -3,6 +3,7 @@ import nodeHttp from 'node:http'
 import { textHolder, htmlOf } from '../core/text.js'
 import { getTuning } from '../server/tuning.mjs'
 import { BASE_PATH } from '../server/constants.mjs'
+import { currentSession } from '../server/session-context.mjs'
 
 /**
  * 桥地址**只由基建注入**（`PPT_BRIDGE_URL`，relay listen 成功后写入）。
@@ -14,13 +15,57 @@ import { BASE_PATH } from '../server/constants.mjs'
  */
 const injectedBase = () => String(process.env.PPT_BRIDGE_URL || '').trim().replace(/\/+$/, '')
 
+/** 会话段：`/s/<会话id>`，由基建（service-host）在挂载前缀之后剥掉。 */
+const SESSION_SEGMENT = /\/s\/[A-Za-z0-9][A-Za-z0-9._~-]{0,127}(?=\/|$)/
+
+/* 「宿主不认会话段」的兼容开关（只针对旧基建）。两条铁律，都是事故换来的：
+ * 1) 只有「必存在的端点」（主端点 / status）带会话段 404 才算证据。资源级 404
+ *    （checkpoint 不存在、媒体不存在……）是正常业务错误，若能触发开关，一次普通
+ *    404 就会让全进程所有工具永久丢掉会话寻址，写入回落「最近聚焦的窗口」——
+ *    会话 A 的工具改到会话 B 的稿子（2026-11-17 真实事故）。
+ * 2) 开关必须自愈：冷却期后自动带会话段重试；任何带会话段的 2xx 立即清除记录。
+ *    永久开关会让一次瞬时 404（如启动竞态）污染整个进程。 */
+let sessionSegmentsRejectedAt = 0
+const SEGMENT_REPROBE_MS = 30000
+const segmentsRejected = () =>
+  sessionSegmentsRejectedAt !== 0 && Date.now() - sessionSegmentsRejectedAt < SEGMENT_REPROBE_MS
+
+/* 主端点与 /status 是「桥挂载了就必存在」的端点：它们带会话段 404，只能解释为
+ * 宿主没剥会话段（旧基建）。其余路径的 404 一律按业务错误对待。 */
+const isSessionProbe = (url) => {
+  const suffix = BASE_PATH.replace(/\/+$/, '')
+  const pathname = new URL(url).pathname.replace(SESSION_SEGMENT, '')
+  return pathname.endsWith(suffix) || pathname.endsWith(suffix + '/status')
+}
+
+/**
+ * 把「调用者会话」写进地址。
+ *
+ * 工具是**另一个 HTTP 客户端**：它不经过工作台内部调用，而是向 `PPT_BRIDGE_URL`
+ * 发请求。请求一旦离开进程，AsyncLocalStorage 就断了，服务端只能回落到「最近
+ * 聚焦的窗口」——于是会话 A 的工具可能改到会话 B 的稿子上。把会话段写进 URL，
+ * 服务端在剥挂载前缀之后就能读到它，绑定才真正落到调用者自己。
+ *
+ * 形态：`<origin><挂载前缀>/s/<会话id><BASE_PATH>`，例如
+ * `http://<host>:<port>/capyclaw/ppt/s/session-xxx/api/desktop/works/ppt-bridge`。
+ */
+const sessionScoped = (base) => {
+  const session = segmentsRejected() ? '' : currentSession()
+  if (!session) return base
+  const suffix = BASE_PATH.replace(/\/+$/, '')
+  /* 不认识这个形态（异地部署的自定义基址）就原样用，别拼出坏地址。 */
+  if (!base.endsWith(suffix)) return base
+  const root = base.slice(0, -suffix.length).replace(/\/+$/, '')
+  return root + '/s/' + encodeURIComponent(session) + suffix
+}
+
 /** 桥基址；未注入时抛错（调用方都在工具执行路径上，等于「插件没装好」）。 */
 export const baseUrl = () => {
   const base = injectedBase()
   if (!base) {
     throw new Error('PPT 桥地址未注入（PPT_BRIDGE_URL 为空）：这是插件装配问题，请重启工作台或当前会话；端口由基建分配，不要手动指定。')
   }
-  return base
+  return sessionScoped(base)
 }
 
 /** 编辑器地址；未注入时返回空串（说明书/状态展示用，不该因此让插件加载失败）。 */
@@ -28,7 +73,10 @@ export const editorUrl = () => {
   const base = injectedBase()
   if (!base) return ''
   const suffix = BASE_PATH.replace(/\/+$/, '')
-  return (base.endsWith(suffix) ? base.slice(0, -suffix.length) : base) + '/'
+  const root = (base.endsWith(suffix) ? base.slice(0, -suffix.length) : base).replace(/\/+$/, '')
+  const session = currentSession()
+  /* 报给用户的地址也带会话：复制它在浏览器里打开的就是这个会话自己的界面。 */
+  return root + (session ? '/s/' + encodeURIComponent(session) : '') + '/'
 }
 
 const MAX_RESPONSE_BYTES = 16 * 1024 * 1024
@@ -156,7 +204,17 @@ function http(method, url, body, options = {}) {
       })
       res.on('error', (error) => finish(reject, error))
       res.on('end', () => {
+        /* 带会话段的请求成功 = 宿主认识会话段：清除兼容记录（自愈）。 */
+        if (res.statusCode >= 200 && res.statusCode < 300 && SESSION_SEGMENT.test(url)) sessionSegmentsRejectedAt = 0
         if (res.statusCode < 200 || res.statusCode >= 300) {
+          /* 只有「必存在端点」（主端点 / status）带会话段 404，才说明宿主是旧基建
+           * （不剥会话段）：退回不带会话的地址再试一次，并记录一段时间（冷却后自动
+           * 重试会话段）。资源级 404 是业务错误，原样上报——绝不能触发全局降级，
+           * 否则一次普通 404 就让所有会话的工具写进「最近聚焦的窗口」（见文件头）。 */
+          if (res.statusCode === 404 && !options.noSessionRetry && SESSION_SEGMENT.test(url) && isSessionProbe(url)) {
+            sessionSegmentsRejectedAt = Date.now()
+            return finish(resolve, http(method, url.replace(SESSION_SEGMENT, ''), body, { ...options, noSessionRetry: true }))
+          }
           return finish(reject, new Error(`bridge ${method} ${url} -> HTTP ${res.statusCode} ${data.slice(0, 160)}`))
         }
         try { finish(resolve, JSON.parse(data)) }
@@ -183,11 +241,15 @@ export async function requireEditor(graceMs = 4000) {
   const deadline = Date.now() + graceMs
   let st = await getStatus()
   while (true) {
-    if (st.owner && Number(st.owner.age || 0) <= 10) return st
+    if (st.owner && st.owner.live) return st
+    /* headless：编辑器包压根没装，等租约是白等——直接说清楚下一步。 */
+    if (st.editor_available === false) {
+      throw new Error('本机未安装编辑器包 @capyclaw/ppt-editor（headless 工作台）：实时编辑不可用，稿件/导出工具照常；需要可视化编辑请安装配套 @capyclaw/ppt-suite')
+    }
     if (Date.now() >= deadline) {
       /* 编辑器地址由基建给（embedded 时带 dsh 的挂载前缀），业务不拼端口。 */
       const url = editorUrl()
-      throw new Error('PPT 编辑器窗口尚未连接：请打开右侧「浏览器」面板'
+      throw new Error('PPT 编辑器窗口尚未连接：请打开编辑器面板'
         + (url ? `（${url}）` : '（地址见 ppt_capabilities 的 editorUrl）')
         + '，页面加载完成后会自动连接，无需其他操作')
     }
@@ -214,7 +276,7 @@ export async function push(cmds, title) {
     }
     await sleep(tuning.statusPollMs || 100)
   }
-  return { seq, applied: 0, error: '等待编辑器应用超时（右侧面板是否已打开？）', ok: false }
+  return { seq, applied: 0, error: '等待编辑器应用超时（编辑器面板是否已打开？）', ok: false }
 }
 
 export const okText = (r, msg) => ({
@@ -223,7 +285,7 @@ export const okText = (r, msg) => ({
 
 /** 紧凑 deck 摘要；detailed 时附元素几何/颜色。 */
 export function summarize(deck, detailed) {
-  if (!deck || !Array.isArray(deck.slides)) return '（桥上没有 deck：右侧编辑器未就绪）'
+  if (!deck || !Array.isArray(deck.slides)) return '（桥上没有 deck：编辑器未就绪）'
   const lines = [`标题：${deck.title || '未命名'}`, `共 ${deck.slides.length} 页`]
   deck.slides.forEach((s, i) => {
     const bg = s.background ? (s.background.type === 'solid' ? s.background.color : s.background.type) : '默认'

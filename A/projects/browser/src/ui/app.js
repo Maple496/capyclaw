@@ -1,10 +1,10 @@
 /**
- * 浏览器操控工作台前端（无框架无构建）。
+ * 浏览器工作台前端（无框架无构建）——真实浏览器外观：标签栏 + 地址栏 + 整幅画面。
  *
  * 两条数据通道：
  *   1. /api/live（SSE）推当前活动页的 JPEG 帧 —— 画面是「真」的，不是 1.2s 轮询截图；
- *   2. /api/input（POST）把侧栏里的鼠标/滚轮/键盘回放成页面里的真实输入。
- * 其余（状态、日志、快照、导航）都走 /api/*，与 AI 的 browser_* 工具共用同一引擎实例。
+ *   2. /api/input（POST）把画面里的鼠标/滚轮/键盘回放成页面里的真实输入。
+ * 其余（状态、标签页、导航、历史）都走 /api/*，与 AI 的 browser_* 工具共用同一引擎实例。
  *
  * 窄栏（DSH 右侧边栏）与宽窗口共用同一份布局：@media 只在细节上收边。
  */
@@ -13,24 +13,23 @@
 
   var $ = function (id) { return document.getElementById(id) }
   var els = {
-    engine: $('badge-engine'), mode: $('badge-mode'), counters: $('counters'),
-    tabs: $('tabs'), log: $('log'), snapshot: $('snapshot'),
+    tabs: $('tabs'), newTab: $('btn-newtab'),
     stage: $('stage'), frame: $('frame'), placeholder: $('placeholder'), hint: $('hint'),
+    wall: $('wall'), wallText: $('wall-text'),
     urlInput: $('url-input'), kbd: $('kbd'),
-    btnOpen: $('btn-open'), btnBack: $('btn-back'), btnForward: $('btn-forward'), btnReload: $('btn-reload'),
-    btnDemo: $('btn-demo'), btnSnapshot: $('btn-snapshot'), btnClose: $('btn-close'), btnHeadless: $('btn-headless'),
+    btnBack: $('btn-back'), btnForward: $('btn-forward'), btnReload: $('btn-reload'),
   }
 
   var state = {
     running: false,
-    headless: false,
     frameW: 1280,
     frameH: 800,
     lastFrameAt: 0,
     hasFrame: false,
     fallbackTimer: null,
+    hintTimer: null,
     statusBusy: false,
-    nudgeTimer: null,
+    tabsSig: null,
   }
 
   /* ---------- 基础请求 ---------- */
@@ -40,6 +39,18 @@
   var API_ROOT = new URL('.', document.baseURI).pathname
   function apiPath(path) { return API_ROOT + String(path).replace(/^\//, '') }
 
+  /* 内联提示条：替代 alert()。alert 是同步模态，会冻住整个工作台 JS（轮询/SSE 全停），
+     一次失败就把界面卡死；toast 非阻塞，6s 自动消失，轮询照常。 */
+  var toastTimer = null
+  function toast(msg) {
+    var el = document.getElementById('toast')
+    if (!el) return
+    el.textContent = msg
+    el.hidden = false
+    if (toastTimer) clearTimeout(toastTimer)
+    toastTimer = setTimeout(function () { el.hidden = true }, 6000)
+  }
+
   function post(path, body) {
     return fetch(path, {
       method: 'POST',
@@ -47,11 +58,11 @@
       body: JSON.stringify(body || {}),
     }).then(function (r) { return r.json() }).then(function (data) {
       if (data && data.ok === false && data.error) {
-        alert('[' + (data.error.code || 'ERROR') + '] ' + data.error.message +
-          (data.error.hint ? '\n' + data.error.hint : ''))
+        toast('[' + (data.error.code || 'ERROR') + '] ' + data.error.message +
+          (data.error.hint ? ' ' + data.error.hint : ''))
       }
       return data
-    }).catch(function (e) { alert('请求失败: ' + e.message) })
+    }).catch(function (e) { toast('请求失败: ' + e.message) })
   }
 
   /** 输入是高频通道：失败静默（画面照常，下一次事件会补上）。 */
@@ -71,12 +82,15 @@
     els.placeholder.hidden = true
     els.frame.classList.add('on')
     els.hint.hidden = false
-    /* 提示只在第一帧后露 5 秒，之后让位给画面本身。 */
-    setTimeout(function () { els.hint.hidden = true }, 5000)
+    /* 提示只在第一帧后露 5 秒，之后让位给画面本身。句柄存起来，hideFrame 时取消，
+       避免画面已隐藏后旧定时器又把 hint 状态改回去（竞态）。 */
+    if (state.hintTimer) clearTimeout(state.hintTimer)
+    state.hintTimer = setTimeout(function () { els.hint.hidden = true; state.hintTimer = null }, 5000)
   }
 
   function hideFrame() {
     state.hasFrame = false
+    if (state.hintTimer) { clearTimeout(state.hintTimer); state.hintTimer = null }
     els.frame.classList.remove('on')
     els.frame.removeAttribute('src')
     els.placeholder.hidden = false
@@ -278,76 +292,81 @@
     sendInput({ type: 'key', kind: 'text', text: text })
   })
 
-  /* ---------- 状态、标签页、日志 ---------- */
+  /* ---------- 状态与标签页 ---------- */
 
-  function fmtUrl(url) {
-    if (!url || url === 'about:blank') return '(空白页)'
-    return url.replace(/^https?:\/\//, '').slice(0, 40)
+  function tabLabel(tab) {
+    if (tab.title) return tab.title.slice(0, 30)
+    var url = tab.url
+    if (!url || url === 'about:blank') return '新标签页'
+    return url.replace(/^https?:\/\//, '').slice(0, 30)
+  }
+
+  /* 标签栏像真实浏览器：始终可见，单击切换、× 关闭、+ 新建。
+   * 引擎还没标签时放一个「新标签页」占位标签，点它聚焦地址栏。
+   * 签名不变就不重建 DOM：否则 2s 轮询会在用户点击途中换掉节点，丢掉 click。 */
+  function renderTabs(tabs) {
+    var sig = tabs.map(function (t) { return t.id + '|' + (t.url || '') + '|' + (t.title || '') + '|' + (t.active ? 1 : 0) }).join(',')
+    if (sig === state.tabsSig) return
+    state.tabsSig = sig
+    els.tabs.innerHTML = ''
+    if (!tabs.length) {
+      var ghost = document.createElement('span')
+      ghost.className = 'tab active'
+      ghost.title = '在地址栏输入网址，回车打开'
+      var gl = document.createElement('span')
+      gl.className = 'tab-label'
+      gl.textContent = '新标签页'
+      ghost.appendChild(gl)
+      ghost.onclick = function () { els.urlInput.focus(); els.urlInput.select() }
+      els.tabs.appendChild(ghost)
+      return
+    }
+    tabs.forEach(function (tab) {
+      var el = document.createElement('span')
+      el.className = 'tab' + (tab.active ? ' active' : '')
+      el.title = (tab.title ? tab.title + '\n' : '') + (tab.url || 'about:blank')
+      var label = document.createElement('span')
+      label.className = 'tab-label'
+      label.textContent = tabLabel(tab)
+      el.appendChild(label)
+      var close = document.createElement('button')
+      close.type = 'button'
+      close.className = 'tab-close'
+      close.title = '关闭标签页'
+      close.textContent = '×'
+      close.onclick = function (event) {
+        event.stopPropagation()
+        post(apiPath('/api/tabs'), { action: 'close', tab: tab.id }).then(pollStatus)
+      }
+      el.appendChild(close)
+      el.onclick = function () { post(apiPath('/api/tabs'), { action: 'select', tab: tab.id }).then(pollStatus) }
+      els.tabs.appendChild(el)
+    })
   }
 
   function renderStatus(data) {
     var st = data.status || {}
     var wasRunning = state.running
     state.running = !!st.running
-    state.headless = !!st.headless
+    state.restorable = !!st.restorable
     if (st.viewport && st.viewport.width) {
       state.frameW = st.viewport.width
       state.frameH = st.viewport.height
     }
 
-    els.engine.textContent = state.running
-      ? (st.launching ? '启动中…' : '运行中 · ' + (st.channel || 'chromium'))
-      : '未启动'
-    els.engine.className = 'badge ' + (state.running ? 'on' : 'off')
-    els.mode.hidden = !state.running
-    els.mode.textContent = st.headless ? '无头' : '有头'
-    els.btnHeadless.textContent = st.headless ? '切到有头' : '切到无头'
-    els.btnHeadless.title = st.headless ? '切换成有头（会弹出浏览器窗口）' : '切换成无头（不弹窗，只看侧栏）'
+    /* 活动页停在 DSH Web 自身 401 鉴权页：盖解释层，藏掉「点画面」提示。 */
+    var wall = st.authWall || ''
+    els.wall.hidden = !wall
+    if (wall) { els.wallText.textContent = wall; els.hint.hidden = true }
 
     if (!state.running && wasRunning) hideFrame()
     if (state.running && !state.hasFrame) connectLive()
 
-    var c = st.counters || {}
-    els.counters.textContent = c.actions
-      ? '动作 ' + c.actions + ' · 输入 ' + (c.inputs || 0) + ' · 失败 ' + c.errors
-      : ''
+    renderTabs(st.tabs || [])
 
-    var tabs = st.tabs || []
-    els.tabs.innerHTML = ''
-    if (tabs.length > 1) {
-      tabs.forEach(function (tab) {
-        var el = document.createElement('span')
-        el.className = 'tab' + (tab.active ? ' active' : '')
-        el.textContent = (tab.id || '?') + ' ' + fmtUrl(tab.url)
-        el.title = tab.url
-        el.onclick = function () { post(apiPath('/api/tabs'), { action: 'select', tab: tab.id }).then(pollStatus) }
-        els.tabs.appendChild(el)
-      })
-    }
-
-    var active = tabs.filter(function (t) { return t.active })[0]
+    var active = (st.tabs || []).filter(function (t) { return t.active })[0]
     if (active && document.activeElement !== els.urlInput && active.url && active.url !== 'about:blank') {
       els.urlInput.value = active.url
-    }
-
-    var actions = data.actions || []
-    if (actions.length) {
-      els.log.innerHTML = ''
-      actions.forEach(function (a) {
-        var li = document.createElement('li')
-        var t = document.createElement('span')
-        t.className = 't'
-        t.textContent = (a.at || '').slice(11, 19)
-        var name = document.createElement('span')
-        name.className = a.ok ? 'ok' : 'fail'
-        name.textContent = (a.ok ? '✓ ' : '✗ ') + a.tool + (a.detail ? ' · ' + a.detail : '')
-        if (!a.ok && a.error) name.title = a.error
-        var ms = document.createElement('span')
-        ms.className = 'ms'
-        ms.textContent = a.ms + 'ms'
-        li.appendChild(t); li.appendChild(name); li.appendChild(ms)
-        els.log.appendChild(li)
-      })
     }
   }
 
@@ -359,16 +378,14 @@
     }).catch(function () { /* 服务重启间隙 */ }).finally(function () { state.statusBusy = false })
   }
 
-  /* ---------- 工具栏 ---------- */
+  /* ---------- 地址栏与历史 ---------- */
 
   function openUrl(url) {
     if (!url) return
     if (!/^https?:\/\//i.test(url)) url = 'https://' + url
-    els.btnOpen.disabled = true
     post(apiPath('/api/navigate'), { url: url }).then(function (data) {
       if (data && data.ok !== false) connectLive()
     }).finally(function () {
-      els.btnOpen.disabled = false
       pollStatus()
     })
   }
@@ -376,62 +393,50 @@
   $('nav').addEventListener('submit', function (event) {
     event.preventDefault()
     openUrl(els.urlInput.value.trim())
+    els.urlInput.blur()
   })
 
   els.btnBack.onclick = function () { historyAction('back') }
   els.btnForward.onclick = function () { historyAction('forward') }
   els.btnReload.onclick = function () { historyAction('reload') }
 
-  /* 后退/前进/刷新在工作台要有按钮，走一条与 browser_history 同引擎的最小接口。 */
+  /* 后退/前进/刷新走一条与 browser_history 同引擎的最小接口。 */
   function historyAction(action) {
     fetch(apiPath('/api/history'), {
       method: 'POST',
       headers: { 'content-type': 'application/json' },
       body: JSON.stringify({ action: action }),
     }).then(function (r) { return r.json() }).then(function (data) {
-      if (data && data.ok === false && data.error) alert('[' + data.error.code + '] ' + data.error.message)
+      if (data && data.ok === false && data.error) toast('[' + data.error.code + '] ' + data.error.message)
       pollStatus()
     }).catch(function () { /* 忽略 */ })
   }
 
-  els.btnDemo.onclick = function () { openUrl(location.origin + '/demo/form.html') }
-
-  els.btnSnapshot.onclick = function () {
-    fetch(apiPath('/api/snapshot')).then(function (r) { return r.json() }).then(function (data) {
-      if (data.ok === false) {
-        els.snapshot.textContent = (data.error ? data.error.message : '快照失败')
-        return
+  /* 新建标签页：与 browser_tabs(action=new) 同源；开完聚焦地址栏，像真实浏览器。 */
+  els.newTab.onclick = function () {
+    post(apiPath('/api/tabs'), { action: 'new' }).then(function (data) {
+      if (data && data.ok !== false) {
+        connectLive()
+        els.urlInput.value = ''
+        els.urlInput.focus()
       }
-      els.snapshot.textContent =
-        '# ' + (data.title || '(无标题)') + '\n' + data.url + '（' + data.elements + ' 个元素' +
-        (data.truncated ? '，已截断' : '') + '）\n\n' + data.text
-    }).catch(function (e) { els.snapshot.textContent = '快照失败: ' + e.message })
-  }
-
-  els.btnClose.onclick = function () {
-    if (!confirm('关闭浏览器？登录态会持久化，下次打开网址自动重启。')) return
-    post(apiPath('/api/control'), { action: 'close' }).then(function () {
-      hideFrame()
-      stopFallback()
       pollStatus()
     })
   }
 
-  els.btnHeadless.onclick = function () {
-    var next = !state.headless
-    if (!next && !confirm('切回有头会弹出浏览器窗口。继续？')) return
-    els.btnHeadless.disabled = true
-    post(apiPath('/api/control'), { action: 'headless', value: next }).then(function (data) {
-      if (data && data.ok) {
-        if (data.restarted) hideFrame()
-        pollStatus()
-      }
-    }).finally(function () { els.btnHeadless.disabled = false })
-  }
-
   /* ---------- 启动 ---------- */
 
-  pollStatus()
+  /* 先读一次状态：若浏览器已被空闲回收/停服挂起，但留有上次的标签页，
+     就自动恢复一次（resume = 懒启动 + 标签恢复，不附带新导航），
+     于是「重开这个会话还能看到上次的页面」。只在打开工作台时触发一次；
+     面板开着时实时帧订阅（watching>0）会保护浏览器不被空闲回收。 */
+  pollStatus().then(function () {
+    if (!state.running && state.restorable) {
+      post(apiPath('/api/control'), { action: 'resume' })
+        .then(function () { pollStatus() })
+        .catch(function () { /* 恢复失败不阻塞工作台 */ })
+    }
+  })
   setInterval(pollStatus, 2000)
   /* watchdog：SSE 断流超过 3s 且浏览器在跑 → 退回截图轮询。 */
   setInterval(function () {

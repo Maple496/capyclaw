@@ -58,43 +58,82 @@ function blockView(pages = []) {
   }))
 }
 
-export function createManuscriptRoutes({ store, jsonP, applyOp, hostDir, basePath = BASE_PATH, publicBase = null }) {
+export function createManuscriptRoutes({ store, stores = null, jsonP, applyOp, hostDir, assetStore = null, basePath = BASE_PATH, publicBase = null }) {
   /* 匹配用 basePath（宿主会把挂载前缀剥掉），生成给浏览器的 URL 用 publicBase
    * （embedded 形态带 /capyclaw/<ns>，否则编辑器/预览会去请求根路径 404）。 */
   const urlBase = publicBase || basePath
   if (!store) throw new Error('createManuscriptRoutes 需要 store')
-  const statePath = path.join(hostDir || '.', 'manuscript.json')
+  /* 稿件也是**每个会话一份**：以前写在 <hostDir>/manuscript.json 这一个全局文件里，
+   * 新会话打开时会读到别的会话的稿子，`ppt_outline` 报 drift 之后模型就把别人的稿子
+   * 整篇写进自己的 deck（2026-11-13 实测的「内容被搬过来」）。现在跟着 deck 一起落在
+   * <sessionsHome>/<会话id>/manuscript.json，媒体仓仍然全局（按 sha 寻址，不串内容）。 */
+  const legacyPath = path.join(hostDir || '.', 'manuscript.json')
   const mediaDir = path.join(hostDir || '.', 'media')
+  /* 媒体字节统一进对象资产仓（assetStore，物理目录 assets/，与 /assets 路由同一仓）。
+   * 没有 assetStore（独立运行/旧形态）才退回 hostDir/media 文件仓。deck 里的规范地址
+   * 仍是 /media/<sha>——由下方 GET 别名路由从统一仓直出，旧地址永远可用。 */
+  const putBytes = (buf, mime) => {
+    if (assetStore) { assetStore.put(buf, mime); return }
+    fs.mkdirSync(mediaDir, { recursive: true })
+    fs.writeFileSync(path.join(mediaDir, createHash('sha256').update(buf).digest('hex')), buf)
+  }
+  const getBytes = (sha) => {
+    if (assetStore) {
+      const asset = assetStore.get(sha)
+      if (asset) return { data: asset.data, mime: asset.contentType }
+    }
+    const file = path.join(mediaDir, sha)
+    if (fs.existsSync(file)) return { data: fs.readFileSync(file), mime: null }
+    return null
+  }
+  const seeded = new Set()
+  const statePath = () => {
+    if (!stores) return legacyPath
+    const key = stores.currentKey()
+    const file = path.join(stores.sessionDir(key), 'manuscript.json')
+    if (!seeded.has(key)) {
+      seeded.add(key)
+      /* 迁移：拆库前那份全局稿子只交给 deck 一起接手它的那个会话，别让每个新会话都抄一遍。 */
+      try {
+        if (!fs.existsSync(file) && stores.legacySeedOwner() === key && fs.existsSync(legacyPath)) {
+          fs.mkdirSync(path.dirname(file), { recursive: true })
+          fs.copyFileSync(legacyPath, file)
+        }
+      } catch { /* 迁移失败就当这个会话还没稿子 */ }
+    }
+    return file
+  }
 
   /* 媒体仓：sha256 → 字节。稿件里只留 `@media/<sha>`，字节按需从 /media/<sha> 吐。
    * 这样"读稿/改稿"永远只有几十字节，"渲染/导出"才碰字节。 */
   const loadState = () => {
     try {
-      const raw = JSON.parse(fs.readFileSync(statePath, 'utf8'))
+      const raw = JSON.parse(fs.readFileSync(statePath(), 'utf8'))
       return { src: String(raw.src || ''), media: raw.media && typeof raw.media === 'object' ? raw.media : {}, updatedAt: raw.updatedAt || 0 }
     } catch {
       return { src: '', media: {}, updatedAt: 0 }
     }
   }
   const saveState = (state) => {
-    fs.mkdirSync(path.dirname(statePath), { recursive: true })
+    const file = statePath()
+    fs.mkdirSync(path.dirname(file), { recursive: true })
     const entries = Object.entries(state.media || {})
     const kept = entries.length > MEDIA_KEEP ? entries.slice(-MEDIA_KEEP) : entries
-    fs.writeFileSync(statePath, JSON.stringify({ src: state.src, media: Object.fromEntries(kept), updatedAt: state.updatedAt }, null, 2), 'utf8')
+    fs.writeFileSync(file, JSON.stringify({ src: state.src, media: Object.fromEntries(kept), updatedAt: state.updatedAt }, null, 2), 'utf8')
   }
   /** 把一次写入带来的图片字节落盘，返回合并后的元数据。 */
   const saveMedia = (incoming, prev) => {
     const media = { ...(prev || {}) }
     const items = Object.entries(incoming || {})
-    if (items.length) fs.mkdirSync(mediaDir, { recursive: true })
     for (const [sha, entry] of items) {
       if (!/^[a-f0-9]{8,64}$/i.test(sha || '')) continue
       const b64 = typeof entry === 'string' ? entry : entry && entry.data
       if (typeof b64 !== 'string' || !b64) continue
       const buf = Buffer.from(b64, 'base64')
       if (!buf.length) continue
-      fs.writeFileSync(path.join(mediaDir, sha.toLowerCase()), buf)
-      media[sha.toLowerCase()] = { mime: (entry && entry.mime) || 'application/octet-stream', size: buf.length, at: Date.now() }
+      const mime = (entry && entry.mime) || 'application/octet-stream'
+      putBytes(buf, mime)
+      media[sha.toLowerCase()] = { mime, size: buf.length, at: Date.now() }
     }
     return media
   }
@@ -156,8 +195,7 @@ export function createManuscriptRoutes({ store, jsonP, applyOp, hostDir, basePat
         return true
       }
       const sha = createHash('sha256').update(buf).digest('hex')
-      fs.mkdirSync(mediaDir, { recursive: true })
-      fs.writeFileSync(path.join(mediaDir, sha), buf)
+      putBytes(buf, body.contentType || 'image/png')
       const media = { ...state.media, [sha]: { mime: body.contentType || 'image/png', size: buf.length, at: Date.now() } }
       saveState({ src: state.src, media, updatedAt: state.updatedAt })
       send(req, res, 200, { url: `${urlBase}/media/${sha}`, sha, size: buf.length })
@@ -172,15 +210,15 @@ export function createManuscriptRoutes({ store, jsonP, applyOp, hostDir, basePat
         send(req, res, 400, { error: 'bad media id' })
         return true
       }
-      const file = path.join(mediaDir, sha)
-      if (!fs.existsSync(file)) {
+      const found = getBytes(sha)
+      if (!found) {
         send(req, res, 404, { error: 'media not found' })
         return true
       }
       const meta = loadState().media[sha] || {}
-      const buf = fs.readFileSync(file)
+      const buf = found.data
       res.writeHead(200, {
-        'content-type': meta.mime || 'application/octet-stream',
+        'content-type': found.mime || meta.mime || 'application/octet-stream',
         'content-length': String(buf.length),
         'cache-control': 'public, max-age=31536000, immutable',
       })
@@ -340,6 +378,14 @@ export function createManuscriptRoutes({ store, jsonP, applyOp, hostDir, basePat
     const patch = deckDiffOps(before, compiled.deck)
     const cmds = patch === null ? [{ op: 'load', deck: compiled.deck }] : patch
 
+    /* 先把图片字节落盘，再推 cmds 给编辑器。旧顺序相反：runBatch 先推了带
+     * <base>/media/<sha> 的 load/add-element，编辑器 <img> 立刻 GET，而此刻
+     * saveMedia 还没写字节 → 404 media not found；PPTist 对失败图片不重试 →
+     * 封面空白。离线渲染/服务端导出在落盘后取图却正常，于是「预览有图、
+     * 编辑器/交付无图」。字节先落盘，两条路看到的就都是同一份完整媒体仓。 */
+    const nextMedia = saveMedia(mergedMedia, state.media)
+    saveState({ src, media: nextMedia, updatedAt: Date.now() })
+
     if (cmds.length) {
       await store.runBatch({
         cmds,
@@ -350,8 +396,6 @@ export function createManuscriptRoutes({ store, jsonP, applyOp, hostDir, basePat
     }
 
     const nextDeck = currentDeck()
-    const nextMedia = saveMedia(mergedMedia, state.media)
-    saveState({ src, media: nextMedia, updatedAt: Date.now() })
 
     /* 写成功后 deck 已经等于稿件，上一刻算出来的 drift 就过期了：
      * 留着会让调用方以为还有冲突（inSync:true 与 drift 同时出现）。 */

@@ -1,7 +1,7 @@
 {
   "name": "@capyclaw/ppt-skill-api",
-  "version": "2.3.1",
-  "description": "PPT skill：PPTist 工具契约、参数、状态、撤销。",
+  "version": "2.3.4",
+  "description": "PPT skill：PPTist 工具契约、稿件语法、容量、检查审计口径、错误处理。",
   "type": "module",
   "main": "./plugin.mjs",
   "exports": {
@@ -24,7 +24,7 @@
   },
   "meta": {
     "title": "PPT Skill · PPT 工具手册",
-    "description": "PPTist 工具契约、参数、状态、撤销。"
+    "description": "PPTist 工具契约、稿件语法、容量、检查审计口径、错误处理。"
   },
   "files": [
     "plugin.mjs",

@@ -1,0 +1,4 @@
+# @capyclaw/ppt-skill-proposal（目录 capyclaw-ppt-skill-proposal） bundle patch：只注册 pptmaster-proposal 一个 skill provider。
+- insert:
+    - id: ppt-skill-proposal
+      name: "@capyclaw/ppt-skill-proposal"

@@ -1,6 +1,6 @@
 {
   "contractVersion": "2.5.0",
-  "packageVersion": "2.5.62",
+  "packageVersion": "2.5.70",
   "toolCount": 32,
   "tools": [
     {
@@ -850,7 +850,7 @@
       "kind": "read",
       "since": "2.3.0",
       "capability": "imagesearch",
-      "description": "图片搜索：返回已预检可下载的候选直链（不下载正文，整轮 12s 内）。选中后直接用 ppt_image { src: url, slide } 插入；返回的候选基本不会 403/超限，若仍失败说明网络波动，换下一个候选即可。",
+      "description": "图片搜索：返回已探测的候选直链（verified=能下载+真实宽度达标+不是带水印的图库预览/视频截帧，整轮 12s 内）。选中后直接用 ppt_image { src: url, slide } 插入，不要换 URL 试探。候选比搜索命中少是正常的：水印图库、缩略图、视频截帧、尺寸不够的都被剔掉了。",
       "inputSchema": {
         "type": "object",
         "properties": {
@@ -867,7 +867,7 @@
           },
           "min_width": {
             "type": "integer",
-            "description": "最小宽度像素，缺省 480"
+            "description": "最小宽度像素，缺省 480；显式传了就只返回量得出且达标的图"
           }
         },
         "required": [
@@ -1406,7 +1406,7 @@
       "kind": "write",
       "since": "2.4.0",
       "capability": "import",
-      "description": "打开本机 .pptx：上传给右侧 PPTist 编辑器，用其原生导入器转换成可编辑 deck。导入后返回标题/页数/每页元素摘要；动画、母版、SmartArt、复杂图表等可能丢失。",
+      "description": "打开本机 .pptx：交给当前编辑器的原生导入器转换成可编辑 deck。导入后返回标题/页数/每页元素摘要；动画、母版、SmartArt、复杂图表等可能丢失。",
       "inputSchema": {
         "type": "object",
         "properties": {
@@ -1520,6 +1520,7 @@
         "compose",
         "edit"
       ],
+      "domain": "",
       "tools": [
         "ppt_outline",
         "ppt_write",
@@ -1534,6 +1535,7 @@
       "tags": [
         "meta"
       ],
+      "domain": "",
       "tools": [
         "ppt_capabilities"
       ]
@@ -1545,6 +1547,7 @@
       "tags": [
         "read"
       ],
+      "domain": "",
       "tools": [
         "ppt_get_deck"
       ]
@@ -1557,6 +1560,7 @@
         "read",
         "quality"
       ],
+      "domain": "",
       "tools": [
         "ppt_audit"
       ]
@@ -1570,6 +1574,7 @@
         "layout",
         "visual"
       ],
+      "domain": "",
       "tools": [
         "ppt_inspect"
       ]
@@ -1581,6 +1586,7 @@
       "tags": [
         "state"
       ],
+      "domain": "",
       "tools": [
         "ppt_task"
       ]
@@ -1593,6 +1599,7 @@
         "write",
         "content"
       ],
+      "domain": "",
       "tools": [
         "ppt_text",
         "ppt_fill"
@@ -1606,6 +1613,7 @@
         "write",
         "style"
       ],
+      "domain": "",
       "tools": [
         "ppt_style"
       ]
@@ -1618,6 +1626,7 @@
         "write",
         "layout"
       ],
+      "domain": "",
       "tools": [
         "ppt_element"
       ]
@@ -1630,6 +1639,7 @@
         "write",
         "structure"
       ],
+      "domain": "",
       "tools": [
         "ppt_slide"
       ]
@@ -1641,6 +1651,7 @@
       "tags": [
         "advanced"
       ],
+      "domain": "",
       "tools": [
         "ppt_apply"
       ]
@@ -1653,6 +1664,7 @@
         "recipe",
         "layout"
       ],
+      "domain": "",
       "tools": [
         "ppt_deck",
         "ppt_page"
@@ -1666,6 +1678,7 @@
         "recipe",
         "style"
       ],
+      "domain": "",
       "tools": [
         "ppt_recolor"
       ]
@@ -1678,6 +1691,7 @@
         "write",
         "media"
       ],
+      "domain": "",
       "tools": [
         "ppt_image"
       ]
@@ -1689,6 +1703,7 @@
       "tags": [
         "read"
       ],
+      "domain": "",
       "tools": [
         "ppt_images"
       ]
@@ -1701,6 +1716,7 @@
         "read",
         "visual"
       ],
+      "domain": "",
       "tools": [
         "ppt_screenshot"
       ]
@@ -1712,6 +1728,7 @@
       "tags": [
         "control"
       ],
+      "domain": "",
       "tools": [
         "ppt_present"
       ]
@@ -1723,6 +1740,7 @@
       "tags": [
         "control"
       ],
+      "domain": "",
       "tools": [
         "ppt_history"
       ]
@@ -1735,6 +1753,7 @@
         "write",
         "data"
       ],
+      "domain": "",
       "tools": [
         "ppt_chart"
       ]
@@ -1747,6 +1766,7 @@
         "write",
         "data"
       ],
+      "domain": "",
       "tools": [
         "ppt_table",
         "ppt_table_cells"
@@ -1760,6 +1780,7 @@
         "write",
         "content"
       ],
+      "domain": "",
       "tools": [
         "ppt_notes"
       ]
@@ -1772,6 +1793,7 @@
         "write",
         "layout"
       ],
+      "domain": "",
       "tools": [
         "ppt_shape"
       ]
@@ -1784,6 +1806,7 @@
         "write",
         "layout"
       ],
+      "domain": "",
       "tools": [
         "ppt_line"
       ]
@@ -1796,6 +1819,7 @@
         "write",
         "content"
       ],
+      "domain": "",
       "tools": [
         "ppt_formula"
       ]
@@ -1808,6 +1832,7 @@
         "write",
         "file"
       ],
+      "domain": "",
       "tools": [
         "ppt_import_pptx"
       ]
@@ -1820,6 +1845,7 @@
         "write",
         "file"
       ],
+      "domain": "",
       "tools": [
         "ppt_export_pptx"
       ]

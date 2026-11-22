@@ -1,0 +1,78 @@
+{
+  "url": "http://127.0.0.1:8765",
+  "seconds": 6.2,
+  "controlMode": "ws",
+  "h264State": "open",
+  "screen": {
+    "frames": 107,
+    "fps": 14.8,
+    "intervalMs": {
+      "n": 92,
+      "p50": 65.56,
+      "p90": 85.76,
+      "p99": 108.42,
+      "max": 108.42,
+      "avg": 66.73
+    }
+  },
+  "injection": {
+    "roundtripMs": {
+      "n": 144,
+      "p50": 1.09,
+      "p90": 3.11,
+      "p99": 21.48,
+      "max": 31.18,
+      "avg": 2.17
+    }
+  },
+  "inputToFrameMs": {
+    "n": 88,
+    "p50": 24.07,
+    "p90": 41.9,
+    "p99": 44.64,
+    "max": 44.64,
+    "avg": 24.02
+  },
+  "h264": {
+    "nals": 194,
+    "bytes": 2131583,
+    "nalsPerSec": 31,
+    "kbps": 2750
+  },
+  "server": {
+    "injectedTotal": 291,
+    "inputRoundtripMs": {
+      "p50": 0.35,
+      "p90": 0.87,
+      "p99": 10.5,
+      "max": 41.71,
+      "avg": 0.82,
+      "samples": 291
+    },
+    "helperExecUs": {
+      "avg": 254,
+      "p90": 173,
+      "samples": 291
+    },
+    "jpeg": {
+      "viewers": 2,
+      "running": true,
+      "captured": 9601,
+      "sent": 9490,
+      "dupSkipped": 111,
+      "fps": 31.7,
+      "lastFrameAgeMs": 28
+    },
+    "h264": {
+      "viewers": 2,
+      "running": true,
+      "nals": 19846,
+      "bytes": 281568685,
+      "fps": 38.5,
+      "gopHead": 3,
+      "lastFrameAgeMs": 21
+    },
+    "encoder": "libx264"
+  }
+}
+

@@ -1,0 +1,64 @@
+<!doctype html>
+<html lang="zh">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>CapyClaw 子会话工作台</title>
+<link rel="stylesheet" href="./style.css">
+</head>
+<body>
+<header class="topbar standalone-chrome">
+  <div class="brand">🪆 CapyClaw <span class="sub">子会话工作台 · 同一宿主进程</span></div>
+  <div class="top-actions">
+    <span id="avail" class="pill">检测中…</span>
+    <button id="refresh" class="btn ghost">刷新</button>
+  </div>
+</header>
+
+<div class="layout">
+  <aside class="panel">
+    <nav class="tabs">
+      <button class="tab active" data-tab="sessions">子会话</button>
+      <button class="tab" data-tab="settings">DSH 设置</button>
+    </nav>
+
+    <section id="tab-sessions" class="tabpane active">
+      <form id="create-form" class="card">
+        <h3>发起子会话</h3>
+        <label>标题<input name="title" placeholder="例如：调研竞品"></label>
+        <label>工作目录 cwd<input name="cwd" placeholder="留空=宿主默认"></label>
+        <label>首条指令<textarea name="prompt" rows="2" placeholder="可选：创建后立即下发"></textarea></label>
+        <button class="btn primary" type="submit">创建</button>
+      </form>
+      <div id="session-list" class="list"></div>
+    </section>
+
+    <section id="tab-settings" class="tabpane">
+      <div class="card">
+        <h3>读取设置</h3>
+        <button id="settings-load" class="btn">加载 describe</button>
+        <pre id="settings-view" class="code"></pre>
+      </div>
+      <form id="settings-form" class="card">
+        <h3>更新设置（高风险，需确认）</h3>
+        <label>命名空间 ns<input name="ns" placeholder="profile 条目 id"></label>
+        <label>patch（JSON）<textarea name="patch" rows="3" placeholder='{"key":"value"}'></textarea></label>
+        <button class="btn danger" type="submit">提交更新</button>
+      </form>
+    </section>
+  </aside>
+
+  <main class="stage">
+    <div class="stage-head standalone-chrome">
+      <span>宿主 GUI（俄罗斯套娃 · 同源嵌入）</span>
+      <a id="gui-open" class="btn ghost" target="_blank" rel="noopener">新窗打开</a>
+    </div>
+    <iframe id="gui" class="gui" title="DSH GUI" src="about:blank"></iframe>
+  </main>
+</div>
+
+<div id="toast" class="toast"></div>
+<script src="./embed.js"></script>
+<script src="./app.js"></script>
+</body>
+</html>

@@ -26,9 +26,9 @@ A/projects/<项目>/
 
 | 项目 | 产物 | 说明 |
 |---|---|---|
-| [`ppt/`](ppt/README.md) | 10 个包 | PPTist 工作台：relay + 编辑器 + 27 个 `ppt_*` 工具 + 8 个 skill + suite |
+| [`ppt/`](ppt/README.md) | 10 个包 | PPTist 工作台：relay + 编辑器 + 32 个 `ppt_*` 工具 + 8 个 skill + suite |
 | [`canvas/`](canvas/README.md) | 6 个包 | Canvas 文档工作台：relay + 编辑器 + 22 个 `canvas_*` 工具 + 4 个 skill + suite |
-| [`browser/`](browser/README.md) | 5 个包 | 浏览器操控工作台：Playwright 引擎 + 15 个 `browser_*` 工具 + 3 个 skill + suite |
+| [`browser/`](browser/README.md) | 5 个包 | 浏览器操控工作台：Playwright 引擎 + 17 个 `browser_*` 工具 + 3 个 skill + suite |
 
 三个项目共用同一条流水线 `A/build/bridge-build.mjs` 与同一份项目清单
 `A/build/bridges.mjs`；差异只在各自 `build/build-plugin.mjs` 的配置对象里。

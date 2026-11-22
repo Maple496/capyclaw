@@ -9,7 +9,14 @@
  *   - 其余（色条、圆点、线条这类装饰）→ 用文字色（或显式传的 shapes）。
  */
 import { textHolder } from '../text.js'
-import { contrastColor, relativeLuminance } from '../color.js'
+import { contrastColor, contrastRatio, parseColor, relativeLuminance } from '../color.js'
+
+/** 显式形状色压在文字底下也要看得清：够不上 4.5:1 就退回表面色。 */
+const readable = (fg, fill) => {
+  const a = parseColor(fg)
+  const b = parseColor(fill)
+  return !a || !b ? true : contrastRatio(a, b) >= 4.5
+}
 
 const clone = (P, i) => JSON.parse(JSON.stringify(P.getSlides()[i]))
 
@@ -60,8 +67,15 @@ export const recolorOps = {
             }
           }
           if (el.type === 'text' || el.fill == null) return
-          /* 显式给了 shapes：调用方的意图就是「所有形状都刷这个色」。 */
-          if (explicitShapes) { el.fill = explicitShapes; return }
+          /* 显式给了 shapes：调用方的意图就是「形状刷这个色」。
+           * 但承载文字的卡片例外——刷上去之后字就压在它上面了（实测 #5B9BD5 卡片
+           * 配白字只有 2.67:1，审计必拦）。压不住字色时退回表面色。 */
+          if (explicitShapes) {
+            el.fill = hostsText(box(el), textBoxes, canvasArea) && !readable(fg, explicitShapes)
+              ? surface
+              : explicitShapes
+            return
+          }
           /* 文字的背景（卡片）→ 表面色；装饰（色条/圆点）→ 文字色（c.shapes === null 时不动）。 */
           if (hostsText(box(el), textBoxes, canvasArea)) { el.fill = surface; return }
           if (shapeFill !== null) el.fill = shapeFill

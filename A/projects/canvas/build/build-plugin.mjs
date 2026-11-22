@@ -28,10 +28,10 @@ const ASSET = resolve(process.env.CANVAS_ASSET || resolve(ROOT, 'assets', 'canva
 /* skill 包：npm 发布名是 @capyclaw/canvas-skill-*（与 dsh-suite.json rows 一致），
  * 磁盘目录名 = 包名去 scope（capyclaw-canvas-skill-*）。 */
 const SKILL_PACKAGES = [
-  { slug: 'canvas', skill: 'canvas', name: '@capyclaw/canvas-skill-canvas', dir: 'capyclaw-canvas-skill-canvas', version: '0.3.2', title: 'Canvas 路由', description: 'Canvas 总入口：按意图路由到成稿、执行、API 手册技能。' },
-  { slug: 'api', skill: 'canvasist-api', name: '@capyclaw/canvas-skill-api', dir: 'capyclaw-canvas-skill-api', version: '0.3.2', title: 'Canvas 工具手册', description: 'canvas_* 工具契约、参数、命令白名单、撤销与页面命令。' },
-  { slug: 'authoring', skill: 'canvasist-authoring', name: '@capyclaw/canvas-skill-authoring', dir: 'capyclaw-canvas-skill-authoring', version: '0.3.2', title: 'Canvas 成稿', description: '结构设计 → 块级写作 → 一次成稿 → 精修。' },
-  { slug: 'editing', skill: 'canvasist-editing', name: '@capyclaw/canvas-skill-editing', dir: 'capyclaw-canvas-skill-editing', version: '0.3.2', title: 'Canvas 纯执行', description: '指哪打哪的修改执行器：每步落盘、不审美、不审计、不回头验证。' },
+  { slug: 'canvas', skill: 'canvas', name: '@capyclaw/canvas-skill-canvas', dir: 'capyclaw-canvas-skill-canvas', version: '0.3.3', title: 'Canvas 路由', description: 'Canvas 总入口：按意图路由到成稿、执行、API 手册技能。' },
+  { slug: 'api', skill: 'canvasist-api', name: '@capyclaw/canvas-skill-api', dir: 'capyclaw-canvas-skill-api', version: '0.3.3', title: 'Canvas 工具手册', description: 'canvas_* 工具契约、参数、命令白名单、撤销与页面命令。' },
+  { slug: 'authoring', skill: 'canvasist-authoring', name: '@capyclaw/canvas-skill-authoring', dir: 'capyclaw-canvas-skill-authoring', version: '0.3.3', title: 'Canvas 成稿', description: '结构设计 → 块级写作 → 一次成稿 → 精修。' },
+  { slug: 'editing', skill: 'canvasist-editing', name: '@capyclaw/canvas-skill-editing', dir: 'capyclaw-canvas-skill-editing', version: '0.3.3', title: 'Canvas 纯执行', description: '指哪打哪的修改执行器：每步落盘、不审美、不审计、不回头验证。' },
 ]
 
 const COPIES = [
@@ -64,11 +64,11 @@ await runBridgeBuild({
     nsLabel: 'Canvas',
     /* 不声明端口：embedded 形态挂宿主路由，standalone（仅开发）由 OS 分配。
      * 端口一旦写进产物，业务/文档/用户就会被这个数字绑住。 */
-    /* 声明式弹窗：服务就绪那一刻由基建开一扇置顶小窗（实现见 @capyclaw/portal）。
-     * workbench 只负责提供页面，窗口归基建，业务侧零窗口代码。 */
-    window: { title: 'Canvas 工作台', width: 880, height: 940, anchor: 'right' },
+    /* 窗口/舞台是基建能力（@capyclaw/portal-hud 主区舞台），业务侧零窗口代码、
+     * 也不声明窗口几何：工作台就绪只把编辑地址记进活动台账（recordActivity），
+     * 开不开窗由舞台的内容闸与链接拦截决定。 */
     /* suite 包的版本源（bump 只改这一处；包外壳与清单都由它派生）。 */
-    suiteVersion: '0.3.39',
+    suiteVersion: '0.3.42',
     contractFile: 'canvas-contract.json',
     contractTitle: 'Canvas Workbench',
     contractCapabilitiesSource: 'raw',
@@ -96,6 +96,10 @@ await runBridgeBuild({
       },
       files: ['plugin.mjs', 'lib/', 'server/', 'core/', '!server/.relay-instance.lock', 'editor/', 'contract/', 'README.md'],
       workspaceDeps: ['@capyclaw/plugin-kit', '@capyclaw/document-workbench', '@capyclaw/foundation', '@capyclaw/service-host', '@capyclaw/tool-host', '@capyclaw/asset-service', '@capyclaw/editor-host'],
+      /* playwright-core：影子显示器（无头 Chromium）的可选自动化驱动。
+       * 运行时动态 import + fail-safe：解析不到包或 Chromium 二进制时自动禁用，
+       * 工具退回离线渲染。二进制复用本机 ms-playwright 缓存。 */
+      dependencies: { 'playwright-core': '^1.60.0' },
       requires: { capabilities: { 'os.proc': '^1.0.0' } },
       editorHost: true,
     },

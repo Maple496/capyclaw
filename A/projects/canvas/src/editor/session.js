@@ -27,10 +27,19 @@ export function createEditorSession({
   api,
   ui,
   clientId,
+  sessionId = '',
+  shadow = false,
   getApp = () => window.CanvasApp,
   apiBase = API_BASE,
   editorRoot = () => document,
 }) {
+  /* C：回声抑制。服务端镜像（restore/mirror）load 进内核会触发 change，若原样
+   * 回推就把「服务端刚给的稿」又写回服务端（无害但 noisy，且抬高 state_seq）。
+   * 用「内容相等」判定回声：真实编辑必然改变内容，绝不会被误吞。
+   *   - load 期间同步发射的 change 由 echoBracket 挡（finally 必清，不 sticky）；
+   *   - load 之后异步发射的回声由 lastLoadedSnapshot 内容相等挡。 */
+  let echoBracket = false
+  let lastLoadedSnapshot = null
   const adapter = {
     isMounted() {
       const app = getApp()
@@ -39,8 +48,17 @@ export function createEditorSession({
     meta() {
       return { app: 'canvas-editor', capabilities: ['block-write', 'exec-commands', 'table', 'image'] }
     },
-    async load(doc) {
-      await getApp().load(doc)
+    async load(doc, opts) {
+      const fromServer = !!(opts && opts.origin === 'server')
+      if (fromServer) echoBracket = true
+      try {
+        await getApp().load(doc)
+        if (fromServer) {
+          try { lastLoadedSnapshot = JSON.stringify(adapter.dump()) } catch { lastLoadedSnapshot = null }
+        }
+      } finally {
+        if (fromServer) echoBracket = false
+      }
     },
     dump() {
       return getApp().dump().data
@@ -66,20 +84,31 @@ export function createEditorSession({
     onChange(handler) {
       const app = getApp()
       if (!app || typeof app.on !== 'function') return null
+      /* C：回声闸——服务端 load 期间/内容未变的 change 不回推；真实编辑放行。 */
+      const wrapped = (...args) => {
+        if (echoBracket) return
+        if (lastLoadedSnapshot !== null) {
+          let same = false
+          try { same = JSON.stringify(adapter.dump()) === lastLoadedSnapshot } catch { same = false }
+          if (same) return
+          lastLoadedSnapshot = null
+        }
+        handler(...args)
+      }
       const offs = []
       /* 通道一：门面 'change' —— load()/exec() 等 API 路径会触发 */
-      app.on('change', handler)
+      app.on('change', wrapped)
       offs.push(() => {
-        try { app.off?.('change', handler) } catch { /* ignore */ }
+        try { app.off?.('change', wrapped) } catch { /* ignore */ }
       })
       /* 通道二：内核 eventBus 'contentChange' —— 用户在页面里手工键入/编辑
        * 不经过门面命令拦截器，只发内核事件；不订阅则用户编辑永远不回推镜像。 */
       const hookKernel = () => {
         const bus = (typeof window !== 'undefined' && window.editor && window.editor.eventBus) || null
         if (!bus || typeof bus.on !== 'function') return false
-        bus.on('contentChange', handler)
+        bus.on('contentChange', wrapped)
         offs.push(() => {
-          try { bus.off?.('contentChange', handler) } catch { /* ignore */ }
+          try { bus.off?.('contentChange', wrapped) } catch { /* ignore */ }
         })
         return true
       }
@@ -106,11 +135,13 @@ export function createEditorSession({
     api,
     apiBase,
     clientId,
+    sessionId,
+    shadow,
     adapter,
     authority: 'editor',
     documentKey: 'doc',
     documentPath: '/doc',
-    storage: typeof localStorage !== 'undefined' ? localStorage : null,
+    storage: shadow ? null : (typeof localStorage !== 'undefined' ? localStorage : null),
     heartbeatWorkerUrl: './heartbeat-worker.js',
     singletonKey: 'canvas-workbench-singleton',
     onStatus: ui.badge,

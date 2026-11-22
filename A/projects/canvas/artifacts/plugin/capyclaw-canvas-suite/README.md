@@ -22,12 +22,12 @@ capyclaw-canvas-suite
 安装后 4 个公共插件作为独立 row 出现在 profile 中；本套件通过 `components`
 引用它们自己的 suite manifest，不复制 C/packages/rows。`@capyclaw/canvas-workbench`
 优先通过 `ctx.serviceHost` / `ctx.toolHost` / `ctx.assets` / `ctx.editorHost`
-使用它们，独立运行时再回退到 `server/shared` 快照。
+使用它们，独立运行时再回退到 `server/shared/`（零拷贝转发，实现仍在 npm 依赖里）。
 
-relay 不 insert 进 dsh 进程：`services.json` 声明 `canvas-workbench` 服务，
-由 dsh-service-broker 以独立进程拉起（编辑器权威桥，streamable-http `/mcp`）。
+工作台是**宿主进程内插件**：编辑器路由挂 `ctx.webServer` 前缀，工具直接 `ctx.tools.register`，
+因此 `services.json` 里没有 `canvas-workbench` 行，也不需要固定端口。
 Canvas 的文档状态由 `server/store/*` + `@capyclaw/document-workbench` 直接落盘，
-不依赖 `ctx.state`，因此套件不安装 `@capyclaw/state-service`。
+不依赖 `ctx.state`（state-service 已于 2026-11-15 退役）。
 
 组合层是标准件 `@capyclaw/suite-kit` 的实例：
 

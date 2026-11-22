@@ -23,7 +23,7 @@ import {
   bridgeCapabilities, declareBridge, DOC_MODEL_VERSION,
 } from '../../C/packages/capyclaw-foundation/abi/bridge.mjs'
 import { checkSuiteDrift } from './check-suite-drift.mjs'
-import { syncSharedDir, shimText } from './shared-sync.mjs'
+import { syncSharedDir, shimText } from './sync-shared.mjs'
 import { assertContains, assertFields, assertRendered } from './lib/assert-build.mjs'
 
 /** 仓库根（build/ 的上一级）。 */
@@ -69,7 +69,7 @@ export function createCheckedFs(checkOnly) {
       console.log(`· ${label} 已是最新`)
       return
     }
-    if (checkOnly) throw new Error(`[check] ${label} 不是最新，请运行 node scripts/build-plugin.mjs`)
+    if (checkOnly) throw new Error(`[check] ${label} 不是最新，请运行 npm run build`)
     mkdirSync(dirname(file), { recursive: true })
     writeFileSync(file, content)
     console.log(`✓ ${label}`)
@@ -109,11 +109,11 @@ export function createCheckedFs(checkOnly) {
       && want.every((rel) => readFileSync(join(src, rel), 'utf8') === readFileSync(join(dst, rel), 'utf8'))
     if (checkOnly) {
       if (have === null || want.join('\n') !== have.join('\n')) {
-        throw new Error(`[check] ${label}/ 文件集不是最新，请运行 node scripts/build-plugin.mjs`)
+        throw new Error(`[check] ${label}/ 文件集不是最新，请运行 npm run build`)
       }
       for (const rel of want) {
         if (readFileSync(join(src, rel), 'utf8') !== readFileSync(join(dst, rel), 'utf8')) {
-          throw new Error(`[check] ${label}/${rel} 不是最新，请运行 node scripts/build-plugin.mjs`)
+          throw new Error(`[check] ${label}/${rel} 不是最新，请运行 npm run build`)
         }
       }
       console.log(`· ${label}/ 已是最新`)
@@ -287,7 +287,7 @@ export function renderToolContractMarkdown(contract, title) {
     '',
     ...contract.capabilities.map((cap) => `- \`${cap.id}\`（${cap.title}）：${cap.tools.map((name) => `\`${name}\``).join(', ')}`),
     '',
-    '> 本文件由 scripts/build-plugin.mjs 生成，禁止手改。',
+    '> 本文件由 npm run build 生成，禁止手改。',
     '',
   ]
   for (const tool of contract.tools) {
@@ -308,13 +308,16 @@ export function copyMcpEntries(copies, { root, workbench, ctx }) {
   }
 }
 
-/** esbuild 打包编辑器（bundle IIFE）→ workbench/editor/app.js。
+/** esbuild 打包编辑器（bundle IIFE）→ editor/app.js。
+ *
+ * 缺省落 workbench/editor/；声明了 editorPackage 的 bridge 传 destDir，把 app.js
+ * 落进独立的编辑器成员包（资产在包根）。源码入口不变（src/editor/main.js）。
  *
  * absWorkingDir 固定为仓库根：esbuild 会把模块注释里的路径按 absWorkingDir 相对化，
  * 不固定就会「从哪个目录跑构建，产物就不同」——直接跑项目构建与根 build-all 并行
  * 会产出两份内容不同、大小相同的 app.js，--check 表现为假漂移。
  */
-export async function buildEditorApp({ root, workbench, ctx, esbuild }) {
+export async function buildEditorApp({ root, workbench, ctx, esbuild, destDir = null, label = null }) {
   const out = await esbuild.build({
     absWorkingDir: REPO_ROOT,
     entryPoints: [join(root, 'src', 'editor', 'main.js')],
@@ -327,8 +330,8 @@ export async function buildEditorApp({ root, workbench, ctx, esbuild }) {
     charset: 'utf8',
   })
   const js = out.outputFiles[0].text
-  ctx.writeChecked(join(workbench, 'editor', 'app.js'), js,
-    'editor/app.js（' + Math.round(js.length / 1024) + 'KB）')
+  ctx.writeChecked(join(destDir || join(workbench, 'editor'), 'app.js'), js,
+    (label || 'editor/app.js') + '（' + Math.round(js.length / 1024) + 'KB）')
 }
 
 /** 纯运行时内核资产整体写入 workbench。
@@ -459,6 +462,20 @@ export function renderWorkbenchHost(cfg) {
   assertFields(cfg, ['pkgName', 'ns', 'journalFile', 'envHome', 'homeDefault'], 'workbench host 配置')
   const tag = `[${cfg.ns}-workbench]`
   const mountDefault = `/capyclaw/${cfg.ns}`
+  /* 拆包工作台的 headless 分支（editor 在可选成员包里）只在 cfg.editorPackage
+   * 声明时织入模板；canvas/browser 不声明 → 生成的宿主与拆包前逐字节一致。 */
+  const headless = !!cfg.editorPackage
+  const hostEditorUrl = headless ? "relay.editorAvailable === false ? '' : relay.editorUrl" : 'relay.editorUrl'
+  const hostEditorAvailableLine = headless ? '\n          editorAvailable: relay.editorAvailable !== false,' : ''
+  const portalExpr = headless ? 'relay.editorAvailable === false ? null : await loadPortal()' : 'await loadPortal()'
+  const portalCommentExtra = headless
+    ? '\n   * editorAvailable === false 是拆包工作台的 headless 形态（编辑器在可选成员包里，\n   * 没装）：没有可开的界面，不记账。'
+    : ''
+  const editorLogExpr = headless
+    ? "relay.editorAvailable === false ? '未安装编辑器成员包（headless）' : relay.editorUrl + '（' + (relay.mode === 'embedded' ? '挂在宿主路由，无端口' : '独立端口') + '）'"
+    : "relay.editorUrl}（${relay.mode === 'embedded' ? '挂在宿主路由，无端口' : '独立端口'"
+  /* 非 headless 形态保留原模板的插值结构：${url}（${mode}）——右括号在插值外。 */
+  const editorLogSuffix = headless ? '' : '）'
   return `/**
  * ${cfg.pkgName} 宿主插件（cordis 入口，loader 经包名加载本模块）。
  *
@@ -563,6 +580,10 @@ export async function apply(ctx, config) {
     serviceHost,
     toolHost,
     editorHost,
+    /* 通用作品底座懒解析器：宿主 provide 了 ctx.workStore 时，业务侧（如 PPT 的
+     * SessionStores）据此把文档落 SQLite 作品库；未提供则返回 null，业务降级文件后端。
+     * 懒解析（而非 apply 期 eagerly 取）避开插件装载顺序问题——首个请求时底座必已就绪。 */
+    getWorkStore: () => safeGet(ctx, 'workStore'),
     strictPort: config?.strictPort != null ? !!config.strictPort : !!runtime,
     allowReuse: config?.allowReuse != null ? !!config.allowReuse : !runtime,
     lockFile: (config && config.lockFile) || path.join(hostDir, '.relay-instance.lock'),
@@ -586,6 +607,15 @@ export async function apply(ctx, config) {
   const registry = relay.tools
   const tools = safeGet(ctx, 'tools')
   const toolState = { registered: [], errors: [], hasTools: !!(tools && typeof tools.register === 'function') }
+  /* 会话模式锁（框架级强制）：把本套件工具声明为 ${cfg.ns} 领域，注册时逐个挂 when
+   * 可见性条件，并装全局 guard 兜底。锁定其他领域的会话里，本套件工具从工具面消失
+   * 且被硬拒。toolHost/modeGate 缺席（老宿主）时优雅降级为不屏蔽。domain=cfg.ns
+   * 一处覆盖所有 bridge 套件，无需各 capability 文件自接。 */
+  const modeGate = toolHost && toolHost.modeGate
+  if (modeGate && registry && Array.isArray(registry.TOOLS)) {
+    modeGate.declareTools('${cfg.ns}', registry.TOOLS.map((t) => t.name), '${cfg.ns}')
+    if (toolState.hasTools) modeGate.install(tools)
+  }
   const OUTPUT_SCHEMA = { type: 'object', additionalProperties: true }
 
   function toolText(value) {
@@ -604,6 +634,7 @@ export async function apply(ctx, config) {
   if (registry && Array.isArray(registry.TOOLS) && toolState.hasTools) {
     for (const tool of registry.TOOLS) {
       try {
+        const when = modeGate && modeGate.whenFor(tool.name)
         const dispose = tools.register({
           name: tool.name,
           description: tool.description,
@@ -612,8 +643,11 @@ export async function apply(ctx, config) {
             schema: OUTPUT_SCHEMA,
             render: (_args, value) => [{ type: 'text', text: toolText(value) }],
           },
-          execute: async (args) => registry.TOOL_IMPL[tool.name](args || {}),
-        })
+          /* 第二个参数是 DSH 的 exec（含 exec.agent.session.id）。工具实现靠它知道
+           * 「是哪个会话在调用」，多会话工作台才能把读写落到调用者自己那份文档上；
+           * 早期版本只接 args，工具只能猜用户正在看哪个窗口。 */
+          execute: async (args, exec) => registry.TOOL_IMPL[tool.name](args || {}, exec),
+        }, when ? { when } : {})
         if (typeof dispose === 'function') disposers.push(dispose)
         toolState.registered.push(tool.name)
       } catch (error) {
@@ -623,6 +657,34 @@ export async function apply(ctx, config) {
     if (toolState.errors.length) console.warn('${tag} 工具注册失败 ' + toolState.errors.length + ' 个: ' + toolState.errors.join(' | '))
   } else if (registry) {
     console.log('${tag} 提示：宿主没有 tools 服务，工具面未注册（只提供编辑器页面）')
+  }
+
+  /* 能力描述符注册（互联标准 v0.3 单一真源）：把工具面带 surface 注册进 tool-host
+   * 描述符注册表——展示墙 / 编排器 / AI 读的是同一个注册表，注册了带 surface 的能力
+   * 必然自动上墙，卸载即下墙。老宿主没有描述符面（registerCapabilityDescriptor 缺席）
+   * 时优雅降级，不影响工具面与页面。 */
+  const descriptorState = { registered: 0, available: !!(toolHost && typeof toolHost.registerCapabilityDescriptor === 'function') }
+  if (registry && Array.isArray(registry.TOOLS) && descriptorState.available) {
+    const surface = { standalone: true, embeddable: true, embedPath: mountPath, title: (config && config.title) || '${cfg.nsLabel || cfg.ns} 工作台' }
+    for (const tool of registry.TOOLS) {
+      try {
+        toolHost.registerCapabilityDescriptor({
+          name: tool.name,
+          suite: '${cfg.ns}',
+          capability: tool.name,
+          tool: tool.name,
+          controlMode: 'interface',
+          kind: tool.kind || 'write',
+          produces: [],
+          consumes: [],
+          surface,
+        }, { baseUrl: relay.url })
+        descriptorState.registered += 1
+        disposers.push(() => { try { toolHost.unregisterCapabilityDescriptor(tool.name) } catch { /* 忽略 */ } })
+      } catch (error) {
+        console.warn('${tag} 描述符注册失败 ' + tool.name + ': ' + (error && error.message ? error.message : String(error)))
+      }
+    }
   }
 
   /* 自检端点：GET <前缀>/__host__ 直接看工具注册结果，不用翻宿主日志。 */
@@ -635,9 +697,10 @@ export async function apply(ctx, config) {
           workbench: '${cfg.ns}',
           mode: relay.mode,
           url: relay.url,
-          editorUrl: relay.editorUrl,
+          editorUrl: ${hostEditorUrl},${hostEditorAvailableLine}
           mountPath,
           tools: toolState,
+          descriptors: descriptorState,
         }, null, 2)
         res.writeHead(200, { 'content-type': 'application/json; charset=utf-8', 'cache-control': 'no-store' })
         res.end(body)
@@ -646,9 +709,10 @@ export async function apply(ctx, config) {
     if (typeof dispose === 'function') disposers.push(dispose)
   }
 
-  /* 端口台账（浮标）：embedded 形态没有端口，记 url 即可，浮标点开还是这扇窗。 */
+  /* 活动台账：embedded 形态没有端口，记 url 即可。台账只供主区舞台
+   * （@capyclaw/portal-hud）补标题/最近使用时间，开不开窗由舞台的内容闸决定。${portalCommentExtra} */
   try {
-    const portal = await loadPortal()
+    const portal = ${portalExpr}
     if (portal && typeof portal.recordActivity === 'function') {
       portal.recordActivity({
         id: '${cfg.ns}-workbench',
@@ -660,7 +724,7 @@ export async function apply(ctx, config) {
   } catch { /* 台账失败不影响服务 */ }
 
   console.log(\`${tag} \${relay.reused ? '复用已运行的桥' : '桥已就绪'}: \${relay.url}\`)
-  console.log(\`${tag} 编辑器: \${relay.editorUrl}（\${relay.mode === 'embedded' ? '挂在宿主路由，无端口' : '独立端口'}）\`)
+  console.log(\`${tag} 编辑器: \${${editorLogExpr}}${editorLogSuffix}\`)
   if (runtime) console.log(\`${tag} runtime=\${runtime.runtimeId} work=\${workId}\`)
 
   return async () => {
@@ -770,6 +834,58 @@ export function renderWorkbenchEntry() {
 }
 
 /**
+ * editor 成员包外壳（可选的浏览器界面包；声明 config.editorPackage 时生成）。
+ *
+ * 与 workbench 的分工：workbench 是 headless 运行时（relay + MCP 工具 + core），
+ * editor 包只装静态资产（index.html / app.js / 内核 / heartbeat-worker）与一个
+ * 定位模块。不占 cordis 行——server 侧解析到它就挂编辑器路由，解析不到就
+ * headless（桥声明 editor:'optional'）。定位模块零 import；唯一依赖 plugin-kit
+ * 是 heartbeat-worker 资产的真源（也是发布闸 PLUGIN_KIT_REQUIRED 的要求）。
+ * UI 线独立 semver（config.editorPackage.version 是唯一版本源）：与 workbench
+ * 的兼容判定只认契约 major，不认包版本相等——界面改版不拖着运行时发版。
+ */
+export function renderEditorPackage({ cfg, pkgDir, version }) {
+  const dependencies = { ...(cfg.dependencies || {}) }
+  for (const name of cfg.workspaceDeps || []) dependencies[name] = '^' + workspaceVersion(name)
+  const dir = repoRelative(pkgDir)
+  return jsonText({
+    name: cfg.pkgName,
+    version,
+    description: cfg.description,
+    type: 'module',
+    main: './lib/index.mjs',
+    exports: { '.': './lib/index.mjs', './package.json': './package.json' },
+    engines: { node: '>=18', dsh: cfg.enginesDsh || '^0.2.0-rc.2' },
+    publishConfig: { access: 'public' },
+    dsh: { member: true, category: 'ui', platform: 'both' },
+    meta: cfg.meta,
+    files: cfg.files,
+    license: cfg.license,
+    scripts: {},
+    dependencies: sortedObject(dependencies),
+    author: REPO_AUTHOR,
+    repository: { type: 'git', url: REPO_META.git, directory: dir },
+    bugs: { url: REPO_META.bugs },
+    homepage: `${REPO_META.tree}/${dir}#readme`,
+  })
+}
+
+/** editor 包的定位模块（package.json 的 main）：资产在包根，server 按 editorDir 挂载。
+ *  apply 是空操作：本包不占 cordis 行（无 bundle.patch），但发布闸 verify-standalone
+ *  要求每个非 suite 包的 main 导出 name/apply——空 apply 满足插件形状且零副作用。 */
+export function renderEditorEntry({ ns }) {
+  return `/** ${ns} 编辑器静态资产包的定位模块（无 cordis 行；server 侧按 editorDir 挂载）。 */
+import { fileURLToPath } from 'node:url'
+
+export const name = '${ns}-editor'
+export const editorDir = fileURLToPath(new URL('../', import.meta.url))
+
+/** 空操作：仅为满足插件形状闸（name/apply），本包不占 cordis 行、无运行时逻辑。 */
+export function apply() {}
+`
+}
+
+/**
  * MCP 客户端的重连预算（套件级统一）。
  *
  * relay 由 broker **异步**拉起，客户端首连失败后按指数退避重试，默认策略是
@@ -866,11 +982,26 @@ export function renderSuiteManifest({
           id: `${ns}-workbench`,
           protocol: cfg.bridge?.protocol,
           model: cfg.bridge?.model === undefined ? DOC_MODEL_VERSION : cfg.bridge.model,
+          editor: cfg.bridge?.editor,
         })),
         [`${ns}.runtime`]: contractVersion,
         [`${ns}.tools`]: contractVersion,
       },
     },
+  }
+
+  /* editor 成员包（可选界面）：role ui、不占 cordis 行——它只是静态资产，
+   * 由 workbench 在运行时解析并挂到同一前缀。UI 线独立 semver：兼容判定只认
+   * capability 区间（${ns}.runtime 契约），不认包版本相等——改界面不用拖着
+   * 运行时发版。未安装时 workbench 照常 headless 运行（桥声明 editor:'optional'）。 */
+  if (cfg.editorPackage) {
+    packages[cfg.editorPackage.pkgName] = {
+      role: 'ui',
+      version: '^' + cfg.editorPackage.version,
+      path: posix(relative(suitePkgDir, join(suitePkgDir, '..', cfg.editorPackage.dir))),
+      requires: { capabilities: { [`${ns}.runtime`]: '^' + contractVersion } },
+      provides: { capabilities: { [`${ns}.editor`]: contractVersion } },
+    }
   }
 
   for (const entry of skillPackages) {
@@ -899,7 +1030,9 @@ export function renderSuiteManifest({
     {
       id: `${ns}-workbench`,
       name: manifest.workbench.pkgName,
-      config: { mountPath: cfg.mountPath || `/capyclaw/${ns}` },
+      /* idleDefault：空态兜底标记（展示墙）。会话没绑定模式时主区舞台摆这扇选择器，
+       * 真实模式一旦认领就让位。类型无关，只认标记；普通工作台不带（缺省 false）。 */
+      config: { mountPath: cfg.mountPath || `/capyclaw/${ns}`, ...(cfg.idleDefault ? { idleDefault: true } : {}) },
     },
     ...skillPackages.map((entry) => ({ id: entry.dir.replace(/^capyclaw-/, ''), name: entry.name })),
   ]
@@ -963,7 +1096,9 @@ export function renderSuiteServices({ manifest }) {
     services.push({
       id: 'dsh-skills',
       cmd: ['node', '${PACKAGE_DIR}/node_modules/@capyclaw/skills-service/server.mjs', '--port', '${PORT}'],
-      ports: { main: 39321 },
+      // 端口交给 broker 分配：写死数字会把业务/文档/用户绑在一个固定端口上，
+      // 也让多套件/多实例无法共存。`'auto'` 是 broker spec 支持的取值。
+      ports: { main: 'auto' },
       url: 'http://127.0.0.1:${PORT}',
       keepAlive: true,
       healthPath: '/healthz',
@@ -1042,6 +1177,7 @@ export function renderSuiteShells({ ctx, cfg, suitePkg, skillPackages, packageVe
    * 成员（workbench / skill）住在 artifacts/plugin 下，不是工作区包，版本从生成参数取。 */
   const memberVersions = new Map([
     [cfg.workbench.pkgName, packageVersion],
+    ...(cfg.editorPackage ? [[cfg.editorPackage.pkgName, cfg.editorPackage.version]] : []),
     ...skillPackages.map((entry) => [entry.name, entry.version]),
   ])
   const dependencies = {}
@@ -1119,6 +1255,7 @@ export async function runBridgeBuild({ root, config, checkOnly = process.argv.in
     workbenchDir, suiteDir, nsLabel, contractFile, providerPrefix,
     noteSkipExpr, noteExpr, host = null, packageReadme = 'README.package.md', suiteReadme = 'README.suite.md', skillPackages, copies = [],
     serverSource = 'src/server', copyDirs = [], kitInfra = [], syncCoreDir = false, legacyDirs = [], editor = null,
+    editorPackage = null,
     toolContractSkills = [], required = [],
   } = config
 
@@ -1126,6 +1263,8 @@ export async function runBridgeBuild({ root, config, checkOnly = process.argv.in
   const KIT_ROOT = join(REPO_ROOT, 'C/packages', 'capyclaw-plugin-kit')
   const WORKBENCH = join(PLUGIN_ROOT, workbenchDir)
   const SUITE_PKG = join(PLUGIN_ROOT, suiteDir)
+  /* editor 成员包目录（可选）：声明后编辑器静态资产全部落这里，workbench 不再带 editor/。 */
+  const EDITOR_PKG = editorPackage ? join(PLUGIN_ROOT, editorPackage.dir) : null
   const ctx = createCheckedFs(checkOnly)
   const skillCfg = { ns: config.ns, nsLabel, contractFile, providerPrefix, noteSkipExpr, noteExpr }
 
@@ -1181,6 +1320,10 @@ export async function runBridgeBuild({ root, config, checkOnly = process.argv.in
   ]
   for (const entry of skillPackages) {
     contractTargets.push([join(skillPkgDir(PLUGIN_ROOT, entry), 'contract'), `${entry.dir}/contract/${contractFile}`])
+  }
+  /* editor 包也带一份契约快照：server 启动时按 major 锁步对账（装了就必须同 major）。 */
+  if (EDITOR_PKG) {
+    contractTargets.push([join(EDITOR_PKG, 'contract'), `${editorPackage.dir}/contract/${contractFile}`])
   }
   for (const [dir, label] of contractTargets) {
     ctx.writeChecked(join(dir, contractFile), contractJson, label)
@@ -1238,6 +1381,24 @@ export async function runBridgeBuild({ root, config, checkOnly = process.argv.in
     }
   }
 
+  /* 1.9 editor 成员包外壳（声明 editorPackage 时）：package.json / 定位模块 /
+   *     许可与第三方声明 / README / 静态拷贝（index.html）。资产文件本体在步骤 3/4 落。 */
+  if (EDITOR_PKG) {
+    ctx.writeChecked(join(EDITOR_PKG, 'package.json'), renderEditorPackage({ cfg: editorPackage, pkgDir: EDITOR_PKG, version: editorPackage.version }), `${editorPackage.dir}/package.json`)
+    ctx.writeChecked(join(EDITOR_PKG, 'lib', 'index.mjs'), renderEditorEntry({ ns: config.ns }), `${editorPackage.dir}/lib/index.mjs`)
+    for (const [src, dest] of Object.entries(editorPackage.copy || {})) {
+      const from = join(root, src)
+      if (!existsSync(from)) throw new Error(`缺少静态文件: ${from}（项目根下）`)
+      ctx.writeChecked(join(EDITOR_PKG, dest), readFileSync(from, 'utf8'), `${editorPackage.dir}/${dest}`)
+    }
+    if (editorPackage.readme) {
+      const readmeSrc = join(root, editorPackage.readme)
+      if (!existsSync(readmeSrc)) throw new Error(`缺少 editor README 源文件: ${readmeSrc}`)
+      ctx.writeChecked(join(EDITOR_PKG, 'README.md'), readFileSync(readmeSrc, 'utf8'), `${editorPackage.dir}/README.md`)
+    }
+    copyMcpEntries(editorPackage.copies || [], { root, workbench: EDITOR_PKG, ctx })
+  }
+
   /* 2. host.mjs：三 bridge 同形，固定为对 embedded-host.mjs 的转出入口，无条件生成。
    *    embedded-host.mjs 仅在有 host 模板配置时生成；browser 的为手写源码
    *    （projects/browser/src/server/embedded-host.mjs，经 serverSource 拷入）。 */
@@ -1249,10 +1410,11 @@ export async function runBridgeBuild({ root, config, checkOnly = process.argv.in
     readFileSync(join(REPO_ROOT, 'A/build', 'framework', 'workbench-framework.mjs'), 'utf8'),
     `${workbenchDir}/server/workbench-framework.mjs`,
   )
-  /* 2.3 桌面小窗不在产物里：它是基建能力（@capyclaw/portal），由 broker / MCP 桥
-   *     在服务就绪那一刻按 services.json 的 window 声明开窗。workbench 只提供页面。 */
+  /* 2.3 桌面窗口不在产物里：它是基建能力（@capyclaw/portal-hud 主区舞台）。
+   *     workbench 只提供页面，就绪时把编辑地址记进活动台账；开不开窗由舞台的
+   *     内容闸与链接拦截决定，业务侧不声明窗口几何。 */
   if (host) {
-    const hostSource = renderWorkbenchHost({ ...host, nsLabel })
+    const hostSource = renderWorkbenchHost({ ...host, nsLabel, editorPackage })
     /* 产物自检：模板插值不能残留 undefined，且必须导出 name。 */
     assertRendered(hostSource, { required: ['export const name'], label: `${host.ns || 'workbench'} host.mjs` })
     ctx.writeChecked(join(WORKBENCH, 'server', 'embedded-host.mjs'), hostSource, `${workbenchDir}/server/embedded-host.mjs`)
@@ -1279,7 +1441,7 @@ export async function runBridgeBuild({ root, config, checkOnly = process.argv.in
   for (const dir of legacyDirs) {
     const target = join(WORKBENCH, dir)
     if (checkOnly) {
-      if (existsSync(target)) throw new Error(`[check] ${dir} 已废弃，请运行 node scripts/build-plugin.mjs 清理`)
+      if (existsSync(target)) throw new Error(`[check] ${dir} 已废弃，请运行 npm run build 清理`)
     } else {
       rmSync(target, { recursive: true, force: true })
     }
@@ -1288,20 +1450,31 @@ export async function runBridgeBuild({ root, config, checkOnly = process.argv.in
     const entry = INFRA_KIT_FILES[key]
     if (!entry) throw new Error(`未知的基建拼接键: ${key}（见 INFRA_KIT_FILES）`)
     const from = join(KIT_ROOT, 'src', entry.src)
-    const to = join(WORKBENCH, entry.dst)
+    /* editor 成员包的资产在包根：dst 以 editor/ 开头的基建件（heartbeat-worker）
+     * 剥掉前缀落 EDITOR_PKG；未声明 editorPackage 的 bridge 行为不变。 */
+    const to = EDITOR_PKG && entry.dst.startsWith('editor/')
+      ? join(EDITOR_PKG, entry.dst.slice('editor/'.length))
+      : join(WORKBENCH, entry.dst)
     /* 包依赖转发：实现只在 plugin-kit，工作台侧一行 export（零拷贝）。 */
     if (entry.shim) ctx.writeChecked(to, shimText(entry.shim), entry.dst)
     else if (entry.flatten) ctx.copyFlattened(from, to, entry.dst)
     else ctx.copyChecked(from, to, entry.dst)
   }
 
-  /* 4. 编辑器打包 + 运行时资产（纯运行时；无编辑器的 bridge 跳过） */
+  /* 4. 编辑器打包 + 运行时资产（纯运行时；无编辑器的 bridge 跳过）。
+   *    声明 editorPackage 时全部落 editor 成员包（包根），workbench 保持 headless。 */
   if (editor) {
     const require = createRequire(import.meta.url)
-    await buildEditorApp({ root, workbench: WORKBENCH, ctx, esbuild: require('esbuild') })
+    await buildEditorApp({
+      root, workbench: WORKBENCH, ctx, esbuild: require('esbuild'),
+      destDir: EDITOR_PKG,
+      label: EDITOR_PKG ? `${editorPackage.dir}/app.js` : null,
+    })
     writeRuntimeAsset({
       asset: editor.assetPath,
-      dest: join(WORKBENCH, editor.dest),
+      dest: EDITOR_PKG && editor.dest.startsWith('editor/')
+        ? join(EDITOR_PKG, editor.dest.slice('editor/'.length))
+        : join(WORKBENCH, editor.dest),
       ctx,
       missingLabel: editor.missingLabel,
       writeLabel: editor.dest,
@@ -1359,6 +1532,14 @@ export async function runBridgeBuild({ root, config, checkOnly = process.argv.in
   if (workbenchManifest.version !== PACKAGE_VERSION) {
     ctx.fail(`contract.mjs 的 PACKAGE_VERSION=${PACKAGE_VERSION} 与 workbench package.json=${workbenchManifest.version} 不一致`)
   }
+  if (EDITOR_PKG) {
+    const editorManifest = JSON.parse(readFileSync(join(EDITOR_PKG, 'package.json'), 'utf8'))
+    /* UI 线独立 semver：只要求与 config.editorPackage.version 声明一致，
+     * 不要求等于 PACKAGE_VERSION（兼容判定走契约 major，见 editor-assets 解析器）。 */
+    if (editorManifest.version !== editorPackage.version) {
+      ctx.fail(`editor 包版本必须与 config.editorPackage.version=${editorPackage.version} 一致，实际 ${editorManifest.version}`)
+    }
+  }
   const suiteManifest = JSON.parse(readFileSync(join(SUITE_PKG, 'package.json'), 'utf8'))
   /* suite 不得再声明内核行：@capyclaw/core 是公共基建的唯一声明者。
    * 多发一份 foundation 行会让卸载守卫把两个 bundle 判成互相占用（bundle-in-use）。 */
@@ -1369,10 +1550,14 @@ export async function runBridgeBuild({ root, config, checkOnly = process.argv.in
   }
   /* suite 的 dependencies 引用 npm 发布名（@capyclaw/*）；版本范围必须满足本地当前版本，
    * 否则发布出去的 suite 会装回旧插件（版本范围不匹配时 npm 直接失败或拉到旧版）。 */
-  for (const dep of [workbenchManifest.name, ...skillPackages.map((entry) => entry.name)]) {
+  const memberLocalVersions = new Map([
+    [workbenchManifest.name, workbenchManifest.version],
+    ...(EDITOR_PKG ? [[editorPackage.pkgName, editorPackage.version]] : []),
+    ...skillPackages.map((entry) => [entry.name, entry.version]),
+  ])
+  for (const [dep, localVersion] of memberLocalVersions) {
     const range = suiteManifest.dependencies?.[dep]
     if (!range) ctx.fail(`${suiteManifest.name} 缺少依赖: ${dep}`)
-    const localVersion = dep === workbenchManifest.name ? workbenchManifest.version : skillPackages.find((entry) => entry.name === dep).version
     if (!satisfies(localVersion, range)) {
       ctx.fail(`${suiteManifest.name} 依赖 ${dep}@${range}，但本地版本是 ${localVersion}——请 bump 依赖范围`)
     }
@@ -1396,5 +1581,5 @@ export async function runBridgeBuild({ root, config, checkOnly = process.argv.in
 
   console.log(checkOnly
     ? '✓ 所有包全部最新（check 通过，无未登记文件）'
-    : `✓ 构建完成：${TOOLS.length} 个工具 / ${skillPackages.length + 2} 个包 → ${PLUGIN_ROOT}`)
+    : `✓ 构建完成：${TOOLS.length} 个工具 / ${skillPackages.length + 2 + (editorPackage ? 1 : 0)} 个包 → ${PLUGIN_ROOT}`)
 }

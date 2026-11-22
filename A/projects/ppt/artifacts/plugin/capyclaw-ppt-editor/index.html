@@ -1,0 +1,176 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="theme-color" content="#ffffff">
+<title>PPTist</title>
+<style>
+  * { box-sizing: border-box; margin: 0; }
+  html, body { height: 100%; }
+  body {
+    background: #fff;
+    display: flex; flex-direction: column;
+    font: 13px/1.5 -apple-system, "Segoe UI", "Microsoft YaHei", sans-serif;
+    color: #1f2937;
+  }
+  .wb-bar {
+    height: 44px; flex: 0 0 44px;
+    display: flex; align-items: center; gap: 10px;
+    padding: 0 12px; border-bottom: 1px solid #e5e7eb; background: #fff;
+    position: relative; z-index: 10;
+  }
+  .wb-brand { font-weight: 700; letter-spacing: .2px; color: #111827; }
+  .wb-dot {
+    width: 7px; height: 7px; border-radius: 50%;
+    background: #22c55e; flex: 0 0 7px;
+  }
+  .wb-dot[data-kind="standby"] { background: #9ca3af; }
+  .wb-dot[data-kind="warn"] { background: #f59e0b; }
+  .wb-dot[data-kind="error"] { background: #ef4444; }
+  .wb-note {
+    min-width: 0; max-width: 44vw; color: #6b7280; font-size: 12px;
+    white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+  }
+  .wb-spacer { flex: 1 1 auto; }
+  .wb-quick {
+    width: min(360px, 32vw); height: 30px; padding: 0 10px;
+    border: 1px solid #d1d5db; border-radius: 7px; outline: none;
+    font: inherit; background: #f9fafb;
+  }
+  .wb-quick:focus { border-color: #93c5fd; background: #fff; box-shadow: 0 0 0 3px rgba(147,197,253,.2); }
+  .wb-actions { display: flex; align-items: center; gap: 6px; }
+  .wb-actions button {
+    height: 30px; padding: 0 10px; border: 1px solid #d1d5db; border-radius: 7px;
+    background: #fff; color: #374151; font: inherit; cursor: pointer;
+  }
+  .wb-actions button:hover { background: #f3f4f6; }
+  .wb-actions button[data-act="pptx"] { border-color: #2563eb; color: #1d4ed8; }
+  main { flex: 1; min-height: 0; position: relative; display: flex; }
+  /* 左侧稿件面板（manuscript-panel.js 挂进来的 aside），右侧画布 */
+  .wb-stage { position: relative; flex: 1 1 auto; min-width: 0; }
+  [data-editor] { position: absolute; inset: 0; }
+  [data-veil] {
+    position: absolute; inset: 0; background: #fff;
+    display: grid; place-items: center; text-align: center;
+    color: #666; font-size: 13px; transition: opacity .25s; pointer-events: none;
+  }
+  [data-veil] .hint { color: #999; font-size: 12px; margin-top: 6px; }
+  /* 会话还没有稿子时的空态：说明「空是真的空」，不要让示例页冒充内容 */
+  [data-empty] {
+    position: absolute; inset: 0; z-index: 6;
+    display: grid; place-items: center; text-align: center;
+    background: rgba(255, 255, 255, .96); pointer-events: none;
+  }
+  /* 上面那条 `display: grid` 会盖掉浏览器默认的 `[hidden] { display: none }`（作者样式赢得过 UA 样式），
+     于是 hidden 属性形同虚设、遮罩永远挂在画布上——有稿子也被挡住。这条必须紧跟着写。 */
+  [data-empty][hidden] { display: none; }
+  [data-empty] .wb-empty-title { font-size: 14px; font-weight: 600; color: #374151; }
+  [data-empty] .wb-empty-text { margin-top: 6px; max-width: 32ch; color: #6b7280; font-size: 12px; line-height: 1.7; }
+  /* 空态自带身份证：哪个会话、哪条地址、服务端几页 —— 换会话没换过来时，一眼就能对出来 */
+  [data-empty] .wb-empty-meta {
+    margin-top: 10px; font-size: 11px; color: #9ca3af;
+    font-family: ui-monospace, SFMono-Regular, Consolas, monospace; word-break: break-all;
+  }
+  /* 底部演讲者备注栏不属于 PPTist 编辑画布，隐藏 */
+  .remark { display: none !important; }
+  @media (max-width: 900px) {
+    .wb-note { display: none; }
+    .wb-quick { width: 200px; }
+    .wb-actions button[data-act="json"] { display: none; }
+  }
+  /* 黑白两态（v9 内核）：内核把 html[data-theme] 设为 light/dark，宿主 chrome 跟着换色。
+     色板与内核暗色一致（#1e2126 底 / #252930 面 / #2a2f36 钮 / #3a4046 框 / #dcdde1 字）。
+     幻灯片内容不受影响——内核只改 chrome，画布保持原样。 */
+  html[data-theme="dark"] body { background: #1e2126; color: #dcdde1; }
+  html[data-theme="dark"] .wb-bar { background: #252930; border-bottom-color: #3a4046; }
+  html[data-theme="dark"] .wb-brand { color: #f3f4f6; }
+  html[data-theme="dark"] .wb-note { color: #9aa0a8; }
+  html[data-theme="dark"] .wb-quick { background: #2a2f36; border-color: #3a4046; color: #dcdde1; }
+  html[data-theme="dark"] .wb-quick::placeholder { color: #7c828a; }
+  html[data-theme="dark"] .wb-quick:focus { border-color: #4b6cb7; background: #2e3339; box-shadow: 0 0 0 3px rgba(75,108,183,.25); }
+  html[data-theme="dark"] .wb-actions button { background: #2a2f36; border-color: #3a4046; color: #dcdde1; }
+  html[data-theme="dark"] .wb-actions button:hover { background: #2e3339; }
+  html[data-theme="dark"] .wb-actions button[data-act="pptx"] { border-color: #3b82f6; color: #93c5fd; }
+  html[data-theme="dark"] [data-veil] { background: #1e2126; color: #9aa0a8; }
+  html[data-theme="dark"] [data-veil] .hint { color: #7c828a; }
+  html[data-theme="dark"] [data-empty] { background: rgba(30,33,38,.96); }
+  html[data-theme="dark"] [data-empty] .wb-empty-title { color: #dcdde1; }
+  html[data-theme="dark"] [data-empty] .wb-empty-text { color: #9aa0a8; }
+  html[data-theme="dark"] [data-empty] .wb-empty-meta { color: #7c828a; }
+</style>
+</head>
+<body>
+<header class="wb-bar">
+  <span class="wb-brand">PPTist</span>
+  <span class="wb-dot" data-badge data-kind="ok" title="编辑器状态"></span>
+  <span class="wb-note" data-note aria-live="polite"></span>
+  <span class="wb-spacer"></span>
+  <input class="wb-quick" data-quick placeholder="⚡ 背景天蓝 / 第2页标题改成…" aria-label="本地快捷指令">
+  <div class="wb-actions">
+    <button data-act="pptx" title="保存回打开时的 pptx（自动备份）；另存请让 agent 用 ppt_export_pptx">保存 PPTX</button>
+    <button data-act="json">保存 JSON</button>
+    <button data-act="present">放映</button>
+    <button data-act="theme" title="切换为暗色主题">暗色</button>
+  </div>
+</header>
+<main>
+  <div class="wb-stage">
+    <div data-editor></div>
+    <div data-veil>
+      <div>
+        <div data-editor-note>正在装载编辑器…</div>
+        <div class="hint">在 DeepSeek Harness 会话里让 AI 做 PPT，改动会实时出现在这里</div>
+      </div>
+    </div>
+    <div data-empty hidden>
+      <div>
+        <div class="wb-empty-title">这个会话还没有稿子</div>
+        <div class="wb-empty-text">在会话里让 AI 写一份，或把 .pptx 交给它导入；它只会改属于这个会话的这一份。</div>
+        <div class="wb-empty-meta" data-empty-meta></div>
+      </div>
+    </div>
+  </div>
+</main>
+<script src="./app-v20261118.js"></script>
+<script>
+/* 图片加载看门狗（2026-11-20 硬化）：媒体字节落盘与编辑器收推送之间哪怕出现一次
+ * 瞬时 404/解码失败，PPTist 内核不会重试，画布就永久空白（reload 也恢复坏图）。
+ * 这里在 DOM 层兜底：捕获 img 的 error 立即退避重试；并周期扫描「complete 但
+ * naturalWidth===0」的媒体图强制重取。只改 DOM 的 src（带 wbr 缓存穿透参数，服务端
+ * 忽略 query），不动 deck/store，故不影响持久化与导出。字节稍后落盘即自动恢复。 */
+(function () {
+  var MEDIA = /\/(media|assets)\/[a-f0-9]{8,}/i;
+  var MAX = 30;
+  var attempts = new WeakMap();
+  function isMedia(s) { return typeof s === 'string' && MEDIA.test(s) && !/^data:/i.test(s) && !/^blob:/i.test(s); }
+  function base(src) { return src.replace(/([?&])wbr=[^&]*/g, '').replace(/[?&]$/, ''); }
+  function retry(img) {
+    var st = attempts.get(img) || { n: 0, last: 0 };
+    if (st.n >= MAX) return;
+    var delay = Math.min(500 * Math.pow(1.6, st.n), 5000);
+    var now = Date.now();
+    if (now - st.last < delay) return;
+    st.n++; st.last = now; attempts.set(img, st);
+    var b = base(img.src);
+    img.src = b + (b.indexOf('?') >= 0 ? '&' : '?') + 'wbr=' + now + '_' + st.n;
+  }
+  document.addEventListener('error', function (e) {
+    var t = e.target;
+    if (t && t.tagName === 'IMG' && isMedia(t.src)) retry(t);
+  }, true);
+  document.addEventListener('load', function (e) {
+    var t = e.target;
+    if (t && t.tagName === 'IMG' && isMedia(t.src)) attempts.delete(t);
+  }, true);
+  setInterval(function () {
+    var imgs = document.images;
+    for (var i = 0; i < imgs.length; i++) {
+      var im = imgs[i];
+      if (isMedia(im.src) && im.complete && im.naturalWidth === 0) retry(im);
+    }
+  }, 1500);
+})();
+</script>
+</body>
+</html>

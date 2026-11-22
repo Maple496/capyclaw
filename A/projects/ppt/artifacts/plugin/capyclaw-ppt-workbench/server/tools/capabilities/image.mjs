@@ -60,20 +60,31 @@ async function insertImage(ctx, spec) {
   } else {
     throw new Error('ppt_image 需要 attachment_id / path / src 之一')
   }
+  let inlined = false
+  let storeError = ''
   if (buf) {
     if (buf.length > IMAGE_MAX_BYTES) throw new Error(TOO_LARGE_HINT)
     const mime = imageMime(buf)
-    if (!mime) throw new Error('不支持的图片格式（仅 PNG/JPEG/GIF/WebP）')
-    if (process.env.PPT_ASSET_STORE === '1') {
-      const asset = await ctx.assets.put(buf, mime)
-      assetUrl = asset.url
+    if (!mime) throw new Error('不支持的图片格式（仅 PNG/JPEG/GIF/WebP/AVIF）')
+    /* 只要宿主给了媒体仓就必须写进去。历史上这里看 env PPT_ASSET_STORE 开关，但
+     * workspace 后端会先建好 assetStore 再交给 relay，于是 createAssetStore 永不被调用、
+     * 开关永远是空的，图片整张 base64 内联进 deck（实测单页 2.6MB）。 */
+    let stored = null
+    if (typeof ctx.assets?.put === 'function') {
+      try { stored = await ctx.assets.put(buf, mime) } catch (error) { storeError = String(error?.message || error) }
     } else {
+      storeError = '宿主没有提供媒体仓端口'
+    }
+    if (stored?.url) {
+      assetUrl = stored.url
+    } else {
+      inlined = true
       dataUrl = `data:${mime};base64,${buf.toString('base64')}`
     }
     const sz = imageSize(buf)
     if (sz) { natW = sz[0]; natH = sz[1] }
   }
-  if (!assetUrl && !dataUrl) throw new Error('图片未能写入对象仓库')
+  if (!assetUrl && !dataUrl) throw new Error('图片未能写入媒体仓，也没有可内联的数据')
   const SW = 1000, SH = 562.5
   let w = width != null ? Number(width) : null
   let h = height != null ? Number(height) : null
@@ -118,11 +129,15 @@ async function insertImage(ctx, spec) {
     throw new Error('图片元素已创建但 src 无效（' + imgSrc.slice(0, 80) + '）：请重试；若仍失败，把这条错误原样告诉用户。')
   }
   const nat = natW && natH ? `${natW}×${natH}` : '图片'
+  const size = `${Math.round(newImg.width)}×${Math.round(newImg.height)}`
+  const degrade = inlined
+    ? `\n⚠ 媒体仓不可用（${storeError || '未提供'}），这张图被内联成 base64 写进了 deck：能显示，但 deck 会明显变大，后续改稿也更容易被整串搬运。把这条告诉用户。`
+    : ''
   if (assetUrl) {
     const assetId = assetUrl.split('/').pop()
-    return { text: `已存入媒体仓并插入：第 ${i} 页新增图片 id=${newImg.id}（${nat} → ${Math.round(newImg.width)}×${Math.round(newImg.height)}，asset=${assetId}）` }
+    return { text: `已存入媒体仓并插入：第 ${i} 页新增图片 id=${newImg.id}（${nat} → ${size}，asset=${assetId}）${degrade}` }
   }
-  return { text: `已插入并校验：第 ${i} 页新增图片 id=${newImg.id}（${nat} → ${Math.round(newImg.width)}×${Math.round(newImg.height)}）` }
+  return { text: `已插入并校验：第 ${i} 页新增图片 id=${newImg.id}（${nat} → ${size}）${degrade}` }
 }
 
 export const imageCapability = defineCapability({

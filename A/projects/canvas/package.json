@@ -1,6 +1,6 @@
 {
   "name": "@capyclaw/canvas-bridge",
-  "version": "0.2.18",
+  "version": "0.2.22",
   "private": true,
   "type": "module",
   "description": "Canvas 文档工作台中间件：桥契约、块级写作核心、MCP 工具服务、插件包构建与 skill 源",
@@ -9,8 +9,8 @@
     "build:plugin": "node build/build-plugin.mjs",
     "check:plugin": "node build/build-plugin.mjs --check",
     "lint:skills": "node build/lint-skills.mjs",
-    "suite:validate": "node ../../../packages/capyclaw-suite-kit/bin/dsh-suite.mjs validate artifacts/plugin/capyclaw-canvas-suite",
-    "suite:compose": "node ../../../packages/capyclaw-suite-kit/bin/dsh-suite.mjs compose artifacts/plugin/capyclaw-canvas-suite --out ../../../dist/suites/canvas",
+    "suite:validate": "node ../../../C/packages/capyclaw-suite-kit/bin/dsh-suite.mjs validate artifacts/plugin/capyclaw-canvas-suite",
+    "suite:compose": "node ../../../C/packages/capyclaw-suite-kit/bin/dsh-suite.mjs compose artifacts/plugin/capyclaw-canvas-suite --out ../../../A/artifacts/suites/canvas",
     "start:workbench": "node artifacts/plugin/capyclaw-canvas-workbench/server/relay.mjs",
     "test": "node --test test/*.test.mjs",
     "test:e2e": "node build/e2e-verify.mjs"

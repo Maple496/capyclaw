@@ -1,19 +1,19 @@
+/* 真实浏览器外观（Chrome 深色风）：标签栏 + 工具栏 + 整幅画面，无仪表盘面板。 */
 :root {
-  --bg: #0f1115;
-  --panel: #171a21;
-  --stage: #0a0c10;
-  --line: #2a2f3a;
-  --text: #e6e9ef;
-  --muted: #8b93a3;
-  --accent: #4f8cff;
-  --ok: #3fb96b;
-  --err: #e2544a;
+  --bg: #202124;          /* 工具栏 / 活动标签底色 */
+  --bg-deep: #17181a;     /* 标签栏底色 */
+  --field: #323639;       /* 地址栏底色 */
+  --stage: #101114;       /* 画面 letterbox 底色 */
+  --line: #3c4043;
+  --text: #e8eaed;
+  --muted: #9aa0a6;
+  --accent: #8ab4f8;
 }
 * { box-sizing: border-box; }
 html, body { height: 100%; }
 body {
   margin: 0;
-  font: 14px/1.55 "Segoe UI", "Microsoft YaHei", system-ui, sans-serif;
+  font: 13px/1.5 "Segoe UI", "Microsoft YaHei", system-ui, sans-serif;
   background: var(--bg);
   color: var(--text);
   display: flex;
@@ -21,46 +21,68 @@ body {
   overflow: hidden;
 }
 
-/* ---------- 顶部 ---------- */
-header { flex: none; padding: 10px 12px 8px; border-bottom: 1px solid var(--line); }
-.titles { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; min-width: 0; }
-h1 { font-size: 15px; margin: 0; font-weight: 600; flex: none; }
-h2 { font-size: 12px; margin: 0; color: var(--muted); font-weight: 600; }
-.badge {
-  font-size: 11px; padding: 1px 8px; border-radius: 10px;
-  background: var(--line); color: var(--text); white-space: nowrap;
+/* ---------- 标签栏 ---------- */
+.tabstrip {
+  flex: none; display: flex; align-items: flex-end; gap: 2px;
+  background: var(--bg-deep); padding: 6px 6px 0;
 }
-.badge.on { background: rgba(63, 185, 107, .18); color: var(--ok); }
-.badge.off { background: rgba(139, 147, 163, .15); color: var(--muted); }
-.badge + .muted { font-size: 11px; }
-
-.nav { display: flex; gap: 6px; margin-top: 8px; align-items: center; }
-.nav input {
-  flex: 1; min-width: 0; padding: 6px 9px; border-radius: 6px;
-  border: 1px solid var(--line); background: var(--panel); color: var(--text);
-  font-size: 12.5px;
+.tabs {
+  display: flex; align-items: flex-end; gap: 1px;
+  overflow-x: auto; scrollbar-width: none; min-width: 0;
 }
-.tools { display: flex; gap: 6px; margin-top: 6px; flex-wrap: wrap; }
-
-button {
-  padding: 6px 12px; border-radius: 6px; border: 1px solid var(--accent);
-  background: var(--accent); color: #fff; cursor: pointer; font-size: 12.5px;
-  white-space: nowrap;
+.tabs::-webkit-scrollbar { display: none; }
+.tab {
+  display: flex; align-items: center; gap: 6px;
+  max-width: 200px; min-width: 60px; padding: 7px 10px;
+  border-radius: 8px 8px 0 0; cursor: pointer;
+  color: var(--muted); font-size: 12px; white-space: nowrap;
+  user-select: none;
 }
-button.ghost { background: transparent; color: var(--text); border-color: var(--line); }
-button.ghost:hover { border-color: var(--accent); }
-button.icon { padding: 6px 9px; background: transparent; color: var(--text); border-color: var(--line); }
-button.icon:hover { border-color: var(--accent); }
-button.danger { border-color: var(--err); color: var(--err); background: transparent; }
-button:disabled { opacity: .5; cursor: wait; }
+.tab:hover { background: rgba(255, 255, 255, .06); }
+.tab.active { background: var(--bg); color: var(--text); }
+.tab .tab-label { overflow: hidden; text-overflow: ellipsis; }
+.tab .tab-close {
+  flex: none; width: 16px; height: 16px; padding: 0; border: 0;
+  border-radius: 50%; background: transparent; color: inherit;
+  font-size: 12px; line-height: 16px; cursor: pointer;
+  opacity: 0;
+}
+.tab:hover .tab-close, .tab.active .tab-close { opacity: .8; }
+.tab .tab-close:hover { background: rgba(255, 255, 255, .16); opacity: 1; }
+.newtab {
+  flex: none; width: 28px; height: 28px; margin: 0 2px 3px; padding: 0;
+  border: 0; border-radius: 50%; background: transparent;
+  color: var(--muted); font-size: 16px; line-height: 28px; cursor: pointer;
+}
+.newtab:hover { background: rgba(255, 255, 255, .1); color: var(--text); }
 
-/* ---------- 主体 ---------- */
-main { flex: 1; min-height: 0; display: flex; flex-direction: column; gap: 8px; padding: 8px 10px 10px; }
+/* ---------- 工具栏 ---------- */
+.toolbar {
+  flex: none; display: flex; align-items: center; gap: 2px;
+  padding: 6px 8px; background: var(--bg);
+}
+.toolbar .icon {
+  flex: none; width: 30px; height: 30px; padding: 0; border: 0;
+  border-radius: 50%; background: transparent; color: var(--text);
+  font-size: 14px; cursor: pointer;
+}
+.toolbar .icon:hover { background: rgba(255, 255, 255, .1); }
+.toolbar .icon:disabled { opacity: .4; cursor: default; }
+.toolbar input {
+  flex: 1; min-width: 0; height: 32px; margin-left: 4px; padding: 0 14px;
+  border-radius: 16px; border: 1px solid transparent;
+  background: var(--field); color: var(--text);
+  font-size: 13px; outline: none;
+}
+.toolbar input::placeholder { color: var(--muted); }
+.toolbar input:focus { border-color: var(--accent); background: var(--bg-deep); }
 
+/* ---------- 画面 ---------- */
+main { flex: 1; min-height: 0; display: flex; }
 .stage {
-  position: relative; flex: 1; min-height: 220px;
-  background: var(--stage); border: 1px solid var(--line); border-radius: 8px;
-  overflow: hidden; display: flex; align-items: center; justify-content: center;
+  position: relative; flex: 1; min-height: 0;
+  background: var(--stage); overflow: hidden;
+  display: flex; align-items: center; justify-content: center;
 }
 .stage img#frame {
   width: 100%; height: 100%; object-fit: contain; display: none;
@@ -69,46 +91,30 @@ main { flex: 1; min-height: 0; display: flex; flex-direction: column; gap: 8px; 
 .stage img#frame.on { display: block; }
 .stage img#frame:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
 
-.placeholder { color: var(--muted); text-align: center; padding: 18px; font-size: 12.5px; }
+.placeholder { color: var(--muted); text-align: center; padding: 18px; font-size: 13px; }
 .placeholder p { margin: 4px 0; }
-.placeholder code { background: #1d222c; border-radius: 4px; padding: 1px 5px; font-size: 11.5px; }
+.placeholder code { background: var(--field); border-radius: 4px; padding: 1px 5px; font-size: 11.5px; }
+.muted { color: var(--muted); font-size: 12px; }
 
 .hint {
   position: absolute; left: 50%; top: 8px; transform: translateX(-50%);
-  background: rgba(15, 17, 21, .82); border: 1px solid var(--line);
+  background: rgba(23, 24, 26, .85); border: 1px solid var(--line);
   color: var(--muted); font-size: 11px; padding: 2px 10px; border-radius: 10px;
   pointer-events: none; transition: opacity .3s;
 }
 .hint[hidden] { display: none; }
 
-.panels { flex: none; display: flex; flex-direction: column; gap: 8px; min-height: 0; max-height: 42%; }
-.panel {
-  background: var(--panel); border: 1px solid var(--line); border-radius: 8px;
-  overflow: hidden; display: flex; flex-direction: column; min-height: 0;
+/* 鉴权墙解释层：受控浏览器打开宿主 GUI 自身地址拿到 401 时，
+   盖在画面上把原因说清，并挡住无意义的点击/输入。 */
+.wall {
+  position: absolute; inset: 0; display: flex; align-items: center; justify-content: center;
+  background: rgba(16, 17, 20, .9); padding: 18px; text-align: center;
 }
-.panel-head {
-  display: flex; justify-content: space-between; align-items: center;
-  padding: 6px 10px; border-bottom: 1px solid var(--line); gap: 8px; flex: none;
-}
-.tabs { display: flex; gap: 5px; flex-wrap: wrap; }
-.tab {
-  font-size: 11px; padding: 1px 8px; border-radius: 9px; cursor: pointer;
-  border: 1px solid var(--line); color: var(--muted); max-width: 150px;
-  overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
-}
-.tab.active { color: var(--text); border-color: var(--accent); }
-.log { list-style: none; margin: 0; padding: 6px 10px; overflow: auto; font-size: 12px; flex: 1; }
-.log li { padding: 2px 0; border-bottom: 1px dashed #222633; display: flex; gap: 8px; align-items: baseline; }
-.log .t { color: var(--muted); min-width: 46px; flex: none; }
-.log .ok { color: var(--ok); }
-.log .fail { color: var(--err); }
-.log .ms { color: var(--muted); margin-left: auto; flex: none; }
-.snapshot {
-  margin: 0; padding: 8px 10px; overflow: auto; flex: 1;
-  font: 11.5px/1.5 Consolas, "Cascadia Mono", monospace; white-space: pre-wrap;
-  color: #c8d2e4;
-}
-.muted { color: var(--muted); font-size: 11.5px; }
+.wall[hidden] { display: none; }
+.wall-card { max-width: 560px; }
+.wall-card h2 { font-size: 14px; color: var(--text); margin: 0 0 8px; }
+.wall-card p { margin: 6px 0; font-size: 12.5px; color: var(--text); }
+.wall-card p.muted { color: var(--muted); }
 
 /* 隐藏键盘接收器：必须有焦点才收得到按键，但绝不能出现在画面里。 */
 #kbd {
@@ -116,31 +122,23 @@ main { flex: 1; min-height: 0; display: flex; flex-direction: column; gap: 8px; 
   opacity: 0; border: 0; padding: 0; resize: none; pointer-events: none;
 }
 
-/* 宽窗口：画面在左，日志/快照在右 */
-@media (min-width: 860px) {
-  main { flex-direction: row; align-items: stretch; }
-  .stage { min-height: 0; }
-  .panels { flex: 0 0 320px; max-height: none; }
-  .panel { flex: 1; }
+/* 内联错误提示条（替代 alert）：非阻塞、底部居中、6s 自动消失 */
+.toast {
+  position: fixed; left: 50%; bottom: 18px; transform: translateX(-50%);
+  max-width: min(680px, calc(100vw - 32px));
+  background: var(--field); color: var(--text);
+  border: 1px solid var(--line); border-radius: 8px;
+  padding: 8px 14px; font-size: 12.5px; line-height: 1.5;
+  box-shadow: 0 4px 16px rgba(0, 0, 0, .4);
+  z-index: 50; pointer-events: none;
 }
+.toast[hidden] { display: none; }
 
-/* 侧栏窄宽：画面按 8:5 占满宽度，日志/快照挪到下方并可滚动 */
-@media (max-width: 859px) {
-  main { flex-direction: column; padding: 6px 8px 8px; gap: 6px; }
-  .stage { flex: 0 0 auto; aspect-ratio: 8 / 5; max-height: 58vh; min-height: 150px; }
-  .panels { flex: 1 1 auto; max-height: none; overflow-y: auto; }
-  .panel { flex: 0 0 auto; }
-  .panels .panel:last-child { flex: 1 1 auto; }
-  .log { max-height: 190px; }
-  .snapshot { max-height: 190px; }
-}
-
+/* 窄栏（DSH 侧栏）：收紧间距，标签更短 */
 @media (max-width: 520px) {
-  header { padding: 7px 8px 5px; }
-  .nav { gap: 4px; margin-top: 6px; }
-  .nav input { font-size: 12px; }
-  button { padding: 5px 8px; font-size: 11.5px; }
-  .titles { gap: 6px; }
-  h1 { font-size: 14px; }
-  .badge { font-size: 10.5px; padding: 1px 7px; }
+  .tabstrip { padding: 4px 4px 0; }
+  .tab { max-width: 130px; padding: 6px 8px; font-size: 11.5px; }
+  .toolbar { padding: 4px 6px; }
+  .toolbar .icon { width: 26px; height: 26px; font-size: 13px; }
+  .toolbar input { height: 28px; font-size: 12px; padding: 0 12px; }
 }

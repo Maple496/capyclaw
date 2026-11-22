@@ -1,9 +1,9 @@
 {
   "$schema": "../../../../../../C/packages/capyclaw-suite-kit/suite.schema.json",
   "name": "capyclaw-ppt-suite",
-  "version": "2.5.62",
+  "version": "2.5.70",
   "title": "PPT 工作台套件",
-  "description": "PPT 工作台套件：workbench + 8 个独立 skill 包 + 文档工作台框架 + 底层 kit + 服务中间件（broker）与技能服务；公共基建（os / toolHost / serviceHost / assets / serviceBroker / editorHost）由 @capyclaw/core 统一提供，需同一 profile 启用它。",
+  "description": "PPT 工作台套件：workbench + 2 个独立 skill 包 + 文档工作台框架 + 底层 kit + 服务中间件（broker）与技能服务；公共基建（os / toolHost / serviceHost / assets / serviceBroker / editorHost）由 @capyclaw/core 统一提供，需同一 profile 启用它。",
   "components": [
     "../../../../../../C/packages/capyclaw-service-host",
     "../../../../../../C/packages/capyclaw-tool-host",
@@ -13,25 +13,40 @@
   "packages": {
     "@capyclaw/document-workbench": {
       "role": "support",
-      "version": "^0.2.1",
+      "version": "^0.2.3",
       "path": "../../../../../../C/packages/capyclaw-document-workbench"
     },
     "@capyclaw/foundation": {
       "role": "runtime",
-      "version": "^0.1.6",
+      "version": "^0.1.9",
       "path": "../../../../../../C/packages/capyclaw-foundation"
     },
     "@capyclaw/plugin-kit": {
       "role": "support",
-      "version": "^0.2.4",
+      "version": "^0.2.6",
       "path": "../../../../../../C/packages/capyclaw-plugin-kit"
+    },
+    "@capyclaw/ppt-editor": {
+      "role": "ui",
+      "version": "^1.1.0",
+      "path": "../capyclaw-ppt-editor",
+      "requires": {
+        "capabilities": {
+          "ppt.runtime": "^2.5.0"
+        }
+      },
+      "provides": {
+        "capabilities": {
+          "ppt.editor": "2.5.0"
+        }
+      }
     },
     "@capyclaw/ppt-skill-api": {
       "role": "skills",
-      "version": "^2.3.1",
+      "version": "^2.3.4",
       "path": "../capyclaw-ppt-skill-api",
       "requires": {
-        "@capyclaw/ppt-workbench": "^2.5.62",
+        "@capyclaw/ppt-workbench": "^2.5.70",
         "capabilities": {
           "ppt.runtime": "^2.5.0"
         }
@@ -45,133 +60,19 @@
         }
       }
     },
-    "@capyclaw/ppt-skill-authoring": {
+    "@capyclaw/ppt-skill-proposal": {
       "role": "skills",
-      "version": "^2.3.1",
-      "path": "../capyclaw-ppt-skill-authoring",
+      "version": "^2.4.0",
+      "path": "../capyclaw-ppt-skill-proposal",
       "requires": {
-        "@capyclaw/ppt-workbench": "^2.5.62",
+        "@capyclaw/ppt-workbench": "^2.5.70",
         "capabilities": {
           "ppt.runtime": "^2.5.0"
         }
       },
       "provides": {
         "skills": [
-          "pptist-authoring"
-        ],
-        "capabilities": {
-          "ppt.workflows": "2.5.0"
-        }
-      }
-    },
-    "@capyclaw/ppt-skill-design": {
-      "role": "skills",
-      "version": "^2.3.1",
-      "path": "../capyclaw-ppt-skill-design",
-      "requires": {
-        "@capyclaw/ppt-workbench": "^2.5.62",
-        "capabilities": {
-          "ppt.runtime": "^2.5.0"
-        }
-      },
-      "provides": {
-        "skills": [
-          "pptmaster-design"
-        ],
-        "capabilities": {
-          "ppt.workflows": "2.5.0"
-        }
-      }
-    },
-    "@capyclaw/ppt-skill-editing": {
-      "role": "skills",
-      "version": "^2.3.1",
-      "path": "../capyclaw-ppt-skill-editing",
-      "requires": {
-        "@capyclaw/ppt-workbench": "^2.5.62",
-        "capabilities": {
-          "ppt.runtime": "^2.5.0"
-        }
-      },
-      "provides": {
-        "skills": [
-          "pptist-editing"
-        ],
-        "capabilities": {
-          "ppt.workflows": "2.5.0"
-        }
-      }
-    },
-    "@capyclaw/ppt-skill-narrative": {
-      "role": "skills",
-      "version": "^2.3.1",
-      "path": "../capyclaw-ppt-skill-narrative",
-      "requires": {
-        "@capyclaw/ppt-workbench": "^2.5.62",
-        "capabilities": {
-          "ppt.runtime": "^2.5.0"
-        }
-      },
-      "provides": {
-        "skills": [
-          "pptmaster-narrative"
-        ],
-        "capabilities": {
-          "ppt.workflows": "2.5.0"
-        }
-      }
-    },
-    "@capyclaw/ppt-skill-ppt": {
-      "role": "skills",
-      "version": "^2.3.1",
-      "path": "../capyclaw-ppt-skill-ppt",
-      "requires": {
-        "@capyclaw/ppt-workbench": "^2.5.62",
-        "capabilities": {
-          "ppt.runtime": "^2.5.0"
-        }
-      },
-      "provides": {
-        "skills": [
-          "ppt"
-        ],
-        "capabilities": {
-          "ppt.workflows": "2.5.0"
-        }
-      }
-    },
-    "@capyclaw/ppt-skill-research": {
-      "role": "skills",
-      "version": "^2.3.1",
-      "path": "../capyclaw-ppt-skill-research",
-      "requires": {
-        "@capyclaw/ppt-workbench": "^2.5.62",
-        "capabilities": {
-          "ppt.runtime": "^2.5.0"
-        }
-      },
-      "provides": {
-        "skills": [
-          "pptist-research"
-        ],
-        "capabilities": {
-          "ppt.workflows": "2.5.0"
-        }
-      }
-    },
-    "@capyclaw/ppt-skill-visual-check": {
-      "role": "skills",
-      "version": "^2.3.1",
-      "path": "../capyclaw-ppt-skill-visual-check",
-      "requires": {
-        "@capyclaw/ppt-workbench": "^2.5.62",
-        "capabilities": {
-          "ppt.runtime": "^2.5.0"
-        }
-      },
-      "provides": {
-        "skills": [
-          "pptist-visual-check"
+          "pptmaster-proposal"
         ],
         "capabilities": {
           "ppt.workflows": "2.5.0"
@@ -180,7 +81,7 @@
     },
     "@capyclaw/ppt-workbench": {
       "role": "runtime",
-      "version": "^2.5.62",
+      "version": "^2.5.70",
       "path": "../capyclaw-ppt-workbench",
       "requires": {
         "capabilities": {
@@ -204,7 +105,7 @@
     },
     "@capyclaw/service-broker": {
       "role": "runtime",
-      "version": "^0.2.24",
+      "version": "^0.2.25",
       "path": "../../../../../../C/packages/capyclaw-service-broker",
       "provides": {
         "services": [
@@ -218,14 +119,11 @@
     },
     "@capyclaw/skills-service": {
       "role": "runtime",
-      "version": "^0.2.1",
+      "version": "^0.2.2",
       "path": "../../../../../../C/packages/capyclaw-skills-service",
       "provides": {
         "services": [
           "dsh-skills"
-        ],
-        "ports": [
-          39321
         ],
         "capabilities": {
           "skills.http": "1.0.0"
@@ -242,36 +140,12 @@
       }
     },
     {
-      "id": "ppt-skill-ppt",
-      "name": "@capyclaw/ppt-skill-ppt"
-    },
-    {
-      "id": "ppt-skill-narrative",
-      "name": "@capyclaw/ppt-skill-narrative"
-    },
-    {
-      "id": "ppt-skill-design",
-      "name": "@capyclaw/ppt-skill-design"
-    },
-    {
       "id": "ppt-skill-api",
       "name": "@capyclaw/ppt-skill-api"
     },
     {
-      "id": "ppt-skill-authoring",
-      "name": "@capyclaw/ppt-skill-authoring"
-    },
-    {
-      "id": "ppt-skill-editing",
-      "name": "@capyclaw/ppt-skill-editing"
-    },
-    {
-      "id": "ppt-skill-visual-check",
-      "name": "@capyclaw/ppt-skill-visual-check"
-    },
-    {
-      "id": "ppt-skill-research",
-      "name": "@capyclaw/ppt-skill-research"
+      "id": "ppt-skill-proposal",
+      "name": "@capyclaw/ppt-skill-proposal"
     }
   ],
   "checks": []

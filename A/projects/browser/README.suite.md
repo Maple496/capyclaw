@@ -7,7 +7,7 @@
 
 ## 组成
 
-- `@capyclaw/browser-workbench` —— 运行时：15 个 `browser_*` MCP 工具 + Playwright 引擎（有头可见、登录态持久化）+ 可视化工作台（http://127.0.0.1:39315/）
+- `@capyclaw/browser-workbench` —— 运行时：17 个 `browser_*` MCP 工具 + Playwright 引擎（有头可见、登录态持久化）+ 可视化工作台（挂宿主路由，不监听端口）
 - `@capyclaw/browser-skill-browser` —— 路由技能（总入口）
 - `@capyclaw/browser-skill-api` —— 工具手册技能（含生成的 tool-contract.md）
 - `@capyclaw/browser-skill-ops` —— 网活实操技能（观察→定位→动作→验证工作流）
@@ -19,8 +19,9 @@
 dsh plugin --profile web add @capyclaw/browser-suite
 ```
 
-安装后：broker 按本包 `services.json` 以独立进程拉起 relay（固定端口 39315），
-dsh 侧经官方 mcp-client 连 `http://127.0.0.1:39315/mcp`，工具名 `mcp__browser__browser_*`。
+安装后：工作台是**宿主进程内插件**，编辑器路由挂在 dsh 的 webServer 前缀下、工具直接注册到
+`ctx.tools`，因此 `services.json` 里没有 workbench 行，也不需要固定端口。
+`mcp__browser__browser_*` 这组工具名保持不变。
 
 ## 许可证
 

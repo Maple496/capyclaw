@@ -20,8 +20,8 @@
  *     前缀下（默认 `/capyclaw/<id>`），**不监听任何端口**，生命周期随 DSH。
  *   standalone（仅开发/测试）—— 没传 `webServer` 时按 `port` 自己监听 loopback。
  *
- * 窗口不在这里：桌面小窗是基建能力（@capyclaw/portal），由 broker / MCP 桥在
- * 服务就绪那一刻按 services.json 的 `window` 声明开窗，workbench 只提供页面。
+ * 窗口不在这里：桌面窗口是基建能力（@capyclaw/portal-hud 主区舞台）。workbench
+ * 只提供页面，就绪时把编辑地址记进活动台账；开不开窗由舞台的内容闸与链接拦截决定。
  */
 import fs from 'node:fs'
 import os from 'node:os'
@@ -106,8 +106,33 @@ export function createWorkbench(spec) {
     }
     Object.defineProperty(ctx, 'assetStore', { get: () => assetStore, enumerable: true })
 
+    /* 资源闭合：createStore/createAssetStore/prepare 都发生在 listen 之前。任何
+     * 「没进入正常服务」的路径（prepare 失败、listen 抛错、复用命中）都必须回收
+     * 已创建的资源——否则引擎/仓库泄漏在仍存活的进程里（reused 分支的 stop 是
+     * no-op，不会有人替它清理）。外部传入的 assetStore 不归本框架关。 */
+    let app
+    /* 资产仓库周期 GC：默认只清孤儿临时文件（安全——内容寻址资产被稿件引用，
+     * 按龄/LRU 淘汰会毁掉旧稿渲染，必须经 tuning 显式 opt-in）。定时器 unref，
+     * 不拖住进程退出；所有关闭路径都要清掉它。 */
+    let assetGcTimer = null
+    const stopAssetGc = () => { if (assetGcTimer) { clearInterval(assetGcTimer); assetGcTimer = null } }
+    const closeCreatedResources = async (why) => {
+      stopAssetGc()
+      try { if (spec.beforeStop) await spec.beforeStop(ctx) } catch (error) { console.error(`[${spec.id}] ${why}：beforeStop 失败`, error?.message || error) }
+      try { if (!givenAssetStore) await assetStore?.close?.() } catch (error) { console.error(`[${spec.id}] ${why}：assetStore 关闭失败`, error?.message || error) }
+      try { await store?.close?.() } catch (error) { console.error(`[${spec.id}] ${why}：store 关闭失败`, error?.message || error) }
+      try { await app?.close?.() } catch (error) { console.error(`[${spec.id}] ${why}：app 关闭失败`, error?.message || error) }
+    }
+
     /* 业务资源准备（例如浏览器引擎、进程内 session 注入）：失败即启动失败。 */
-    if (spec.prepare) Object.assign(ctx, (await spec.prepare(ctx)) || {})
+    if (spec.prepare) {
+      try {
+        Object.assign(ctx, (await spec.prepare(ctx)) || {})
+      } catch (error) {
+        await closeCreatedResources('prepare 失败')
+        throw error
+      }
+    }
 
     const createApp = serviceHost?.createApp ? (opts) => serviceHost.createApp(opts) : createServiceApp
     /* 桥声明（来自 foundation declareBridge）：对外暴露成 bridgeInfo，
@@ -115,7 +140,7 @@ export function createWorkbench(spec) {
     const bridgeInfo = spec.bridge
       ? { id: spec.bridge.id, protocol: spec.bridge.protocol, model: spec.bridge.model || null, editor: spec.bridge.editor || 'required' }
       : null
-    const app = createApp({
+    app = createApp({
       id: spec.id,
       title: spec.title,
       version: spec.packageVersion,
@@ -131,30 +156,42 @@ export function createWorkbench(spec) {
 
     /* routes 里可能要用 app 本身（例如公共 asset-service 的 mount）。 */
     ctx.app = app
+    /* 挂载前缀必须在 route 工厂**之前**可见：稿件/图片路由会把给浏览器的媒体地址
+     * 拼成 `<mountPath><basePath>/media/<sha>`；embedded 下晚一步设，就会漏掉
+     * `/capyclaw/<ns>`，编辑器和导出取图全部 404（2026-11-10 实测）。 */
+    const embeddable = !!(webServer && typeof webServer.register === 'function')
+    ctx.mountPath = embeddable ? mountPrefix : ''
     for (const route of spec.routes(ctx) || []) app.use(route)
 
     const tuning = spec.getTuning ? spec.getTuning() : {}
-    const embeddable = webServer && typeof webServer.register === 'function'
-    const info = embeddable
-      ? await app.listen({
-          webServer,
-          basePath: mountPrefix,
-          requestTimeoutMs: Number(tuning.httpRequestTimeoutMs) || 30000,
-          headersTimeoutMs: Number(tuning.httpHeadersTimeoutMs) || 10000,
-          keepAliveTimeoutMs: Number(tuning.httpKeepAliveTimeoutMs) || 5000,
-        })
-      : await app.listen({
-          port,
-          hostDir,
-          scanLimit,
-          lockFile: lockFile || path.join(hostDir, '.relay-instance.lock'),
-          strictPort,
-          allowReuse,
-          discoveryFile: '',
-          requestTimeoutMs: Number(tuning.httpRequestTimeoutMs) || 30000,
-          headersTimeoutMs: Number(tuning.httpHeadersTimeoutMs) || 10000,
-          keepAliveTimeoutMs: Number(tuning.httpKeepAliveTimeoutMs) || 5000,
-        })
+    let info
+    try {
+      info = embeddable
+        ? await app.listen({
+            webServer,
+            basePath: mountPrefix,
+            requestTimeoutMs: Number(tuning.httpRequestTimeoutMs) || 30000,
+            headersTimeoutMs: Number(tuning.httpHeadersTimeoutMs) || 10000,
+            keepAliveTimeoutMs: Number(tuning.httpKeepAliveTimeoutMs) || 5000,
+          })
+        : await app.listen({
+            port,
+            hostDir,
+            scanLimit,
+            lockFile: lockFile || path.join(hostDir, '.relay-instance.lock'),
+            strictPort,
+            allowReuse,
+            discoveryFile: '',
+            requestTimeoutMs: Number(tuning.httpRequestTimeoutMs) || 30000,
+            headersTimeoutMs: Number(tuning.httpHeadersTimeoutMs) || 10000,
+            keepAliveTimeoutMs: Number(tuning.httpKeepAliveTimeoutMs) || 5000,
+          })
+    } catch (error) {
+      /* listen 抛错（端口冲突/锁失败等）同样要回收已建的 store/引擎，
+       * 这里在下方 try 之外，旧代码会让它们永久泄漏。 */
+      await closeCreatedResources('listen 失败')
+      throw error
+    }
 
     /* info.url 在 embedded 下已经是「origin + 挂载前缀」，standalone 下是 origin。
      * 业务只认 ctx.editorUrl / ctx.url（接口基址），不需要知道端口或前缀。 */
@@ -168,6 +205,9 @@ export function createWorkbench(spec) {
     ctx.url = url
 
     if (info.reused) {
+      /* 复用命中：本进程不提供服务，必须回收已创建的 store/引擎等资源，
+       * 否则它们泄漏在仍存活的进程里（下面的 stop 是 no-op，无人清理）。 */
+      await closeCreatedResources('复用既有实例')
       return {
         url,
         editorUrl: ctx.editorUrl,
@@ -176,6 +216,32 @@ export function createWorkbench(spec) {
         reused: true,
         ...(spec.resultExtras ? spec.resultExtras(ctx) : {}),
         stop: async () => {},
+      }
+    }
+
+    /* 只有真正提供服务的形态才起周期 GC（reused 形态已回收资源，不起定时器）。
+     * tuning.assetGcIntervalMs<=0 可整体关闭；maxAgeMs/maxBytes 缺省 0=不按龄/量淘汰。 */
+    if (assetStore && typeof assetStore.gc === 'function') {
+      const gcIntervalMs = Number(tuning.assetGcIntervalMs ?? 3600000)
+      if (gcIntervalMs > 0) {
+        const gcOptions = {
+          maxAgeMs: Number(tuning.assetGcMaxAgeMs) || 0,
+          maxBytes: Number(tuning.assetGcMaxBytes) || 0,
+        }
+        const runGc = async () => {
+          try {
+            const result = await assetStore.gc(gcOptions)
+            if (result?.removed || result?.orphanTmpRemoved) {
+              console.log(`[${spec.id}] 资产 GC：清理 ${result.removed || 0} 项、孤儿临时文件 ${result.orphanTmpRemoved || 0} 个，释放 ${result.freedBytes || 0} 字节`)
+            }
+          } catch (error) {
+            console.error(`[${spec.id}] 资产 GC 失败（下轮再试）:`, error?.message || error)
+          }
+        }
+        assetGcTimer = setInterval(runGc, gcIntervalMs)
+        assetGcTimer.unref?.()
+        /* 启动即跑一轮：清掉上次进程崩溃留下的孤儿 tmp，不必等第一个周期。 */
+        runGc()
       }
     }
 
@@ -221,12 +287,14 @@ export function createWorkbench(spec) {
         tools: ctx.toolsRegistry || null,
         ...(spec.resultExtras ? spec.resultExtras(ctx) : {}),
         stop: async () => {
+          stopAssetGc()
           if (!ctx.embedded) removeDiscovery(hostDir)
           if (spec.beforeStop) await spec.beforeStop(ctx)
           await info.stop()
         },
       }
     } catch (error) {
+      stopAssetGc()
       try { if (!ctx.embedded) removeDiscovery(hostDir) } catch { /* 忽略 */ }
       try { if (spec.beforeStop) await spec.beforeStop(ctx) } catch { /* 忽略 */ }
       try { await info.stop() } catch { /* 忽略 */ }

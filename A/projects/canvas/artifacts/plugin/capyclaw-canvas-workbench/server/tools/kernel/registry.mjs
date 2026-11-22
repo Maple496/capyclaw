@@ -1,5 +1,5 @@
 /**
- * 能力注册表：通用实现来自 dsh-tool-host；本文件只注入 Canvas 的内核端口与契约报告。
+ * 能力注册表：通用实现来自 @capyclaw/tool-host；本文件只注入 Canvas 的内核端口与契约报告。
  */
 import { createRegistry as createBaseRegistry } from '../../shared/tool-host.mjs'
 import { createKernelPorts, KERNEL_PORT_NAMES } from './ports.mjs'

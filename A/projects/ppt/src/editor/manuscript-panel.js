@@ -67,11 +67,37 @@ body[data-ms-panel="off"] #ms-panel { flex-basis: 0; width: 0; border-right: 0; 
 }
 #ms-panel .ms-hint { color: #9ca3af; font-size: 11.5px; }
 #ms-panel .ms-empty { color: #9ca3af; font-size: 11.5px; padding: 2px 4px; }
+/* 黑白两态：跟内核设置的 html[data-theme] 走，色板与内核暗色一致。
+   收起钮/顶栏开关是行内样式，只能 !important 盖。 */
+html[data-theme="dark"] #ms-panel { background: #252930; border-right-color: #3a4046; color: #dcdde1; }
+html[data-theme="dark"] #ms-panel .ms-head { background: #2a2f36; border-bottom-color: #3a4046; }
+html[data-theme="dark"] #ms-panel .ms-head button { background: #2a2f36 !important; border-color: #3a4046 !important; color: #dcdde1 !important; }
+html[data-theme="dark"] .wb-bar button[data-act="ms-toggle"] { background: #2a2f36 !important; border-color: #3a4046 !important; color: #dcdde1 !important; }
+html[data-theme="dark"] #ms-panel .ms-state { color: #9aa0a8; }
+html[data-theme="dark"] #ms-panel .ms-state[data-kind="ok"] { color: #4ade80; }
+html[data-theme="dark"] #ms-panel .ms-state[data-kind="warn"] { color: #fbbf24; }
+html[data-theme="dark"] #ms-panel .ms-state[data-kind="error"] { color: #f87171; }
+html[data-theme="dark"] #ms-panel textarea { color: #dcdde1; }
+html[data-theme="dark"] #ms-panel textarea::placeholder { color: #7c828a; }
+html[data-theme="dark"] #ms-panel textarea::selection { background: #3b4a63; }
+html[data-theme="dark"] #ms-panel .ms-foot { background: #2a2f36; border-top-color: #3a4046; }
+html[data-theme="dark"] #ms-panel .ms-chip { background: #3a4046; color: #c3c7cd; }
+html[data-theme="dark"] #ms-panel .ms-chip[data-kind="warn"] { background: #4a3a12; color: #fcd34d; }
+html[data-theme="dark"] #ms-panel .ms-chip[data-kind="error"] { background: #4a1d1d; color: #fca5a5; }
+html[data-theme="dark"] #ms-panel .ms-item:hover { background: #2e3339; }
+html[data-theme="dark"] #ms-panel .ms-lv[data-lv="error"] { background: #4a1d1d; color: #fca5a5; }
+html[data-theme="dark"] #ms-panel .ms-lv[data-lv="warn"] { background: #4a3a12; color: #fcd34d; }
+html[data-theme="dark"] #ms-panel .ms-lv[data-lv="info"] { background: #173a52; color: #7dd3fc; }
+html[data-theme="dark"] #ms-panel .ms-txt { color: #dcdde1; }
+html[data-theme="dark"] #ms-panel .ms-where { color: #7c828a; }
+html[data-theme="dark"] #ms-panel .ms-banner { background: #3a2a1a; border-color: #7c4a1e; color: #fdba74; }
+html[data-theme="dark"] #ms-panel .ms-hint, html[data-theme="dark"] #ms-panel .ms-empty { color: #7c828a; }
 `
 
 export function createManuscriptPanel({ apiBase, note = () => {} }) {
-  /* 端点与 MCP 完全一致：/ms 就是「稿件」这一个资源。 */
-  const endpoint = apiBase + '/ms'
+  /* 端点与 MCP 完全一致：/ms 就是「稿件」这一个资源。
+   * let 而非 const：就地换会话时 setApiBase 改端点，不重建面板 DOM。 */
+  let endpoint = apiBase + '/ms'
   let blocks = []
   let dirty = false
   let inflight = false
@@ -285,5 +311,15 @@ export function createManuscriptPanel({ apiBase, note = () => {} }) {
     load()
   }
 
-  return { mount, load, save, toggle, get source() { return el.text ? el.text.value : '' } }
+  /* 就地换会话：改端点 + 清掉旧会话的防抖保存/脏标记，再重载新会话的稿件。
+   * 清 dirty 是为了避免把旧会话没保存完的稿子当成「新会话的未保存改动」继续留着；
+   * 清 timer 是为了不让旧会话的防抖保存在换会话后打到新端点。 */
+  function setApiBase(next) {
+    clearTimeout(timer)
+    dirty = false
+    endpoint = next + '/ms'
+    return load()
+  }
+
+  return { mount, load, save, toggle, setApiBase, get source() { return el.text ? el.text.value : '' } }
 }

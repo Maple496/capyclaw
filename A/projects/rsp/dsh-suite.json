@@ -1,0 +1,81 @@
+{
+  "$schema": "../../../C/packages/capyclaw-suite-kit/suite.schema.json",
+  "name": "capyclaw-rsp-suite",
+  "version": "0.1.0",
+  "title": "RSP 远程屏幕控制端套件",
+  "description": "RSP/1 控制端工作台（挂在 dsh 的 /capyclaw/rsp，路由与端口由基建决定）+ remote-screen skill。画面只读、操控只写；AI 经 rsp_* 工具连接被控端、观察屏幕帧、注入鼠标/键盘/文本并抓帧验证。公共基建（toolHost / serviceHost）由 @capyclaw/core 统一提供，需同一 profile 启用它。",
+  "packages": {
+    "@capyclaw/rsp-workbench": {
+      "role": "runtime",
+      "version": "0.1.0",
+      "path": "./workbench",
+      "requires": {
+        "capabilities": {
+          "host.http": "^1.0.0",
+          "tools.registry": "^1.0.0",
+          "tools.descriptors": "^1.1.0"
+        }
+      },
+      "provides": {
+        "tools": [
+          "rsp_*"
+        ],
+        "capabilities": {
+          "rsp.remote": "0.1.0"
+        }
+      }
+    },
+    "@capyclaw/rsp-skill-remote-screen": {
+      "role": "skills",
+      "version": "0.1.0",
+      "path": "./skill",
+      "requires": {
+        "@capyclaw/rsp-workbench": "^0.1.0",
+        "capabilities": {
+          "rsp.remote": "^0.1.0"
+        }
+      },
+      "provides": {
+        "skills": [
+          "remote-screen"
+        ],
+        "capabilities": {
+          "rsp.workflows": "0.1.0"
+        }
+      }
+    },
+    "@capyclaw/tool-host": {
+      "role": "provider",
+      "version": "^0.3.0",
+      "provides": {
+        "capabilities": {
+          "tools.registry": "1.1.0",
+          "tools.descriptors": "1.1.0"
+        }
+      }
+    },
+    "@capyclaw/service-host": {
+      "role": "provider",
+      "version": "^0.1.5",
+      "provides": {
+        "capabilities": {
+          "host.http": "1.0.0"
+        }
+      }
+    }
+  },
+  "rows": [
+    {
+      "id": "rsp-workbench",
+      "name": "@capyclaw/rsp-workbench",
+      "config": {
+        "mountPath": "/capyclaw/rsp"
+      }
+    },
+    {
+      "id": "rsp-skill-remote-screen",
+      "name": "@capyclaw/rsp-skill-remote-screen"
+    }
+  ],
+  "checks": []
+}

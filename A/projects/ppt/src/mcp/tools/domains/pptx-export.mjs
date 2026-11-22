@@ -8,6 +8,8 @@
  * 浏览器端不要 import 本文件：pptxgenjs 和 node:fetch 只用于 MCP 侧。
  */
 
+import process from 'node:process'
+
 /* 延迟加载：pptxgenjs 缺失时只让导出工具失败，不拖垮整个工具注册表。 */
 let pptxgenPromise = null
 async function loadPptxGen() {
@@ -26,7 +28,12 @@ async function loadPptxGen() {
 
 const DEFAULT_VIEWPORT_SIZE = 1000
 const DEFAULT_VIEWPORT_RATIO = 0.5625
-const DEFAULT_FONT = 'Microsoft YaHei'
+/* 默认字体按平台选系统自带的中文字体，避免导出即被替换：
+ * win32=微软雅黑（系统自带）；darwin=苹方（macOS 自带）；linux=Noto Sans CJK SC
+ *（常见发行版可装，缺失时由查看端 PowerPoint 自行替换，不阻断导出）。 */
+const DEFAULT_FONT = process.platform === 'darwin' ? 'PingFang SC'
+  : process.platform === 'linux' ? 'Noto Sans CJK SC'
+  : 'Microsoft YaHei'
 
 const NAMED_COLORS = new Map(Object.entries({
   black: '#000000', white: '#ffffff', red: '#ff0000', green: '#008000',

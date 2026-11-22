@@ -1,6 +1,6 @@
 /**
  * 兼容 facade：op 分发已按域拆到 core/ops/*。
- * 外部（editor / keystudio / relay / tests）继续 import { applyOp }。
+ * 外部（editor / relay / tests）继续 import { applyOp }。
  */
 export {
   applyOp,

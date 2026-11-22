@@ -23,7 +23,7 @@ dsh 宿主（插件进程内，无独立端口）
 - **命令透传**：`canvas_exec` 暴露内核探测出的 103 个已注册命令（白名单），
   分组见 `canvas_commands`；探测真源 `contract/canvas-api.json`。
 - **复用基建**：会话/桥路由/编辑器客户端来自 `@capyclaw/document-workbench`；
-  服务宿主/工具注册表/资产/编辑器托管来自 shared 快照（dsh-service-host 等 5 个公共插件）；
+  服务宿主/工具注册表/资产/编辑器托管来自 `server/shared/` 零拷贝转发（`@capyclaw/service-host` 等公共包）；
   skill provider 来自 `@capyclaw/plugin-kit`。
 
 ## 快速开始
@@ -84,7 +84,7 @@ R1 及既有设计：
   bridge-client 进程内互斥（推 N+1 前等 N 回执）彻底关闭竞态（stability 回归覆盖）。
 - **getDocOnly 先 status 后 doc**：等镜像追上用廉价 /status，全量 /doc 只拉一次。
 - **版本化静态入口**：`/app-v*.js` + `/open.html` 绕过浏览器强缓存（对齐
-  dsh-editor-host 模式）。
+  `@capyclaw/editor-host` 模式）。
 - 调优参数集中在 `src/mcp/tuning.mjs`（`CANVAS_TUNING_JSON` 可覆盖）。
 
 

@@ -102,6 +102,10 @@ export async function apply(ctx, config) {
     serviceHost,
     toolHost,
     editorHost,
+    /* 通用作品底座懒解析器：宿主 provide 了 ctx.workStore 时，业务侧（如 PPT 的
+     * SessionStores）据此把文档落 SQLite 作品库；未提供则返回 null，业务降级文件后端。
+     * 懒解析（而非 apply 期 eagerly 取）避开插件装载顺序问题——首个请求时底座必已就绪。 */
+    getWorkStore: () => safeGet(ctx, 'workStore'),
     strictPort: config?.strictPort != null ? !!config.strictPort : !!runtime,
     allowReuse: config?.allowReuse != null ? !!config.allowReuse : !runtime,
     lockFile: (config && config.lockFile) || path.join(hostDir, '.relay-instance.lock'),
@@ -125,6 +129,15 @@ export async function apply(ctx, config) {
   const registry = relay.tools
   const tools = safeGet(ctx, 'tools')
   const toolState = { registered: [], errors: [], hasTools: !!(tools && typeof tools.register === 'function') }
+  /* 会话模式锁（框架级强制）：把本套件工具声明为 canvas 领域，注册时逐个挂 when
+   * 可见性条件，并装全局 guard 兜底。锁定其他领域的会话里，本套件工具从工具面消失
+   * 且被硬拒。toolHost/modeGate 缺席（老宿主）时优雅降级为不屏蔽。domain=cfg.ns
+   * 一处覆盖所有 bridge 套件，无需各 capability 文件自接。 */
+  const modeGate = toolHost && toolHost.modeGate
+  if (modeGate && registry && Array.isArray(registry.TOOLS)) {
+    modeGate.declareTools('canvas', registry.TOOLS.map((t) => t.name), 'canvas')
+    if (toolState.hasTools) modeGate.install(tools)
+  }
   const OUTPUT_SCHEMA = { type: 'object', additionalProperties: true }
 
   function toolText(value) {
@@ -143,6 +156,7 @@ export async function apply(ctx, config) {
   if (registry && Array.isArray(registry.TOOLS) && toolState.hasTools) {
     for (const tool of registry.TOOLS) {
       try {
+        const when = modeGate && modeGate.whenFor(tool.name)
         const dispose = tools.register({
           name: tool.name,
           description: tool.description,
@@ -151,8 +165,11 @@ export async function apply(ctx, config) {
             schema: OUTPUT_SCHEMA,
             render: (_args, value) => [{ type: 'text', text: toolText(value) }],
           },
-          execute: async (args) => registry.TOOL_IMPL[tool.name](args || {}),
-        })
+          /* 第二个参数是 DSH 的 exec（含 exec.agent.session.id）。工具实现靠它知道
+           * 「是哪个会话在调用」，多会话工作台才能把读写落到调用者自己那份文档上；
+           * 早期版本只接 args，工具只能猜用户正在看哪个窗口。 */
+          execute: async (args, exec) => registry.TOOL_IMPL[tool.name](args || {}, exec),
+        }, when ? { when } : {})
         if (typeof dispose === 'function') disposers.push(dispose)
         toolState.registered.push(tool.name)
       } catch (error) {
@@ -162,6 +179,34 @@ export async function apply(ctx, config) {
     if (toolState.errors.length) console.warn('[canvas-workbench] 工具注册失败 ' + toolState.errors.length + ' 个: ' + toolState.errors.join(' | '))
   } else if (registry) {
     console.log('[canvas-workbench] 提示：宿主没有 tools 服务，工具面未注册（只提供编辑器页面）')
+  }
+
+  /* 能力描述符注册（互联标准 v0.3 单一真源）：把工具面带 surface 注册进 tool-host
+   * 描述符注册表——展示墙 / 编排器 / AI 读的是同一个注册表，注册了带 surface 的能力
+   * 必然自动上墙，卸载即下墙。老宿主没有描述符面（registerCapabilityDescriptor 缺席）
+   * 时优雅降级，不影响工具面与页面。 */
+  const descriptorState = { registered: 0, available: !!(toolHost && typeof toolHost.registerCapabilityDescriptor === 'function') }
+  if (registry && Array.isArray(registry.TOOLS) && descriptorState.available) {
+    const surface = { standalone: true, embeddable: true, embedPath: mountPath, title: (config && config.title) || 'Canvas 工作台' }
+    for (const tool of registry.TOOLS) {
+      try {
+        toolHost.registerCapabilityDescriptor({
+          name: tool.name,
+          suite: 'canvas',
+          capability: tool.name,
+          tool: tool.name,
+          controlMode: 'interface',
+          kind: tool.kind || 'write',
+          produces: [],
+          consumes: [],
+          surface,
+        }, { baseUrl: relay.url })
+        descriptorState.registered += 1
+        disposers.push(() => { try { toolHost.unregisterCapabilityDescriptor(tool.name) } catch { /* 忽略 */ } })
+      } catch (error) {
+        console.warn('[canvas-workbench] 描述符注册失败 ' + tool.name + ': ' + (error && error.message ? error.message : String(error)))
+      }
+    }
   }
 
   /* 自检端点：GET <前缀>/__host__ 直接看工具注册结果，不用翻宿主日志。 */
@@ -177,6 +222,7 @@ export async function apply(ctx, config) {
           editorUrl: relay.editorUrl,
           mountPath,
           tools: toolState,
+          descriptors: descriptorState,
         }, null, 2)
         res.writeHead(200, { 'content-type': 'application/json; charset=utf-8', 'cache-control': 'no-store' })
         res.end(body)
@@ -185,7 +231,8 @@ export async function apply(ctx, config) {
     if (typeof dispose === 'function') disposers.push(dispose)
   }
 
-  /* 端口台账（浮标）：embedded 形态没有端口，记 url 即可，浮标点开还是这扇窗。 */
+  /* 活动台账：embedded 形态没有端口，记 url 即可。台账只供主区舞台
+   * （@capyclaw/portal-hud）补标题/最近使用时间，开不开窗由舞台的内容闸决定。 */
   try {
     const portal = await loadPortal()
     if (portal && typeof portal.recordActivity === 'function') {

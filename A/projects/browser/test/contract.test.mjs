@@ -1,5 +1,5 @@
 /**
- * 工具面契约单测：17 个 browser_* 工具、TOOL_META 一致性、能力清单形状。
+ * 工具面契约单测：18 个 browser_* 工具、TOOL_META 一致性、能力清单形状。
  * 全部离线：registry 派生不触碰引擎（未 setEngine 时调用才报 ENGINE_UNBOUND）。
  */
 import test from 'node:test'
@@ -15,13 +15,13 @@ const { TOOLS, TOOL_IMPL, TOOL_META, FEATURES, CAPABILITIES, createRegistry } = 
 
 const EXPECTED_TOOLS = [
   'browser_capabilities', 'browser_status', 'browser_navigate', 'browser_snapshot',
-  'browser_click', 'browser_fill', 'browser_press', 'browser_select', 'browser_scroll', 'browser_act', 'browser_drag',
+  'browser_click', 'browser_fill', 'browser_press', 'browser_select', 'browser_upload', 'browser_scroll', 'browser_act', 'browser_drag',
   'browser_tabs', 'browser_screenshot', 'browser_wait', 'browser_history',
   'browser_close', 'browser_evaluate',
 ]
 
-test('工具面 = 15 个 browser_* 工具，名字精确匹配', () => {
-  assert.equal(TOOLS.length, 17)
+test('工具面 = 18 个 browser_* 工具，名字精确匹配', () => {
+  assert.equal(TOOLS.length, 18)
   const names = TOOLS.map((t) => t.name).sort()
   assert.deepEqual(names, [...EXPECTED_TOOLS].sort())
 })
@@ -55,7 +55,7 @@ test('能力清单：8 个能力，工具全部归属且无重复', () => {
       seen.add(name)
     }
   }
-  assert.equal(seen.size, 17)
+  assert.equal(seen.size, 18)
   assert.ok(FEATURES.includes('browser.snapshot'))
 })
 
@@ -68,8 +68,8 @@ test('引擎未绑定时调用报 ENGINE_UNBOUND（不崩溃）', async () => {
 
 test('契约快照与派生工具面一致（构建产物对账）', async () => {
   const contract = JSON.parse(await readFile(path.join(ROOT, 'contract', 'browser-contract.json'), 'utf8'))
-  assert.equal(contract.contractVersion, '1.2.0')
-  assert.equal(contract.toolCount, 17)
+  assert.equal(contract.contractVersion, '1.3.0')
+  assert.equal(contract.toolCount, 18)
   const snapNames = contract.tools.map((t) => t.name).sort()
   assert.deepEqual(snapNames, TOOLS.map((t) => t.name).sort())
 })

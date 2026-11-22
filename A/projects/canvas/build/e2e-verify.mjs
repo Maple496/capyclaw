@@ -72,7 +72,7 @@ try {
   await page.waitForFunction(() => window.CanvasApp && window.CanvasApp.isMounted(), { timeout: 20000 })
   await page.waitForFunction(async (bridgeUrl) => {
     const r = await fetch(`${bridgeUrl}/status`).then((x) => x.json()).catch(() => null)
-    return !!(r && r.owner && r.owner.age <= 10)
+    return !!(r && r.owner && (r.owner.live ?? r.owner.age <= 10))
   }, `${BRIDGE}`, { timeout: 20000 })
   check('编辑器页面挂载并 claim', true)
 

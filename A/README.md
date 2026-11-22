@@ -6,15 +6,15 @@
 ```
 A/
 ├── projects/            套件工程
-│   ├── ppt/             PPTist 工作台：relay + 编辑器 + 27 个 ppt_* 工具 + 8 skill + suite
+│   ├── ppt/             PPTist 工作台：relay + 编辑器 + 32 个 ppt_* 工具 + 8 skill + suite
 │   ├── canvas/          Canvas 文档工作台：relay + 编辑器 + 22 个 canvas_* 工具 + 4 skill + suite
-│   └── browser/         浏览器操控工作台：Playwright + 15 个 browser_* 工具 + 3 skill + suite
+│   └── browser/         浏览器操控工作台：Playwright + 17 个 browser_* 工具 + 3 skill + suite
 ├── build/               A 类流水线代码
-    ├── bridges.mjs      三个项目的唯一清单
-    ├── bridge-build.mjs 构建实现（产物零手写，白名单闸）
-    ├── assemble-suite.mjs  拼装：成员与依赖进包内 node_modules
-    ├── framework/       workbench 运行时框架（构建期拷进每个包）
-    ├── shared-sync.mjs / sync-shared.mjs  公共组件快照
+│   ├── bridges.mjs      三个项目的唯一清单
+│   ├── bridge-build.mjs 构建实现（产物零手写，白名单闸）
+│   ├── assemble-suite.mjs  拼装：成员与依赖进包内 node_modules
+│   ├── framework/       workbench 运行时框架（构建期拷进每个包）
+│   ├── sync-shared.mjs  公共组件快照
 │   └── check-* / suite-fingerprint.mjs / supply.manifest.json  校验与供应表
 ├── artifacts/suites/<bridge>/package/   拼装产物（中间产物，自包含）
 └── dist/<name>-<version>.zip            套件分发 zip（gitignored）

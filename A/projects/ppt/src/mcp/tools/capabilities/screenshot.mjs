@@ -57,7 +57,7 @@ async function captureFromEditor(ctx, { indices = null, width = 0, pageNo = 0 } 
           const base64 = shot.data.slice(shot.data.indexOf(',') + 1)
           const hint = single
             ? `第 ${pageNo || indices[0] + 1} 页的实时画面（编辑器渲染，单页 ${renderWidth}px 宽）：`
-            : `右侧编辑器的实时画面（${total} 页缩略拼图，每页很小）——只看整体节奏与配色；要看某一页的字/数字，请带 slide 参数重取。`
+            : `编辑器的实时画面（${total} 页缩略拼图，每页很小）——只看整体节奏与配色；要看某一页的字/数字，请带 slide 参数重取。`
           return {
             content: [
               { type: 'text', text: hint },
@@ -121,7 +121,8 @@ async function withChain(fn) {
 async function editorLive(ctx) {
   try {
     const st = await ctx.status.get()
-    return !!(st && st.owner && Number(st.owner.age || 0) <= 10)
+    /* owner.live 由共享 session/lease 的 ownerStatus 按权威 OWNER_TTL 算好，不本地数 age。 */
+    return !!(st && st.owner && st.owner.live)
   } catch { return false }
 }
 

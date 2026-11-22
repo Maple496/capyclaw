@@ -1,7 +1,7 @@
 {
   "name": "@capyclaw/ppt-workbench",
-  "version": "2.5.62",
-  "description": "PPT 工作台运行时：32 个 ppt_* MCP 工具（导入/导出 PPTX + 图表/表格/公式/形状/线条/备注 + 契约探测）+ 本机实时 PPTist 编辑器。",
+  "version": "2.5.70",
+  "description": "PPT 工作台运行时（headless 可用）：32 个 ppt_* MCP 工具（导入/导出 PPTX + 图表/表格/公式/形状/线条/备注 + 契约探测）；浏览器实时编辑器由可选成员包 @capyclaw/ppt-editor 提供。",
   "type": "module",
   "main": "./plugin.mjs",
   "exports": {
@@ -31,7 +31,7 @@
   },
   "meta": {
     "title": "PPT 工作台运行时",
-    "description": "AI 生成/编辑 PPT：32 个 ppt_* 工具 + 浏览器实时编辑器（挂在 dsh 的 /capyclaw/ppt，端口由 dsh 决定）"
+    "description": "AI 生成/编辑 PPT：32 个 ppt_* 工具（headless 可用）；装上 @capyclaw/ppt-editor 后在 dsh 的 /capyclaw/ppt 提供浏览器实时编辑器"
   },
   "files": [
     "plugin.mjs",
@@ -39,7 +39,6 @@
     "server/",
     "core/",
     "!server/.relay-instance.lock",
-    "editor/",
     "contract/",
     "README.md",
     "THIRD_PARTY_NOTICES.md"
@@ -47,13 +46,14 @@
   "license": "AGPL-3.0-or-later",
   "scripts": {},
   "dependencies": {
-    "@capyclaw/asset-service": "^0.1.3",
-    "@capyclaw/document-workbench": "^0.2.1",
-    "@capyclaw/editor-host": "^0.1.4",
-    "@capyclaw/foundation": "^0.1.6",
-    "@capyclaw/plugin-kit": "^0.2.4",
-    "@capyclaw/service-host": "^0.1.4",
-    "@capyclaw/tool-host": "^0.1.3",
+    "@capyclaw/asset-service": "^0.1.4",
+    "@capyclaw/document-workbench": "^0.2.3",
+    "@capyclaw/editor-host": "^0.1.5",
+    "@capyclaw/foundation": "^0.1.9",
+    "@capyclaw/plugin-kit": "^0.2.6",
+    "@capyclaw/service-host": "^0.1.5",
+    "@capyclaw/tool-host": "^0.3.0",
+    "playwright-core": "^1.60.0",
     "pptxgenjs": "^3.12.0"
   },
   "author": {

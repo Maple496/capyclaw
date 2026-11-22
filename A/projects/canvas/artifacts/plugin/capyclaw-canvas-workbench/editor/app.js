@@ -7,13 +7,27 @@
     heartbeatMs: 3e3,
     stateDebounceMs: 800,
     errorRetryMs: 500,
-    shotIdleMs: 3e3
+    shotIdleMs: 3e3,
+    /* 待命 claim 连续失败时的退避上限：前几次保持快节奏（服务重启后尽快回连），
+     * 持续失败才指数退避到该上限，避免对宕机服务高频空转。 */
+    claimRetryMaxMs: 3e3
   };
   var sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
+  function guardAdapter(adapter, isStopped) {
+    return {
+      ...adapter,
+      load: (value, opts) => isStopped() ? void 0 : adapter.load(value, opts),
+      apply: (cmds) => isStopped() ? void 0 : adapter.apply(cmds),
+      applyUi: (cmds) => isStopped() ? void 0 : adapter.applyUi?.(cmds),
+      renderScreenshot: (opts) => isStopped() ? Promise.resolve("") : adapter.renderScreenshot?.(opts)
+    };
+  }
   function createEditorClient({
     api,
     apiBase = "",
     clientId,
+    sessionId = "",
+    shadow = false,
     adapter,
     authority = "server",
     documentKey = "document",
@@ -55,12 +69,61 @@
       shotCache: null,
       singletonKey,
       pendingShotReq: null,
-      pendingShotOpts: null
+      pendingShotOpts: null,
+      lastClaimError: "",
+      restoreError: "",
+      claimFailures: 0,
+      /* 唤醒机制：online/focus/visibilitychange 到来时立即打断退避睡眠重试 claim，
+       * 不必等满退避间隔——网络恢复/回到前台时尽快回连。 */
+      wakeFlag: false,
+      wakeResolve: null,
+      wakeListeners: [],
+      /* A：结构化取消——stop 即 abort，在飞请求立刻 reject。 */
+      abort: new AbortController(),
+      /* D：可 await 停机排水——记录在飞 pump/shoot 任务，stop 等它们 settle。 */
+      pumpTask: null,
+      shootTask: null,
+      stopTask: null
     };
+    adapter = guardAdapter(adapter, () => st.stopped);
     const note = (message, kind = "") => onNote(message, kind);
     const badge = (text, kind = "") => onStatus(text, kind);
+    const describeError = (caught) => {
+      const text = String(caught && caught.message || caught || "").trim();
+      return text || "原因不明";
+    };
+    function wake() {
+      st.wakeFlag = true;
+      const resolve = st.wakeResolve;
+      st.wakeResolve = null;
+      if (resolve) resolve();
+    }
+    function sleepOrWake(ms) {
+      if (st.stopped) return Promise.resolve();
+      if (st.wakeFlag) {
+        st.wakeFlag = false;
+        return Promise.resolve();
+      }
+      return new Promise((resolve) => {
+        const timer = setTimeout(() => {
+          st.wakeResolve = null;
+          resolve();
+        }, ms);
+        st.wakeResolve = () => {
+          clearTimeout(timer);
+          st.wakeResolve = null;
+          resolve();
+        };
+      });
+    }
+    function claimDelay(failures) {
+      const base = timing.claimRetryMs;
+      if (failures <= 3) return base;
+      const exp = Math.min(timing.claimRetryMaxMs, base * Math.pow(1.6, failures - 3));
+      return Math.round(exp * (0.75 + Math.random() * 0.5));
+    }
     function request(path, init) {
-      return api(path, init);
+      return api(path, { ...init || {}, signal: st.abort.signal });
     }
     function post(path, body) {
       return request(path, {
@@ -72,44 +135,63 @@
     async function claim(force) {
       try {
         const meta = typeof adapter.meta === "function" ? adapter.meta() : null;
+        const claimMeta = shadow ? { ...meta && typeof meta === "object" ? meta : {}, shadow: true } : meta;
         const result = await post("/claim", {
           id: st.clientId,
           force: !!force,
-          ...meta && typeof meta === "object" ? { meta } : {}
+          ...claimMeta && typeof claimMeta === "object" ? { meta: claimMeta } : {}
         });
-        return !!(result && result.ok);
-      } catch {
+        if (result && result.ok) {
+          st.lastClaimError = "";
+          return true;
+        }
+        st.lastClaimError = String(result && (result.error || result.reason) || "服务端拒绝了 claim");
+        return false;
+      } catch (caught) {
+        st.lastClaimError = describeError(caught);
         return false;
       }
     }
     async function ensureLinked() {
-      for (; ; ) {
-        if (await claim(true)) return;
-        await sleep(600);
+      for (let attempt = 1; ; attempt += 1) {
+        if (st.stopped) return;
+        if (await claim(!shadow)) return;
+        if (attempt === 1 || attempt % 10 === 0) {
+          const reason = st.lastClaimError || "原因不明";
+          note(`链接编辑器失败（第 ${attempt} 次）：${reason}`, "error");
+          badge("离线", "warn");
+        }
+        await sleepOrWake(claimDelay(attempt));
+        if (st.stopped) return;
       }
     }
     async function restore() {
       try {
         const doc = await request("");
         const value = doc && doc[documentKey];
-        if (value !== void 0 && value !== null) await adapter.load(value);
+        if (value !== void 0 && value !== null) await adapter.load(value, { origin: "server" });
         st.lastSeq = Number(doc && doc.seq) || 0;
         st.lastUiSeq = Number(doc && doc.ui_seq) || 0;
+        st.restoreError = "";
         return doc;
-      } catch {
+      } catch (caught) {
+        st.restoreError = describeError(caught);
+        note(`读取服务端文档失败：${st.restoreError}（当前显示的是编辑器自带的示例文档）`, "warn");
         return null;
       }
     }
     async function activate() {
+      if (st.stopped) return;
       if (st.active) return;
-      st.stopped = false;
       st.active = true;
-      try {
-        storage?.setItem(st.singletonKey, st.clientId);
-      } catch {
+      if (!shadow) {
+        try {
+          storage?.setItem(st.singletonKey, st.clientId);
+        } catch {
+        }
       }
       badge("", "ok");
-      note("");
+      if (!st.restoreError) note("");
       watch();
       pump();
       startHeartbeatWorker();
@@ -123,8 +205,8 @@
       }
     }
     async function claimLoop() {
-      if (storage && typeof window !== "undefined" && window.addEventListener) {
-        window.addEventListener("storage", (event) => {
+      if (!shadow && storage && typeof window !== "undefined" && window.addEventListener) {
+        const onSingleton = (event) => {
           if (event.key === st.singletonKey && event.newValue && event.newValue !== st.clientId) {
             if (st.active) {
               st.active = false;
@@ -133,25 +215,47 @@
               note("");
             }
           }
-        });
+        };
+        window.addEventListener("storage", onSingleton);
+        st.wakeListeners.push([window, "storage", onSingleton]);
       }
-      let firstClaim = true;
+      const onWake = () => wake();
+      if (typeof window !== "undefined" && window.addEventListener) {
+        window.addEventListener("online", onWake);
+        window.addEventListener("focus", onWake);
+        st.wakeListeners.push([window, "online", onWake], [window, "focus", onWake]);
+      }
+      if (typeof document !== "undefined" && document.addEventListener) {
+        const onVisible = () => {
+          if (!document.hidden) wake();
+        };
+        document.addEventListener("visibilitychange", onVisible);
+        st.wakeListeners.push([document, "visibilitychange", onVisible]);
+      }
+      pump();
+      let firstClaim = !shadow;
       for (; ; ) {
         if (st.stopped) break;
         if (!st.active) {
           if (await claim(firstClaim)) {
             firstClaim = false;
+            st.claimFailures = 0;
             await activate();
           } else {
             firstClaim = false;
+            st.claimFailures += 1;
             badge("", "standby");
-            note("");
+            if (st.claimFailures === 1 || st.claimFailures % 10 === 0) {
+              note(`链接编辑器失败（第 ${st.claimFailures} 次）：${st.lastClaimError || "原因不明"}`, "warn");
+            }
           }
         }
-        await sleep(st.active ? timing.activeClaimRetryMs : timing.claimRetryMs);
+        if (st.active) await sleepOrWake(timing.activeClaimRetryMs);
+        else await sleepOrWake(claimDelay(st.claimFailures));
       }
     }
     async function apply(doc) {
+      if (st.stopped) return;
       st.busy = true;
       let applied = 0;
       let error = "";
@@ -172,6 +276,7 @@
       });
     }
     async function applyLocal(commands) {
+      if (st.stopped) return;
       st.busy = true;
       try {
         await adapter.apply(commands || []);
@@ -180,25 +285,29 @@
         st.busy = false;
       }
     }
+    async function pushCommands(commands, title) {
+      return post("", { cmds: commands || [], ...title ? { title } : {} });
+    }
     async function pumpOnce() {
-      if (!st.active) return false;
+      if (st.stopped) return false;
       const doc = await request(`/watch?seq=${st.lastSeq}&shot=${st.lastShotReq}&ui=${st.lastUiSeq}&timeout=${timing.pollTimeoutSec}`);
-      if (!doc) return false;
+      if (st.stopped || !doc) return false;
       if ((doc.shot_req | 0) < (st.lastShotReq | 0)) st.lastShotReq = doc.shot_req | 0;
-      if (doc.shot_req && doc.shot_req > st.lastShotReq) {
+      if (st.active && doc.shot_req && doc.shot_req > st.lastShotReq) {
         st.lastShotReq = doc.shot_req;
         shoot(doc.shot_req, doc.shot_opts);
       }
       if ((doc.seq | 0) !== (st.lastSeq | 0)) {
         st.lastSeq = doc.seq | 0;
         if (authority === "editor") {
-          if (doc.cmds && doc.cmds.length) await apply(doc);
+          if (st.active && doc.cmds && doc.cmds.length) await apply(doc);
         } else if (st.lastSeq > 0) {
           st.busy = true;
           try {
             const mirror = await request(documentPath);
+            if (st.stopped) return false;
             const value = mirror && mirror[documentKey];
-            if (value !== void 0) await adapter.load(value);
+            if (value !== void 0) await adapter.load(value, { origin: "server" });
           } catch {
           } finally {
             st.busy = false;
@@ -210,6 +319,7 @@
         st.busy = true;
         try {
           const uiDoc = await request("/ui");
+          if (st.stopped) return false;
           await adapter.applyUi?.(uiDoc.ui || []);
         } catch {
         } finally {
@@ -218,73 +328,77 @@
       }
       return true;
     }
-    async function pump() {
-      if (st.pumping) return;
+    function pump() {
+      if (st.pumping) return st.pumpTask;
       st.pumping = true;
-      try {
-        for (; ; ) {
-          if (st.stopped) break;
-          if (!st.active) {
-            await sleep(1500);
-            continue;
+      st.pumpTask = (async () => {
+        try {
+          for (; ; ) {
+            if (st.stopped) break;
+            try {
+              await pumpOnce();
+            } catch {
+              if (!st.stopped) await sleep(timing.errorRetryMs);
+            }
           }
-          try {
-            await pumpOnce();
-          } catch {
-            await sleep(timing.errorRetryMs);
-          }
+        } finally {
+          st.pumping = false;
         }
-      } finally {
-        st.pumping = false;
-      }
+      })();
+      return st.pumpTask;
     }
-    async function shoot(req, opts = null) {
+    function shoot(req, opts = null) {
       if (st.shooting) {
         st.pendingShotReq = req;
         st.pendingShotOpts = opts;
-        return;
+        return st.shootTask;
       }
+      if (st.stopped) return Promise.resolve();
       st.shooting = true;
-      try {
-        const idleDeadline = Date.now() + timing.shotIdleMs;
-        while (st.busy && Date.now() < idleDeadline) await sleep(100);
-        let current = req;
-        let currentOpts = opts;
-        for (; ; ) {
-          let data = "";
-          for (let attempt = 0; attempt < 2 && !data; attempt++) {
-            try {
-              data = await adapter.renderScreenshot(currentOpts || void 0);
-            } catch {
-              await sleep(400);
+      st.shootTask = (async () => {
+        try {
+          const idleDeadline = Date.now() + timing.shotIdleMs;
+          while (st.busy && !st.stopped && Date.now() < idleDeadline) await sleep(100);
+          let current = req;
+          let currentOpts = opts;
+          for (; ; ) {
+            let data = "";
+            for (let attempt = 0; attempt < 2 && !data; attempt++) {
+              try {
+                data = await adapter.renderScreenshot(currentOpts || void 0);
+              } catch {
+                await sleep(400);
+              }
             }
-          }
-          if (!data) {
-            try {
-              await post("/shot-result", { req: current, data: "" });
-            } catch {
+            if (!data) {
+              try {
+                await post("/shot-result", { req: current, data: "" });
+              } catch {
+              }
+              throw new Error("画面渲染为空");
             }
-            throw new Error("画面渲染为空");
+            st.shotCache = data;
+            if (st.stopped) break;
+            await post("/shot-result", { req: current, data });
+            if (st.pendingShotReq && st.pendingShotReq !== current) {
+              current = st.pendingShotReq;
+              currentOpts = st.pendingShotOpts;
+              st.pendingShotReq = null;
+              st.pendingShotOpts = null;
+              continue;
+            }
+            break;
           }
-          st.shotCache = data;
-          await post("/shot-result", { req: current, data });
-          if (st.pendingShotReq && st.pendingShotReq !== current) {
-            current = st.pendingShotReq;
-            currentOpts = st.pendingShotOpts;
-            st.pendingShotReq = null;
-            st.pendingShotOpts = null;
-            continue;
-          }
-          break;
+        } catch (caught) {
+          badge("", "error");
+          note("截图失败：" + String(caught && caught.message || caught));
+        } finally {
+          st.shooting = false;
+          st.pendingShotReq = null;
+          st.pendingShotOpts = null;
         }
-      } catch (caught) {
-        badge("", "error");
-        note("截图失败：" + String(caught && caught.message || caught));
-      } finally {
-        st.shooting = false;
-        st.pendingShotReq = null;
-        st.pendingShotOpts = null;
-      }
+      })();
+      return st.shootTask;
     }
     function watch() {
       if (st.watching || typeof adapter.onChange !== "function") return;
@@ -302,7 +416,8 @@
       if (!st.active) return;
       if (adapter.isMounted && !adapter.isMounted()) return;
       try {
-        const body = { [documentKey]: adapter.dump() };
+        const body = { [documentKey]: adapter.dump(), clientId: st.clientId };
+        if (sessionId) body.sessionId = sessionId;
         if (seq != null) body.seq = Number(seq);
         else if (st.lastSeq) body.seq = Number(st.lastSeq);
         await post("/state", body);
@@ -316,7 +431,11 @@
           navigator.sendBeacon(apiBase + "/release", body);
           return;
         }
-        post("/release", { id: st.clientId }).catch(() => {
+        api("/release", {
+          method: "POST",
+          headers: { "content-type": "application/json" },
+          body: JSON.stringify({ id: st.clientId })
+        }).catch(() => {
         });
       } catch {
       }
@@ -335,9 +454,19 @@
           st.heartbeat = null;
         }
         worker.onmessage = (event) => {
-          if ((event.data || {}).type === "error") {
+          const msg = event.data || {};
+          if (msg.type === "fatal") {
             stopHeartbeatWorker();
             startFallbackHeartbeat();
+          } else if (msg.type === "lost") {
+            stopHeartbeatWorker();
+            if (st.active) {
+              st.active = false;
+              badge("", "standby");
+              note("编辑器所有权已转移到其他窗口，正在重新链接", "warn");
+            }
+          } else if (msg.type === "recovered") {
+            if (st.active) badge("", "ok");
           }
         };
         worker.onerror = () => {
@@ -374,22 +503,44 @@
         if (!ok) {
           st.active = false;
           badge("", "standby");
-          note("");
+          note(`心跳丢失：${st.lastClaimError || "原因不明"}（正在重连）`, "warn");
         }
       }, timing.heartbeatMs);
     }
-    function stop() {
+    async function stop() {
+      if (st.stopped) return st.stopTask;
       st.stopped = true;
       st.active = false;
       clearTimeout(st.stateTimer);
       st.stateTimer = null;
       stopHeartbeatWorker();
+      for (const [target, type, handler] of st.wakeListeners) {
+        try {
+          target.removeEventListener(type, handler);
+        } catch {
+        }
+      }
+      st.wakeListeners = [];
+      if (!shadow && storage) {
+        try {
+          if (storage.getItem(st.singletonKey) === st.clientId) storage.removeItem(st.singletonKey);
+        } catch {
+        }
+      }
+      wake();
       try {
         st.unsubscribe?.();
       } catch {
       }
       st.unsubscribe = null;
       st.watching = false;
+      try {
+        st.abort.abort();
+      } catch {
+      }
+      st.stopTask = Promise.allSettled([st.pumpTask, st.shootTask].filter(Boolean)).then(() => {
+      });
+      return st.stopTask;
     }
     return {
       state: st,
@@ -400,6 +551,7 @@
       claimLoop,
       apply,
       applyLocal,
+      pushCommands,
       pumpOnce,
       pump,
       shoot,
@@ -464,10 +616,14 @@
     api,
     ui: ui2,
     clientId,
+    sessionId = "",
+    shadow = false,
     getApp = () => window.CanvasApp,
     apiBase = API_BASE,
     editorRoot = () => document
   }) {
+    let echoBracket = false;
+    let lastLoadedSnapshot = null;
     const adapter = {
       isMounted() {
         const app = getApp();
@@ -476,8 +632,21 @@
       meta() {
         return { app: "canvas-editor", capabilities: ["block-write", "exec-commands", "table", "image"] };
       },
-      async load(doc) {
-        await getApp().load(doc);
+      async load(doc, opts) {
+        const fromServer = !!(opts && opts.origin === "server");
+        if (fromServer) echoBracket = true;
+        try {
+          await getApp().load(doc);
+          if (fromServer) {
+            try {
+              lastLoadedSnapshot = JSON.stringify(adapter.dump());
+            } catch {
+              lastLoadedSnapshot = null;
+            }
+          }
+        } finally {
+          if (fromServer) echoBracket = false;
+        }
       },
       dump() {
         return getApp().dump().data;
@@ -503,21 +672,35 @@
       onChange(handler) {
         const app = getApp();
         if (!app || typeof app.on !== "function") return null;
+        const wrapped = (...args) => {
+          if (echoBracket) return;
+          if (lastLoadedSnapshot !== null) {
+            let same = false;
+            try {
+              same = JSON.stringify(adapter.dump()) === lastLoadedSnapshot;
+            } catch {
+              same = false;
+            }
+            if (same) return;
+            lastLoadedSnapshot = null;
+          }
+          handler(...args);
+        };
         const offs = [];
-        app.on("change", handler);
+        app.on("change", wrapped);
         offs.push(() => {
           try {
-            app.off?.("change", handler);
+            app.off?.("change", wrapped);
           } catch {
           }
         });
         const hookKernel = () => {
           const bus = typeof window !== "undefined" && window.editor && window.editor.eventBus || null;
           if (!bus || typeof bus.on !== "function") return false;
-          bus.on("contentChange", handler);
+          bus.on("contentChange", wrapped);
           offs.push(() => {
             try {
-              bus.off?.("contentChange", handler);
+              bus.off?.("contentChange", wrapped);
             } catch {
             }
           });
@@ -552,11 +735,13 @@
       api,
       apiBase,
       clientId,
+      sessionId,
+      shadow,
       adapter,
       authority: "editor",
       documentKey: "doc",
       documentPath: "/doc",
-      storage: typeof localStorage !== "undefined" ? localStorage : null,
+      storage: shadow ? null : typeof localStorage !== "undefined" ? localStorage : null,
       heartbeatWorkerUrl: "./heartbeat-worker.js",
       singletonKey: "canvas-workbench-singleton",
       onStatus: ui2.badge,
@@ -606,48 +791,49 @@
 
   // A/projects/canvas/src/editor/main.js
   var API_BASE2 = new URL("api/desktop/works/canvas-bridge", document.baseURI).pathname.replace(/\/$/, "");
+  var SESSION_PATH = /\/s\/([A-Za-z0-9][A-Za-z0-9._~-]{0,127})(?=\/|$)/;
+  var sessionFromPath = (pathname) => {
+    const m = SESSION_PATH.exec(pathname || "");
+    return m ? m[1] : "";
+  };
+  var sid = sessionFromPath(location.pathname);
+  var SHADOW = new URLSearchParams(location.search).get("shadow") === "1";
   var $ = (sel) => document.querySelector(sel);
   var transport = createTransport(API_BASE2);
   var ui = createUi();
   var session = createEditorSession({
     api: transport.api,
     ui,
-    clientId: "cw_" + Date.now() + "_" + Math.floor(Math.random() * 1e6)
+    clientId: "cw_" + Date.now() + "_" + Math.floor(Math.random() * 1e6),
+    sessionId: sid,
+    shadow: SHADOW
   });
   var Studio = {
     async bootEditor() {
       const box = $("[data-editor]");
-      window.__BOOT = { steps: [], at: Date.now() };
-      const trace = (step) => {
-        window.__BOOT.steps.push(step);
-        try {
-          console.info("[canvas-wb] " + step);
-        } catch {
-        }
-      };
       try {
         if (typeof window.CanvasApp === "undefined") throw new Error("canvas-full-app.js 未加载");
-        trace("mount:start");
         if (typeof window.onload !== "function") window.onload = function() {
         };
         await window.CanvasApp.mount(box, { width: 794, height: 1123, mode: "edit", pageMode: "paging" });
-        trace("mount:done");
         await session.restore();
-        trace("restore:done");
-        await session.ensureLinked();
-        trace("link:done");
-        await session.activate();
-        trace("activate:done");
         const veil = $("[data-veil]");
-        if (veil) {
-          veil.style.opacity = "0";
-          setTimeout(() => veil.remove(), 260);
+        if (SHADOW) {
+          if (veil) {
+            veil.style.opacity = "0";
+            setTimeout(() => veil.remove(), 260);
+          }
+          session.claimLoop();
+        } else {
+          await session.ensureLinked();
+          await session.activate();
+          if (veil) {
+            veil.style.opacity = "0";
+            setTimeout(() => veil.remove(), 260);
+          }
+          session.claimLoop();
         }
-        trace("claimLoop:start");
-        session.claimLoop();
-        trace("boot:done");
       } catch (e) {
-        trace("error:" + String(e && e.message || e));
         const note = $("[data-editor-note]");
         if (note) note.innerHTML = "编辑器装载失败：" + esc(String(e && e.message || e)) + '<br><button data-act="retry" style="margin-top:8px">重试</button>';
       }
@@ -656,7 +842,10 @@
   function esc(s) {
     return s.replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" })[c]);
   }
-  window.addEventListener("pagehide", session.release);
+  window.addEventListener("pagehide", (event) => {
+    if (event && event.persisted) return;
+    session.release();
+  });
   document.addEventListener("click", (e) => {
     const t = e.target.closest("[data-act]");
     if (!t) return;
@@ -675,6 +864,5 @@
     if (act === "redo") app.redo();
     if (act === "continuous" || act === "paging") app.setPageMode(act);
   });
-  window.__CANVAS_DEBUG = { session, Studio };
   Studio.bootEditor();
 })();

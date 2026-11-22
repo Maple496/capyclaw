@@ -4,56 +4,43 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>DSH 浏览器</title>
-  <link rel="stylesheet" href="/style.css">
+  <link rel="stylesheet" href="style.css">
 </head>
 <body>
-  <header>
-    <div class="titles">
-      <h1>浏览器</h1>
-      <span id="badge-engine" class="badge off">未启动</span>
-      <span id="badge-mode" class="badge" hidden>有头</span>
-      <span id="counters" class="muted"></span>
-    </div>
+  <!-- 标签栏：像真实浏览器一样始终在顶部，可切换、可新建、可关闭 -->
+  <div class="tabstrip">
+    <div id="tabs" class="tabs"></div>
+    <button type="button" id="btn-newtab" class="newtab" title="新建标签页">+</button>
+  </div>
 
-    <form id="nav" class="nav" autocomplete="off">
-      <button type="button" id="btn-back" class="icon" title="后退">←</button>
-      <button type="button" id="btn-forward" class="icon" title="前进">→</button>
-      <button type="button" id="btn-reload" class="icon" title="刷新">⟳</button>
-      <input id="url-input" type="text" placeholder="输入网址，回车打开" spellcheck="false" autocomplete="off">
-      <button type="submit" id="btn-open">前往</button>
-    </form>
-
-    <div class="tools">
-      <button type="button" id="btn-headless" class="ghost" title="关掉外部浏览器窗口，只在侧栏里看">无头</button>
-      <button type="button" id="btn-demo" class="ghost">演示页</button>
-      <button type="button" id="btn-snapshot" class="ghost">快照</button>
-      <button type="button" id="btn-close" class="danger ghost">关闭浏览器</button>
-    </div>
-  </header>
+  <!-- 工具栏：后退 / 前进 / 刷新 + 地址栏（回车打开） -->
+  <form id="nav" class="toolbar" autocomplete="off">
+    <button type="button" id="btn-back" class="icon" title="后退">←</button>
+    <button type="button" id="btn-forward" class="icon" title="前进">→</button>
+    <button type="button" id="btn-reload" class="icon" title="刷新">⟳</button>
+    <input id="url-input" type="text" placeholder="输入网址，回车打开" spellcheck="false" autocomplete="off">
+  </form>
 
   <main>
     <section id="stage" class="stage">
       <img id="frame" alt="当前页面实时画面（可直接点击、滚动、打字）" tabindex="0">
       <div id="placeholder" class="placeholder">
-        <p>浏览器尚未启动。</p>
-        <p>在上方输入网址回车，或点「演示页」离线体验。<br>AI 调用 <code>browser_navigate</code> 时这里也会实时跟上。</p>
+        <p>在地址栏输入网址，回车打开。</p>
+        <p class="muted">AI 调用 <code>browser_navigate</code> 时，这里也会实时跟上。</p>
       </div>
       <div id="hint" class="hint" hidden>点一下画面即可点击 / 输入</div>
+      <div id="wall" class="wall" hidden>
+        <div class="wall-card">
+          <h2>这是 DSH Web 的鉴权页，不是目标网站</h2>
+          <p id="wall-text"></p>
+          <p class="muted">受控浏览器与宿主浏览器登录态独立。要看 DSH 界面请用宿主浏览器；这里继续做互联网任务。</p>
+        </div>
+      </div>
     </section>
-
-    <aside class="panels">
-      <section class="panel">
-        <div class="panel-head"><h2>动作日志</h2><nav id="tabs" class="tabs"></nav></div>
-        <ul id="log" class="log"><li class="muted">暂无动作。</li></ul>
-      </section>
-      <section class="panel">
-        <div class="panel-head"><h2>元素快照</h2><span class="muted">与 browser_snapshot 同源</span></div>
-        <pre id="snapshot" class="snapshot">点「快照」观察当前页面。</pre>
-      </section>
-    </aside>
   </main>
 
   <textarea id="kbd" aria-hidden="true" tabindex="-1"></textarea>
-  <script src="/app.js"></script>
+  <div id="toast" class="toast" role="status" hidden></div>
+  <script src="app.js"></script>
 </body>
 </html>

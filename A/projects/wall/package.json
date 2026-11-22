@@ -1,0 +1,25 @@
+{
+  "name": "@capyclaw/wall-bridge",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "展示墙工作台中间件：主区空态选择器（列出已注册工作台类型，点选显式认领会话模式）。零工具、零引擎、零文档模型——最精简的工作台实例",
+  "scripts": {
+    "build:plugin": "node build/build-plugin.mjs",
+    "check:plugin": "node build/build-plugin.mjs --check",
+    "lint:skills": "node build/lint-skills.mjs",
+    "suite:validate": "node ../../../C/packages/capyclaw-suite-kit/bin/dsh-suite.mjs validate artifacts/plugin/capyclaw-wall-suite",
+    "start:workbench": "node artifacts/plugin/capyclaw-wall-workbench/server/relay.mjs",
+    "test": "node --test test/*.test.mjs"
+  },
+  "license": "MIT",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/Maple496/capyclaw.git",
+    "directory": "A/projects/wall"
+  },
+  "bugs": {
+    "url": "https://github.com/Maple496/capyclaw/issues"
+  },
+  "homepage": "https://github.com/Maple496/capyclaw/tree/main/A/projects/wall#readme"
+}

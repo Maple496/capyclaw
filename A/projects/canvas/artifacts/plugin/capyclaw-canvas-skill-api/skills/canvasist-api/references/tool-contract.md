@@ -1,7 +1,7 @@
 # Canvas Workbench 工具契约
 
 - contractVersion: `1.0.0`
-- packageVersion: `0.2.18`
+- packageVersion: `0.2.22`
 - toolCount: 22
 - features: `canvas.contract`, `doc.read`, `doc.write`, `text.replace`, `text.search`, `element.insert`, `table.edit`, `style.inline`, `page.setup`, `view.screenshot`, `view.control`, `doc.undo`, `doc.audit`, `task.checkpoint`, `exec.passthrough`, `export.html`
 
@@ -21,7 +21,7 @@
 - `exec`（命令透传）：`[object Object]`, `[object Object]`
 - `export`（导出）：`[object Object]`
 
-> 本文件由 scripts/build-plugin.mjs 生成，禁止手改。
+> 本文件由 npm run build 生成，禁止手改。
 
 ## `canvas_capabilities`
 

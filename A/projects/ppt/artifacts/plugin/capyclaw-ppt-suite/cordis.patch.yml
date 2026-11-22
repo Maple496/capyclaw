@@ -4,19 +4,7 @@
     - id: ppt-workbench
       name: "@capyclaw/ppt-workbench"
       config: {"mountPath":"/capyclaw/ppt"}
-    - id: ppt-skill-ppt
-      name: "@capyclaw/ppt-skill-ppt"
-    - id: ppt-skill-narrative
-      name: "@capyclaw/ppt-skill-narrative"
-    - id: ppt-skill-design
-      name: "@capyclaw/ppt-skill-design"
     - id: ppt-skill-api
       name: "@capyclaw/ppt-skill-api"
-    - id: ppt-skill-authoring
-      name: "@capyclaw/ppt-skill-authoring"
-    - id: ppt-skill-editing
-      name: "@capyclaw/ppt-skill-editing"
-    - id: ppt-skill-visual-check
-      name: "@capyclaw/ppt-skill-visual-check"
-    - id: ppt-skill-research
-      name: "@capyclaw/ppt-skill-research"
+    - id: ppt-skill-proposal
+      name: "@capyclaw/ppt-skill-proposal"

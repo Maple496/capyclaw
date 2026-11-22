@@ -25,7 +25,9 @@ import { dirname, join, resolve } from 'node:path'
 const ROOT = resolve(dirname(new URL(import.meta.url).pathname.replace(/^\/([A-Za-z]:)/, '$1')), '..', '..')
 const JSON_OUT = process.argv.includes('--json')
 
-/** 每个套件：项目目录、套件包名、工作台包名、内核资产、能力标记。 */
+/** 每个套件：项目目录、套件包名、工作台包名、内核资产、能力标记。
+ *  editorPkg（可选）：内核资产在独立编辑器成员包里（PPT 拆包后），
+ *  asset 相对该包根；不声明则仍在 workbench 内（canvas）。 */
 const SUITES = [
   {
     id: 'canvas',
@@ -40,7 +42,8 @@ const SUITES = [
     project: 'A/projects/ppt',
     suite: 'capyclaw-ppt-suite',
     workbench: 'capyclaw-ppt-workbench',
-    asset: 'editor/ppt-full-app.js',
+    editorPkg: 'capyclaw-ppt-editor',
+    asset: 'ppt-full-app.js',
     markers: [],
   },
 ]
@@ -65,11 +68,13 @@ function builtState(spec) {
   const dir = join(ROOT, spec.project, 'artifacts', 'plugin', spec.suite)
   const wb = join(ROOT, spec.project, 'artifacts', 'plugin', spec.workbench)
   if (!existsSync(dir)) return null
+  const assetRoot = spec.editorPkg ? join(ROOT, spec.project, 'artifacts', 'plugin', spec.editorPkg) : wb
   return {
     suiteDir: dir,
     suiteVersion: readJson(join(dir, 'package.json')).version,
     workbenchVersion: readJson(join(wb, 'package.json')).version,
-    assetMd5: safeMd5(join(wb, spec.asset)),
+    editorVersion: spec.editorPkg && existsSync(join(assetRoot, 'package.json')) ? readJson(join(assetRoot, 'package.json')).version : null,
+    assetMd5: safeMd5(join(assetRoot, spec.asset)),
     workbenchDir: wb,
   }
 }
@@ -92,12 +97,23 @@ function installedState(spec) {
     join(target, 'node_modules', '@capyclaw', spec.workbench),
   ]
   const wbDir = candidates.find((dir) => existsSync(join(dir, 'package.json'))) || candidates[0]
+  /* 编辑器成员包（可选）：与 workbench 同样的双命名候选。 */
+  let editorDir = null
+  if (spec.editorPkg) {
+    const editorCandidates = [
+      join(target, 'node_modules', '@capyclaw', spec.editorPkg.replace(/^capyclaw-/, '')),
+      join(target, 'node_modules', '@capyclaw', spec.editorPkg),
+    ]
+    editorDir = editorCandidates.find((dir) => existsSync(join(dir, 'package.json'))) || null
+  }
+  const assetRoot = editorDir || wbDir
   const state = {
     link,
     target,
     suiteVersion: existsSync(suitePkg) ? readJson(suitePkg).version : null,
     workbenchVersion: existsSync(wbDir) ? readJson(join(wbDir, 'package.json')).version : null,
-    assetMd5: safeMd5(join(wbDir, spec.asset)),
+    editorVersion: editorDir ? readJson(join(editorDir, 'package.json')).version : null,
+    assetMd5: safeMd5(join(assetRoot, spec.asset)),
     workbenchDir: wbDir,
     markers: {},
   }
@@ -147,6 +163,9 @@ for (const spec of SUITES) {
     }
     if (installed.workbenchVersion !== built.workbenchVersion) {
       problems.push(`workbench 版本 drop=${installed.workbenchVersion} ≠ 构建=${built.workbenchVersion}`)
+    }
+    if (spec.editorPkg && installed.editorVersion !== built.editorVersion) {
+      problems.push(`editor 版本 drop=${installed.editorVersion || 'missing'} ≠ 构建=${built.editorVersion || 'missing'}`)
     }
     if (installed.assetMd5 !== built.assetMd5) {
       problems.push(`内核资产不同：drop=${(installed.assetMd5 || 'missing').slice(0, 8)} ≠ 构建=${(built.assetMd5 || 'missing').slice(0, 8)}`)

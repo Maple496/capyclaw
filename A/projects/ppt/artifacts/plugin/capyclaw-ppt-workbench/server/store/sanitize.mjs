@@ -25,8 +25,9 @@ const {
 
 export { sanitizeAck, sanitizeClaim, sanitizePush, sanitizeShotResult }
 
-/** 兼容旧 API：返回 { deck, seq }；通用 bridge 会把它归一化为 value。 */
+/** 兼容旧 API：返回 { deck, seq }；通用 bridge 会把它归一化为 value。
+ * E：clientId/sessionId 原样透传，供 journal 留痕与 validateState 会话一致性校验。 */
 export function sanitizeState(body) {
   const data = baseSanitizeState(body)
-  return data ? { deck: data.value, seq: data.seq } : null
+  return data ? { deck: data.value, seq: data.seq, clientId: data.clientId, sessionId: data.sessionId } : null
 }

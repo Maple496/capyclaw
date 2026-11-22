@@ -38,6 +38,28 @@ export function imageSize(buf) {
       i += len
     }
   }
+  /* WebP：三个变体的画布尺寸藏在不同位置，但都能在前 40 字节解出来。 */
+  if (buf.slice(0, 4).toString('ascii') === 'RIFF' && buf.slice(8, 12).toString('ascii') === 'WEBP' && buf.length >= 30) {
+    const kind = buf.slice(12, 16).toString('ascii')
+    if (kind === 'VP8 ' && buf.length > 30) {
+      return [buf.readUInt16LE(26) & 0x3fff, buf.readUInt16LE(28) & 0x3fff]
+    }
+    if (kind === 'VP8L' && buf.length > 25) {
+      const bits = buf.readUInt32LE(21)
+      return [(bits & 0x3fff) + 1, ((bits >> 14) & 0x3fff) + 1]
+    }
+    if (kind === 'VP8X') {
+      const w = 1 + (buf.readUIntLE(24, 3)), h = 1 + (buf.readUIntLE(27, 3))
+      return [w, h]
+    }
+  }
+  /* AVIF/HEIC：ISOBMFF 里第一个 ispe 盒带画布尺寸；只扫前若干 KB，够用。 */
+  const ispe = buf.indexOf(Buffer.from('ispe', 'ascii'))
+  if (ispe > 0 && ispe + 16 <= buf.length) {
+    const w = buf.readUInt32BE(ispe + 8)
+    const h = buf.readUInt32BE(ispe + 12)
+    if (w > 0 && h > 0 && w < 100000 && h < 100000) return [w, h]
+  }
   return null
 }
 

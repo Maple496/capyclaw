@@ -11,6 +11,8 @@
  * 据此告诉模型下一步该做什么；同一主机确认不可用后 10 分钟内短路，
  * 不再重复付超时的代价。
  */
+import { imageMime, imageSize } from './image.mjs'
+
 export const IMAGE_MAX_BYTES = 6 * 1024 * 1024
 
 export const IMAGE_UA = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 '
@@ -181,6 +183,83 @@ async function cancelBody(res) {
   try { await res.body?.cancel() } catch { /* 已关闭 */ }
 }
 
+/** 预检只读文件头：PNG/GIF/WebP 的尺寸在头几十字节，JPEG 的 SOF 也远在 128KB 以内。 */
+const PROBE_HEAD_BYTES = 128 * 1024
+
+/** 响应头里声明的总大小（优先 content-range 的 total）。 */
+function declaredSize(res) {
+  let size = Number(res.headers.get('content-length') || 0)
+  const range = String(res.headers.get('content-range') || '')
+  const total = Number(range.split('/').pop())
+  if (Number.isFinite(total) && total > 0) size = total
+  return Number.isFinite(size) && size > 0 ? size : 0
+}
+
+/** 读够 limit 字节就停并断开连接。 */
+async function readHead(res, limit) {
+  if (!res.body || typeof res.body.getReader !== 'function') {
+    const all = Buffer.from(await res.arrayBuffer())
+    return all.length > limit ? all.subarray(0, limit) : all
+  }
+  const reader = res.body.getReader()
+  const chunks = []
+  let size = 0
+  try {
+    while (size < limit) {
+      const { done, value } = await reader.read()
+      if (done) break
+      chunks.push(Buffer.from(value))
+      size += value.byteLength
+    }
+  } finally {
+    try { await reader.cancel() } catch { /* 已断开 */ }
+  }
+  return Buffer.concat(chunks).subarray(0, limit)
+}
+
+/* 图库预览站：返回的是带水印的缩略图/预览图，不是能用的配图。
+ * Bing 中文图片搜索对「深圳城市」这类词会把它们排在最前面——实测一场插图任务
+ * 6 条候选全部来自这里（nipic/699pic/alamy/dreamstime/tripadvisor），
+ * 而当时预检只看「能不能下载」，全部标成了 verified。 */
+export const STOCK_PREVIEW_HOSTS = [
+  'nipic.com', '699pic.com', '58pic.com', '16pic.com', '90sheji.com', 'ooopic.com',
+  'tukuchina.cn', 'veer.com', '51miz.com', 'huitu.com',
+  '588ku.com', '51yuansu.com', 'tupian114.com', 'vjshi.com', 'aigei.com',
+  'alamy.com', 'alamyimages.fr', 'dreamstime.com', 'shutterstock.com',
+  'gettyimages.com', 'istockphoto.com', 'stock.adobe.com', 'depositphotos.com',
+  'bigstockphoto.com', 'canstockphoto.com', 'agefotostock.com', 'photodune.net',
+  /* freepik 的公开 CDN 图（img.freepik.com/...）即使免费档也带水印，直接图源不可用；
+     2026-11-12 实测封面用了 premium-photo 那张，满屏 "Magnific" 水印却仍被标 verified。 */
+  'freepik.com',
+  /* vecteezy 的 public 预览（previews/…/large_2x/…、non_2x/…）整张铺满 "Vecteezy" 水印格子；
+     2026-11-12 一场 demo 插的 4 张全是它，全部带水印。只有 basename 带 -free-photo 的免费素材是干净的。 */
+  'vecteezy.com',
+]
+
+/** 是不是图库预览站的图（按域名 / 水印路径 / 缩略图文件名识别）。 */
+export function isStockPreview(url) {
+  let u
+  try { u = new URL(String(url)) } catch { return false }
+  const host = u.hostname.toLowerCase()
+  const pathname = u.pathname.toLowerCase()
+  const base = pathname.split('/').pop() || ''
+  /* 水印参数也算：CSDN 的图床会带 ?x-oss-process=image/watermark,…，下载下来角上有水印。 */
+  if (/watermark|shuiyin/.test(pathname + u.search.toLowerCase())) return true
+  /* vecteezy 的免费素材（…-free-photo.jpg）实测无水印，是唯一能用的那类，别一刀切掉。 */
+  const vecteezyFree = (host === 'vecteezy.com' || host.endsWith('.vecteezy.com'))
+    && /-free-photo(?:[-_.]|$)/.test(base)
+  if (!vecteezyFree && STOCK_PREVIEW_HOSTS.some((suffix) => host === suffix || host.endsWith('.' + suffix))) return true
+  /* 路径段本身就说明是缩略：/system/resources/thumbnails/…、/thumbs/…。
+     2026-11-12 实测这类地址（vecteezy 的视频帧 800×450）能下载、宽度也够，但拿来当配图是糊的/不是照片。 */
+  if (/(?:^|\/)(?:thumbnails?|thumbs?)(?:\/|$)/.test(pathname)) return true
+  if (/thumb|thumbnail/.test(base)) return true
+  if (/(?:^|[-_])(?:preview|small|mini)(?:[-_.]|$)/.test(base)) return true
+  /* 视频截帧：xxx-video.jpg（结尾形态）。能下载、尺寸正常，但它是视频缩略图，不是可用照片。
+     只认结尾，避免把 video-wall.jpg 这类真实照片误杀。 */
+  if (/[-_]video\.(?:jpe?g|png|webp|avif)$/.test(base)) return true
+  return false
+}
+
 async function fetchBinary(url, { timeoutMs, maxBytes }) {
   const host = hostOf(url)
   let res
@@ -287,15 +366,19 @@ export async function downloadImage(url, options = {}) {
 }
 
 /**
- * 预检候选图：只读响应头，判定能否被 ppt_image 下载。
- * 用于 ppt_images 在把直链交给模型之前先过滤死链，避免"选一个、失败、
- * 再选一个、再失败"的循环。拿到头就断开，不读正文。
- * @returns {Promise<{ok: true, size: number, type: string} | {ok: false, code: string, reason: string, permanent: boolean}>}
+ * 预检候选图：读响应头 + 头部字节，判定「能下载、是图片、真实尺寸多大」。
+ * 只取前 128KB 就断开——尺寸信息在文件头，不需要为预检付整张图的流量。
+ * @returns {Promise<{ok: true, size: number, bytes: number, type: string, width: number, height: number}
+ *   | {ok: false, code: string, reason: string, permanent: boolean}>}
  */
 export async function probeImage(url, options = {}) {
   const host = hostOf(url)
   const blocked = blockedHost(host)
   if (blocked) return { ok: false, code: 'HOST_BLOCKED', reason: blocked.reason, permanent: true }
+  /* 图库预览站是确定性的坏来源（带水印/缩略图），连请求都不用发。 */
+  if (isStockPreview(url)) {
+    return { ok: false, code: 'STOCK_PREVIEW', reason: '图库预览站（带水印的缩略图，不能当配图）', permanent: true }
+  }
 
   const budget = Math.max(1000, Number(options.timeoutMs) || DEFAULT_PROBE_TIMEOUT_MS)
   const remaining = options.deadline ? Number(options.deadline) - Date.now() : budget
@@ -303,42 +386,49 @@ export async function probeImage(url, options = {}) {
   const timeoutMs = Math.min(budget, remaining)
   let res
   try {
-    /* 不用 Range 探体积：部分图床对 bytes=0-0 回 416/400，
-     * 会把好图误判成死链。这里发普通 GET，拿到响应头就立刻 cancel，
-     * 正文不会真的下载完。 */
+    /* 用 Range 只要头部：尺寸能从字节里解出来，就不必下载整张图。
+     * 少数站点无视 Range 回 200 全量，readHead 读满 128KB 就 cancel，代价仍然有限。 */
     res = await fetch(url, {
       signal: AbortSignal.timeout(timeoutMs),
       redirect: 'follow',
-      headers: FETCH_HEADERS,
+      headers: { ...FETCH_HEADERS, range: `bytes=0-${PROBE_HEAD_BYTES - 1}` },
     })
   } catch (error) {
     /* 预检超时不等于不可用：下载阶段给了更长预算，保留候选交给 ppt_image 判定。 */
     return { ok: false, code: isTimeout(error) ? 'TIMEOUT' : 'NETWORK', reason: error?.message || String(error), permanent: false }
   }
 
-  const type = String(res.headers.get('content-type') || '').toLowerCase()
   if (!res.ok && res.status !== 206) {
     await cancelBody(res)
     const mapped = httpError(res.status, host)
     return { ok: false, code: mapped.code, reason: mapped.message, permanent: mapped.permanent }
   }
-  await cancelBody(res)
+
+  const type = String(res.headers.get('content-type') || '').toLowerCase()
+  const total = declaredSize(res)
+  if (total > IMAGE_MAX_BYTES) {
+    await cancelBody(res)
+    return { ok: false, code: 'TOO_LARGE', reason: `${(total / 1024 / 1024).toFixed(1)}MB 超过上限`, permanent: true }
+  }
   if (type && !type.startsWith('image/') && !type.startsWith('application/octet-stream')) {
+    await cancelBody(res)
     return { ok: false, code: 'NOT_IMAGE', reason: `content-type=${type}`, permanent: true }
   }
-  let size = Number(res.headers.get('content-length') || 0)
-  const range = String(res.headers.get('content-range') || '')
-  const total = Number(range.split('/').pop())
-  if (Number.isFinite(total) && total > 0) size = total
-  if (size > IMAGE_MAX_BYTES) {
-    return {
-      ok: false,
-      code: 'TOO_LARGE',
-      reason: `${(size / 1024 / 1024).toFixed(1)}MB 超过上限`,
-      permanent: true,
-    }
+
+  let head = Buffer.alloc(0)
+  try { head = await readHead(res, PROBE_HEAD_BYTES) } catch { /* 头没读到不等于不可用 */ }
+  const sniffed = head.length ? imageMime(head) : null
+  if (!sniffed && /^text\/html/i.test(type)) {
+    return { ok: false, code: 'NOT_IMAGE', reason: '返回的是网页而不是图片（多半被反爬拦了）', permanent: true }
   }
-  return { ok: true, size, type }
+  const dims = sniffed ? imageSize(head) : null
+  const width = dims ? dims[0] : 0
+  const height = dims ? dims[1] : 0
+  const bytes = total || head.length
+  if (!sniffed && !bytes) {
+    return { ok: false, code: 'NETWORK', reason: '没读到任何响应体', permanent: false }
+  }
+  return { ok: true, size: bytes, bytes, type: sniffed || type, width, height }
 }
 
 /** 把 ImageFetchError 翻译成模型能直接照着做的下一步。 */

@@ -35,13 +35,14 @@ const SOFFICE_CANDIDATES = [
   'soffice',
 ].filter(Boolean)
 
-/** 把 deck 里的 `/media/<sha>` 引用读成 data URL（导出/渲染都要自带字节）。 */
+/** 把 deck 里的 `/media/<sha>`（统一仓别名）或 `/assets/<sha>` 引用读成 data URL
+ * （导出/渲染都要自带字节）。两者都由资产仓直出，fetch 即可。 */
 export async function inlineMediaRefs(deck, baseUrl) {
   let count = 0
   for (const slide of deck.slides || []) {
     for (const el of slide.elements || []) {
       const src = String(el?.src || '')
-      if (!/\/media\/[a-f0-9]{8,}/i.test(src) || /^data:/i.test(src)) continue
+      if (!/\/(?:media|assets)\/[a-f0-9]{8,}/i.test(src) || /^data:/i.test(src)) continue
       try {
         const url = /^https?:/i.test(src) ? src : new URL(src, baseUrl).href
         const r = await fetch(url)
@@ -211,7 +212,7 @@ export async function renderDeckToPngs(deck, { indices = [0], width = 1600, base
   const soffice = await findSoffice()
   if (!soffice) {
     throw new Error('本机找不到 LibreOffice，无法离线渲染：装一个 LibreOffice，或用 SOFFICE_PATH 指定 soffice 的绝对路径；'
-      + '也可以打开右侧编辑器面板，改用实时截图（ppt_screenshot 不传 engine=offline）。')
+      + '也可以打开编辑器面板，改用实时截图（ppt_screenshot 不传 engine=offline）。')
   }
 
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'ppt-render-'))

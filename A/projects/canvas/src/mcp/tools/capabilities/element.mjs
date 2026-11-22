@@ -103,7 +103,9 @@ export const elementCapability = defineCapability({
           note = `（${Math.round(uploaded.bytes / 1024)}KB 已上传为 ${src}）`
         }
         if (!src) throw new Error('需要 src（dataURL/URL/assets 引用）或 path（本地图片）')
-        if (!/^(data:image\/|https?:\/\/|\/assets\/)/.test(String(src))) {
+        /* 允许 `/assets/<sha>` 与带挂载前缀的 `/capyclaw/<ns>/assets/<sha>`：
+         * embedded 形态插入的图片 src 一定是后者。 */
+        if (!/^(data:image\/|https?:\/\/|\/(?:[^?#]*\/)?assets\/)/.test(String(src))) {
           throw new Error('src 必须是 dataURL、http(s) URL 或 /assets 引用；本地文件请用 path')
         }
         const el = imageElement(src, args.width, args.height, args.caption)

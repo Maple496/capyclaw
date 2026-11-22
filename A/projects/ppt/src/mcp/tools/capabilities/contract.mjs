@@ -21,7 +21,10 @@ export const contractCapability = defineCapability({
         let runtime = { editorConnected: false, hasDeck: false, slides: 0, seq: 0 }
         try {
           const status = await ctx.status.get()
+          /* headless（编辑器包未安装）：不报编辑器地址，免得用户点开一个 404。 */
+          if (status.editor_available === false) editorUrl = ''
           runtime = {
+            editorAvailable: status.editor_available !== false,
             editorConnected: !!status.owner,
             hasDeck: !!status.has_deck,
             slides: Number(status.slides || 0),

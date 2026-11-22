@@ -28,7 +28,7 @@ export const interactionCapability = defineCapability({
       since: '1.0.0',
       handler: async (args, ctx) => runTool(async () => {
         const out = await ctx.engine.click({ ref: args.ref, selector: args.selector, text: args.text, tab: args.tab })
-        return `已点击 ${out.clicked}（标签页 ${out.tab}）\n\n${out.snapshot.text}`
+        return `已点击 ${out.clicked}（标签页 ${out.tab}）${out.snapshot.authWall ? `\n⚠ ${out.snapshot.authWall}` : ''}\n\n${out.snapshot.text}`
       }),
     }),
     defineTool({
@@ -58,7 +58,7 @@ export const interactionCapability = defineCapability({
           toRef: args.toRef, toSelector: args.toSelector, toText: args.toText,
           dx: args.dx, dy: args.dy, steps: args.steps, tab: args.tab,
         })
-        return `已拖拽 ${out.moved.from} → (${out.moved.to})，位移 ${out.moved.distance}px（标签页 ${out.tab}）\n\n${out.snapshot.text}`
+        return `已拖拽 ${out.moved.from} → (${out.moved.to})，位移 ${out.moved.distance}px（标签页 ${out.tab}）${out.snapshot.authWall ? `\n⚠ ${out.snapshot.authWall}` : ''}\n\n${out.snapshot.text}`
       }),
     }),
     defineTool({
@@ -79,7 +79,7 @@ export const interactionCapability = defineCapability({
       since: '1.0.0',
       handler: async (args, ctx) => runTool(async () => {
         const out = await ctx.engine.fill({ ref: args.ref, text: args.text, submit: args.submit, tab: args.tab })
-        return `已填写 ${out.filled}${out.submit ? ' 并回车提交' : ''}（标签页 ${out.tab}）\n\n${out.snapshot.text}`
+        return `已填写 ${out.filled}${out.submit ? ' 并回车提交' : ''}（标签页 ${out.tab}）${out.snapshot.authWall ? `\n⚠ ${out.snapshot.authWall}` : ''}\n\n${out.snapshot.text}`
       }),
     }),
     defineTool({
@@ -99,7 +99,7 @@ export const interactionCapability = defineCapability({
       since: '1.0.0',
       handler: async (args, ctx) => runTool(async () => {
         const out = await ctx.engine.press({ key: args.key, ref: args.ref, tab: args.tab })
-        return `已按键 ${out.key}（标签页 ${out.tab}）\n\n${out.snapshot.text}`
+        return `已按键 ${out.key}（标签页 ${out.tab}）${out.snapshot.authWall ? `\n⚠ ${out.snapshot.authWall}` : ''}\n\n${out.snapshot.text}`
       }),
     }),
     defineTool({
@@ -119,7 +119,28 @@ export const interactionCapability = defineCapability({
       since: '1.0.0',
       handler: async (args, ctx) => runTool(async () => {
         const out = await ctx.engine.select({ ref: args.ref, value: args.value, tab: args.tab })
-        return `已选择 ${out.selected}（标签页 ${out.tab}）\n\n${out.snapshot.text}`
+        return `已选择 ${out.selected}（标签页 ${out.tab}）${out.snapshot.authWall ? `\n⚠ ${out.snapshot.authWall}` : ''}\n\n${out.snapshot.text}`
+      }),
+    }),
+    defineTool({
+      name: 'browser_upload',
+      description: '给文件上传控件（<input type="file">）设置本机文件。ref/selector 定位上传控件；files 是本机绝对路径数组（可多选），空数组=清空已选。闭环里 ppt 等套件产出的文件先物化成本机路径再传这里。成功后返回新快照。',
+      inputSchema: {
+        type: 'object',
+        properties: {
+          ref: { type: 'string', maxLength: 16, description: '上传控件的 ref（首选）' },
+          selector: { type: 'string', maxLength: 300, description: 'CSS 选择器兜底，如 input[type=file]' },
+          files: { type: 'array', items: { type: 'string', maxLength: 1000 }, maxItems: 20, description: '本机绝对路径数组；空数组=清空已选' },
+          tab: TAB_PROP,
+        },
+        required: ['files'],
+        additionalProperties: false,
+      },
+      kind: 'write',
+      since: '1.3.0',
+      handler: async (args, ctx) => runTool(async () => {
+        const out = await ctx.engine.upload({ ref: args.ref, selector: args.selector, files: args.files, tab: args.tab })
+        return `已上传 ${out.count} 个文件到 ${out.target}（标签页 ${out.tab}）：${out.uploaded.join(', ') || '(清空)'}${out.snapshot.authWall ? `\n⚠ ${out.snapshot.authWall}` : ''}\n\n${out.snapshot.text}`
       }),
     }),
     defineTool({
@@ -138,7 +159,7 @@ export const interactionCapability = defineCapability({
       since: '1.0.0',
       handler: async (args, ctx) => runTool(async () => {
         const out = await ctx.engine.scroll({ direction: args.direction, amount: args.amount, tab: args.tab })
-        return `已滚动 ${out.scrolled}（标签页 ${out.tab}）\n\n${out.snapshot.text}`
+        return `已滚动 ${out.scrolled}（标签页 ${out.tab}）${out.snapshot.authWall ? `\n⚠ ${out.snapshot.authWall}` : ''}\n\n${out.snapshot.text}`
       }),
     }),
     defineTool({
@@ -187,7 +208,7 @@ export const interactionCapability = defineCapability({
         const head = out.failed < 0
           ? `已连做 ${out.results.length} 步（标签页 ${out.tab}）`
           : `第 ${out.failed + 1} 步失败，此前已完成 ${out.results.filter((r) => r.ok).length} 步（标签页 ${out.tab}）`
-        return `${head}\n${lines.join('\n')}\n\n${out.snapshot.text}`
+        return `${head}\n${lines.join('\n')}${out.snapshot.authWall ? `\n⚠ ${out.snapshot.authWall}` : ''}\n\n${out.snapshot.text}`
       }),
     }),
   ],

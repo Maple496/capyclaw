@@ -1,4 +1,4 @@
-/** 静态编辑器路由统一来自 dsh-editor-host 公共插件。 */
+/** 静态编辑器路由统一来自 @capyclaw/editor-host 公共插件。 */
 import { createEditorHost as createSharedEditorHost } from '../shared/editor-host.mjs'
 import { EDITOR_FILES } from '../constants.mjs'
 

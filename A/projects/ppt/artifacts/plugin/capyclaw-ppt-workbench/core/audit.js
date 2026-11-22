@@ -325,7 +325,14 @@ export function auditDeck(deck, options = {}) {
             || /^@media\//i.test(src)
             || /^blob:/i.test(src)
           if (!isRef && /^data:image\//i.test(src)) {
-            push('warning', page, 'image-inlined', `图片是内联的 base64（约 ${Math.round(src.length / 1024)}KB）：能显示，但 deck 会变大，也容易在改稿时被整串搬运。请改用引用。`, element.id || '')
+            const kb = Math.round(src.length / 1024)
+            /* 大图 base64 内联不是「风格问题」而是结构问题：一张照片就让 deck 涨到 MB 级，
+             * 每次读写/渲染都跟着变重，改稿时 base64 还会被整串搬来搬去。所以超过 64KB 直接拦。 */
+            if (kb > 64) {
+              push('error', page, 'image-inlined', `图片是内联的 base64（约 ${kb}KB）：deck 会被撑大、改稿也容易被整串搬运。重新用 ppt_image 插同一张图会写进媒体仓，得到引用地址。`, element.id || '')
+            } else {
+              push('warning', page, 'image-inlined', `图片是内联的 base64（约 ${kb}KB）：能显示，但 deck 会变大，也容易在改稿时被整串搬运。请改用引用。`, element.id || '')
+            }
           } else if (!isRef) {
             push('warning', page, 'image-src', `图片不是引用地址（外链可能被防盗链或跨域拦掉，编辑器里会显示空白）：${src.slice(0, 72)}`, element.id || '')
           }

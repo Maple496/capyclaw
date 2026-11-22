@@ -45,6 +45,8 @@
   }
   [data-editor] {
     width: 794px; min-height: 100%;
+    /* flex 子项默认 flex-shrink:1，窄窗会把固定 794px 画布压扁；钉死不缩，靠 main 的 overflow:auto 横向滚动。 */
+    flex-shrink: 0;
     background: #fff;
     box-shadow: 0 1px 8px rgba(0,0,0,.08);
   }

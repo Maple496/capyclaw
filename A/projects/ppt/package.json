@@ -1,6 +1,6 @@
 {
   "name": "@capyclaw/ppt-bridge",
-  "version": "2.5.62",
+  "version": "2.5.70",
   "private": true,
   "type": "module",
   "description": "Keynote/PPTist 工作台中间件：桥契约、studio 核心逻辑、MCP 工具服务、插件包构建与 skill 源",
@@ -8,9 +8,10 @@
     "build:plugin": "node build/build-plugin.mjs",
     "check:plugin": "node build/build-plugin.mjs --check",
     "lint:skills": "node build/lint-skills.mjs",
-    "suite:validate": "node ../../../packages/capyclaw-suite-kit/bin/dsh-suite.mjs validate artifacts/plugin/capyclaw-ppt-suite",
-    "suite:compose": "node ../../../packages/capyclaw-suite-kit/bin/dsh-suite.mjs compose artifacts/plugin/capyclaw-ppt-suite --out ../../../dist/suites/ppt",
+    "suite:validate": "node ../../../C/packages/capyclaw-suite-kit/bin/dsh-suite.mjs validate artifacts/plugin/capyclaw-ppt-suite",
+    "suite:compose": "node ../../../C/packages/capyclaw-suite-kit/bin/dsh-suite.mjs compose artifacts/plugin/capyclaw-ppt-suite --out ../../../A/artifacts/suites/ppt",
     "start:workbench": "node artifacts/plugin/capyclaw-ppt-workbench/server/relay.mjs",
+    "manuscript": "node src/manuscript/cli.mjs",
     "test": "node --test test/*.test.mjs"
   },
   "devDependencies": {

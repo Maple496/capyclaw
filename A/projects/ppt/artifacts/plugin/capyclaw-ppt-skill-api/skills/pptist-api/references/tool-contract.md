@@ -1,7 +1,7 @@
 # PPTist Workbench 工具契约
 
 - contractVersion: `2.5.0`
-- packageVersion: `2.5.62`
+- packageVersion: `2.5.70`
 - toolCount: 32
 - features: `deck.manuscript`, `deck.contract`, `deck.read`, `deck.audit`, `deck.inspect`, `deck.task`, `deck.write`, `deck.compose`, `deck.recolor`, `deck.image`, `media.search`, `deck.screenshot`, `deck.present`, `deck.undo`, `deck.chart`, `deck.table`, `deck.notes`, `deck.shape`, `deck.line`, `deck.formula`, `deck.import`, `deck.export`
 
@@ -34,7 +34,7 @@
 - `import`（导入 PPTX）：`ppt_import_pptx`
 - `export`（导出 PPTX）：`ppt_export_pptx`
 
-> 本文件由 scripts/build-plugin.mjs 生成，禁止手改。
+> 本文件由 npm run build 生成，禁止手改。
 
 ## `ppt_outline`
 
@@ -960,7 +960,7 @@
 - since: `2.3.0`
 - capability: `imagesearch`
 
-图片搜索：返回已预检可下载的候选直链（不下载正文，整轮 12s 内）。选中后直接用 ppt_image { src: url, slide } 插入；返回的候选基本不会 403/超限，若仍失败说明网络波动，换下一个候选即可。
+图片搜索：返回已探测的候选直链（verified=能下载+真实宽度达标+不是带水印的图库预览/视频截帧，整轮 12s 内）。选中后直接用 ppt_image { src: url, slide } 插入，不要换 URL 试探。候选比搜索命中少是正常的：水印图库、缩略图、视频截帧、尺寸不够的都被剔掉了。
 
 ```json
 {
@@ -979,7 +979,7 @@
     },
     "min_width": {
       "type": "integer",
-      "description": "最小宽度像素，缺省 480"
+      "description": "最小宽度像素，缺省 480；显式传了就只返回量得出且达标的图"
     }
   },
   "required": [
@@ -1560,7 +1560,7 @@
 - since: `2.4.0`
 - capability: `import`
 
-打开本机 .pptx：上传给右侧 PPTist 编辑器，用其原生导入器转换成可编辑 deck。导入后返回标题/页数/每页元素摘要；动画、母版、SmartArt、复杂图表等可能丢失。
+打开本机 .pptx：交给当前编辑器的原生导入器转换成可编辑 deck。导入后返回标题/页数/每页元素摘要；动画、母版、SmartArt、复杂图表等可能丢失。
 
 ```json
 {

@@ -1,6 +1,6 @@
 {
   "name": "@capyclaw/canvas-skill-api",
-  "version": "0.3.2",
+  "version": "0.3.3",
   "description": "Canvas skill：canvas_* 工具契约、参数、命令白名单、撤销与页面命令。",
   "type": "module",
   "main": "./plugin.mjs",

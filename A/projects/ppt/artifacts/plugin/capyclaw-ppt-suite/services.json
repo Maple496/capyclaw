@@ -9,7 +9,7 @@
         "${PORT}"
       ],
       "ports": {
-        "main": 39321
+        "main": "auto"
       },
       "url": "http://127.0.0.1:${PORT}",
       "keepAlive": true,

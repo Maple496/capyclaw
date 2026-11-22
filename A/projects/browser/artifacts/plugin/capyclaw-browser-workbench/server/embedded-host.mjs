@@ -15,6 +15,7 @@ import path from 'node:path'
 import fs from 'node:fs'
 import { fileURLToPath, pathToFileURL } from 'node:url'
 import { assertServiceApi } from './shared/kit/service/api.mjs'
+import { appendBoundedLog } from './activate-log.mjs'
 
 export const name = 'browser-workbench-host'
 /* 依赖倒置：业务等的是「宿主给的 HTTP 路由」，不是端口。 */
@@ -56,7 +57,29 @@ async function loadPortal() {
   return null
 }
 
+/**
+ * 激活失败的完整栈只留在宿主日志里，插件管理器/Web UI 只显示第一行；
+ * 这里把栈落到 hostDir，下次「1 entry did not activate」时能直接看到根因。
+ */
 export async function apply(ctx, config) {
+  try {
+    return await activate(ctx, config)
+  } catch (error) {
+    try {
+      const fallbackDir = path.join(os.homedir(), '.dsh-browser-bridge')
+      const hostDir = (config && config.hostDir) || process.env.BROWSER_BRIDGE_HOME || fallbackDir
+      fs.mkdirSync(hostDir, { recursive: true })
+      /* 有界写入：防反复激活失败把 activate-error.log 撑到无界（保留最近若干条栈）。 */
+      appendBoundedLog(
+        path.join(hostDir, 'activate-error.log'),
+        `[${new Date().toISOString()}] ${(error && error.stack) || error}\n`,
+      )
+    } catch { /* 诊断写盘失败不能覆盖真正的激活错误 */ }
+    throw error
+  }
+}
+
+async function activate(ctx, config) {
   const packageDir = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..')
   const { startRelay } = await import('./relay.mjs')
   const hostDir = (config && config.hostDir)
@@ -86,6 +109,8 @@ export async function apply(ctx, config) {
     toolHost,
     strictPort: config?.strictPort != null ? !!config.strictPort : false,
     allowReuse: config?.allowReuse != null ? !!config.allowReuse : true,
+    /* F3 会话模式锁的底座懒解析器（works.db 单一真源）；底座缺席时守卫自动跳过。 */
+    getWorkStore: () => safeGet(ctx, 'workStore'),
   }
   if (webServer) {
     relayOptions.webServer = webServer
@@ -105,6 +130,14 @@ export async function apply(ctx, config) {
   const registry = relay.tools
   const tools = safeGet(ctx, 'tools')
   const toolState = { registered: [], errors: [], hasTools: !!(tools && typeof tools.register === 'function') }
+  /* 会话模式锁（框架级强制）：把本套件工具声明为 browser 领域，注册时逐个挂 when
+   * 可见性条件，并装全局 guard 兜底。锁定其他领域的会话里，本套件工具从工具面消失
+   * 且被硬拒。toolHost/modeGate 缺席（老宿主）时优雅降级为不屏蔽。 */
+  const modeGate = toolHost && toolHost.modeGate
+  if (modeGate && registry && Array.isArray(registry.TOOLS)) {
+    modeGate.declareTools('browser', registry.TOOLS.map((t) => t.name), 'browser')
+    if (toolState.hasTools) modeGate.install(tools)
+  }
   const OUTPUT_SCHEMA = { type: 'object', additionalProperties: true }
 
   function toolText(value) {
@@ -123,6 +156,7 @@ export async function apply(ctx, config) {
   if (registry && Array.isArray(registry.TOOLS) && toolState.hasTools) {
     for (const tool of registry.TOOLS) {
       try {
+        const when = modeGate && modeGate.whenFor(tool.name)
         const dispose = tools.register({
           name: tool.name,
           description: tool.description,
@@ -131,8 +165,10 @@ export async function apply(ctx, config) {
             schema: OUTPUT_SCHEMA,
             render: (_args, value) => [{ type: 'text', text: toolText(value) }],
           },
-          execute: async (args) => registry.TOOL_IMPL[tool.name](args || {}),
-        })
+          /* 第二个参数是 DSH 的 exec（含 exec.agent.session.id）：工具靠它知道是哪个
+           * 会话在调用，多会话工作台才能把读写落到调用者自己那份文档上。 */
+          execute: async (args, exec) => registry.TOOL_IMPL[tool.name](args || {}, exec),
+        }, when ? { when } : {})
         if (typeof dispose === 'function') disposers.push(dispose)
         toolState.registered.push(tool.name)
       } catch (error) {
@@ -142,6 +178,33 @@ export async function apply(ctx, config) {
     if (toolState.errors.length) console.warn(`[browser-workbench] 工具注册失败 ${toolState.errors.length} 个: ${toolState.errors.join(' | ')}`)
   } else if (registry) {
     console.log('[browser-workbench] 提示：宿主没有 tools 服务，工具面未注册（只提供工作台页面）')
+  }
+
+  /* 能力描述符注册（互联标准 v0.3 单一真源）：把工具面带 surface 注册进 tool-host
+   * 描述符注册表——展示墙 / 编排器 / AI 读的是同一个注册表，注册了带 surface 的能力
+   * 必然自动上墙，卸载即下墙。老宿主没有描述符面时优雅降级，不影响工具面与页面。 */
+  const descriptorState = { registered: 0, available: !!(toolHost && typeof toolHost.registerCapabilityDescriptor === 'function') }
+  if (registry && Array.isArray(registry.TOOLS) && descriptorState.available) {
+    const surface = { standalone: true, embeddable: true, embedPath: mountPath, title: (config && config.title) || '浏览器工作台' }
+    for (const tool of registry.TOOLS) {
+      try {
+        toolHost.registerCapabilityDescriptor({
+          name: tool.name,
+          suite: 'browser',
+          capability: tool.name,
+          tool: tool.name,
+          controlMode: 'browser',
+          kind: tool.kind || 'write',
+          produces: [],
+          consumes: [],
+          surface,
+        }, { baseUrl: relay.url })
+        descriptorState.registered += 1
+        disposers.push(() => { try { toolHost.unregisterCapabilityDescriptor(tool.name) } catch { /* 忽略 */ } })
+      } catch (error) {
+        console.warn(`[browser-workbench] 描述符注册失败 ${tool.name}: ${error && error.message ? error.message : String(error)}`)
+      }
+    }
   }
 
   /* 自检端点：GET <前缀>/__host__ 直接看工具注册结果，不用翻宿主日志。 */
@@ -157,6 +220,7 @@ export async function apply(ctx, config) {
           editorUrl: relay.editorUrl,
           mountPath,
           tools: toolState,
+          descriptors: descriptorState,
         }, null, 2)
         res.writeHead(200, { 'content-type': 'application/json; charset=utf-8', 'cache-control': 'no-store' })
         res.end(body)
@@ -165,7 +229,8 @@ export async function apply(ctx, config) {
     if (typeof dispose === 'function') disposers.push(dispose)
   }
 
-  /* 端口台账（浮标）：embedded 形态没有端口，记 url 即可。 */
+  /* 活动台账：embedded 形态没有端口，记 url 即可。台账只供主区舞台
+   * （@capyclaw/portal-hud）补标题/最近使用时间，开不开窗由舞台的内容闸决定。 */
   try {
     const portal = await loadPortal()
     if (portal && typeof portal.recordActivity === 'function') {

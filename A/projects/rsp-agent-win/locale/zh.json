@@ -1,0 +1,1 @@
+{"meta": {"title": "RSP 被控端（Windows）", "description": "把本机变成 RSP/1 被控端：RSP 工作台可观察屏幕并操控鼠标键盘。零依赖、低延迟。", "detail": "运行独立的 RSP/1 HTTP+WebSocket 服务（默认 127.0.0.1:8765）。FFmpeg 持久采集（JPEG + 硬件/软件 H.264）与常驻 SendInput 助手提供实时画面与低延迟注入。本机可同时作为被控端与自己的控制端，形成自控闭环。令牌持久化于 ~/.dsh-rsp-agent/agent.json。"}}

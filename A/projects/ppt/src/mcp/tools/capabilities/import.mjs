@@ -81,7 +81,7 @@ export const importCapability = defineCapability({
   tools: [
     defineTool({
       name: 'ppt_import_pptx',
-      description: '打开本机 .pptx：上传给右侧 PPTist 编辑器，用其原生导入器转换成可编辑 deck。导入后返回标题/页数/每页元素摘要；动画、母版、SmartArt、复杂图表等可能丢失。',
+      description: '打开本机 .pptx：交给当前编辑器的原生导入器转换成可编辑 deck。导入后返回标题/页数/每页元素摘要；动画、母版、SmartArt、复杂图表等可能丢失。',
       inputSchema: {
         type: 'object',
         properties: {
@@ -145,7 +145,7 @@ export const importCapability = defineCapability({
         }
         if (!result) {
           throw new Error(
-            `等待编辑器导入超时（${Math.round(waitMs / 1000)}s）：请确认右侧编辑器页面已打开并刷新到最新版本`,
+            `等待编辑器导入超时（${Math.round(waitMs / 1000)}s）：请确认编辑器页面已打开并刷新到最新版本`,
           )
         }
         if (!result.ok) throw new Error('PPTX 导入失败：' + (result.error || '编辑器未返回错误详情'))

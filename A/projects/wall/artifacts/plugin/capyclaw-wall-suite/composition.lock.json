@@ -1,0 +1,48 @@
+{
+  "suite": "capyclaw-wall-suite",
+  "suiteVersion": "0.1.0",
+  "packages": {
+    "@capyclaw/asset-service": {
+      "version": "0.1.4",
+      "apiVersion": "1.0.0",
+      "path": "..\\..\\..\\..\\..\\..\\C\\packages\\capyclaw-asset-service",
+      "sha256": "a3fe6f1b0a37514a396d91f06dee214f18ea19fb4ecebfb994cf59a16420853d"
+    },
+    "@capyclaw/foundation": {
+      "version": "0.1.9",
+      "apiVersion": "1.0.0",
+      "path": "../../../../../../C/packages/capyclaw-foundation",
+      "sha256": "5e7bab76caa09bee0a94a03650b2447cc880d743231c73695f49b7a92077d5fa"
+    },
+    "@capyclaw/plugin-kit": {
+      "version": "0.2.6",
+      "apiVersion": null,
+      "path": "../../../../../../C/packages/capyclaw-plugin-kit",
+      "sha256": "02f74f615cd6baea890f768a141167d5623e8b8cfe4c50ab8639046231c98d33"
+    },
+    "@capyclaw/service-broker": {
+      "version": "0.2.25",
+      "apiVersion": "1.0.0",
+      "path": "../../../../../../C/packages/capyclaw-service-broker",
+      "sha256": "0efd962a02fb2d6213cba67778b5e34ec2f57b8e9f50b4c94374e02d1dc9b6c5"
+    },
+    "@capyclaw/service-host": {
+      "version": "0.1.5",
+      "apiVersion": "1.0.0",
+      "path": "..\\..\\..\\..\\..\\..\\C\\packages\\capyclaw-service-host",
+      "sha256": "be7ef447a8c2dc6005edb0b28d0b171c7bc5c773185ad971811896bb9c6388ba"
+    },
+    "@capyclaw/tool-host": {
+      "version": "0.3.0",
+      "apiVersion": "1.1.0",
+      "path": "..\\..\\..\\..\\..\\..\\C\\packages\\capyclaw-tool-host",
+      "sha256": "35a4d64b102655bd31316cbfda2c5f811fe53ea81aa7741882d38e455c3a1bc5"
+    },
+    "@capyclaw/wall-workbench": {
+      "version": "0.1.0",
+      "apiVersion": null,
+      "path": "../capyclaw-wall-workbench",
+      "sha256": "8e7b878ac6feead92dbbbf02667dc110cc5e653168fd155520fa398be7f7b142"
+    }
+  }
+}

@@ -1,4 +1,4 @@
-/** MCP server instructions：数据来自 dsh-tool-host 的 buildInstructions。 */
+/** MCP server instructions：数据来自 @capyclaw/tool-host 的 buildInstructions。 */
 import { buildInstructions } from '../shared/tool-host.mjs'
 
 export function serverInstructions(editorUrl, { tools = [], capabilities = [] } = {}) {

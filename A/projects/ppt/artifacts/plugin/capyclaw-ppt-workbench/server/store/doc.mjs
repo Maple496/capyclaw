@@ -13,7 +13,11 @@ import {
 
 export const EMPTY_DECK = () => ({ title: '', slides: [] })
 
-export const EMPTY_DOC = () => createSessionState({ title: '' })
+/* 空稿子也要有 `deck` 键：编辑器靠「有没有这份文档」判断要不要清空画布，
+ * 缺键会被当成「还没有文档」而保留它自带的示例页（界面 4 页、工具 0 页）。
+ * 老 state 文件经 DocumentSession._load 的 `{...initialDoc, ...state}` 合并后
+ * 也会补上这个键。 */
+export const EMPTY_DOC = () => createSessionState({ title: '', deck: EMPTY_DECK() })
 
 export function applyPush(doc, cmds, title, now) {
   return basePush(doc, cmds, title, now)

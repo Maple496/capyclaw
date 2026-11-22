@@ -1,7 +1,7 @@
 {
   "$schema": "../../../../../../C/packages/capyclaw-suite-kit/suite.schema.json",
   "name": "capyclaw-canvas-suite",
-  "version": "0.3.39",
+  "version": "0.3.42",
   "title": "Canvas 文档工作台套件",
   "description": "Canvas 宿主内嵌工作台（编辑器挂 dsh 的 /capyclaw/canvas，路由与端口由基建决定）+ 4 个独立 skill 包 + 文档工作台框架 + 底层 kit + 服务中间件（broker）；公共基建（os / toolHost / serviceHost / assets / serviceBroker / editorHost）由 @capyclaw/core 统一提供，需同一 profile 启用它。",
   "components": [
@@ -13,10 +13,10 @@
   "packages": {
     "@capyclaw/canvas-skill-api": {
       "role": "skills",
-      "version": "^0.3.2",
+      "version": "^0.3.3",
       "path": "../capyclaw-canvas-skill-api",
       "requires": {
-        "@capyclaw/canvas-workbench": "^0.2.18",
+        "@capyclaw/canvas-workbench": "^0.2.22",
         "capabilities": {
           "canvas.runtime": "^1.0.0"
         }
@@ -32,10 +32,10 @@
     },
     "@capyclaw/canvas-skill-authoring": {
       "role": "skills",
-      "version": "^0.3.2",
+      "version": "^0.3.3",
       "path": "../capyclaw-canvas-skill-authoring",
       "requires": {
-        "@capyclaw/canvas-workbench": "^0.2.18",
+        "@capyclaw/canvas-workbench": "^0.2.22",
         "capabilities": {
           "canvas.runtime": "^1.0.0"
         }
@@ -51,10 +51,10 @@
     },
     "@capyclaw/canvas-skill-canvas": {
       "role": "skills",
-      "version": "^0.3.2",
+      "version": "^0.3.3",
       "path": "../capyclaw-canvas-skill-canvas",
       "requires": {
-        "@capyclaw/canvas-workbench": "^0.2.18",
+        "@capyclaw/canvas-workbench": "^0.2.22",
         "capabilities": {
           "canvas.runtime": "^1.0.0"
         }
@@ -70,10 +70,10 @@
     },
     "@capyclaw/canvas-skill-editing": {
       "role": "skills",
-      "version": "^0.3.2",
+      "version": "^0.3.3",
       "path": "../capyclaw-canvas-skill-editing",
       "requires": {
-        "@capyclaw/canvas-workbench": "^0.2.18",
+        "@capyclaw/canvas-workbench": "^0.2.22",
         "capabilities": {
           "canvas.runtime": "^1.0.0"
         }
@@ -89,7 +89,7 @@
     },
     "@capyclaw/canvas-workbench": {
       "role": "runtime",
-      "version": "^0.2.18",
+      "version": "^0.2.22",
       "path": "../capyclaw-canvas-workbench",
       "requires": {
         "capabilities": {
@@ -113,22 +113,22 @@
     },
     "@capyclaw/document-workbench": {
       "role": "support",
-      "version": "^0.2.1",
+      "version": "^0.2.3",
       "path": "../../../../../../C/packages/capyclaw-document-workbench"
     },
     "@capyclaw/foundation": {
       "role": "runtime",
-      "version": "^0.1.6",
+      "version": "^0.1.9",
       "path": "../../../../../../C/packages/capyclaw-foundation"
     },
     "@capyclaw/plugin-kit": {
       "role": "support",
-      "version": "^0.2.4",
+      "version": "^0.2.6",
       "path": "../../../../../../C/packages/capyclaw-plugin-kit"
     },
     "@capyclaw/service-broker": {
       "role": "runtime",
-      "version": "^0.2.24",
+      "version": "^0.2.25",
       "path": "../../../../../../C/packages/capyclaw-service-broker",
       "provides": {
         "services": [

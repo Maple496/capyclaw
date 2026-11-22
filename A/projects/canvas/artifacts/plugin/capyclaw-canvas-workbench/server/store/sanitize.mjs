@@ -14,6 +14,7 @@ const sanitizers = createSessionSanitizers({
   maxTitle: 120,
   maxError: 2000,
   maxId: 64,
+  /* /state 上限放宽到 MAX_STATE：文档镜像天然比单队指令大。 */
   maxState: MAX_STATE,
 })
 
@@ -22,18 +23,13 @@ const {
   sanitizeClaim,
   sanitizePush,
   sanitizeShotResult,
+  sanitizeState: baseSanitizeState,
 } = sanitizers
 
-/** /state 上限放宽到 MAX_STATE：文档镜像天然比单队指令大。 */
-export function sanitizeState(body) {
-  const value = body && body.doc
-  if (!value || typeof value !== 'object' || Array.isArray(value)) return null
-  if (JSON.stringify(body).length > MAX_STATE) return null
-  const seq = body.seq
-  return {
-    value,
-    seq: Number.isInteger(seq) && seq >= 0 ? seq : undefined,
-  }
-}
-
 export { sanitizeAck, sanitizeClaim, sanitizePush, sanitizeShotResult }
+
+/** E：clientId/sessionId 原样透传，供 journal 留痕与 validateState 会话一致性校验。
+ * 返回 { value, seq, clientId, sessionId }（通用 bridge 直接读 value）。 */
+export function sanitizeState(body) {
+  return baseSanitizeState(body)
+}

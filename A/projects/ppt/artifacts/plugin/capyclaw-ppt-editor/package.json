@@ -1,0 +1,57 @@
+{
+  "name": "@capyclaw/ppt-editor",
+  "version": "1.1.0",
+  "description": "PPT 工作台浏览器界面：PPTist 运行时资产 + 编辑器客户端（可选安装；未装时工作台 headless 运行）。",
+  "type": "module",
+  "main": "./lib/index.mjs",
+  "exports": {
+    ".": "./lib/index.mjs",
+    "./package.json": "./package.json"
+  },
+  "engines": {
+    "node": ">=18",
+    "dsh": "^0.2.0-rc.2"
+  },
+  "publishConfig": {
+    "access": "public"
+  },
+  "dsh": {
+    "member": true,
+    "category": "ui",
+    "platform": "both"
+  },
+  "meta": {
+    "title": "PPT 编辑器",
+    "description": "PPTist 实时编辑器静态资产，由 @capyclaw/ppt-workbench 挂在 /capyclaw/ppt 前缀伺服"
+  },
+  "files": [
+    "lib/",
+    "index.html",
+    "app.js",
+    "heartbeat-worker.js",
+    "ppt-full-app.js",
+    "contract/",
+    "README.md",
+    "LICENSE",
+    "THIRD_PARTY_NOTICES.md"
+  ],
+  "license": "AGPL-3.0-or-later",
+  "scripts": {},
+  "dependencies": {
+    "@capyclaw/plugin-kit": "^0.2.6"
+  },
+  "author": {
+    "name": "CapyClaw",
+    "url": "https://github.com/capyclaw",
+    "email": "support@capyclaw.dev"
+  },
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/Maple496/capyclaw.git",
+    "directory": "A/projects/ppt/artifacts/plugin/capyclaw-ppt-editor"
+  },
+  "bugs": {
+    "url": "https://github.com/Maple496/capyclaw/issues"
+  },
+  "homepage": "https://github.com/Maple496/capyclaw/tree/main/A/projects/ppt/artifacts/plugin/capyclaw-ppt-editor#readme"
+}

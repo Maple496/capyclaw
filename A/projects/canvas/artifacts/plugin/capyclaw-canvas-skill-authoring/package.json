@@ -1,6 +1,6 @@
 {
   "name": "@capyclaw/canvas-skill-authoring",
-  "version": "0.3.2",
+  "version": "0.3.3",
   "description": "Canvas skill：结构设计 → 块级写作 → 一次成稿 → 精修。",
   "type": "module",
   "main": "./plugin.mjs",

@@ -12,7 +12,7 @@ export const EDITOR_FILES = {
    * 升级编辑器构建时同时改 app-v* 文件名与 index.html 里的 script src。 */
   '/open.html': ['index.html', 'text/html; charset=utf-8'],
   '/app.js': ['app.js', 'text/javascript; charset=utf-8'],
-  '/app-v20261109.js': ['app.js', 'text/javascript; charset=utf-8'],
+  '/app-v20261118.js': ['app.js', 'text/javascript; charset=utf-8'],
   '/heartbeat-worker.js': ['heartbeat-worker.js', 'text/javascript; charset=utf-8'],
   '/ppt-full-app.js': ['ppt-full-app.js', 'text/javascript; charset=utf-8'],
 }

@@ -1,13 +1,13 @@
 #!/usr/bin/env node
 /**
- * 检查公共插件元数据与三个 bridge suite 的一致性。
+ * 检查公共插件元数据与各 bridge suite 的一致性。
  *
  * 三层闸：
  *   1. 仓库级：5 个公共插件（service-host 等）自己的 dsh-suite.json 自条目
  *      的 version 必须与自己的 package.json 一致，且声明 dsh.apiVersion——
  *      suite 经 components 组合时拉的就是这份自条目，版本滞后会让组合
  *      静默拿到旧元数据。
- *   2. suite 级：三个 suite（ppt/canvas/browser）都必须锁定
+ *   2. suite 级：各 suite（BRIDGES 清单）都必须锁定
  *      @capyclaw/plugin-kit support 包，且 range 满足本地 kit 版本
  *      （真 semver 判断，不用字符串包含）。
  *   3. 引用级：suite 若（经 packages 或 components）引用公共插件，其条目
@@ -29,15 +29,15 @@ const ROOT = path.resolve(HERE, '..', '..')
 const PUBLIC_PACKAGES = [
   'capyclaw-service-host',
   'capyclaw-tool-host',
-  'capyclaw-state-service',
   'capyclaw-asset-service',
   'capyclaw-editor-host',
 ]
 
 /* 各 suite 必须引用的公共插件：来自 build/bridges.mjs 的唯一 bridge 清单。
- * ppt 套件不消费 ctx.state（journal/checkpoint 由 document-workbench 直接落盘），
- * 因此 state-service 不在 ppt 的必需集合里；canvas/browser 不经 components
- * 组合公共插件（公共代码走 build 时的 shared 快照），必需集合为空。 */
+ * journal/checkpoint 由 document-workbench 直接落盘（state-service 已于
+ * 2026-11-15 退役）；canvas/browser/wall 的必需集合为空（公共代码走 build 时的
+ * shared 快照；wall 经 components 组合 service-host/tool-host/asset-service 只为
+ * 满足能力图，引用级闸仍会对账这些条目）。 */
 const SUITES = BRIDGES.map((bridge) => ({
   id: bridge.id,
   dir: path.join(ROOT, 'A/projects', bridge.dir, 'artifacts', 'plugin', bridge.suite),
@@ -150,7 +150,7 @@ export function checkSuiteDrift({ quiet = false } = {}) {
 
   if (!quiet) {
     if (issues.length) console.error('✗ suite 元数据漂移:\n- ' + issues.join('\n- '))
-    else console.log('✓ 公共插件元数据与 3 个 suite（ppt/canvas/browser）一致')
+    else console.log(`✓ 公共插件元数据与 ${SUITES.length} 个 suite（${SUITES.map((s) => s.id).join('/')}）一致`)
   }
   return { ok: issues.length === 0, issues }
 }

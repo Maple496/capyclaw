@@ -150,9 +150,25 @@ export async function waitForShot(reqWanted, deadlineMs = 30000) {
   }
 }
 
-/** 把图片写入 relay 的对象仓库，返回 /assets/<sha256> 引用。 */
-export const putAsset = (bytes, contentType = 'application/octet-stream') =>
-  post('/assets', { data: Buffer.from(bytes).toString('base64'), contentType }, { timeoutMs: 30000 })
+/** 资源前缀：挂载前缀（embedded 的 `/capyclaw/<ns>`）在 baseUrl 里，去掉 BASE_PATH 即是。
+ *  对象仓库返回的 `/assets/<sha>` 是**站点根相对**地址；直接塞进文档，编辑器在
+ *  `/capyclaw/<ns>/` 下会去请求站点根的 /assets → 404。 */
+const assetBase = () => {
+  try {
+    const pathname = new URL(baseUrl()).pathname.replace(/\/+$/, '')
+    const suffix = BASE_PATH.replace(/\/+$/, '')
+    return pathname.endsWith(suffix) ? pathname.slice(0, -suffix.length) : ''
+  } catch { return '' }
+}
+
+/** 把图片写入 relay 的对象仓库，返回带挂载前缀的 `/assets/<sha256>` 引用。 */
+export const putAsset = async (bytes, contentType = 'application/octet-stream') => {
+  const asset = await post('/assets', { data: Buffer.from(bytes).toString('base64'), contentType }, { timeoutMs: 30000 })
+  if (asset && typeof asset.url === 'string' && asset.url.startsWith('/assets/')) {
+    return { ...asset, url: `${assetBase()}${asset.url}` }
+  }
+  return asset
+}
 
 function http(method, url, body, options = {}) {
   return new Promise((resolve, reject) => {

@@ -32,12 +32,19 @@ export const DEFAULT_TUNING = Object.freeze({
   /* 请求体与 MCP 批量上限。 */
   bodyLimitBytes: 10 * 1024 * 1024,
   mcpBatchLimit: 100,
+
+  /* 影子显示器（兜底无头渲染）：有稿件但无真实窗口时自动补一个显示器。
+   * fail-safe：解析不到 Chromium 自动禁用，工具退回离线渲染。 */
+  shadowDisplay: true,
+  shadowReconcileMs: 5000,
+  shadowMaxConcurrent: 4,
 })
 
 const NUMERIC_KEYS = new Set([
   'watchPollMs', 'watchTimeoutSec', 'watchTimeoutMaxSec', 'statusPollMs',
   'pushBaseDeadlineMs', 'pushPerOpMs', 'httpRequestTimeoutMs', 'httpHeadersTimeoutMs',
   'httpKeepAliveTimeoutMs', 'journalMaxBytes', 'bodyLimitBytes', 'mcpBatchLimit',
+  'shadowReconcileMs', 'shadowMaxConcurrent',
 ])
 
 let current = { ...DEFAULT_TUNING }
@@ -46,7 +53,7 @@ function sanitize(patch) {
   const next = {}
   for (const [key, raw] of Object.entries(patch || {})) {
     if (!(key in DEFAULT_TUNING)) continue
-    if (key === 'stateCompact') {
+    if (key === 'stateCompact' || key === 'shadowDisplay') {
       if (typeof raw === 'boolean') next[key] = raw
       continue
     }

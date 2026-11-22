@@ -1,0 +1,178 @@
+{
+  "contractVersion": "0.1.0",
+  "suite": "capyclaw",
+  "surface": {
+    "standalone": true,
+    "embeddable": true,
+    "embedPath": "/capyclaw/capyclaw"
+  },
+  "capabilities": [
+    {
+      "name": "capyclaw.session.open",
+      "capability": "session.open",
+      "suite": "capyclaw",
+      "controlMode": "interface",
+      "kind": "control",
+      "since": "0.1.0",
+      "description": "在同一宿主进程内创建一个 DSH 子会话（俄罗斯套娃控制面），可选立即发启动消息。",
+      "tool": "capyclaw_open_session",
+      "consumes": [],
+      "produces": [
+        "session:subsession"
+      ],
+      "auth": null,
+      "risk": "low",
+      "confirm": false,
+      "surface": {
+        "standalone": true,
+        "embeddable": true,
+        "embedPath": "/capyclaw/capyclaw",
+        "title": "CapyClaw 子会话工作台"
+      }
+    },
+    {
+      "name": "capyclaw.session.send",
+      "capability": "session.send",
+      "suite": "capyclaw",
+      "controlMode": "interface",
+      "kind": "write",
+      "since": "0.1.0",
+      "description": "向子会话发送用户消息，启动一轮 agent 工作。",
+      "tool": "capyclaw_send_message",
+      "consumes": [
+        "session:subsession"
+      ],
+      "produces": [
+        "session:turn"
+      ],
+      "auth": null,
+      "risk": "low",
+      "confirm": false,
+      "surface": {
+        "standalone": true,
+        "embeddable": true,
+        "embedPath": "/capyclaw/capyclaw",
+        "title": "CapyClaw 子会话工作台"
+      }
+    },
+    {
+      "name": "capyclaw.session.list",
+      "capability": "session.list",
+      "suite": "capyclaw",
+      "controlMode": "interface",
+      "kind": "read",
+      "since": "0.1.0",
+      "description": "列出 DSH 会话（附本套件账本标题/来源）。",
+      "tool": "capyclaw_list_sessions",
+      "consumes": [],
+      "produces": [
+        "session:list"
+      ],
+      "auth": null,
+      "risk": "low",
+      "confirm": false,
+      "surface": {
+        "standalone": true,
+        "embeddable": true,
+        "embedPath": "/capyclaw/capyclaw",
+        "title": "CapyClaw 子会话工作台"
+      }
+    },
+    {
+      "name": "capyclaw.session.transcript",
+      "capability": "session.transcript",
+      "suite": "capyclaw",
+      "controlMode": "interface",
+      "kind": "read",
+      "since": "0.1.0",
+      "description": "读取子会话转录/事件。",
+      "tool": "capyclaw_session_transcript",
+      "consumes": [
+        "session:subsession"
+      ],
+      "produces": [
+        "session:transcript"
+      ],
+      "auth": null,
+      "risk": "low",
+      "confirm": false,
+      "surface": {
+        "standalone": true,
+        "embeddable": true,
+        "embedPath": "/capyclaw/capyclaw",
+        "title": "CapyClaw 子会话工作台"
+      }
+    },
+    {
+      "name": "capyclaw.session.close",
+      "capability": "session.close",
+      "suite": "capyclaw",
+      "controlMode": "interface",
+      "kind": "control",
+      "since": "0.1.0",
+      "description": "关闭子会话：取消当前轮并标记 closed。",
+      "tool": "capyclaw_close_session",
+      "consumes": [
+        "session:subsession"
+      ],
+      "produces": [],
+      "auth": null,
+      "risk": "low",
+      "confirm": false,
+      "surface": {
+        "standalone": true,
+        "embeddable": true,
+        "embedPath": "/capyclaw/capyclaw",
+        "title": "CapyClaw 子会话工作台"
+      }
+    },
+    {
+      "name": "capyclaw.settings.get",
+      "capability": "settings.get",
+      "suite": "capyclaw",
+      "controlMode": "interface",
+      "kind": "read",
+      "since": "0.1.0",
+      "description": "读取 DSH 设置快照。",
+      "tool": "capyclaw_settings_get",
+      "consumes": [],
+      "produces": [
+        "settings:snapshot"
+      ],
+      "auth": null,
+      "risk": "low",
+      "confirm": false,
+      "surface": {
+        "standalone": true,
+        "embeddable": true,
+        "embedPath": "/capyclaw/capyclaw",
+        "title": "CapyClaw 子会话工作台"
+      }
+    },
+    {
+      "name": "capyclaw.settings.set",
+      "capability": "settings.set",
+      "suite": "capyclaw",
+      "controlMode": "interface",
+      "kind": "write",
+      "since": "0.1.0",
+      "description": "更新 DSH 设置（稀疏合并）；高风险，需确认。",
+      "tool": "capyclaw_settings_set",
+      "consumes": [
+        "settings:patch"
+      ],
+      "produces": [
+        "settings:snapshot"
+      ],
+      "auth": null,
+      "risk": "high",
+      "confirm": true,
+      "surface": {
+        "standalone": true,
+        "embeddable": true,
+        "embedPath": "/capyclaw/capyclaw",
+        "title": "CapyClaw 子会话工作台"
+      }
+    }
+  ]
+}

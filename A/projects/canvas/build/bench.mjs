@@ -101,7 +101,7 @@ page.on('pageerror', (e) => pageErrors.push(String(e.message || e)))
 await page.goto(`${BASE}/`, { waitUntil: 'domcontentloaded' })
 await page.waitForFunction(async (bridgeUrl) => {
   const r = await fetch(`${bridgeUrl}/status`).then((x) => x.json()).catch(() => null)
-  return !!(r && r.owner && r.owner.age <= 10)
+  return !!(r && r.owner && (r.owner.live ?? r.owner.age <= 10))
 }, BRIDGE, { timeout: 20000 })
 
 const report = { label: LABEL, n: N, at: new Date().toISOString(), pipeline: {}, tools: {}, concurrent: {}, pageErrors: 0 }

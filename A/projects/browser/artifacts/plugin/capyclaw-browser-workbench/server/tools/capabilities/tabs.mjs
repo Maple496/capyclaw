@@ -25,8 +25,8 @@ export const tabsCapability = defineCapability({
       since: '1.0.0',
       handler: async (args, ctx) => runTool(async () => {
         const out = await ctx.engine.tabsAction({ action: args.action, url: args.url, tab: args.tab })
-        if (args.action === 'new') return `已打开新标签页 ${out.tab}（${out.url || 'about:blank'}）\n\n${out.snapshot.text}`
-        if (args.action === 'select') return `已切换到标签页 ${out.tab}\n\n${out.snapshot.text}`
+        if (args.action === 'new') return `已打开新标签页 ${out.tab}（${out.url || 'about:blank'}）${out.note ? `\n⚠ ${out.note}` : ''}\n\n${out.snapshot.text}`
+        if (args.action === 'select') return `已切换到标签页 ${out.tab}${out.note ? `\n⚠ ${out.note}` : ''}\n\n${out.snapshot.text}`
         if (args.action === 'close') return `已关闭标签页 ${out.closed}，剩余 ${out.tabs.length} 个`
         return JSON.stringify(out, null, 2)
       }),

@@ -1,0 +1,29 @@
+{
+  "name": "@local/rsp-agent-win",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "RSP/1 controlled-end agent for Windows. Turns this PC into a remote-screen target that the RSP workbench (or any rsp/1 controller) can observe and drive. Zero runtime dependencies.",
+  "exports": {
+    ".": "./index.js",
+    "./locale/*.json": "./locale/*.json",
+    "./icon": "./icon.svg"
+  },
+  "files": [
+    "index.js",
+    "lib/",
+    "locale/",
+    "docs/",
+    "icon.svg",
+    "cordis.patch.yml",
+    "README.md"
+  ],
+  "dsh": {
+    "bundle": {
+      "patch": "./cordis.patch.yml"
+    }
+  },
+  "engines": {
+    "node": ">=20"
+  }
+}

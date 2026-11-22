@@ -1,0 +1,63 @@
+{
+  "name": "@capyclaw/wall-workbench",
+  "version": "0.1.0",
+  "description": "展示墙工作台运行时：主区空态选择器（列出已注册工作台类型，点选显式认领会话模式）。零工具、零引擎、零文档模型。",
+  "type": "module",
+  "main": "./plugin.mjs",
+  "exports": {
+    ".": "./plugin.mjs",
+    "./package.json": "./package.json"
+  },
+  "engines": {
+    "node": ">=18",
+    "dsh": "^0.2.0-rc.2"
+  },
+  "publishConfig": {
+    "access": "public"
+  },
+  "dsh": {
+    "member": true,
+    "category": "service",
+    "platform": "both",
+    "capabilities": {
+      "source": "server/tools/capabilities",
+      "manifest": "capabilities.json"
+    }
+  },
+  "meta": {
+    "title": "展示墙工作台运行时",
+    "description": "主区空态选择器：会话未绑定模式时列出已注册的工作台类型，点选即显式认领会话模式（挂在 dsh 的 /capyclaw/wall，路由与端口由基建决定）"
+  },
+  "files": [
+    "plugin.mjs",
+    "lib/",
+    "server/",
+    "ui/",
+    "!server/.relay-instance.lock",
+    "contract/",
+    "README.md"
+  ],
+  "license": "MIT",
+  "scripts": {},
+  "dependencies": {
+    "@capyclaw/asset-service": "^0.1.4",
+    "@capyclaw/foundation": "^0.1.9",
+    "@capyclaw/plugin-kit": "^0.2.6",
+    "@capyclaw/service-host": "^0.1.5",
+    "@capyclaw/tool-host": "^0.3.0"
+  },
+  "author": {
+    "name": "CapyClaw",
+    "url": "https://github.com/capyclaw",
+    "email": "support@capyclaw.dev"
+  },
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/Maple496/capyclaw.git",
+    "directory": "A/projects/wall/artifacts/plugin/capyclaw-wall-workbench"
+  },
+  "bugs": {
+    "url": "https://github.com/Maple496/capyclaw/issues"
+  },
+  "homepage": "https://github.com/Maple496/capyclaw/tree/main/A/projects/wall/artifacts/plugin/capyclaw-wall-workbench#readme"
+}

@@ -11,7 +11,7 @@
 - **snapshot + ref 交互**（借鉴 Playwright MCP）：每次观察返回带 `ref=eN` 的元素快照树，动作只引用 ref，不猜 CSS 选择器；ref 过期报 `STALE_SNAPSHOT`，重新快照即可
 - **Playwright 引擎，懒启动 + 探测链**：playwright chromium 缓存 → Edge → Chrome；第一次导航才拉起浏览器
 - **有头可见 + 登录态持久化**（默认 `headless:false`）：看得见它在互联网上点击/打字；profile 落 `<hostDir>/profile`，cookie/登录跨任务保留
-- **可视化工作台**（`http://127.0.0.1:39315/`）：**可交互实时画面**、标签页切换、动作日志、元素快照查看、内置离线演示页
+- **可视化工作台**（套件形态挂 `/capyclaw/browser`，同源相对路径；独立调试时地址见启动日志）：**可交互实时画面**、标签页切换、动作日志、元素快照查看、内置离线演示页
 - **可嵌进 DSH 右侧边栏**：工作台自带 `GET /api/live`（CDP screencast → SSE 帧流）+ `POST /api/input`（鼠标/滚轮/键盘回放），所以在侧栏里点画面、打字、滚动都是**真的作用到页面上**，不需要外部浏览器窗口；配合 `POST /api/control {action:'headless'}` 一键切无头，连窗口都不会弹
 - **服务契约**：`/healthz`（诚实能力标志）、`/metrics`（Prometheus）、只监听 `127.0.0.1`、单实例锁、优雅关闭（先关浏览器再关 HTTP）
 
@@ -26,10 +26,10 @@
 ## 快速开始
 
 ```bash
-# 独立运行（无 dsh，浏览器打开 http://127.0.0.1:39315/）
-node server/relay.mjs [--port 39315] [--dir <hostDir>]
+# 独立运行（无 dsh，浏览器打开启动日志打印的地址）
+node server/relay.mjs [--dir <hostDir>]
 
-# 作为套件安装（推荐，经 broker 拉起 + dsh 侧 mcp-client 行）
+# 作为套件安装（推荐：工作台挂宿主路由，工具注入 ctx.tools）
 dsh plugin --profile web add @capyclaw/browser-suite
 ```
 
@@ -37,7 +37,7 @@ dsh 里工具名为 `mcp__browser__browser_*`；AI 侧先调 `browser_capabiliti
 
 ### 在 DSH 右侧边栏里用（不弹外部浏览器）
 
-1. 右侧边栏新开一个「浏览器」标签（`Ctrl+T`，或边栏 `+` 菜单里选浏览器），地址填 `127.0.0.1:39315`；
+1. 右侧边栏新开一个「浏览器」标签（`Ctrl+T`，或边栏 `+` 菜单里选浏览器），地址填 `/capyclaw/browser`（独立调试时填启动日志打印的地址）；
 2. 点工具栏「切到无头」——引擎会关掉有头实例，下次动作用无头重启，从此只在侧栏里看；
 3. 画面里直接点、滚、打字即可（输入经 `/api/input` 回放成真实事件，AI 的工具调用与人工操作共用同一引擎）。
 
@@ -75,8 +75,8 @@ capyclaw-browser-workbench/
 ├── server/
 │   ├── relay.mjs           # 组合根：/mcp + 工作台静态页 + /api + 引擎生命周期
 │   ├── engine.mjs          # Playwright 控制器（懒启动/探测链/ref 注册表/动作互斥）
-│   ├── C/tools/              # 能力模块（构建期从 src/mcp/tools 同步）
-│   ├── shared/             # 公共插件快照（service-host/tool-host/asset-service + kit）
+│   ├── tools/              # 能力模块（构建期从 src/mcp/tools 同步）
+│   ├── shared/             # 公共插件零拷贝转发（service-host/tool-host/asset-service + kit）
 │   ├── routes/             # mcp / assets / workbench / api
 │   ├── contract-snapshots.mjs、constants.mjs、mcp/…
 ├── ui/                     # 可视化工作台（无框架无构建）
