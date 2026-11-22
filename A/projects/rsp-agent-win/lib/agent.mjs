@@ -22,7 +22,7 @@ export function createAgent(opts = {}) {
   const capture = opts.capture;
   const logger = opts.logger ?? console;
   const maxWidth = opts.maxWidth ?? capture?.maxWidth ?? 1280;
-  const jpegFps = opts.jpegFps ?? capture?.jpegFps ?? 15;
+  const jpegFps = opts.jpegFps ?? capture?.jpegFps ?? 30; // 与 lib/pipeline.mjs 默认对齐（旧兜底 15 造成默认值漂移）
   const h264Fps = opts.h264Fps ?? capture?.h264Fps ?? 30;
   let controlEnabled = opts.controlEnabled ?? true;
 

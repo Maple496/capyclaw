@@ -25,6 +25,25 @@ function statusFor(code) {
 }
 
 /**
+ * H.264 代理背压：浏览器消费慢时 res 缓冲无界增长会拖垮工作台进程内存。
+ * 超过上限即断开该慢消费者（对齐被控端 agent 侧 64MB terminate 策略），
+ * 而非无条件 res.write。导出以便单测。
+ * @param {object} res node ServerResponse（需 writableLength/write/destroy）
+ * @param {() => void} cleanup 摘监听并结束响应
+ * @param {number} [maxBuffered] 缓冲上限字节
+ */
+export function h264ProxyChunk(res, cleanup, maxBuffered = 64 * 1024 * 1024) {
+  return (chunk) => {
+    if (res.writableLength > maxBuffered) {
+      cleanup();
+      try { res.destroy() } catch { /* ignore */ }
+      return
+    }
+    try { res.write(chunk) } catch { /* ignore */ }
+  }
+}
+
+/**
  * @param {{ toolHost:object, serviceHost:object, manager?:object,
  *           config?:{ mountPath?:string, version?:string, uiDir?:string, hostDir?:string } }} deps
  */
@@ -143,9 +162,9 @@ export function createRspWorkbench({ toolHost, serviceHost, manager, config = {}
     }
     res.writeHead(200, { 'content-type': 'application/octet-stream', 'cache-control': 'no-store', 'x-rsp-format': 'h264' })
     for (const head of client.h264Head) { try { res.write(head) } catch { /* ignore */ } }
-    const onChunk = (chunk) => { try { res.write(chunk) } catch { /* ignore */ } }
-    client.on('h264', onChunk)
     const cleanup = () => { client.off('h264', onChunk); try { res.end() } catch { /* ignore */ } }
+    const onChunk = h264ProxyChunk(res, cleanup)
+    client.on('h264', onChunk)
     // 只监听 res close：Node 里 req 的 'close' 在请求体读完即触发（GET 无体→立刻），
     // 监听它会把长连接流在发完 head 后马上掐断。
     res.on('close', cleanup)
