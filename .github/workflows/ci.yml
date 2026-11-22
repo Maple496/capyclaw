@@ -13,9 +13,13 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [ubuntu-latest, windows-latest]
+        # macOS 无需额外系统依赖：bootstrap 会装 Playwright chromium（macOS 不需
+        # install-deps，那是 Linux 专属）；ppt 离线渲染的 LibreOffice 是可选依赖，
+        # 未安装时相关测试自动跳过（见 offline-render.test.mjs 的 findSoffice 分支）。
+        os: [ubuntu-latest, windows-latest, macos-latest]
     runs-on: ${{ matrix.os }}
-    timeout-minutes: 30
+    # macOS runner 供给与 npm/Playwright 下载偏慢，给足余量（对 ubuntu/windows 无害）。
+    timeout-minutes: 40
     steps:
       - uses: actions/checkout@v4
 
