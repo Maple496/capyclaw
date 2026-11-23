@@ -45,7 +45,10 @@ self.onmessage = function(e) {
 function startHeartbeat() {
   if (intervalHandle) clearInterval(intervalHandle);
   
-  // 每 4 秒发送心跳（留 1 秒缓冲，避免刚好 5 秒时被判过期）
+  // 心跳节奏统一为 3s：单一真源是 editor/heartbeat.mjs 的 HEARTBEAT_INTERVAL_MS。
+  // 本文件是原样拷贝的经典 Worker，运行时不能 import npm 模块，故以字面量承载节奏，
+  // 由 test/heartbeat-constants.test.mjs 钉死与常量一致，防止再次漂移。
+  // 心跳对象是编辑器「在场租约」（editor-host /claim）；两层租约语义见 heartbeat.mjs 头注。
   intervalHandle = setInterval(() => {
     if (!active) return;
     
@@ -66,7 +69,7 @@ function startHeartbeat() {
         });
       }
     });
-  }, 4000);
+  }, 3000);
   
   // 立即发送第一次
   sendClaim().catch(() => {});

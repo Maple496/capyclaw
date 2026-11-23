@@ -16,13 +16,9 @@ import { createEditorLease } from '@capyclaw/plugin-kit/editor/lease'
 import { send, readBody } from '@capyclaw/plugin-kit/service/http'
 import { createServiceApi } from '@capyclaw/plugin-kit/service/api'
 import { mimeFor } from '@capyclaw/plugin-kit/util/http'
+import { safeJoin, cleanStaticPrefix, staticPrefixHit, staticRelRaw, decodeStaticRel, staticFileHit, staticHitNameType, staticBaseHeaders } from '@capyclaw/plugin-kit/service/static'
 
-function safeJoin(root, rel) {
-  const target = path.resolve(root, `.${path.sep}${rel}`)
-  const base = path.resolve(root)
-  return target === base || target.startsWith(base + path.sep) ? target : null
-}
-
+/* safeJoin 已收敛到 @capyclaw/plugin-kit/service/static（P2-13a 静态公共核心）。 */
 const contentType = mimeFor
 
 /**
@@ -30,7 +26,7 @@ const contentType = mimeFor
  */
 export function createEditorHost({ id, dir, basePath = '', index = 'index.html', files = null } = {}) {
   if (!id) throw new Error('createEditorHost: id 必填')
-  const prefix = basePath === '/' ? '' : String(basePath || '').replace(/\/+$/, '')
+  const prefix = cleanStaticPrefix(basePath)
   const lease = createEditorLease()
 
   /* 编辑器主包 4.6MB，且每次打开窗口都会重新下载。按 (size, mtime) 做 ETag +
@@ -55,7 +51,7 @@ export function createEditorHost({ id, dir, basePath = '', index = 'index.html',
 
   const staticRoutes = async function editorStatic(req, res, u) {
     if (req.method !== 'GET' && req.method !== 'HEAD') return false
-    if (prefix && u.pathname !== prefix && !u.pathname.startsWith(prefix + '/')) return false
+    if (!staticPrefixHit(u.pathname, prefix)) return false
     /* 目录式入口必须带尾斜杠，否则整页白：页面里的 `./app-v*.js` 按 document.baseURI
      * 解析，`/capyclaw/ppt` 的 baseURI 是 `/capyclaw/`，脚本会去要
      * `/capyclaw/app-v*.js` → 404，只剩顶栏 + 「正在装载编辑器…」。
@@ -65,19 +61,17 @@ export function createEditorHost({ id, dir, basePath = '', index = 'index.html',
       res.end()
       return true
     }
-    const relRaw = prefix ? u.pathname.slice(prefix.length) : u.pathname
-    let rel
-    try {
-      rel = relRaw === '' || relRaw === '/' ? index : decodeURIComponent(relRaw.replace(/^\/+/, ''))
-    } catch {
+    const relRaw = staticRelRaw(u.pathname, prefix)
+    const rel = decodeStaticRel(relRaw, index)
+    if (rel === null) {
       /* 百分号编码坏了只该是 400 级别的路径问题，不该让整个静态面抛异常。 */
       return false
     }
     let file = null
     if (files) {
-      const hit = files[relRaw === '' ? '/' : relRaw] || files[relRaw]
+      const hit = staticFileHit(files, relRaw)
       if (!hit) return false
-      const name = Array.isArray(hit) ? hit[0] : hit
+      const [name] = staticHitNameType(hit)
       file = safeJoin(dir, name)
     } else {
       file = safeJoin(dir, rel)
@@ -93,14 +87,11 @@ export function createEditorHost({ id, dir, basePath = '', index = 'index.html',
       }
       const wantsGzip = Boolean(asset.gzip) && /\bgzip\b/.test(String(req.headers['accept-encoding'] || ''))
       const body = wantsGzip ? asset.gzip : asset.data
+      /* 基础五项头走公共核心；本宿主在其上追加 etag/vary。
+       * no-cache = 允许缓存但每次都带 ETag 回来校验；304 时不重下 4.6MB。 */
       const headers = {
-        'content-type': asset.type,
-        'content-length': body.length,
+        ...staticBaseHeaders(asset.type, body.length),
         etag: asset.etag,
-        'x-content-type-options': 'nosniff',
-        'referrer-policy': 'no-referrer',
-        /* no-cache = 允许缓存但每次都带 ETag 回来校验；304 时不重下 4.6MB。 */
-        'cache-control': 'no-cache',
         vary: 'accept-encoding',
       }
       if (wantsGzip) headers['content-encoding'] = 'gzip'

@@ -13,6 +13,7 @@ import fs from 'node:fs'
 import path from 'node:path'
 import { send, readBody } from '@capyclaw/plugin-kit/service/http'
 import { createServiceApi } from '@capyclaw/plugin-kit/service/api'
+import { ASSET_URL_PREFIX } from '@capyclaw/foundation/abi'
 
 function sha256(buffer) {
   return crypto.createHash('sha256').update(buffer).digest('hex')
@@ -40,7 +41,7 @@ export function createWorkspaceAssetStore({ storeClient, workId = 'main' } = {})
       const id = sha256(buffer)
       const key = `assets/${id}`
       storeClient.put(workId, key, buffer, { contentType })
-      return { id, key, url: `/assets/${id}`, size: buffer.length, contentType }
+      return { id, key, url: `${ASSET_URL_PREFIX}${id}`, size: buffer.length, contentType }
     },
     get(id) {
       if (!validId(id)) return null
@@ -84,7 +85,7 @@ export function createFileAssetStore({ dir } = {}) {
       const metaTmp = `${metaFile}.tmp-${process.pid}-${Date.now()}-${Math.random().toString(16).slice(2)}`
       fs.writeFileSync(metaTmp, JSON.stringify({ contentType, size: buffer.length }))
       fs.renameSync(metaTmp, metaFile)
-      return { id, key: id, url: `/assets/${id}`, size: buffer.length, contentType }
+      return { id, key: id, url: `${ASSET_URL_PREFIX}${id}`, size: buffer.length, contentType }
     },
     get(id) {
       if (!validId(id)) return null
@@ -192,7 +193,7 @@ function safeContentType(type) {
  */
 export function createAssetRoutes({ assetStore, basePath = '', maxUploadBytes = 10 * 1024 * 1024 } = {}) {
   const prefix = basePath === '/' ? '' : String(basePath || '').replace(/\/+$/, '')
-  const getPrefixes = ['/assets/', prefix ? `${prefix}/assets/` : null].filter(Boolean)
+  const getPrefixes = [ASSET_URL_PREFIX, prefix ? `${prefix}${ASSET_URL_PREFIX}` : null].filter(Boolean)
   const postPaths = new Set(['/assets', prefix ? `${prefix}/assets` : null].filter(Boolean))
   return async function assetRoutes(req, res, u) {
     const p = u.pathname

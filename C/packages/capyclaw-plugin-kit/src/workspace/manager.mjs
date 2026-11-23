@@ -575,7 +575,7 @@ export class WorkspaceClient {
 
 /** 插件的 JournalStore 持久化接口 → 中间层 workspace。 */
 export class WorkspaceBackend {
-  constructor({ client, workId = 'main', journalPath = null }) {
+  constructor({ client, workId = 'main', journalPath = null, project = null }) {
     /* 结构化契约：workspace-service 可能来自另一份 kit 快照。 */
     if (!client || typeof client.put !== 'function' || typeof client.getJson !== 'function') {
       throw new Error('WorkspaceBackend 需要 WorkspaceClient 兼容实现')
@@ -583,6 +583,9 @@ export class WorkspaceBackend {
     this.client = client
     this.workId = workId
     this.journalPath = journalPath || null
+    /* checkpoint 列表投影（形状声明）：内核只产出通用信封，业务字段（如 PPT 的 slides）
+     * 由套件适配层传入 project(payload, base) 叠加。缺省纯信封，不硬编码任何业务名词。 */
+    this.project = typeof project === 'function' ? project : null
     this.stateKey = 'state.json'
     this.journalKey = 'journal.jsonl'
     this.checkpointPrefix = 'checkpoints/'
@@ -624,23 +627,27 @@ export class WorkspaceBackend {
     return { name, createdAt: payload.createdAt, meta: payload.meta || {} }
   }
 
-  listCheckpoints() {
+  listCheckpoints(opts = {}) {
+    const project = typeof opts.project === 'function' ? opts.project : this.project
     return this.client.list(this.workId)
       .filter((item) => item.key.startsWith(this.checkpointPrefix) && item.key.endsWith('.json'))
       .map((item) => {
         try {
           const payload = this.client.getJson(this.workId, item.key)
           if (!payload) return null
-          return {
+          /* 通用会话信封：不含任何业务名词（slides/deck 等）。业务字段经 project 叠加。
+           * 约定与 document-workbench projectCheckpoint 一致：project(payload, base) 只返回
+           * 「扩展字段」，由 backend 合并 base（{...base, ...extra}），保证 name/createdAt/meta 不丢。 */
+          const base = {
             name: payload.name,
             seq: payload.seq,
             appliedSeq: payload.appliedSeq,
             pending: !!payload.pending,
             title: payload.title,
-            slides: payload.slides,
             createdAt: payload.createdAt,
             meta: payload.meta || {},
           }
+          return project ? { ...base, ...project(payload, base) } : base
         } catch { return null }
       })
       .filter(Boolean)
@@ -650,7 +657,8 @@ export class WorkspaceBackend {
   readCheckpoint(name) {
     const key = `${this.checkpointPrefix}${name}.json`
     const payload = this.client.getJson(this.workId, key, null)
-    if (!payload || !payload.deck) throw new Error('checkpoint 内容损坏: ' + name)
+    /* 只校验载荷存在；业务形状（如 PPT 的 deck）由套件适配层 / DocumentSession 的 documentKey 校验。 */
+    if (!payload) throw new Error('checkpoint 内容损坏: ' + name)
     return payload
   }
 }

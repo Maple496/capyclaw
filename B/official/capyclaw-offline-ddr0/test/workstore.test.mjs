@@ -51,7 +51,7 @@ function seedPreinstalled(home, { id, cat, decorator = '', code = null, name = '
 test('listItems 把 work-store deck 映射成 ddr0 作品契约', () => {
   const home = tmp()
   const env = seedDeck(home, { deckTitle: '海洋', slides: 3 })
-  const src = createWorkStoreSource({ dir: tmp(), mirrorDir: fakeMirror(), env })
+  const src = createWorkStoreSource({ dir: tmp(), mirrorDir: fakeMirror(), env, standalone: true })
   const items = src.listItems()
   assert.equal(items.length, 1)
   const it = items[0]
@@ -71,7 +71,7 @@ test('listItems 把 work-store deck 映射成 ddr0 作品契约', () => {
 test('getViewSource 返回幻灯片 JSON；getBundle 含 session_id 与数据分节', () => {
   const home = tmp()
   const env = seedDeck(home, { sessionId: 'sess-42', deckTitle: '城市', slides: 4 })
-  const src = createWorkStoreSource({ dir: tmp(), mirrorDir: fakeMirror(), env })
+  const src = createWorkStoreSource({ dir: tmp(), mirrorDir: fakeMirror(), env, standalone: true })
   const id = src.listItems()[0].id
   const vs = JSON.parse(src.getViewSource(id))
   assert.equal(vs.slides.length, 4)
@@ -89,10 +89,10 @@ test('数字 id 跨重启稳定（idmap 持久化）', () => {
   const env = seedDeck(home)
   const dataDir = tmp()
   const mirror = fakeMirror()
-  const a = createWorkStoreSource({ dir: dataDir, mirrorDir: mirror, env })
+  const a = createWorkStoreSource({ dir: dataDir, mirrorDir: mirror, env, standalone: true })
   const idA = a.listItems()[0].id
   a.close()
-  const b = createWorkStoreSource({ dir: dataDir, mirrorDir: mirror, env })
+  const b = createWorkStoreSource({ dir: dataDir, mirrorDir: mirror, env, standalone: true })
   const idB = b.listItems()[0].id
   assert.equal(idA, idB)
   assert.ok(fs.existsSync(path.join(dataDir, 'ws-idmap.json')))
@@ -102,7 +102,7 @@ test('数字 id 跨重启稳定（idmap 持久化）', () => {
 test('getDecoratorCode 从 mirror 清单解析装饰器代码', () => {
   const home = tmp()
   const env = seedDeck(home)
-  const src = createWorkStoreSource({ dir: tmp(), mirrorDir: fakeMirror(), env })
+  const src = createWorkStoreSource({ dir: tmp(), mirrorDir: fakeMirror(), env, standalone: true })
   const code = src.getDecoratorCode()
   assert.ok(Buffer.isBuffer(code))
   assert.equal(code.toString(), '/* DECORATOR-CODE */')
@@ -112,7 +112,7 @@ test('getDecoratorCode 从 mirror 清单解析装饰器代码', () => {
 test('getItem/has 命中本地作品；未知 id 返回 null', () => {
   const home = tmp()
   const env = seedDeck(home)
-  const src = createWorkStoreSource({ dir: tmp(), mirrorDir: fakeMirror(), env })
+  const src = createWorkStoreSource({ dir: tmp(), mirrorDir: fakeMirror(), env, standalone: true })
   const id = src.listItems()[0].id
   assert.equal(src.has(id), true)
   assert.equal(src.getItem(id).name, '测试演示')
@@ -126,13 +126,13 @@ test('getItem/has 命中本地作品；未知 id 返回 null', () => {
 test('work.title 非会话 id 时优先用 work.title', () => {
   const home = tmp()
   const env = seedDeck(home, { workTitle: '会话级标题', deckTitle: 'deck 标题' })
-  const src = createWorkStoreSource({ dir: tmp(), mirrorDir: fakeMirror(), env })
+  const src = createWorkStoreSource({ dir: tmp(), mirrorDir: fakeMirror(), env, standalone: true })
   assert.equal(src.listItems()[0].name, '会话级标题')
   src.close()
 })
 
 test('空库降级：listItems 返回空数组，不抛错', () => {
-  const src = createWorkStoreSource({ dir: tmp(), mirrorDir: fakeMirror(), env: { DSH_HOME: tmp() } })
+  const src = createWorkStoreSource({ dir: tmp(), mirrorDir: fakeMirror(), env: { DSH_HOME: tmp() }, standalone: true })
   assert.deepEqual(src.listItems(), [])
   src.close()
 })
@@ -152,7 +152,7 @@ test('门类推导：显式 category > 装饰器 > 标签关键词', () => {
 test('work-store 作品带 category=ppt 与门类标签', () => {
   const home = tmp()
   const env = seedDeck(home)
-  const src = createWorkStoreSource({ dir: tmp(), mirrorDir: fakeMirror(), env })
+  const src = createWorkStoreSource({ dir: tmp(), mirrorDir: fakeMirror(), env, standalone: true })
   const it = src.listItems()[0]
   assert.equal(it.category, 'ppt')
   assert.equal(categoryOfItem(it), 'ppt')
@@ -194,7 +194,7 @@ test('深翻页与非列表端点不合并', () => {
 test('预装代码作品：门类/标记/库内代码自包含', () => {
   const home = tmp()
   const env = seedPreinstalled(home, { id: 3392, cat: 'game', code: '/* GAME-CODE */', name: '猫咪幸存者', tags: ['游戏', '生存'] })
-  const src = createWorkStoreSource({ dir: tmp(), mirrorDir: fakeMirror(), env })
+  const src = createWorkStoreSource({ dir: tmp(), mirrorDir: fakeMirror(), env, standalone: true })
   const it = src.listItems()[0]
   assert.equal(it.category, 'game')
   assert.equal(it.local_kind, 'preinstalled')
@@ -214,7 +214,7 @@ test('预装代码作品：门类/标记/库内代码自包含', () => {
 test('预装装饰器作品：装饰器按 meta 解析 mirror；代码回退 mirror 同 id', () => {
   const home = tmp()
   const env = seedPreinstalled(home, { id: 3685, cat: 'word', decorator: 'WORKS-3684@13', name: 'Canvas 示例', tags: ['word'] })
-  const src = createWorkStoreSource({ dir: tmp(), mirrorDir: fakeMirror(), env })
+  const src = createWorkStoreSource({ dir: tmp(), mirrorDir: fakeMirror(), env, standalone: true })
   const it = src.listItems()[0]
   assert.equal(it.category, 'word')
   assert.equal(it.view.decorator, 'WORKS-3684@13')
@@ -256,13 +256,46 @@ test('标题解析持久化：冷启动不再读整份 deck', () => {
   const home = tmp()
   const dir = tmp()
   const env = seedDeck(home, { workTitle: '', deckTitle: '持久化标题' })
-  const a = createWorkStoreSource({ dir, mirrorDir: fakeMirror(), env })
+  const a = createWorkStoreSource({ dir, mirrorDir: fakeMirror(), env, standalone: true })
   assert.equal(a.listItems()[0].name, '持久化标题')
   a.close()
   const idmap = JSON.parse(fs.readFileSync(path.join(dir, 'ws-idmap.json'), 'utf8'))
   assert.ok(idmap.titles && Object.values(idmap.titles).some((t) => t.title === '持久化标题'))
   // 新句柄（冷启动）靠持久化 titles 直接拿到标题
-  const b = createWorkStoreSource({ dir, mirrorDir: fakeMirror(), env })
+  const b = createWorkStoreSource({ dir, mirrorDir: fakeMirror(), env, standalone: true })
   assert.equal(b.listItems()[0].name, '持久化标题')
   b.close()
+})
+
+/* ---------------- V2-1 单实例门控（standalone 显式声明才自开） ---------------- */
+
+test('V2-1 门控：宿主内（非 standalone）无注入服务时不自开句柄，降级为空', () => {
+  const home = tmp()
+  const env = seedDeck(home, { deckTitle: '不该被读到' })
+  // 不传 store、不声明 standalone：即使 env 里已种了 deck，也拒绝自开第二实例。
+  const src = createWorkStoreSource({ dir: tmp(), mirrorDir: fakeMirror(), env })
+  assert.equal(src.enabled, false)
+  assert.deepEqual(src.listItems(), [])
+  src.close()
+})
+
+test('standalone 显式声明时才自开单实例（离线单装可用）', () => {
+  const home = tmp()
+  const env = seedDeck(home, { deckTitle: '独立可读' })
+  const src = createWorkStoreSource({ dir: tmp(), mirrorDir: fakeMirror(), env, standalone: true })
+  assert.equal(src.enabled, true)
+  assert.equal(src.listItems()[0].name, '独立可读')
+  src.close()
+})
+
+test('注入共享服务优先于 standalone：用注入句柄，close 不关共享服务（V2-1）', () => {
+  const home = tmp()
+  const env = seedDeck(home, { deckTitle: '共享句柄' })
+  const ws = createWorkStore({ env })
+  const src = createWorkStoreSource({ dir: tmp(), mirrorDir: fakeMirror(), env, store: ws, standalone: true })
+  assert.equal(src.enabled, true)
+  assert.equal(src.listItems()[0].name, '共享句柄')
+  src.close() // 注入式：不负责 close 共享服务
+  assert.ok(ws.listWorks({ limit: 1 }).total >= 1, '共享服务未被 src.close 关掉')
+  ws.close()
 })

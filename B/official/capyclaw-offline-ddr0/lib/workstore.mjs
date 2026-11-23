@@ -63,20 +63,30 @@ function readJsonSafe(file) {
   try { return JSON.parse(fs.readFileSync(file, 'utf8')) } catch { return null }
 }
 
-export function createWorkStoreSource({ dir, mirrorDir, log, env, index, store: injectedStore } = {}) {
+export function createWorkStoreSource({ dir, mirrorDir, log, env, index, store: injectedStore, standalone = false } = {}) {
   const idmapFile = path.join(dir || '.', 'ws-idmap.json')
   try { fs.mkdirSync(path.dirname(idmapFile), { recursive: true }) } catch { /* ignore */ }
 
   // mirror 清单索引：宿主半注入共享实例时整份 manifest 只解析一次；未注入则自建。
   const mirrorIndex = index || (mirrorDir ? createMirrorIndex(mirrorDir, { log }) : null)
 
-  /* ---- work-store 句柄 ----
-     注入式（宿主提供 workStore 服务，STANDARD v2）：用共享服务，不自开句柄、不负责 close。
-     独立式（测试/旧用法）：懒开只读句柄，失败降级为空，绝不让宿主崩。 */
+  /* ---- work-store 句柄（STANDARD V2-1 单实例约定） ----
+     注入式（宿主提供 workStore 服务）：用共享服务，不自开句柄、不负责 close。
+     宿主内服务缺席（standalone=false，缺省）：降级为空，绝不私开第二个 work-store 实例。
+     独立式（显式 standalone=true，离线单装/测试）：懒开只读单实例，失败降级为空，绝不让宿主崩。 */
   let ownStore = null
   let storeFailed = false
+  let degradeWarned = false
   function getStore() {
     if (injectedStore) return injectedStore
+    // 宿主内一律消费注入的共享服务；服务缺席时降级为空，不私开第二实例（V2-1）。
+    if (!standalone) {
+      if (!degradeWarned) {
+        degradeWarned = true
+        log?.warn?.('[workstore] workStore 共享服务不在场且未声明 standalone，画廊桥降级为空（不自开第二实例，V2-1）；仅显示镜像/本地 JSON 作品。')
+      }
+      return null
+    }
     if (ownStore) return ownStore
     if (storeFailed) return null
     try {

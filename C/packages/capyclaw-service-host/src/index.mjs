@@ -19,6 +19,7 @@ import crypto from 'node:crypto'
 import { listen, send, sendText, readBody } from '@capyclaw/plugin-kit/service/http'
 import { createServiceApi } from '@capyclaw/plugin-kit/service/api'
 import { isLoopbackOrigin as sharedIsLoopbackOrigin, mimeFor } from '@capyclaw/plugin-kit/util/http'
+import { safeJoin, cleanStaticPrefix, staticPrefixHit, staticRelRaw, decodeStaticRel, staticFileHit, staticHitNameType, staticBaseHeaders } from '@capyclaw/plugin-kit/service/static'
 import { tuning } from './tuning.mjs'
 
 function slugOf(id) {
@@ -133,11 +134,7 @@ async function probeExisting(origin, healthPath, id) {
   }
 }
 
-function safeJoin(root, rel) {
-  const target = path.resolve(root, `.${path.sep}${rel}`)
-  const base = path.resolve(root)
-  return target === base || target.startsWith(base + path.sep) ? target : null
-}
+/* safeJoin 已收敛到 @capyclaw/plugin-kit/service/static（P2-13a 静态公共核心）。 */
 
 /**
  * @param {{
@@ -204,17 +201,17 @@ export function createServiceApp(options = {}) {
       })
     },
 
-    /** 静态目录挂载。files 可给显式映射：{ '/': ['index.html','text/html'] }。 */
+    /** 静态目录挂载。files 可给显式映射：{ '/': ['index.html','text/html'] }。
+     * 路径/头部计算走 @capyclaw/plugin-kit/service/static 公共核心（P2-13a）；
+     * 本宿主保留自己的响应政策：畸形编码回 400、content-type 取 mimeFor(请求 rel)、每次读盘。 */
     static(prefix, dir, { files = null, index = 'index.html' } = {}) {
-      const cleanPrefix = prefix === '/' ? '' : prefix.replace(/\/+$/, '')
+      const cleanPrefix = cleanStaticPrefix(prefix)
       return app.use((req, res, u) => {
         if (req.method !== 'GET' && req.method !== 'HEAD') return false
-        if (cleanPrefix && u.pathname !== cleanPrefix && !u.pathname.startsWith(cleanPrefix + '/')) return false
-        const relRaw = cleanPrefix ? u.pathname.slice(cleanPrefix.length) : u.pathname
-        let rel
-        try {
-          rel = relRaw === '' || relRaw === '/' ? index : decodeURIComponent(relRaw.replace(/^\/+/, ''))
-        } catch {
+        if (!staticPrefixHit(u.pathname, cleanPrefix)) return false
+        const relRaw = staticRelRaw(u.pathname, cleanPrefix)
+        const rel = decodeStaticRel(relRaw, index)
+        if (rel === null) {
           /* 畸形百分号编码 → URIError，不包会冒成 500；客户端错误回 400。 */
           res.writeHead(400, { 'content-type': 'text/plain; charset=utf-8' })
           res.end(req.method === 'HEAD' ? undefined : 'malformed path encoding')
@@ -223,9 +220,9 @@ export function createServiceApp(options = {}) {
         let file = null
         let type = mimeFor(rel)
         if (files) {
-          const hit = files[relRaw === '' ? '/' : relRaw] || files[relRaw]
+          const hit = staticFileHit(files, relRaw)
           if (!hit) return false
-          const [name, explicitType] = Array.isArray(hit) ? hit : [hit]
+          const [name, explicitType] = staticHitNameType(hit)
           file = safeJoin(dir, name)
           type = explicitType || type
         } else {
@@ -234,13 +231,7 @@ export function createServiceApp(options = {}) {
         if (!file) return false
         try {
           const data = fs.readFileSync(file)
-          res.writeHead(200, {
-            'content-type': type,
-            'content-length': data.length,
-            'x-content-type-options': 'nosniff',
-            'referrer-policy': 'no-referrer',
-            'cache-control': 'no-cache',
-          })
+          res.writeHead(200, staticBaseHeaders(type, data.length))
           res.end(req.method === 'HEAD' ? undefined : data)
           return true
         } catch {

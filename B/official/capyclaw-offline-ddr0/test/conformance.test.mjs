@@ -34,7 +34,8 @@ function newWS(t) {
 
 test('V2-1：本插件装配层与 lib 不私开 work-store 句柄（源码扫描）', () => {
   const root = fileURLToPath(new URL('..', import.meta.url))
-  // 白名单：桥的独立式只读降级路径（仅供旧测试；生产经 resolveLocalRepository 注入共享服务）。
+  // 白名单：桥的 standalone 显式单实例路径（standalone=true 才自开；宿主内一律注入共享服务，
+  // 服务缺席降级为空，绝不私开第二实例，V2-1）。生产经 service('workStore')/resolveLocalRepository 注入。
   const whitelist = new Set(['lib/workstore.mjs'])
   const files = ['plugin.mjs', ...fs.readdirSync(path.join(root, 'lib'))
     .filter((f) => f.endsWith('.mjs')).map((f) => `lib/${f}`)]

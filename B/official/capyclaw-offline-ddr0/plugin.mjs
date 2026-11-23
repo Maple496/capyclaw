@@ -50,6 +50,11 @@ function resolveConfig(config = {}) {
   // env DSH_OFFLINE_DDR0_STORAGE 可覆盖；非法值回落 workstore 并告警在装配处。
   const raw = String(config.storage || process.env.DSH_OFFLINE_DDR0_STORAGE || 'workstore').toLowerCase()
   const storage = raw === 'json' ? 'json' : 'workstore'
+  // standalone：显式声明离线单装（无宿主 workStore 服务）才允许画廊桥自开单实例（V2-1）。
+  // 缺省 false=宿主内，一律消费注入的共享服务；服务缺席时降级为空，不私开第二实例。
+  // env DSH_OFFLINE_DDR0_STANDALONE=1/true/yes 可覆盖。
+  const standalone = config.standalone === true
+    || /^(1|true|yes)$/i.test(String(process.env.DSH_OFFLINE_DDR0_STANDALONE || ''))
   // 主站同步（手动触发，离线优先）：源站直连参数 + 可选会话令牌。
   const syncCfg = (config && typeof config.sync === 'object' && config.sync) || {}
   const sync = {
@@ -64,6 +69,7 @@ function resolveConfig(config = {}) {
     ).replace(/\/+$/, ''),
     sitePath: String(config.sitePath || DEFAULT_SITE_PATH).replace(/\/+$/, ''),
     storage,
+    standalone,
     sync,
   }
 }
@@ -139,7 +145,7 @@ export const { name, inject, apply } = createPlugin({
         const mirrorIndex = createMirrorIndex(mirrorDir, { log })
         // 本地作品库（其它会话投递的内容）持久化在 profile plugin-data。
         // 装配层只面向 LocalWorkRepository 契约（lib/repository.mjs），JSON↔work-store 切换零改路由。
-        const { storage } = resolveConfig(config)
+        const { storage, standalone } = resolveConfig(config)
         const storeDir = resolveStoreDir()
         // work-store 公共服务（workStore）：跨隔离安全探测；不在场给 null。
         let workStoreService = null
@@ -159,13 +165,15 @@ export const { name, inject, apply } = createPlugin({
         // 装配决策（迁移/降级/回滚）在 lib/repository.mjs，可独立单测。
         const { repo } = resolveLocalRepository({ storage, workStoreService, dir: storeDir, log })
         // 本地 work-store（SQLite）作品源：只读、免登录，把 PPT 等本地生成物按 ddr0
-        // 作品契约并进画廊。有共享服务就注入（不自开句柄、不负责 close）；无则桥自开只读句柄降级。
+        // 作品契约并进画廊。宿主内注入共享服务（不自开句柄、不负责 close，V2-1）；
+        // 服务缺席时降级为空，仅显式 standalone（离线单装）才自开只读单实例。
         const wsSource = createWorkStoreSource({
           dir: repo.dir,
           mirrorDir,
           log,
           index: mirrorIndex,
           store: workStoreService || undefined,
+          standalone,
         })
         const mirror = createMirror(mirrorDir, {
           log,

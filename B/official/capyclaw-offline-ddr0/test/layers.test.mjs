@@ -197,7 +197,7 @@ test('workstore.listItems 分页取全量：501 件作品一条不丢', () => {
     ws.ensureWork({ suite: 'ppt', kind: 'deck', sessionId: `page-${i}`, title: `作品${i}` })
   }
   ws.close()
-  const src = createWorkStoreSource({ dir: tmp('ws-page-dir-'), env: { DSH_HOME: home } })
+  const src = createWorkStoreSource({ dir: tmp('ws-page-dir-'), env: { DSH_HOME: home }, standalone: true })
   const items = src.listItems()
   assert.equal(items.length, 501)
   assert.equal(new Set(items.map((x) => x.id)).size, 501)
