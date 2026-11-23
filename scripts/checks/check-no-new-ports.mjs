@@ -68,14 +68,12 @@ const ALLOWED = new Map([
   /* ── 本地调试 CLI ─────────────────────────────────────────────── */
   ['A/projects/ppt/src/manuscript/cli.mjs',
     '稿件预览 CLI：本地调试工具，不随插件分发；要预览就自己开一个临时端口'],
+  ['A/projects/rsp-agent-win/scripts/split-probe.mjs',
+    '采集架构对比探针（split 单帧钟 vs 独立双进程）：本地实验脚本，不随插件分发；net.createServer 监听的是 Windows 命名管道（\\.\pipe\rsp-split-<pid>）而非 TCP 端口，结论已记录在文件头（Kept as evidence）'],
   ['A/projects/rsp-agent-win/lib/agent.mjs',
     'RSP/1 被控端独立进程：跑在被控设备上，必须自己监听端口供控制端连接（画面流 + 操控通道），不装进 DSH 宿主'],
-  ['A/projects/rsp/workbench/lib/host.mjs',
-    '工作台承载入口：app 是 service-host createServiceApp 的产物，app.listen({webServer,basePath}) 内嵌模式不监听；独立模式为调试入口'],
-  ['A/projects/conductor/workbench/lib/host.mjs',
-    '工作台承载入口：app 是 service-host createServiceApp 的产物，app.listen({webServer,basePath}) 内嵌模式不监听；独立模式为调试入口'],
-  ['A/projects/capyclaw/workbench/lib/host.mjs',
-    '工作台承载入口：app 是 service-host createServiceApp 的产物，app.listen({webServer,basePath}) 内嵌模式不监听；独立模式为调试入口'],
+  ['C/packages/capyclaw-suite-kit/src/host.mjs',
+    '新套件宿主共享脚手架（P1-9，capyclaw/conductor/rsp 三宿主胶水收敛于此）：app 是 service-host createServiceApp 的产物，app.listen({webServer,basePath}) 内嵌模式不监听；独立模式为调试入口'],
 ])
 
 const SKIP_DIRS = new Set(['node_modules', '.git', 'dist', 'artifacts', 'test', 'coverage', 'bench'])

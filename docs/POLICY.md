@@ -62,7 +62,7 @@ export const { name, inject, apply } = createPlugin({
 ### 1.3 Host 驱动层（基建插件）
 
 `asset-service` / `editor-host` / `service-broker` / `service-host` /
-`tool-host` 是 foundation 的驱动实现。它们**使用 `defineDriver`**（同一 ABI 的驱动入口），
+`tool-host` / `work-store` 是 foundation 的驱动实现（6 个）。它们**使用 `defineDriver`**（同一 ABI 的驱动入口），
 但**不 inject `os`**，避免出现“驱动等内核、内核等驱动”的启动环：
 
 ```js
@@ -130,25 +130,38 @@ export const { name, inject, apply } = defineDriver({
 
 ---
 
-## 四、当前状态（2026-11）
+## 四、当前状态（2026-11，审查整改后）
 
-`npm run check:foundation` 的稳定输出：
+分类与计数以 `npm run check:foundation` 的**实时输出为准**。扫描范围已扩到
+C/packages + B/official + A/projects + B/suites（审查 H1：套件宿主此前游离闸外）；
+D/official 是 C/packages 的逐字节镜像，由 `npm run d:check` 校验，不在此重复统计。
+整改后的稳定输出：
 
 ```text
-32 个插件，标准迁移 27，raw 0，driver 5，豁免 0（阶段 P0），跳过 suite 4
+50 个插件，标准迁移 24，raw 9，driver 6，豁免 11（阶段 P0），跳过 suite 9
 ```
 
-| 分类 | 数量 | 插件 |
+| 分类 | 数量 | 成员 |
 |---|---:|---|
-| 标准接口 | 27 | 15 个 bridge skill + publisher + ddr0-client + port-sidebar + launchpad + launch-engine + plugin-sync + scrapling + llm-tempkey + 3 个 workbench + windows-control |
-| raw 逃生舱 | 0 | 当前没有插件需要 raw；能力保留给未来受控例外 |
-| driver 驱动层 | 5 | asset-service、editor-host、service-broker、service-host、tool-host |
-| 模糊豁免 | 0 | `grandfathered` 必须保持为空 |
+| 标准接口 | 24 | 11 个套件 skill 包（`createPlugin`+`skillProvider`）+ 13 个已迁 ABI 的独立插件 |
+| raw 逃生舱 | 9 | gateway、publisher + 7 个套件宿主 workbench（ppt/canvas/browser/wall/capyclaw/conductor/rsp） |
+| driver 驱动层 | 6 | asset-service、editor-host、service-broker、service-host、tool-host、work-store |
+| 登记豁免 | 11 | 9 个纯 client GUI/底座件 + ppt-editor（静态资产定位包）+ rsp-agent-win（零依赖被控端代理） |
 
-raw 逃生舱本身保留（登记、reason、until 规则不变），但当前清单为空。
-`workbench` 的 relay 入口已迁到 `runtime-driver`，`llm-tempkey` 用 `own-server`，
-`scrapling` 用 `service-provider + runtime-driver + client-panel`；suite 的
-`services.json` 生产路径保持不变。
+要点：
+
+- **7 个套件宿主用 raw@1**：一次 apply 同时装配共享 webServer 路由面 + toolHost 工具面 +
+  能力描述符/表面/portal，多面共享同一工作台状态（workId/relay/registry），单 mount 的
+  `own-server@1`/`http-router@1` 与拆分装配的 `tool-provider@1` 表达不了（详见 allowlist raw 段 reason）。
+  skill 包已硬依赖 `os.skills`，`@capyclaw/core` 本就是套件运行时前提，raw 化不引入新依赖。
+- **workbench 双模并存**：宿主进程内嵌入口（`plugin.mjs`，raw@1 登记）+ relay 独立入口
+  （`server/relay.mjs`，独立分发用）。旧文档「relay 已迁 runtime-driver」的说法作废——
+  `runtime-driver@1` 当前生产零使用。
+- **grandfathered 是登记豁免，不是模糊放行**：每条带 `until`+`reason`，阶段推进到 `until`
+  自动变红，目标 P5 前清空；当前允许如实登记（不再要求「必须为空」）。
+- raw 逃生舱保留登记/reason/until 规则；`own-server@1` 支持多 mount 后重评
+  gateway/publisher/套件宿主的退役。`llm-tempkey` 用 `own-server`，`scrapling` 用
+  `service-provider + runtime-driver + client-panel`；suite 的 `services.json` 生产路径保持不变。
 
 ---
 

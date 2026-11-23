@@ -49,6 +49,8 @@ export const { name, inject, apply } = createPlugin({
 - 第二个参数 `import.meta.url` 是相对路径的解析基准；缺失时报 `E_BASE_URL_MISSING`。
 - 应用插件只允许 import `@capyclaw/foundation/abi` 与 `@capyclaw/foundation/kit`；
   `@capyclaw/foundation/runtime` 是宿主入口（`createKernel`），应用插件不得使用。
+- `abi` 入口还导出 `createLoader`，但那是**宿主/测试侧**装配 API（内核与一致性测试用）；
+  应用插件只用 `createPlugin` + 接口 builders，不直接调用 `createLoader`。
 
 **应用插件不得导出 `apply` 以外的装配代码**，也不得 import 内核内部包（`lib/` 不在 exports 里）。
 

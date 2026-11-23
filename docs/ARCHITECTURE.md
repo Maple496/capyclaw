@@ -50,13 +50,15 @@ npm 发布不在仓内：由 dsh 内的 `@capyclaw/publisher` 插件（源在本
 
 | 目录 | 职责 |
 |---|---|
-| `A/projects/` | 产品项目：`ppt/` `canvas/` `browser/`。每个项目内部固定 `src/`（手写）· `A/build/`（本项目构建期代码）· `artifacts/`（纯生成物）· `assets/` |
-| `A/build/` | 构建期基建：三项目共用流水线 `bridge-build.mjs`、项目清单 `bridges.mjs`、基建供应表 `supply.manifest.json`、快照同步 `sync-shared.mjs`、共享 lint |
-| `C/packages/` | 运行时基建：公共插件（service-host / tool-host / asset-service / editor-host / skills-service）、plugin-kit、suite-kit、foundation、broker、host-shell、document-workbench |
-| `B/official/` | 独立插件本体（9 个产品插件 + publisher） |
-| `C/tools/` | plugin-generator（脚手架）、plugin-validator（校验）、plugin-release（打包/发布闸） |
+| `A/projects/` | 产品项目（9 个）：四桥 `ppt/` `canvas/` `browser/` `wall/`（走统一流水线）+ 新套件 `capyclaw/` `conductor/` `rsp/`（手写宿主）+ `ink/`（占位）+ `rsp-agent-win/`（被控端代理）。桥项目内部固定 `src/`（手写）· `build/`（本项目构建期代码）· `artifacts/`（纯生成物）· `assets/` |
+| `A/build/` | 构建期基建：四桥共用流水线 `bridge-build.mjs`、项目清单 `bridges.mjs`、基建供应表 `supply.manifest.json`、快照同步 `sync-shared.mjs`、共享 lint |
+| `C/packages/` | 运行时基建（15 包）：六服务驱动（foundation / tool-host / service-host / asset-service / service-broker / editor-host）+ work-store（作品目录 `os.works`，可选 standalone）+ gateway / portal / window-kit / skills-service + 构建库 plugin-kit / suite-kit / host-shell / document-workbench |
+| `B/official/` | 独立插件本体（23 个：产品插件 + publisher + 准基建 launch-engine / launchpad / plugin-sync / plugin-drop / session-keeper 等） |
+| `B/suites/` | 独立套件：launch-engine-suite、works-suite（声明 work-store 提供者） |
+| `C/tools/` | plugin-generator（脚手架）、plugin-validator（校验）、plugin-release（打包/发布闸）、desktop-icon |
+| `D/` | 公共基础组件分发镜像：六服务提供者 + `@capyclaw/core` 聚合包，从 `C/packages` 逐字节同步（`d:sync` / `d:check`）；对外唯一声明者是 core |
 | `scripts/` | 仓库运维入口：build-all、validate-all、bump、release、gen-registry、e2e |
-| `docs/` | 工程文档（guides / reference） |
+| `docs/` | 工程文档（guides / reference / reports） |
 
 **约束**：项目目录里不放基建；基建目录里不放某个项目的代码。项目的 `A/build/` 只声明差异，
 流水线实现只有 `A/build/bridge-build.mjs` 一份。
@@ -77,18 +79,20 @@ scripts/ ──────────────► C/packages/ + C/tools/ + 
 1. `C/packages/` 不得依赖 `A/projects/` 或 `B/`。
 2. `@capyclaw/suite-kit` 与 `@capyclaw/plugin-kit` 保持同级落位（相对路径互相引用）。
 3. `C/tools/capyclaw-plugin-release` 以相对路径直连 `C/packages/capyclaw-suite-kit/src/{manifest,domain}.mjs`。
-4. 三个项目的 `A/projects/<id>/build/build-plugin.mjs` 都只声明差异配置，并调用
-   `A/build/bridge-build.mjs` 的 `runBridgeBuild`；项目不能脱离仓库独立构建。
+4. 四桥（ppt/canvas/browser/wall）的 `A/projects/<id>/build/build-plugin.mjs` 都只声明差异配置，
+   并调用 `A/build/bridge-build.mjs` 的 `runBridgeBuild`；桥项目不能脱离仓库独立构建。
+   新套件（capyclaw/conductor/rsp）是手写宿主（`workbench/plugin.mjs` + `lib/host.mjs`），不经
+   runBridgeBuild——两条接入轨道并存，公共胶水正向 suite-kit 收敛（整改 P1-9）。
 5. 应用插件从 `@capyclaw/foundation/abi` 用 `createPlugin`；基建驱动也用同一 ABI 的
    `defineDriver`，但不得 `inject: ['os']`——驱动提供 `ctx.os` 依赖的服务，启动顺序不能倒挂。
 
 ## 四、统一构建链路
 
-三个项目（PPT / Canvas / Browser）共用唯一流水线 `A/build/bridge-build.mjs` 的
+四桥（PPT / Canvas / Browser / Wall）共用唯一流水线 `A/build/bridge-build.mjs` 的
 `runBridgeBuild()`；各自的 `A/projects/<id>/build/build-plugin.mjs` 只声明技能包、MCP 源拷贝、
 基建供应子集、包外壳、编辑器选项与 sanity 清单（端口不在其中：embedded 形态挂宿主路由，
-独立开发态由 OS 分配）。根 `npm run build` / `npm run check` 并行调度三个项目，
-单项目仍可独立运行。
+独立开发态由 OS 分配）。根 `npm run build` / `npm run check` 并行调度四桥，
+单项目仍可独立运行。新套件（capyclaw/conductor/rsp）走手写宿主轨道，不经此流水线。
 
 ### 四段契约（A → B → C → D）
 
@@ -120,6 +124,17 @@ D 二次打包（C/tools/capyclaw-plugin-release）
 `server/workbench-framework.mjs`。它负责所有基础设施：服务宿主选择与降级、端口复用、
 单实例锁、优雅关闭、请求超时、MCP Streamable HTTP 装配、/assets 兜底、`bridge.json`
 发现文件、独立运行入口（`node server/relay.mjs --port --dir`）。
+
+**双模并存**：workbench 有两种承载形态，共享同一 `createWorkbench({...})` 业务内核——
+
+- **embedded（DSH profile 默认）**：`server/embedded-host.mjs` 作为宿主进程内插件，入口
+  `plugin.mjs` 经 `createPlugin + rawPlugin`（raw@1，登记于基石准入闸）拿原生 ctx，
+  `inject: ['webServer']` 挂 `/capyclaw/<ns>` 路由、工具经 `registerWithDsh` 注册进 `ctx.tools`，
+  无独立端口、无 relay 子进程。
+- **standalone（独立开发态）**：`node server/relay.mjs --port --dir` 起独立进程，由
+  workbench-framework 提供端口复用 / 单实例锁 / MCP 装配；`src/server/relay.mjs` 保留业务装配钩子。
+
+`relay.mjs` 并未删除——早期文档「workbench 已无 relay 子进程」只描述了 embedded 一面，此处补全。
 
 A 段的 `src/server/relay.mjs` 因此只剩业务决策（`createWorkbench({...})` 的钩子）：
 

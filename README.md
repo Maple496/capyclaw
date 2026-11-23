@@ -225,8 +225,8 @@ export function apply(ctx, config) {
 | [`@capyclaw/host-shell`](https://www.npmjs.com/package/@capyclaw/host-shell) | 0.1.3 | DSH 宿主壳标准件：零登录 auth-proxy、安全启动 start-saf |
 | [`@capyclaw/plugin-kit`](https://www.npmjs.com/package/@capyclaw/plugin-kit) | 0.2.7 | DSH 插件基础设施标准件：HTTP/MCP、单实例锁、参数校验、技能 prov |
 | [`@capyclaw/portal`](https://www.npmjs.com/package/@capyclaw/portal) | 0.1.12 | DSH 基础设施标准件：服务就绪后把它的页面弹成置顶小窗（Edge/Chromi |
-| [`@capyclaw/skills-service`](https://www.npmjs.com/package/@capyclaw/skills-service) | 0.2.2 | DSH 独立技能服务：聚合 @capyclaw/ppt-skill-* 的 SK |
-| [`@capyclaw/suite-kit`](https://www.npmjs.com/package/@capyclaw/suite-kit) | 0.2.0 | DSH suite/domain 清单校验与组合工具：manifest 校验、c |
+| [`@capyclaw/skills-service`](https://www.npmjs.com/package/@capyclaw/skills-service) | 0.2.2 | 可选 standalone 技能 HTTP 聚合服务：按套件清单 provide |
+| [`@capyclaw/suite-kit`](https://www.npmjs.com/package/@capyclaw/suite-kit) | 0.2.0 | DSH suite/domain 标准件（双重身份：构建期库 + 运行时库，暂不 |
 
 ### 基建插件(C/packages/)
 
@@ -269,8 +269,8 @@ export function apply(ctx, config) {
 | [`@capyclaw/portal-hud`](https://www.npmjs.com/package/@capyclaw/portal-hud) | 0.4.1 | DSH 主区舞台：把工作台 / 会话产物铺满主区那扇窗，会话跟着钉成副窗（副窗那 |
 | [`@capyclaw/publisher`](https://www.npmjs.com/package/@capyclaw/publisher) | 0.1.5 | npm 发布器：插件页里把打包好的插件包拖进来就能发布或更新到 npm，发布后可 |
 | [`@capyclaw/scrapling`](https://www.npmjs.com/package/@capyclaw/scrapling) | 1.1.7 | Scrapling 网页抓取集成：HTTP 抓取 + 纯 Node CSS 选择 |
-| [`@capyclaw/session-keeper`](https://www.npmjs.com/package/@capyclaw/session-keeper) | 0.3.0 | Session keep-alive and heartbeat service |
-| [`@capyclaw/session-tabs`](https://www.npmjs.com/package/@capyclaw/session-tabs) | 0.8.0 | Thin browser-style session tab bar mount |
+| [`@capyclaw/session-keeper`](https://www.npmjs.com/package/@capyclaw/session-keeper) | 0.6.0 | Session keep-alive, heartbeat and tab-ad |
+| [`@capyclaw/session-tabs`](https://www.npmjs.com/package/@capyclaw/session-tabs) | 0.9.0 | Thin browser-style session tab bar mount |
 | [`@capyclaw/skin-aurora`](https://www.npmjs.com/package/@capyclaw/skin-aurora) | 0.1.3 | 极光皮肤：给 DSH Web 界面换上深空青紫极光配色与半透明星云底色，可在设置 |
 | [`@capyclaw/skin-clean`](https://www.npmjs.com/package/@capyclaw/skin-clean) | 0.2.1 | CapyClaw 品牌皮肤：侧边栏与欢迎页使用水豚 logo，侧边栏字标 Cap |
 | [`@capyclaw/windows-control`](https://www.npmjs.com/package/@capyclaw/windows-control) | 0.1.2 | Windows 桌面控制：托管 windows-mcp（UIA 树 / 截图 / |

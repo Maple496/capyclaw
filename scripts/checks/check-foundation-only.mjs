@@ -1,6 +1,11 @@
 #!/usr/bin/env node
 /**
- * 基石层准入闸：所有 dsh 插件必须归入三层之一。
+ * 基石层准入闸：所有 dsh 插件必须归入准入类之一。
+ *
+ * 扫描范围：C/packages、B/official、A/projects、B/suites。套件侧的宿主/技能/编辑器
+ * 成员包（dsh.member）与独立 bundle/client 插件一样纳入准入——此前只扫 C/packages 与
+ * B/official，套件宿主长期游离在闸外（审查 H1），现已扩面。D/official 是 C/packages 的
+ * 逐字节镜像，由 `npm run d:check` 校验，不在此重复统计。
  *
  * 判定：
  * - 标准应用插件（main 与 lib/ 下的源码）必须 import `@capyclaw/foundation/abi`，
@@ -10,9 +15,11 @@
  * - driver 层（6 个基建插件）必须 import foundation/abi 并使用 `defineDriver`，
  *   通过 ctx.provide 提供声明的服务，不得 inject os，并在 allowlist 的 `drivers` 段登记；
  * - `*-suite` 是分发清单不是插件，跳过；
- * - `grandfathered` 模糊豁免必须为空。
+ * - `grandfathered` 是「暂不适用 ABI」的登记豁免（纯 client GUI 件 / 静态资产定位包 /
+ *   零依赖被控端代理等），必须带 until + reason 逐条登记，不是模糊放行；阶段推进到
+ *   until 后自动变红。目标是在 P5 前清空，但当前允许如实登记。
  *
- * 阶段推进时只改 CURRENT_PHASE，所有 until 早于当前阶段的 raw/driver 条目会自动变红。 */
+ * 阶段推进时只改 CURRENT_PHASE，所有 until 早于当前阶段的 raw/driver/豁免条目会自动变红。 */
 import fs from 'node:fs'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
@@ -69,7 +76,7 @@ function collectPlugins() {
     if (fs.existsSync(manifest)) {
       try {
         const pkg = readJson(manifest)
-        if ((pkg.dsh?.bundle || pkg.dsh?.client) && pkg.name) out.push({ dir, pkg })
+        if ((pkg.dsh?.bundle || pkg.dsh?.client || pkg.dsh?.member) && pkg.name) out.push({ dir, pkg })
       } catch { /* 坏清单由别的闸报 */ }
     }
     let entries = []
@@ -83,7 +90,7 @@ function collectPlugins() {
       visit(child, depth + 1)
     }
   }
-  for (const base of ['C/packages', 'B/official']) {
+  for (const base of ['C/packages', 'B/official', 'A/projects', 'B/suites']) {
     const dir = path.join(ROOT, base)
     if (fs.existsSync(dir)) visit(dir)
   }

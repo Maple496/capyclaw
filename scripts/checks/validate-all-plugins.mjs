@@ -9,10 +9,17 @@ import { join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { dirname } from 'node:path'
 import { validatePlugin } from '../../C/tools/capyclaw-plugin-validator/lib/index.mjs'
+import { createVisibility } from '../lib/visibility.mjs'
 
 const __filename = fileURLToPath(import.meta.url)
 const __dirname = dirname(__filename)
 const rootDir = resolve(__dirname, '..', '..')
+
+/* 与 check:foundation / check:exports 同口径：只验证 git 已跟踪（已准入）的插件。
+ * 未跟踪的本地 WIP（如并发会话新建、尚未 git add 的插件目录）不属于本仓发布集，
+ * 不参与验证——否则闸会拿别人还没做完的东西判红，计数也与 CI 不一致。
+ * git 不可用时 visibility 退化为「全部可见」，保持原行为。 */
+const visibility = createVisibility(rootDir)
 
 const PLUGIN_DIRS = [
   { path: 'B/official', required: true },
@@ -30,6 +37,7 @@ function findPluginDirs(root, out = [], depth = 0) {
   for (const entry of entries) {
     if (!entry.isDirectory() || SKIP_DIRS.has(entry.name)) continue
     const child = join(root, entry.name)
+    if (!visibility.isVisible(child)) continue
     if (existsSync(join(child, 'package.json'))) out.push(child)
     findPluginDirs(child, out, depth + 1)
   }

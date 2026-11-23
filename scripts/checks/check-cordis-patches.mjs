@@ -28,7 +28,8 @@ function walk(dir) {
   }
 }
 
-for (const base of ['C/packages', 'B/official']) {
+/* 与基石准入闸同范围：套件侧（A/projects、B/suites）与 D 镜像的 patch 同样要过语法闸。 */
+for (const base of ['C/packages', 'B/official', 'A/projects', 'B/suites', 'D/official']) {
   const dir = path.join(ROOT, base)
   if (fs.existsSync(dir)) walk(dir)
 }

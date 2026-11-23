@@ -43,7 +43,7 @@ DSH 的 `plugin-manager` 卸载 bundle 时有一道守卫：停用并重载之�
 | `tool-host` | `@capyclaw/tool-host` | `toolHost` |
 | `service-host` | `@capyclaw/service-host` | `serviceHost` |
 | `asset-service` | `@capyclaw/asset-service` | `assets` |
-| `service-broker` | `@capyclaw/service-broker` | `serviceBroker`、`skills` |
+| `service-broker` | `@capyclaw/service-broker` | `serviceBroker`、`skillsHttp`（可选，默认不启用） |
 | `editor-host` | `@capyclaw/editor-host` | `editorHost` |
 
 `@capyclaw/core` 唯一声明这 6 行 + 它自己，并在 `apply()` 里
@@ -52,19 +52,28 @@ DSH 的 `plugin-manager` 卸载 bundle 时有一道守卫：停用并重载之�
 **硬前提**：装任何 CapyClaw 功能插件，同一 profile 都必须启用 `@capyclaw/core`。
 缺了它，`createPlugin()` 会在第一次 `apply` 抛 `E_KERNEL_MISSING`（提示里直接点名 core）。
 
+> **work-store 不在 core 六件内**：作品目录 / 不可变版本 / checkpoint 是**可选持久化层**
+> （`ctx.workStore`，ABI 能力面 `os.works`），由需要它的 profile 显式启用 standalone
+> （works-suite 声明其提供者行）。缺席时套件降级为内存态（`os.caps.has('os.works')` 可探测），
+> 这是设计内的良性降级，不是故障。必需字节仓 asset-service 才在 core 内。
+
 ## 谁声明什么
 
 - `@capyclaw/core`：7 行（上表 6 行 + `capyclaw-core`），`dist` 里的 core zip 已把六个
   组件实体化进 `node_modules/@capyclaw/*`，装这一个包 = 基建齐了。
 - 六个组件包：各自只有自己那一行（单独装它们时用得上）。
 - A/B 里的功能包：**只有自己那一行**，彼此不共用任何行。
-- workbench（浏览器 / Canvas / PPT）是**成员包**：`dsh.member: true`、不带
-  `cordis.patch.yml`，只随套件分发。它们现在是**宿主进程内插件**：`inject: ['webServer']`，
-  编辑器与桥挂在 `/capyclaw/<ns>`，工具直接注册进 `ctx.tools` —— 没有独立端口、没有
-  relay 子进程，也不再需要 `mcp-*` 行。套件的 patch 只声明 `<ns>-workbench` 一行 + 各
-  skill 行；`service-broker` 行由 core 唯一声明（`config.discover: "suites"` 时替套件
-  拉起仍是独立进程的服务，如 ppt 的 skills-service）。历史上套件与 workbench 各声明一次，
-  两包同装时互相锁死卸载（`bundle-in-use`），所以把这个重复彻底删掉了。
+- workbench（ppt / canvas / browser / wall 四桥 + capyclaw / conductor / rsp 新套件）是**成员包**：
+  `dsh.member: true`、不带 `cordis.patch.yml`，只随套件分发。入口 `plugin.mjs` 经
+  `createPlugin + rawPlugin`（raw@1，登记于基石准入闸）拿原生 ctx，`inject: ['webServer']`，
+  编辑器与桥挂在 `/capyclaw/<ns>`，工具经 `registerWithDsh` 注册进 `ctx.tools`。
+  **双模并存**：embedded（DSH profile 默认，宿主进程内、无独立端口）+ standalone
+  （`node server/relay.mjs` 独立开发态，relay.mjs 保留）；早期「已无 relay 子进程」只说了
+  embedded 一面。套件的 patch 只声明 `<ns>-workbench` 一行 + 各 skill 行；`service-broker`
+  行由 core 唯一声明（`config.discover: "suites"` 时替套件拉起仍是独立进程的服务）。
+  技能的标准路径是 skill 包经 `skillProvider@1` 进程内注册进 DSH 原生 SkillRegistry，
+  **不**经 broker 子进程；skills-service 的 HTTP 聚合是可选 standalone（默认不启用）。
+  历史上套件与 workbench 各声明一次，两包同装时互相锁死卸载（`bundle-in-use`），所以把这个重复彻底删掉了。
 
 ## 命令
 
@@ -96,7 +105,7 @@ D 根目录也有等价入口：`cd D && npm run check | verify | release`。
 
 ## 与 A / B / C 的关系
 
-- A（三个套件 + workbench）与 B（皮肤、publisher、ddr0 等）：原地重构，只删 patch 公共行，
+- A（四桥 + 新套件 + workbench）与 B（皮肤、publisher、ddr0 等）：原地重构，只删 patch 公共行，
   构建脚本的断言从「必须含 foundation 行」改成「只能有自己那一行」。
 - C：六个组件的源码与发布家。D 的 `official/` 是它们的同步副本（字节一致，`sync-components.mjs`
   负责），所以两处都能装；对外的唯一声明者仍是 D 的 core。

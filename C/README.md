@@ -16,7 +16,7 @@ C/
 │   ├── capyclaw-skills-service  技能 HTTP 服务
 │   ├── capyclaw-plugin-kit      打包/自包含/zip/visibility 等基础库
 │   ├── capyclaw-suite-kit       suite 清单校验、组合、domain
-│   └── capyclaw-host-shell / state-service / …
+│   └── capyclaw-host-shell / …
 ├── tools/               打包工具链
     ├── capyclaw-plugin-release    发布 CLI（release / index / bundle / verify）
     ├── capyclaw-plugin-validator  插件规范校验
