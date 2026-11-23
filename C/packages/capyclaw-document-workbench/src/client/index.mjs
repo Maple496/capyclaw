@@ -11,13 +11,27 @@
  *    一条不变量替代散落的自觉检查，漏检也不会污染共享画面。
  *  D 确定性停机——stop() 可 await（排水在飞 pump/shoot），调用方确知旧 client 安静后
  *    再 restore 新会话，取代「睡 3.5s 再 re-assert」的补丁。
+ *
+ * 表面生命周期（docs/SURFACE-LIFECYCLE-STANDARD.md P2/P3）：本客户端的桥接/仲裁面
+ * （claimLoop / pump / 心跳 / pushState）永远在线、与可见性无关，绝不节流；新增的
+ * 可见性订阅只把宿主信号转成 onVisibility 回调，由编辑器适配器挂起渲染面。
  */
+
+import { createVisibilitySubscriber } from './visibility.mjs'
+/* 心跳节奏单一真源（P2-13b）：与 plugin-kit heartbeat-worker 同拍，消除 4s/3s 漂移。
+ * 该常量模块零依赖、browser-safe，可被本客户端 bundle 直接 import。 */
+import { HEARTBEAT_INTERVAL_MS } from '@capyclaw/plugin-kit/editor/heartbeat'
+
+/* 订阅器连同协议常量一并透出，消费者从 /client 一个入口即可拿到。 */
+export { createVisibilitySubscriber } from './visibility.mjs'
 
 const DEFAULTS = {
   pollTimeoutSec: 3,
   claimRetryMs: 800,
   activeClaimRetryMs: 1500,
-  heartbeatMs: 3000,
+  /* 心跳间隔取 plugin-kit 单一真源 HEARTBEAT_INTERVAL_MS（3s），与 heartbeat-worker.js
+   * 的 setInterval 字面量同拍（worker 侧由 plugin-kit drift 测试钉死，防再次漂移）。 */
+  heartbeatMs: HEARTBEAT_INTERVAL_MS,
   stateDebounceMs: 800,
   errorRetryMs: 500,
   shotIdleMs: 3000,
@@ -61,6 +75,9 @@ export function createEditorClient({
   intervals = {},
   onStatus = () => {},
   onNote = () => {},
+  /* 渲染面可见性回调（标准 §4）：宿主信号 → 适配器挂起/恢复渲染。
+   * 只影响渲染面；桥接面节奏不受它驱动（P2/P3）。 */
+  onVisibility = () => {},
 } = {}) {
   if (typeof api !== 'function') throw new Error('createEditorClient 需要 api(path, init)')
   if (!adapter || typeof adapter.load !== 'function' || typeof adapter.dump !== 'function') {
@@ -99,6 +116,10 @@ export function createEditorClient({
     wakeFlag: false,
     wakeResolve: null,
     wakeListeners: [],
+    /* 渲染面可见性（标准 §3/§4）：初始 foreground，宿主信号驱动迁移。
+     * 订阅器在 claimLoop 注册唤醒监听处创建并 start，stop() 一并摘除。 */
+    visibilityState: 'foreground',
+    visibilitySubscriber: null,
     /* A：结构化取消——stop 即 abort，在飞请求立刻 reject。 */
     abort: new AbortController(),
     /* D：可 await 停机排水——记录在飞 pump/shoot 任务，stop 等它们 settle。 */
@@ -279,6 +300,23 @@ export function createEditorClient({
       const onVisible = () => { if (!document.hidden) wake() }
       document.addEventListener('visibilitychange', onVisible)
       st.wakeListeners.push([document, 'visibilitychange', onVisible])
+    }
+
+    /* 渲染面可见性订阅（标准 §4 信号通道）：宿主 postMessage → onVisibility，
+     * 编辑器适配器据此挂起/恢复渲染。上面的 online/focus/visibilitychange 只是
+     * 桥接面的「回来即唤醒重连」，与表面可见性正交，两者互不替代。
+     *
+     * P2/P3 边界：本订阅【只】驱动渲染面。claimLoop 的 claim 重试、pump 长轮询、
+     * 心跳（Worker 4s / 主线程降级 3s）、pushState 防抖 800ms 在任何可见性状态
+     * 下都保持原节奏——隐藏绝不释放租约、绝不打断 AI 写入（标准 §5 桥接面列）。 */
+    if (!st.visibilitySubscriber) {
+      st.visibilitySubscriber = createVisibilitySubscriber({
+        onState: (state) => {
+          st.visibilityState = state
+          onVisibility(state)
+        },
+      })
+      st.visibilitySubscriber.start()
     }
 
     /* 从第一刻就开始看内容：待命窗口也要跟上，不能等抢到租约才第一次读。
@@ -591,6 +629,9 @@ export function createEditorClient({
       try { target.removeEventListener(type, handler) } catch { /* ignore */ }
     }
     st.wakeListeners = []
+    /* 渲染面订阅对称拆卸（P6）：摘除 message/visibilitychange 监听，不泄漏。 */
+    try { st.visibilitySubscriber?.stop() } catch { /* ignore */ }
+    st.visibilitySubscriber = null
     /* 单例键只进不出会让 localStorage 键随会话数无界累积（ppt 每会话一个键）。
      * 停用时若键仍归本 client 所有则删除；归别的窗口则不动。 */
     if (!shadow && storage) {
@@ -610,6 +651,9 @@ export function createEditorClient({
 
   return {
     state: st,
+    /* 渲染面当前可见性（标准 §3）：foreground/background/hidden/detached。
+     * 只读投影；迁移由宿主信号驱动，桥接面不读它来节流。 */
+    get visibilityState() { return st.visibilityState },
     claim,
     ensureLinked,
     restore,

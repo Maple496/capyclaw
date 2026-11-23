@@ -470,29 +470,28 @@ export function createWorkStore(config = {}) {
   }
 
   /**
-   * 通用 checkpoint 清单（V2-5）：{name, ts, size, meta} 不假设任何领域形状；
-   * payload 里实际存在的领域字段（PPT 的 seq/slides 等）作为扩展附带，缺省不造零值。
+   * 通用 checkpoint 清单（V2-5）：{name, ts, createdAt, size, meta}——
+   * 内核不解析 payload 内部任何业务形状（PPT 的 slides/title、会话的 seq 等）。
+   * 扩展字段由套件适配层经 options.project(payload, base) 显式声明并叠加；
+   * 旧 checkpoint 的 payload 原样保留（readCheckpoint 返回全量），套件投影兼容读旧形状。
+   * 合并约定与 document-workbench/store/projection 的 projectCheckpoint 一致
+   * （底座刻意不 import document-workbench，故内联同约定）。
    */
-  function listCheckpoints(id) {
+  function listCheckpoints(id, options = {}) {
+    const project = typeof options.project === 'function' ? options.project : null
     return stmt.listCheckpoints.all(String(id)).map((r) => {
-      const p = parseJson(r.payload, {})
-      const out = {
+      const parsed = parseJson(r.payload, {})
+      const p = parsed && typeof parsed === 'object' ? parsed : {}
+      const base = {
         name: r.name,
         ts: r.created_at,
         createdAt: r.created_at,
         size: Buffer.byteLength(r.payload, 'utf8'),
         meta: p.meta && typeof p.meta === 'object' ? p.meta : {},
       }
-      if (p && typeof p === 'object') {
-        if ('seq' in p) out.seq = p.seq | 0
-        if ('applied_seq' in p) out.appliedSeq = p.applied_seq | 0
-        if (Array.isArray(p.pending)) out.pending = p.pending.length
-        const deck = p.deck && typeof p.deck === 'object' ? p.deck : null
-        const title = p.title || (deck && deck.title) || ''
-        if (title) out.title = title
-        if (deck && Array.isArray(deck.slides)) out.slides = deck.slides.length
-      }
-      return out
+      if (!project) return base
+      const extra = project(p, base)
+      return extra && typeof extra === 'object' ? { ...base, ...extra } : base
     })
   }
 
@@ -503,6 +502,7 @@ export function createWorkStore(config = {}) {
   /**
    * 给 DocumentSession 用的后端：实现 FileStateBackend 同接口，上层零改。
    * 先 ensureWork（幂等），再返回绑定该作品的 SqliteStateBackend。
+   * input.project：checkpoint 列表的套件投影（形状声明），透传给 backend。
    */
   function backendFor(input = {}) {
     const work = ensureWork(input)
@@ -511,6 +511,7 @@ export function createWorkStore(config = {}) {
       workId: work.id,
       initialDoc: input.initialDoc || {},
       transform: typeof input.transform === 'function' ? input.transform : null,
+      project: typeof input.project === 'function' ? input.project : null,
     })
   }
 

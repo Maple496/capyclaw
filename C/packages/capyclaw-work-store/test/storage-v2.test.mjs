@@ -98,7 +98,7 @@ test('findJournal：摄入幂等台账按字面子串查（含通配符字符安
   assert.deepEqual(store.findJournal('other', '"ingest_key":"abc123"'), [])
 })
 
-test('listCheckpoints：通用形状不假设 deck；领域字段存在才附带', (t) => {
+test('listCheckpoints：通用形状不解析 payload；业务字段由套件投影显式传入', (t) => {
   const { store } = fresh(t)
   const w = store.ensureWork({ suite: 'ddr0-local', kind: 'work', id: 'ddr0-local:work:900005' })
   store.writeCheckpoint(w.id, 'plain', { foo: 1, meta: { k: 'v' } })
@@ -110,10 +110,24 @@ test('listCheckpoints：通用形状不假设 deck；领域字段存在才附带
   assert.deepEqual(plain.meta, { k: 'v' })
   assert.equal(plain.slides, undefined)
   assert.equal(plain.seq, undefined)
+  /* V2-5：内核不再解析 deck——payload 带 deck.slides 默认也不附带任何业务字段。 */
   const deckcp = cps.find((c) => c.name === 'deckcp')
-  assert.equal(deckcp.slides, 3)
-  assert.equal(deckcp.seq, 2)
-  assert.equal(deckcp.title, 'D')
+  assert.equal(deckcp.slides, undefined)
+  assert.equal(deckcp.seq, undefined)
+  assert.equal(deckcp.title, undefined)
+  /* PPT 形状由套件适配层显式投影恢复（旧 checkpoint 兼容读，无需迁移数据）。 */
+  const project = (p) => ({
+    seq: p.seq | 0,
+    title: p.title || (p.deck && p.deck.title) || '',
+    slides: p.deck && Array.isArray(p.deck.slides) ? p.deck.slides.length : 0,
+  })
+  const projected = store.listCheckpoints(w.id, { project })
+  const d2 = projected.find((c) => c.name === 'deckcp')
+  assert.equal(d2.slides, 3)
+  assert.equal(d2.seq, 2)
+  assert.equal(d2.title, 'D')
+  /* readCheckpoint 仍返回全量 payload（旧数据可读）。 */
+  assert.deepEqual(store.readCheckpoint(w.id, 'deckcp').deck.slides, [1, 2, 3])
 })
 
 test('schema 迁移执行器：v1 库升到当前 schema，冷备存在，数据无损', (t) => {

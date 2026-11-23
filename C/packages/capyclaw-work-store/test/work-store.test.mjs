@@ -61,7 +61,24 @@ test('backendFor 返回 FileStateBackend 同接口，DocumentSession 可直接�
   const cps = backend.listCheckpoints()
   assert.equal(cps.length, 1)
   assert.equal(cps[0].name, 'cp1')
-  assert.equal(cps[0].slides, 1)
+  /* V2-5：内核默认通用信封，不解析 payload 业务形状（即使带 deck.slides）。 */
+  assert.equal(cps[0].slides, undefined)
+  assert.equal(cps[0].seq, undefined)
+  assert.ok(typeof cps[0].ts === 'number' && cps[0].size > 0)
+  assert.deepEqual(cps[0].meta, {})
+  /* 套件投影显式传入：PPT 形状由适配层声明恢复（旧 checkpoint 兼容读）。 */
+  const pptBackend = store.backendFor({
+    suite: 'ppt', kind: 'deck', sessionId: 's1',
+    project: (p) => ({
+      seq: p.seq | 0,
+      title: p.title || (p.deck && p.deck.title) || '',
+      slides: p.deck && Array.isArray(p.deck.slides) ? p.deck.slides.length : 0,
+    }),
+  })
+  const projected = pptBackend.listCheckpoints()
+  assert.equal(projected[0].slides, 1)
+  assert.equal(projected[0].seq, 1)
+  assert.equal(projected[0].title, 'T')
   assert.equal(backend.readCheckpoint('cp1').seq, 1)
   assert.throws(() => backend.writeCheckpoint('bad name!', {}))
   cleanup()

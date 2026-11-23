@@ -1,6 +1,7 @@
 /** 测试工具：内存 backend 与 fake editor adapter，供框架自身和消费者做一致性测试。 */
+import { projectCheckpoint } from '../store/projection.mjs'
 
-export function createMemoryBackend({ initialDoc = {} } = {}) {
+export function createMemoryBackend({ initialDoc = {}, project = null } = {}) {
   let state = null
   const journal = []
   const checkpoints = new Map()
@@ -27,16 +28,18 @@ export function createMemoryBackend({ initialDoc = {} } = {}) {
     },
     listCheckpoints() {
       return [...checkpoints.values()]
-        .map((payload) => ({
-          name: payload.name,
-          seq: payload.seq,
-          appliedSeq: payload.appliedSeq,
-          pending: !!payload.pending,
-          title: payload.title,
-          slides: payload.slides,
-          createdAt: payload.createdAt,
-          meta: payload.meta || {},
-        }))
+        .map((raw) => {
+          const payload = raw && typeof raw === 'object' ? raw : {}
+          /* 通用信封（V2-5）：业务字段由 project（套件声明）叠加，与 FileStateBackend 同契约。 */
+          const base = {
+            name: payload.name,
+            ts: Date.parse(payload.createdAt) || 0,
+            createdAt: payload.createdAt,
+            size: Buffer.byteLength(JSON.stringify(raw ?? null), 'utf8'),
+            meta: payload.meta && typeof payload.meta === 'object' ? payload.meta : {},
+          }
+          return projectCheckpoint(payload, base, project)
+        })
         .sort((a, b) => String(b.createdAt).localeCompare(String(a.createdAt)))
     },
     readCheckpoint(name) {

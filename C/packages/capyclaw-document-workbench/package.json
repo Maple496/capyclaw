@@ -13,16 +13,19 @@
     "./ops": "./src/ops/index.mjs",
     "./bridge": "./src/bridge/index.mjs",
     "./client": "./src/client/index.mjs",
+    "./client/visibility": "./src/client/visibility.mjs",
     "./screenshot": "./src/client/screenshot.mjs",
     "./testing": "./src/testing/index.mjs",
     "./package.json": "./package.json",
-    "./store/file-backend": "./src/store/file-backend.mjs"
+    "./store/file-backend": "./src/store/file-backend.mjs",
+    "./store/projection": "./src/store/projection.mjs"
   },
   "publishConfig": {
     "access": "public"
   },
   "dependencies": {
-    "@capyclaw/plugin-kit": "^0.2.0"
+    "@capyclaw/plugin-kit": "^0.2.0",
+    "@capyclaw/foundation": "^0.1.1"
   },
   "files": [
     "src/",

@@ -7,6 +7,7 @@
  */
 import fs from 'node:fs'
 import path from 'node:path'
+import { projectCheckpoint } from './projection.mjs'
 
 export class FileStateBackend {
   /* journalMaxBytes 默认 512KB 由 NSGA-II 进化搜索固化（evolution/，2026-11-01）：
@@ -18,7 +19,7 @@ export class FileStateBackend {
    * document-workbench 每个编辑批次会写 2 次状态——节流到每 16 次写一次 fsync，
    * 把该链路成本从 ~3.6ms/批降到 ~1.5ms/批；checkpoint 仍强制 fsync（里程碑语义）。
    * 设为 1 恢复「每次写都 fsync」的旧行为；设为 0 则完全不做 fsync。 */
-  constructor(file, { initialDoc = {}, journalMaxBytes = 512 * 1024, fsyncEvery = 16 } = {}) {
+  constructor(file, { initialDoc = {}, journalMaxBytes = 512 * 1024, fsyncEvery = 16, project = null } = {}) {
     if (!file) throw new Error('FileStateBackend 需要 file')
     this.file = file
     this.dir = path.dirname(file)
@@ -27,6 +28,9 @@ export class FileStateBackend {
     this.initialDoc = initialDoc
     this.journalMaxBytes = Math.max(64 * 1024, Number(journalMaxBytes) || 512 * 1024)
     this.fsyncEvery = Math.max(0, Number(fsyncEvery) || 0)
+    /* checkpoint 列表的套件投影（形状声明）：内核默认只回通用信封，
+     * PPT 的 slides/title 等业务字段由套件适配层显式传入（见 projection.mjs）。 */
+    this.project = typeof project === 'function' ? project : null
     this._writeCount = 0
     /** 最近一次读状态失败的原因；ENOENT 不算错误。 */
     this.lastStateError = null
@@ -128,17 +132,20 @@ export class FileStateBackend {
         .filter((name) => name.endsWith('.json'))
         .map((name) => {
           try {
-            const payload = JSON.parse(fs.readFileSync(path.join(this.checkpointDir, name), 'utf8'))
-            return {
-              name: payload.name,
-              seq: payload.seq,
-              appliedSeq: payload.appliedSeq,
-              pending: !!payload.pending,
-              title: payload.title,
-              slides: payload.slides,
+            const file = path.join(this.checkpointDir, name)
+            const raw = fs.readFileSync(file, 'utf8')
+            const parsed = JSON.parse(raw)
+            const payload = parsed && typeof parsed === 'object' ? parsed : {}
+            /* 通用信封（V2-5）：不解析 payload 内部业务形状；
+             * seq/slides 等扩展字段由 this.project（套件声明）叠加。 */
+            const base = {
+              name: payload.name ?? name.slice(0, -5),
+              ts: fs.statSync(file).mtimeMs,
               createdAt: payload.createdAt,
-              meta: payload.meta || {},
+              size: Buffer.byteLength(raw, 'utf8'),
+              meta: payload.meta && typeof payload.meta === 'object' ? payload.meta : {},
             }
+            return projectCheckpoint(payload, base, this.project)
           } catch { return null }
         })
         .filter(Boolean)

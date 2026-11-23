@@ -6,7 +6,8 @@
  * 就能得到统一的清单；工具只认清单，不认具体引擎。
  *
  * schema:
- *   pages(doc)                  → 页面数组（默认 doc.pages / doc.slides / doc.deck.slides / [doc]）
+ *   pages(doc)                  → 页面数组（默认 doc.pages / 数组本身 / [doc]；业务形状如
+ *                                 PPT 的 deck.slides 由套件经 schema.pages 显式声明，内核不猜）
  *   pageId(page, index)         → 页面 ID（默认 page.id / 'p{index}'）
  *   nodes(page, pageIndex)      → 该页顶层节点数组（默认 page.elements / page.children / 空）
  *   children(node)              → 子节点数组（分组、表格单元格；缺省无嵌套）
@@ -21,12 +22,13 @@ import { nodePath } from './ids.mjs'
 
 const isObj = (value) => !!value && typeof value === 'object' && !Array.isArray(value)
 
-function defaultPages(doc) {
+/** 默认分页：只认形状无关的通用信封（数组本身 / doc.pages / 单对象当一页）。
+ * 业务形状（PPT 的 slides / deck.slides 等）由套件适配层经 schema.pages 显式传入，
+ * 内核不再猜测——见 infrastructure-review-2026-11-23 M5。导出供 ops 复用同一语义。 */
+export function defaultPages(doc) {
   if (Array.isArray(doc)) return doc
   if (!isObj(doc)) return []
   if (Array.isArray(doc.pages)) return doc.pages
-  if (Array.isArray(doc.slides)) return doc.slides
-  if (isObj(doc.deck) && Array.isArray(doc.deck.slides)) return doc.deck.slides
   return [doc]
 }
 

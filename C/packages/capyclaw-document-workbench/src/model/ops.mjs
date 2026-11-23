@@ -7,6 +7,7 @@
  *     也可以直接用 applyPlan 做纯树改写（工具侧无引擎也能跑，便于测试）。
  */
 import { locate } from './locate.mjs'
+import { defaultPages } from './manifest.mjs'
 
 const isObj = (value) => !!value && typeof value === 'object' && !Array.isArray(value)
 
@@ -59,7 +60,9 @@ export function planEdit(manifest, edits) {
 function listAt(doc, schema, path) {
   const parsed = parsePath(path)
   if (!parsed) return null
-  const pagesOf = schema.pages || ((d) => (Array.isArray(d?.pages) ? d.pages : Array.isArray(d?.slides) ? d.slides : d?.deck?.slides || [d]))
+  /* 默认分页与 buildManifest 同一语义（通用信封，不猜业务形状）；
+   * PPT 的 slides/deck.slides 解释由套件经 schema.pages 显式传入。 */
+  const pagesOf = schema.pages || defaultPages
   const nodesOf = schema.nodes || ((p) => (Array.isArray(p?.elements) ? p.elements : Array.isArray(p?.children) ? p.children : []))
   const childrenOf = typeof schema.children === 'function' ? schema.children : () => null
   const page = pagesOf(doc)?.[parsed.page]
@@ -117,7 +120,9 @@ export function applyPlan(doc, plan, schema = {}) {
   const skipped = []
   for (const op of plan) {
     if (op.op === 'insert') {
-      const pagesOf = schema.pages || ((d) => (Array.isArray(d?.pages) ? d.pages : Array.isArray(d?.slides) ? d.slides : d?.deck?.slides))
+      /* 与 listAt/buildManifest 共用 defaultPages（含 [doc] 兜底）：
+       * 单对象文档（无 pages 包裹）的 insert 也能落到默认页。 */
+      const pagesOf = schema.pages || defaultPages
       const nodesOf = schema.nodes || ((p) => (Array.isArray(p?.elements) ? p.elements : p.children || []))
       const page = pagesOf(next)?.[op.page]
       if (!page) { skipped.push({ op, reason: 'NO_PAGE' }); continue }

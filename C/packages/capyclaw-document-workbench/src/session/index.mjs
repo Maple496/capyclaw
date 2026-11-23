@@ -3,6 +3,8 @@
  * owner 租约组合成稳定的 DocumentSession API。
  *
  * 领域文档放在 documentKey 下；summary/onApplied 由调用方提供。
+ * shape（可选形状标签，如 'ppt.deck'）随 checkpoint 写入，供套件投影识别；
+ * checkpoint 列表的业务字段由 backend 的 project 声明叠加，内核只回通用信封。
  */
 import {
   applyAck, applyPush, applyServer, applyShotRequest, applyShotResult,
@@ -41,6 +43,7 @@ export class DocumentSession {
     checkpointDocument = null,
     stateCompact = true,
     pendingTtl = PENDING_TTL,
+    shape = null,
   } = {}) {
     if (!backend) throw new Error('DocumentSession 需要 backend')
     this.backend = backend
@@ -51,6 +54,9 @@ export class DocumentSession {
     this.checkpointDocument = checkpointDocument
     this.stateCompact = stateCompact !== false
     this.pendingTtl = Number(pendingTtl) || PENDING_TTL
+    /* 形状标签（如 'ppt.deck'）：写进 checkpoint payload 供套件投影识别新格式；
+     * 缺省不写（旧格式不变），旧 payload 无标签时套件 projector 按键名兜底。 */
+    this.shape = typeof shape === 'string' && shape ? shape : null
     this.dir = backend.dir || ''
     this.file = backend.file || ''
     this.journalFile = backend.journalFile || ''
@@ -251,6 +257,8 @@ export class DocumentSession {
       seq: this.doc.seq | 0,
       appliedSeq: this.doc.applied_seq | 0,
       pending,
+      /* 通用信封 + 形状标签：业务形状的解释归套件投影，内核只记录标签。 */
+      ...(this.shape ? { shape: this.shape } : {}),
       ...summary,
       title: this.doc.title || summary.title || '',
       [this.documentKey]: this.doc[this.documentKey]

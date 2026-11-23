@@ -98,11 +98,13 @@ stats() → {total,bySuite,byKind}           # 仪表盘
 appendJournal(id,event) / journalTail(id,limit)
 findJournal(type, needle, limit?) → [{workId,...data,ts}]   # instr 字面匹配（摄入台账去重，V2-6）
 writeCheckpoint(id,name,payload) / readCheckpoint(id,name)
-listCheckpoints(id) → [{name,ts,createdAt,size,meta}]        # 通用形状，不解析 payload（V2-5）
+listCheckpoints(id,{project?}) → [{name,ts,createdAt,size,meta,...}]  # 通用形状，不解析 payload（V2-5）；
+                                           # project(payload,base)→扩展字段，由套件适配层显式声明（如 PPT slides）
 getMeta(key, fallback?) / setMeta(key, value)                # work_meta KV（V2-3 配套）
 listAssets(id) → [{assetId,role}]
 tx(fn) → fn(api)                           # 单事务组合写（BEGIN IMMEDIATE，异常 ROLLBACK，禁嵌套，V2-2）
-backendFor({suite,kind,sessionId,initialDoc?,documentKey?}) → FileStateBackend 同接口
+backendFor({suite,kind,sessionId,initialDoc?,documentKey?,transform?,project?}) → FileStateBackend 同接口
+                                           # project：checkpoint 列表的套件投影（形状声明），透传 listCheckpoints
 routes({basePath?}) → HTTP handler         # 前端浏览接口
 flush() / close()
 ```
@@ -213,7 +215,11 @@ POST /works/works/<id>/rollback   {version}
 - **验收**：「close() 后句柄释放（再操作抛错）」「mount → dispose → 无残留 interval/句柄」。
 
 ### V2-5 通用化修订（去套件专属假设）
-- `listCheckpoints` 返回通用形状 `{name,ts,createdAt,size,meta}`，**不解析 payload 内部结构**。
+- `listCheckpoints` 返回通用形状 `{name,ts,createdAt,size,meta}`，**不解析 payload 内部结构**
+  （含 seq/applied_seq 等会话字段也不默认解析）。业务/协议扩展字段由套件适配层经
+  `{project}` 显式声明叠加（`project(payload,base)→扩展字段`，合并约定同
+  document-workbench `store/projection` 的 `projectCheckpoint`）；旧 payload 原样保留，
+  `readCheckpoint` 返回全量，套件投影兼容读旧形状，无需迁移数据。
 - 删除分层：`deleteWork` 软删；`purgeWork` 硬删（FK 级联清 state/versions/checkpoints/assets）+ journal
   tombstone `{type:'purge',id,ts}`。画廊「删除」映射 purgeWork（磁盘回收），回收站映射 deleteWork。
 - 查询截断显式：`listWorks` limit 钳 1–500，`total` 为全量计数；消费方不得把「取满 500」当全量（须分页）。

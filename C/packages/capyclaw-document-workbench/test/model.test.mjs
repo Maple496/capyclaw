@@ -217,3 +217,44 @@ test('校验通过时 describeIssues 给一句话', () => {
   assert.equal(result.ok, true)
   assert.equal(describeIssues(result), '模型校验通过')
 })
+
+/* ---------------- 默认形状通用化（M5：内核不猜业务名词） ---------------- */
+
+test('默认分页只认通用信封：数组 / doc.pages / [doc]，不再猜 slides/deck.slides', () => {
+  /* 数组本身即页列表 */
+  const arr = [{ id: 'a', elements: [{ id: 'n1', type: 'text', text: '甲' }] }]
+  assert.equal(buildManifest(arr).pages.length, 1)
+  /* 通用 doc.pages 信封 */
+  const pagesDoc = { pages: [{ id: 'p0', elements: [{ id: 'n2', type: 'text', text: '乙' }] }, { id: 'p1', elements: [] }] }
+  const m = buildManifest(pagesDoc)
+  assert.equal(m.pages.length, 2)
+  assert.equal(m.nodes.length, 1)
+  /* PPT 形状不再被内核默认解释：无 schema 时 deck 当单页文档 */
+  const legacy = buildManifest(deck)
+  assert.equal(legacy.pages.length, 1)
+  assert.equal(legacy.nodes.length, 0)
+  const legacyEnvelope = buildManifest({ deck: { slides: deck.slides } })
+  assert.equal(legacyEnvelope.pages.length, 1)
+  /* 套件显式传 schema.pages 才恢复 PPT 形状（适配层职责） */
+  const m2 = buildManifest(deck, { pages: (d) => d.slides })
+  assert.equal(m2.pages.length, 2)
+  assert.ok(m2.nodes.length > 0)
+})
+
+test('applyPlan 默认分页与 buildManifest 同语义：通用信封可编辑', () => {
+  const doc = { pages: [{ id: 'p0', elements: [] }] }
+  const m = buildManifest(doc)
+  const plan = planEdit(m, [{ op: 'insert', page: 0, node: { id: 'n', type: 'text', text: 'x' } }])
+  const out = applyPlan(doc, plan)
+  assert.equal(out.applied.length, 1)
+  assert.equal(out.doc.pages[0].elements.length, 1)
+})
+
+test('applyPlan insert：单对象文档（无 pages 包裹）落默认 [doc] 页', () => {
+  /* 旧实现 insert 分支无 [doc] 兜底会 NO_PAGE；统一 defaultPages 后修复。 */
+  const doc = { elements: [] }
+  const out = applyPlan(doc, [{ op: 'insert', page: 0, index: null, node: { id: 'x' } }])
+  assert.equal(out.applied.length, 1)
+  assert.equal(out.skipped.length, 0)
+  assert.equal(out.doc.elements.length, 1)
+})

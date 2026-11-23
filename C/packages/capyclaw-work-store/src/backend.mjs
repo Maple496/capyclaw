@@ -19,7 +19,7 @@ function checkpointName(name) {
   return safe
 }
 
-export function createSqliteBackend({ store, workId, initialDoc = {}, transform = null }) {
+export function createSqliteBackend({ store, workId, initialDoc = {}, transform = null, project = null }) {
   if (!store) throw new Error('createSqliteBackend 需要 store')
   if (!workId) throw new Error('createSqliteBackend 需要 workId')
   const id = String(workId)
@@ -83,7 +83,8 @@ export function createSqliteBackend({ store, workId, initialDoc = {}, transform 
     },
 
     listCheckpoints() {
-      return store.listCheckpoints(id)
+      /* 套件投影（形状声明）透传给 store：内核默认只回通用信封（V2-5）。 */
+      return store.listCheckpoints(id, typeof project === 'function' ? { project } : {})
     },
   }
 }
