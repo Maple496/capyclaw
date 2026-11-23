@@ -22,6 +22,7 @@ import { createServiceProviderAdapter } from '../lib/adapters/service-provider.m
 import { createToolProviderAdapter } from '../lib/adapters/tool-provider.mjs'
 import { createKernel } from '../lib/kernel.mjs'
 import { createMemoryHost } from '../lib/host/memory.mjs'
+import { createDshHost } from '../lib/host/dsh.mjs'
 
 function loaderWith(adapter) {
   return createLoader({ adapters: { [adapter.kind]: adapter } })
@@ -142,6 +143,21 @@ test('kernel：os.plugins / os.assets 门面可用，mount 把 os 传给 raw', a
   assert.equal(sawOs, true)
   await handle.dispose()
   await kernel.dispose()
+})
+
+test('kernel：os.works 可选门面——work-store 在场返回服务，缺席返回 null（不抛错）', async () => {
+  // 缺席：内存宿主无 works 访问器 → os.works === null，os.caps 不 advertise（区别于 os.assets 抛 E_CAP_MISSING）
+  const absent = createKernel(null, {}, { host: createMemoryHost() })
+  assert.equal(absent.os.works, null)
+  assert.equal(absent.os.caps.has('os.works'), false)
+  await absent.dispose()
+
+  // 在场：dsh 宿主探测到 workStore.backendFor → advertise os.works，门面直接返回服务供应用降级判断
+  const workStore = { backendFor() { return { kind: 'memory' } }, claimSessionMode() {} }
+  const present = createKernel({ workStore }, {}, { host: createDshHost({ workStore }) })
+  assert.equal(present.os.caps.has('os.works'), true)
+  assert.equal(present.os.works, workStore)
+  await present.dispose()
 })
 
 test('client-panel@1：prepare 完成后注入 bootGlobals，dispose 注销', async () => {

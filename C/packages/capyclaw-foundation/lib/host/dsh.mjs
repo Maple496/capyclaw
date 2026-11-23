@@ -15,6 +15,9 @@
  *   web()          { register({kind, path, handler}) => dispose, port } | undefined
  *   proc()         { start(serviceSpec) => Promise<{errors?}>, stop(id) }
  *   ui()           { createEditorHost({ id, dir, basePath, index }) }
+ *   assets()       { put, get, ... } | undefined —— 资产字节仓（asset-service）
+ *   works()        { backendFor, claimSessionMode, ... } | undefined —— 作品目录（work-store，
+ *                  可选持久化层：缺席时内核 os.works 返回 null，应用自行降级内存态）
  *
  * `web()` 是宿主网页端口本身（dsh 即 ctx.webServer）。拿到它时，内核一律把 HTTP
  * 挂到该端口的路径前缀下，不再另起端口；拿不到才退回 os.net 的独立监听。
@@ -46,5 +49,6 @@ export function createDshHost(ctx) {
     ui: () => getService(ctx, 'editorHost'),
     plugins: () => getService(ctx, 'pluginManager'),
     assets: () => getService(ctx, 'assets'),
+    works: () => getService(ctx, 'workStore'),
   }
 }

@@ -13,7 +13,8 @@ import { AbiError, ERROR_CODES, toAbiError } from '../abi/errors.mjs'
 import { createLoader } from '../abi/loader.mjs'
 import { BASE_CAPABILITIES, detectDshCapabilities } from './host/caps.mjs'
 import { createDshHost } from './host/dsh.mjs'
-import { assertHostContract } from './host/contract.mjs'
+import { assertHostContract, HOST_SERVICE_CONTRACT } from './host/contract.mjs'
+import { assetUrl } from '../abi/assets.mjs'
 import { createSkillAdapter } from './adapters/skill-provider.mjs'
 import { createToolProviderAdapter } from './adapters/tool-provider.mjs'
 import { createRuntimeDriverAdapter } from './adapters/runtime-driver.mjs'
@@ -88,7 +89,8 @@ export function createKernel(ctx, config = {}, options = {}) {
 
   function pluginManager() {
     const service = hostService('plugins', 'os.plugins')
-    for (const method of ['listBundles', 'listPlugins', 'setBundleEnabled', 'setPluginEnabled']) {
+    // 方法名单一真源 = Host 契约（contract.mjs），内核不再硬编码 dsh 方法名。
+    for (const method of HOST_SERVICE_CONTRACT['os.plugins'][1]) {
       if (typeof service[method] !== 'function') {
         throw new AbiError(ERROR_CODES.E_CAP_MISSING,
           `os.plugins 不可用：pluginManager 缺少 ${method}`, { capability: 'os.plugins', method })
@@ -143,7 +145,15 @@ export function createKernel(ctx, config = {}, options = {}) {
     assets: {
       put: (value, contentType) => hostService('assets', 'os.assets').put(value, contentType),
       get: (id) => hostService('assets', 'os.assets').get(id),
-      url: (id) => `/assets/${encodeURIComponent(String(id))}`,
+      url: (id) => assetUrl(id),
+    },
+
+    /** 作品目录门面（可选持久化层）：work-store 缺席时返回 null，应用自行降级内存态。
+     *  与 os.assets（必需字节仓，缺席抛 E_CAP_MISSING）不同——works 是可选增强，
+     *  不在 core 六件内。用 os.caps.has('os.works') 探测可用性，不再 safeGet(ctx,'workStore') 裸摸。 */
+    get works() {
+      const service = typeof host.works === 'function' ? host.works() : null
+      return service && typeof service.then !== 'function' ? service : null
     },
 
     /** 能力检查与自报。 */

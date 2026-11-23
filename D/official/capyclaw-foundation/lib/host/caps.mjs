@@ -6,6 +6,7 @@
  * editorHost）的地方——它们属于 dsh 适配层，不属于 ABI。
  */
 import { getService } from '../ctx-service.mjs'
+import { HOST_SERVICE_CONTRACT } from './contract.mjs'
 
 export const BASE_CAPABILITIES = Object.freeze({
   'os.events': '1.0.0',
@@ -26,9 +27,12 @@ export function detectDshCapabilities(ctx) {
     && hasMethods(getService(ctx, 'tools'), 'register')) capabilities['os.tools'] = '1.0.0'
   if (hasMethods(getService(ctx, 'serviceBroker'), 'start', 'stop')) capabilities['os.proc'] = '1.0.0'
   if (capabilities['os.net'] && hasMethods(getService(ctx, 'editorHost'), 'createEditorHost')) capabilities['os.ui'] = '1.0.0'
-  if (hasMethods(getService(ctx, 'pluginManager'), 'listBundles', 'listPlugins', 'setBundleEnabled', 'setPluginEnabled')) {
+  if (hasMethods(getService(ctx, 'pluginManager'), ...HOST_SERVICE_CONTRACT['os.plugins'][1])) {
     capabilities['os.plugins'] = '1.0.0'
   }
   if (hasMethods(getService(ctx, 'assets'), 'put', 'get')) capabilities['os.assets'] = '1.0.0'
+  // work-store 是可选持久化层（不在 core 六件内）：探测到才 advertise os.works，
+  // 应用用 os.caps.has('os.works') 判断降级，不再 safeGet(ctx, 'workStore') 裸摸。
+  if (hasMethods(getService(ctx, 'workStore'), 'backendFor')) capabilities['os.works'] = '1.0.0'
   return capabilities
 }

@@ -149,6 +149,13 @@ test('dsh capability detection requires callable complete services, including pr
   ctx.assets.put = () => {}
   ctx.assets.get = () => {}
   assert.equal(detectCapabilities(ctx)['os.assets'], '1.0.0')
+
+  // os.works：可选持久化层（work-store），探测到 backendFor 才 advertise
+  ctx.workStore = { backendFor: true }
+  assert.equal(detectCapabilities(ctx)['os.works'], undefined)
+  ctx.workStore.backendFor = () => {}
+  assert.equal(detectCapabilities(ctx)['os.works'], '1.0.0')
+  assert.doesNotThrow(() => assertHostContract(createDshHost(ctx)))
 })
 
 test('dsh native tools register through a non-injected Proxy using real tool-host source', async () => {

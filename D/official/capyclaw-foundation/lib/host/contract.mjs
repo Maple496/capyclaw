@@ -3,7 +3,9 @@ import { parseVersion } from '../../abi/version.mjs'
 import { AbiError, ERROR_CODES } from '../../abi/errors.mjs'
 
 const ACCESSORS = ['capabilities', 'log', 'skills', 'tools', 'http', 'proc', 'ui']
-const SERVICES = {
+/** Host v1 能力→[访问器, 必需方法] 契约。导出为单一真源：内核门面与能力探测都引用它，
+ *  不再各自硬编码 os.plugins 的 dsh 方法名（listBundles/setPluginEnabled…）。 */
+export const HOST_SERVICE_CONTRACT = {
   'os.skills': ['skills', ['registerProvider']],
   'os.tools': ['tools', ['register']],
   'os.net': ['http', ['createApp', 'createSharedHost']],
@@ -12,6 +14,7 @@ const SERVICES = {
   'os.ui': ['ui', ['createEditorHost']],
   'os.plugins': ['plugins', ['listBundles', 'listPlugins', 'setBundleEnabled', 'setPluginEnabled']],
   'os.assets': ['assets', ['put', 'get']],
+  'os.works': ['works', ['backendFor']],
 }
 
 function invalid(path, expectation) {
@@ -68,7 +71,7 @@ export function assertHostContract(host) {
       if (typeof logger[method] !== 'function') invalid(`host.log().${method}`, 'must be a function')
     }
   }
-  for (const [capability, [accessor, methods]] of Object.entries(SERVICES)) {
+  for (const [capability, [accessor, methods]] of Object.entries(HOST_SERVICE_CONTRACT)) {
     if (!Object.hasOwn(capabilities, capability)) continue
     if (typeof host[accessor] !== 'function') {
       invalid(`host.${accessor}`, `must be a function when advertising ${capability}`)

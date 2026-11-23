@@ -14,6 +14,8 @@
  *   doc.model      —— 插件提供文档模型（稳定 ID / 清单 / 定位 / 编辑计划 / 校验）
  */
 
+import { AbiError, ERROR_CODES } from './errors.mjs'
+
 /** 桥协议版本：端点集合与状态机语义的主版本。不兼容变更才升 major。 */
 export const BRIDGE_PROTOCOL_VERSION = '1.0.0'
 
@@ -40,7 +42,7 @@ export function declareBridge(input = {}) {
   if (!VERSION_RE.test(protocol)) errors.push(`protocol 版本非法：${protocol}`)
   if (model !== null && !VERSION_RE.test(model)) errors.push(`model 版本非法：${model}`)
   if (editor !== 'required' && editor !== 'optional') errors.push(`editor 只能是 required/optional：${editor}`)
-  if (errors.length) throw new Error(`桥声明非法：${errors.join('；')}`)
+  if (errors.length) throw new AbiError(ERROR_CODES.E_SCHEMA, `桥声明非法：${errors.join('；')}`, { errors })
   return Object.freeze({ id, protocol, model, editor })
 }
 

@@ -17,6 +17,8 @@ export {
   defineDriver,
   rawPlugin,
 } from './spec.mjs'
+/* createLoader 是宿主/测试侧装配 API（内核 createKernel 与一致性测试用），虽从 abi 导出，
+ * 应用插件不应直接调用——应用只用 createPlugin + 接口 builders（见 plugin-abi.md §二）。 */
 export { createLoader } from './loader.mjs'
 export {
   BRIDGE_CAPABILITY,
@@ -29,6 +31,19 @@ export {
   bridgeConsumerRequirements,
   declareBridge,
 } from './bridge.mjs'
+export {
+  SURFACE_LIFECYCLE_VERSION,
+  SURFACE_LIFECYCLE_CAPABILITY_SUFFIX,
+  VISIBILITY_ACK_MESSAGE,
+  VISIBILITY_DEFAULTS,
+  VISIBILITY_MESSAGE,
+  VISIBILITY_STATES,
+  assertSurfaceLifecycle,
+  isVisibilityState,
+  normalizeVisibilityState,
+  surfaceLifecycleCapability,
+} from './visibility.mjs'
+export { ASSET_URL_PREFIX, ASSET_REF_PREFIX, assetUrl, assetRef } from './assets.mjs'
 export { validateInterface } from './validate.mjs'
 export { AbiError, ERROR_CODES, isAbiError, toAbiError } from './errors.mjs'
 export { validateSchema } from './schema.mjs'
