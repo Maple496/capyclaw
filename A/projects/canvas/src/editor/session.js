@@ -12,6 +12,22 @@ import { renderSheet } from './screenshot.js'
  * 业务代码不写死端口，也不知道基建把它挂在哪。 */
 const API_BASE = new URL('api/desktop/works/canvas-bridge', document.baseURI).pathname.replace(/\/$/, '')
 
+/* 渲染面可见性落地（表面生命周期标准 §2/§5）：宿主经共享 client 的 onVisibility
+ * 告知表面状态（iframe 内 document.hidden 只反映顶层 tab，被宿主藏起来不会触发
+ * visibilitychange，只能靠消息）。hidden/detached → 置全局挂起旗标并广播
+ * 'capyclaw:render-visibility'。canvas 内核 rAF 全事件驱动、无空闲循环，隐藏时
+ * 本就≈0 开销，旗标供旁路（main.js 归属上报等）与未来渲染面消费；桥接面
+ * （心跳/claim/apply）任何可见性满速——每个写都要 live 编辑器，绝不因挂起断流。
+ * win 参数只为可测，默认当前 window。 */
+export function applyRenderVisibility(state, win = window) {
+  const suspended = state === 'hidden' || state === 'detached'
+  win.__CAPYCLAW_RENDER_SUSPENDED__ = suspended
+  if (typeof win.CustomEvent === 'function' && typeof win.dispatchEvent === 'function') {
+    win.dispatchEvent(new win.CustomEvent('capyclaw:render-visibility', { detail: { state } }))
+  }
+  return suspended
+}
+
 /** 桥层合成命令：不透传 exec，在 adapter 里解释。 */
 const BRIDGE_HANDLERS = {
   setValue(app, args) { app.load(args[0]) },
@@ -33,6 +49,10 @@ export function createEditorSession({
   apiBase = API_BASE,
   editorRoot = () => document,
 }) {
+  /* 每会话一份 doc：会话身份不只是标签，服务端按它选 store。单例键也要跟着会话
+   * 走（同 ppt）——否则就地换会话/第二扇窗看到「别人正在编辑」就进 standby，
+   * 永远拿不到那份稿子。 */
+  const sid = String(sessionId || '').trim()
   /* C：回声抑制。服务端镜像（restore/mirror）load 进内核会触发 change，若原样
    * 回推就把「服务端刚给的稿」又写回服务端（无害但 noisy，且抬高 state_seq）。
    * 用「内容相等」判定回声：真实编辑必然改变内容，绝不会被误吞。
@@ -46,7 +66,9 @@ export function createEditorSession({
       return !!(app && app.isMounted && app.isMounted())
     },
     meta() {
-      return { app: 'canvas-editor', capabilities: ['block-write', 'exec-commands', 'table', 'image'] }
+      const meta = { app: 'canvas-editor', capabilities: ['block-write', 'exec-commands', 'table', 'image'] }
+      if (sid) meta.sessionId = sid
+      return meta
     },
     async load(doc, opts) {
       const fromServer = !!(opts && opts.origin === 'server')
@@ -135,7 +157,7 @@ export function createEditorSession({
     api,
     apiBase,
     clientId,
-    sessionId,
+    sessionId: sid,
     shadow,
     adapter,
     authority: 'editor',
@@ -143,7 +165,9 @@ export function createEditorSession({
     documentPath: '/doc',
     storage: shadow ? null : (typeof localStorage !== 'undefined' ? localStorage : null),
     heartbeatWorkerUrl: './heartbeat-worker.js',
-    singletonKey: 'canvas-workbench-singleton',
+    singletonKey: sid ? 'canvas-workbench-singleton@' + sid : 'canvas-workbench-singleton',
+    /* 表面可见性回调（共享 client 订阅宿主 visibility 消息后调用）：只挂起渲染面。 */
+    onVisibility: (state) => applyRenderVisibility(state),
     onStatus: ui.badge,
     onNote: ui.note,
   })

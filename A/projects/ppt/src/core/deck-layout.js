@@ -35,9 +35,11 @@ const shapeEl = (id, x, y, w, h, fill, rotate = 0) => ({
   path: 'M 0 0 L 200 0 L 200 200 L 0 200 Z', viewBox: [200, 200],
   fill, fixedRatio: false, rotate,
 })
+/* fit 保留签名但不再写入 clip：PPTist 的 clip 是裁剪范围 {shape,range}，不是 object-fit；
+ * 写 {type:'cover'} 会让整张图渲染空白（2026-11 事故）。不裁剪=null，与 ppt_image 一致。 */
 const imageEl = (id, x, y, w, h, src, fit = 'cover') => ({
   type: 'image', id, left: x, top: y, width: w, height: h,
-  src: String(src || ''), clip: { type: fit }, fixedRatio: false, rotate: 0,
+  src: String(src || ''), clip: null, fixedRatio: false, rotate: 0,
 })
 /** 页级 background / accent 覆盖：一张 deck 里允许单页换底色，但仍出自同一份预设。
  *  换底色必须连带换字色，否则深底配深字——审计会判对比度不足，模型也看不出来。

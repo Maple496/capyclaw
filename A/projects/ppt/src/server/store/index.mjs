@@ -5,9 +5,11 @@
 import { DocumentSession, OWNER_TTL } from '@capyclaw/document-workbench/session'
 import { FileBridgeBackend } from './backends/file-backend.mjs'
 import { EMPTY_DOC } from './doc.mjs'
+import { PPT_SHAPE } from './shape.mjs'
 
 export * from './sanitize.mjs'
 export { OWNER_TTL, FileBridgeBackend }
+export { PPT_SHAPE, deckPages, projectPptCheckpoint } from './shape.mjs'
 
 export class BridgeStore extends DocumentSession {
   constructor(fileOrOptions) {
@@ -21,6 +23,8 @@ export class BridgeStore extends DocumentSession {
       initialDoc: EMPTY_DOC(),
       documentKey: 'deck',
       stateCompact: true,
+      /* 形状标签随 checkpoint 写入；列表业务字段由 backend 的 project 声明叠加。 */
+      shape: PPT_SHAPE,
       summary: (doc) => ({
         title: doc.deck && doc.deck.title ? doc.deck.title : '未命名',
         slides: doc.deck && Array.isArray(doc.deck.slides) ? doc.deck.slides.length : 0,

@@ -1,10 +1,377 @@
 (() => {
+  // C/packages/capyclaw-foundation/abi/kinds.mjs
+  var nonEmpty = { type: "string", minLength: 1 };
+  var kebab = { type: "string", pattern: "^[a-z0-9]+(?:-[a-z0-9]+)*$" };
+  var INTERFACE_KINDS = Object.freeze({
+    "skill-provider@1": Object.freeze({
+      kind: "skill-provider@1",
+      major: 1,
+      title: "技能提供者",
+      summary: "把一个 SKILL.md 目录注册进 dsh skills 服务，可选附带契约快照与契约注记。",
+      unique: false,
+      schema: Object.freeze({
+        type: "object",
+        required: ["skill"],
+        additionalProperties: false,
+        properties: {
+          name: kebab,
+          skill: nonEmpty,
+          contract: nonEmpty,
+          rank: { type: "number", min: 0, max: 1e3 },
+          note: { type: "function" }
+        }
+      })
+    }),
+    "tool-provider@1": Object.freeze({
+      kind: "tool-provider@1",
+      major: 1,
+      title: "工具提供者",
+      summary: "声明一组工具并注册到工具面（注册表 / MCP 壳 / 能力报告）。",
+      unique: false,
+      schema: Object.freeze({
+        type: "object",
+        required: ["namespace", "provide"],
+        additionalProperties: false,
+        properties: {
+          namespace: kebab,
+          prefixNamespace: { type: "boolean" },
+          provide: { type: "function" },
+          instructions: nonEmpty,
+          capabilities: { type: "object" }
+        }
+      })
+    }),
+    "runtime-driver@1": Object.freeze({
+      kind: "runtime-driver@1",
+      major: 1,
+      title: "运行时驱动",
+      summary: "一个长驻进程的启动、就绪、健康与回收；端口由内核分配，应用不自己 spawn。",
+      unique: true,
+      uniqueBy: "id",
+      schema: Object.freeze({
+        type: "object",
+        required: ["id", "entry"],
+        additionalProperties: false,
+        properties: {
+          id: kebab,
+          entry: nonEmpty,
+          when: { type: "function" },
+          args: { type: "array", items: { type: "string" } },
+          port: { type: ["number", "string", "function"] },
+          portArg: nonEmpty,
+          dir: nonEmpty,
+          env: { type: "function" },
+          health: {
+            type: "object",
+            required: ["path"],
+            additionalProperties: false,
+            properties: {
+              path: nonEmpty,
+              expect: { type: "object" },
+              timeoutMs: { type: "number", min: 1 }
+            }
+          },
+          restart: {
+            type: "object",
+            additionalProperties: false,
+            properties: {
+              max: { type: "integer", min: 0 },
+              backoffMs: { type: "number", min: 0 }
+            }
+          }
+        }
+      })
+    }),
+    "http-router@1": Object.freeze({
+      kind: "http-router@1",
+      major: 1,
+      title: "路由挂载者",
+      summary: "把一组 HTTP 路由挂到内核的共享宿主上，前缀冲突由内核检测。",
+      unique: false,
+      schema: Object.freeze({
+        type: "object",
+        required: ["mount", "routes"],
+        additionalProperties: false,
+        properties: {
+          mount: { type: "string", pattern: "^/" },
+          routes: { type: "function" },
+          host: { type: "string", enum: ["shared", "own"] }
+        }
+      })
+    }),
+    "ui-panel@1": Object.freeze({
+      kind: "ui-panel@1",
+      major: 1,
+      title: "界面面板",
+      summary: "把静态资源目录挂到挂载点，缓存头与 404 兜底由内核处理。",
+      unique: false,
+      schema: Object.freeze({
+        type: "object",
+        required: ["mount", "root"],
+        additionalProperties: false,
+        properties: {
+          mount: { type: "string", pattern: "^/" },
+          root: nonEmpty,
+          index: nonEmpty,
+          cache: { type: "string", enum: ["no-store", "revalidate", "immutable"] }
+        }
+      })
+    }),
+    "lifecycle-hook@1": Object.freeze({
+      kind: "lifecycle-hook@1",
+      major: 1,
+      title: "生命周期钩子",
+      summary: "在安装 / 启动 / 停止 / 升级四个时点插入行为，时序与幂等由内核保证。",
+      unique: false,
+      schema: Object.freeze({
+        type: "object",
+        additionalProperties: false,
+        properties: {
+          onInstall: { type: "function" },
+          onStart: { type: "function" },
+          onStop: { type: "function" },
+          onUpgrade: { type: "function" }
+        }
+      }),
+      /** schema 表达不了「至少一个钩子」，用额外校验补。 */
+      extra(impl, errors) {
+        const hooks = ["onInstall", "onStart", "onStop", "onUpgrade"].filter((key) => typeof impl[key] === "function");
+        if (!hooks.length) errors.push("$ 至少需要实现一个钩子（onInstall/onStart/onStop/onUpgrade）");
+      }
+    }),
+    "host-event@1": Object.freeze({
+      kind: "host-event@1",
+      major: 1,
+      title: "宿主事件订阅",
+      summary: "订阅宿主生命周期/界面注入事件；适配器负责在插件自己的 ctx 上注册与注销。",
+      unique: false,
+      schema: Object.freeze({
+        type: "object",
+        required: ["event", "handler"],
+        additionalProperties: false,
+        properties: {
+          event: nonEmpty,
+          handler: { type: "function" }
+        }
+      })
+    }),
+    "client-panel@1": Object.freeze({
+      kind: "client-panel@1",
+      major: 1,
+      title: "客户端面板",
+      summary: "声明页面开机全局变量与可选静态目录；适配器负责 webserver/index-inject 注入与静态挂载。",
+      unique: false,
+      schema: Object.freeze({
+        type: "object",
+        additionalProperties: false,
+        properties: {
+          mount: { type: "string", pattern: "^/" },
+          root: nonEmpty,
+          index: nonEmpty,
+          prepare: { type: "function" },
+          bootGlobals: { type: "function" }
+        }
+      }),
+      extra(impl, errors) {
+        if (!impl.root && !impl.prepare && !impl.bootGlobals) {
+          errors.push("$ 至少需要 root / prepare / bootGlobals 之一");
+        }
+        if (impl.root && !impl.mount) errors.push("$ 提供 root 时必须同时提供 mount");
+      }
+    }),
+    "own-server@1": Object.freeze({
+      kind: "own-server@1",
+      major: 1,
+      title: "自有 HTTP 面",
+      summary: "宿主有网页端口时挂到该端口的前缀下（不新起端口），否则由 service-host 托管独立 loopback origin。",
+      unique: true,
+      uniqueBy: "id",
+      schema: Object.freeze({
+        type: "object",
+        required: ["id", "handler"],
+        additionalProperties: false,
+        properties: {
+          id: kebab,
+          mount: { type: "string", pattern: "^/" },
+          port: { type: ["number", "string", "function"] },
+          host: nonEmpty,
+          handler: { type: "function" },
+          start: { type: "function" },
+          stop: { type: "function" }
+        }
+      })
+    }),
+    "service-provider@1": Object.freeze({
+      kind: "service-provider@1",
+      major: 1,
+      title: "宿主服务提供者",
+      summary: "向宿主 ctx 提供一个具名服务；服务工厂必须同步，异步启动放在 start 钩子里。",
+      unique: true,
+      uniqueBy: "service",
+      schema: Object.freeze({
+        type: "object",
+        required: ["service", "provide"],
+        additionalProperties: false,
+        properties: {
+          service: nonEmpty,
+          provide: { type: "function" },
+          when: { type: "function" },
+          start: { type: "function" },
+          stop: { type: "function" }
+        }
+      })
+    }),
+    "raw@1": Object.freeze({
+      kind: "raw@1",
+      major: 1,
+      title: "原生插件（逃生舱）",
+      summary: "极少数需要自定义装配的插件；必须在 meta/foundation.allowlist.json 登记，且不得与其他接口混用。",
+      unique: false,
+      exclusive: true,
+      schema: Object.freeze({
+        type: "object",
+        required: ["apply"],
+        additionalProperties: false,
+        properties: {
+          apply: { type: "function" }
+        }
+      })
+    })
+  });
+  var INTERFACE_KIND_NAMES = Object.freeze(Object.keys(INTERFACE_KINDS));
+
+  // C/packages/capyclaw-foundation/abi/errors.mjs
+  var ERROR_CODES = Object.freeze({
+    /** 插件入口形状不对：缺 name / 没有 implements / 导出了 apply 等。 */
+    E_PLUGIN_SHAPE: "E_PLUGIN_SHAPE",
+    /** 插件声明的 ABI 主版本与内核不兼容。 */
+    E_ABI_MISMATCH: "E_ABI_MISMATCH",
+    /** 描述符的 kind 不在内核认识的接口表里。 */
+    E_KIND_UNKNOWN: "E_KIND_UNKNOWN",
+    /** 描述符字段不满足接口 schema。 */
+    E_SCHEMA: "E_SCHEMA",
+    /** 内核没有提供该能力（通常是 os.* 子系统缺失）。 */
+    E_CAP_MISSING: "E_CAP_MISSING",
+    /** 唯一性接口被第二个插件实现（例如同 id 的 runtime-driver）。 */
+    E_DUP_INTERFACE: "E_DUP_INTERFACE",
+    /** 同名插件被重复挂载。 */
+    E_DUP_PLUGIN: "E_DUP_PLUGIN",
+    /** 内核没有为这个 kind 注册适配器（接口定义存在但实现未就绪）。 */
+    E_KIND_UNAVAILABLE: "E_KIND_UNAVAILABLE",
+    /** 适配器在编译期抛错。 */
+    E_ADAPTER_THREW: "E_ADAPTER_THREW",
+    /** 插件入口没有拿到 baseUrl，相对路径无法解析。 */
+    E_BASE_URL_MISSING: "E_BASE_URL_MISSING",
+    /** 运行时没有 ctx.os：foundation 未安装或未启用。 */
+    E_KERNEL_MISSING: "E_KERNEL_MISSING",
+    E_KERNEL_CLOSED: "E_KERNEL_CLOSED",
+    E_NOT_READY: "E_NOT_READY",
+    E_CAP_RESERVED: "E_CAP_RESERVED",
+    E_CAP_CONFLICT: "E_CAP_CONFLICT"
+  });
+
+  // C/packages/capyclaw-foundation/abi/spec.mjs
+  var KINDS = Object.freeze({
+    "skill-provider": "skill-provider@1",
+    "tool-provider": "tool-provider@1",
+    "runtime-driver": "runtime-driver@1",
+    "http-router": "http-router@1",
+    "ui-panel": "ui-panel@1",
+    "lifecycle-hook": "lifecycle-hook@1",
+    "host-event": "host-event@1",
+    "client-panel": "client-panel@1",
+    "own-server": "own-server@1",
+    "service-provider": "service-provider@1",
+    raw: "raw@1"
+  });
+
+  // C/packages/capyclaw-foundation/abi/visibility.mjs
+  var VISIBILITY_MESSAGE = "capyclaw:workbench:visibility";
+  var VISIBILITY_ACK_MESSAGE = "capyclaw:workbench:visibility-ack";
+  var VISIBILITY_STATES = Object.freeze(["foreground", "background", "hidden", "detached"]);
+  var VISIBILITY_DEFAULTS = Object.freeze({
+    detachAfterMs: 12e4,
+    visibilityAckTimeoutMs: 1500,
+    hiddenGraceMs: 250
+  });
+  var STATE_SET = new Set(VISIBILITY_STATES);
+  function isVisibilityState(value) {
+    return typeof value === "string" && STATE_SET.has(value);
+  }
+  function normalizeVisibilityState(value) {
+    return isVisibilityState(value) ? value : "foreground";
+  }
+
+  // C/packages/capyclaw-document-workbench/src/client/visibility.mjs
+  function createVisibilitySubscriber({ onState = () => {
+  }, win = globalThis.window, sendAck = true } = {}) {
+    let state = "foreground";
+    let started = false;
+    const listeners = [];
+    const transition = (next, data) => {
+      if (next === state) return;
+      state = next;
+      onState(state, data);
+    };
+    const onMessage = (event) => {
+      const origin = win && win.location && win.location.origin;
+      if (event.origin !== origin) return;
+      const data = event.data;
+      if (!data || data.type !== VISIBILITY_MESSAGE) return;
+      const next = normalizeVisibilityState(data.state);
+      transition(next, data);
+      if (sendAck && event.source) {
+        event.source.postMessage({ type: VISIBILITY_ACK_MESSAGE, state, sid: data.sid }, event.origin);
+      }
+    };
+    const onDocVisibility = () => {
+      const doc = win && win.document;
+      transition(doc && doc.hidden ? "hidden" : "foreground");
+    };
+    function start() {
+      if (started || !win || typeof win.addEventListener !== "function") return;
+      started = true;
+      win.addEventListener("message", onMessage);
+      listeners.push([win, "message", onMessage]);
+      if (win.parent === win) {
+        const doc = win.document;
+        if (doc && typeof doc.addEventListener === "function") {
+          doc.addEventListener("visibilitychange", onDocVisibility);
+          listeners.push([doc, "visibilitychange", onDocVisibility]);
+        }
+      }
+    }
+    function stop() {
+      if (!started) return;
+      started = false;
+      for (const [target, type, handler] of listeners) {
+        try {
+          target.removeEventListener(type, handler);
+        } catch {
+        }
+      }
+      listeners.length = 0;
+    }
+    return {
+      start,
+      stop,
+      get state() {
+        return state;
+      }
+    };
+  }
+
+  // C/packages/capyclaw-plugin-kit/src/editor/heartbeat.mjs
+  var HEARTBEAT_INTERVAL_MS = 3e3;
+
   // C/packages/capyclaw-document-workbench/src/client/index.mjs
   var DEFAULTS = {
     pollTimeoutSec: 3,
     claimRetryMs: 800,
     activeClaimRetryMs: 1500,
-    heartbeatMs: 3e3,
+    /* 心跳间隔取 plugin-kit 单一真源 HEARTBEAT_INTERVAL_MS（3s），与 heartbeat-worker.js
+     * 的 setInterval 字面量同拍（worker 侧由 plugin-kit drift 测试钉死，防再次漂移）。 */
+    heartbeatMs: HEARTBEAT_INTERVAL_MS,
     stateDebounceMs: 800,
     errorRetryMs: 500,
     shotIdleMs: 3e3,
@@ -24,7 +391,7 @@
   }
   function createEditorClient({
     api,
-    apiBase = "",
+    apiBase: apiBase2 = "",
     clientId,
     sessionId = "",
     shadow = false,
@@ -40,6 +407,10 @@
     onStatus = () => {
     },
     onNote = () => {
+    },
+    /* 渲染面可见性回调（标准 §4）：宿主信号 → 适配器挂起/恢复渲染。
+     * 只影响渲染面；桥接面节奏不受它驱动（P2/P3）。 */
+    onVisibility = () => {
     }
   } = {}) {
     if (typeof api !== "function") throw new Error("createEditorClient 需要 api(path, init)");
@@ -78,6 +449,10 @@
       wakeFlag: false,
       wakeResolve: null,
       wakeListeners: [],
+      /* 渲染面可见性（标准 §3/§4）：初始 foreground，宿主信号驱动迁移。
+       * 订阅器在 claimLoop 注册唤醒监听处创建并 start，stop() 一并摘除。 */
+      visibilityState: "foreground",
+      visibilitySubscriber: null,
       /* A：结构化取消——stop 即 abort，在飞请求立刻 reject。 */
       abort: new AbortController(),
       /* D：可 await 停机排水——记录在飞 pump/shoot 任务，stop 等它们 settle。 */
@@ -231,6 +606,15 @@
         };
         document.addEventListener("visibilitychange", onVisible);
         st.wakeListeners.push([document, "visibilitychange", onVisible]);
+      }
+      if (!st.visibilitySubscriber) {
+        st.visibilitySubscriber = createVisibilitySubscriber({
+          onState: (state) => {
+            st.visibilityState = state;
+            onVisibility(state);
+          }
+        });
+        st.visibilitySubscriber.start();
       }
       pump();
       let firstClaim = !shadow;
@@ -428,7 +812,7 @@
       try {
         if (typeof navigator !== "undefined" && navigator.sendBeacon) {
           const body = new Blob([JSON.stringify({ id: st.clientId })], { type: "application/json" });
-          navigator.sendBeacon(apiBase + "/release", body);
+          navigator.sendBeacon(apiBase2 + "/release", body);
           return;
         }
         api("/release", {
@@ -473,7 +857,7 @@
           stopHeartbeatWorker();
           startFallbackHeartbeat();
         };
-        worker.postMessage({ type: "start", data: { clientId: st.clientId, apiBase } });
+        worker.postMessage({ type: "start", data: { clientId: st.clientId, apiBase: apiBase2 } });
       } catch {
         startFallbackHeartbeat();
       }
@@ -521,6 +905,11 @@
         }
       }
       st.wakeListeners = [];
+      try {
+        st.visibilitySubscriber?.stop();
+      } catch {
+      }
+      st.visibilitySubscriber = null;
       if (!shadow && storage) {
         try {
           if (storage.getItem(st.singletonKey) === st.clientId) storage.removeItem(st.singletonKey);
@@ -544,6 +933,11 @@
     }
     return {
       state: st,
+      /* 渲染面当前可见性（标准 §3）：foreground/background/hidden/detached。
+       * 只读投影；迁移由宿主信号驱动，桥接面不读它来节流。 */
+      get visibilityState() {
+        return st.visibilityState;
+      },
       claim,
       ensureLinked,
       restore,
@@ -599,6 +993,14 @@
 
   // A/projects/canvas/src/editor/session.js
   var API_BASE = new URL("api/desktop/works/canvas-bridge", document.baseURI).pathname.replace(/\/$/, "");
+  function applyRenderVisibility(state, win = window) {
+    const suspended = state === "hidden" || state === "detached";
+    win.__CAPYCLAW_RENDER_SUSPENDED__ = suspended;
+    if (typeof win.CustomEvent === "function" && typeof win.dispatchEvent === "function") {
+      win.dispatchEvent(new win.CustomEvent("capyclaw:render-visibility", { detail: { state } }));
+    }
+    return suspended;
+  }
   var BRIDGE_HANDLERS = {
     setValue(app, args) {
       app.load(args[0]);
@@ -619,9 +1021,10 @@
     sessionId = "",
     shadow = false,
     getApp = () => window.CanvasApp,
-    apiBase = API_BASE,
+    apiBase: apiBase2 = API_BASE,
     editorRoot = () => document
   }) {
+    const sid = String(sessionId || "").trim();
     let echoBracket = false;
     let lastLoadedSnapshot = null;
     const adapter = {
@@ -630,7 +1033,9 @@
         return !!(app && app.isMounted && app.isMounted());
       },
       meta() {
-        return { app: "canvas-editor", capabilities: ["block-write", "exec-commands", "table", "image"] };
+        const meta = { app: "canvas-editor", capabilities: ["block-write", "exec-commands", "table", "image"] };
+        if (sid) meta.sessionId = sid;
+        return meta;
       },
       async load(doc, opts) {
         const fromServer = !!(opts && opts.origin === "server");
@@ -733,9 +1138,9 @@
     };
     const client = createEditorClient({
       api,
-      apiBase,
+      apiBase: apiBase2,
       clientId,
-      sessionId,
+      sessionId: sid,
       shadow,
       adapter,
       authority: "editor",
@@ -743,7 +1148,9 @@
       documentPath: "/doc",
       storage: shadow ? null : typeof localStorage !== "undefined" ? localStorage : null,
       heartbeatWorkerUrl: "./heartbeat-worker.js",
-      singletonKey: "canvas-workbench-singleton",
+      singletonKey: sid ? "canvas-workbench-singleton@" + sid : "canvas-workbench-singleton",
+      /* 表面可见性回调（共享 client 订阅宿主 visibility 消息后调用）：只挂起渲染面。 */
+      onVisibility: (state) => applyRenderVisibility(state),
       onStatus: ui2.badge,
       onNote: ui2.note
     });
@@ -790,24 +1197,72 @@
   }
 
   // A/projects/canvas/src/editor/main.js
-  var API_BASE2 = new URL("api/desktop/works/canvas-bridge", document.baseURI).pathname.replace(/\/$/, "");
   var SESSION_PATH = /\/s\/([A-Za-z0-9][A-Za-z0-9._~-]{0,127})(?=\/|$)/;
   var sessionFromPath = (pathname) => {
     const m = SESSION_PATH.exec(pathname || "");
     return m ? m[1] : "";
   };
-  var sid = sessionFromPath(location.pathname);
+  var MOUNT_BASE = (() => {
+    const stripped = String(location.pathname).replace(/\/s\/[A-Za-z0-9][A-Za-z0-9._~-]{0,127}(?=\/|$)/, "");
+    return stripped.endsWith("/") ? stripped : stripped + "/";
+  })();
   var SHADOW = new URLSearchParams(location.search).get("shadow") === "1";
   var $ = (sel) => document.querySelector(sel);
-  var transport = createTransport(API_BASE2);
+  function computeApiBase(sid) {
+    if (sid) return MOUNT_BASE + "s/" + sid + "/api/desktop/works/canvas-bridge";
+    return new URL("api/desktop/works/canvas-bridge", document.baseURI).pathname.replace(/\/$/, "");
+  }
+  function sessionUrl(sid) {
+    const params = new URLSearchParams(location.search);
+    params.delete("session");
+    const query = params.toString();
+    return MOUNT_BASE + "s/" + sid + "/" + (query ? "?" + query : "") + location.hash;
+  }
+  var currentSid = sessionFromPath(location.pathname);
+  var apiBase = computeApiBase(currentSid);
+  var transport = createTransport(apiBase);
+  var session = null;
   var ui = createUi();
-  var session = createEditorSession({
-    api: transport.api,
-    ui,
-    clientId: "cw_" + Date.now() + "_" + Math.floor(Math.random() * 1e6),
-    sessionId: sid,
-    shadow: SHADOW
+  function initSession(sid) {
+    currentSid = String(sid || "").trim();
+    apiBase = computeApiBase(currentSid);
+    transport = createTransport(apiBase);
+    session = createEditorSession({
+      api: transport.api,
+      ui,
+      clientId: "cw_" + Date.now() + "_" + Math.floor(Math.random() * 1e6),
+      sessionId: currentSid,
+      apiBase,
+      shadow: SHADOW
+    });
+    return session;
+  }
+  function announceSession() {
+    if (!currentSid) return;
+    fetch(apiBase + "/activate", {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ sessionId: currentSid }),
+      keepalive: true
+    }).catch(() => {
+    });
+  }
+  window.addEventListener("focus", announceSession);
+  document.addEventListener("visibilitychange", () => {
+    if (!document.hidden) announceSession();
   });
+  window.addEventListener("capyclaw:render-visibility", (e) => {
+    if (e && e.detail && e.detail.state === "foreground") announceSession();
+  });
+  initSession(currentSid);
+  announceSession();
+  function removeVeil() {
+    const veil = $("[data-veil]");
+    if (veil) {
+      veil.style.opacity = "0";
+      setTimeout(() => veil.remove(), 260);
+    }
+  }
   var Studio = {
     async bootEditor() {
       const box = $("[data-editor]");
@@ -817,20 +1272,13 @@
         };
         await window.CanvasApp.mount(box, { width: 794, height: 1123, mode: "edit", pageMode: "paging" });
         await session.restore();
-        const veil = $("[data-veil]");
         if (SHADOW) {
-          if (veil) {
-            veil.style.opacity = "0";
-            setTimeout(() => veil.remove(), 260);
-          }
+          removeVeil();
           session.claimLoop();
         } else {
           await session.ensureLinked();
           await session.activate();
-          if (veil) {
-            veil.style.opacity = "0";
-            setTimeout(() => veil.remove(), 260);
-          }
+          removeVeil();
           session.claimLoop();
         }
       } catch (e) {
@@ -842,9 +1290,88 @@
   function esc(s) {
     return s.replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" })[c]);
   }
+  var SWITCH_TIMEOUT_MS = 15e3;
+  function withTimeout(promise, ms) {
+    return new Promise((resolve, reject) => {
+      const timer = setTimeout(() => reject(new Error("切换会话超时（" + ms + "ms）")), ms);
+      promise.then(
+        (value) => {
+          clearTimeout(timer);
+          resolve(value);
+        },
+        (error) => {
+          clearTimeout(timer);
+          reject(error);
+        }
+      );
+    });
+  }
+  var switchChain = Promise.resolve();
+  async function doSwitch(sid, ack) {
+    if (sid === currentSid) {
+      ack();
+      return;
+    }
+    const url = sessionUrl(sid);
+    try {
+      const old = session;
+      if (old) {
+        try {
+          await old.stop();
+        } catch {
+        }
+        try {
+          old.release();
+        } catch {
+        }
+      }
+      initSession(sid);
+      await withTimeout((async () => {
+        if (typeof window.CanvasApp === "undefined") throw new Error("canvas-full-app.js 未加载");
+        if (typeof window.onload !== "function") window.onload = function() {
+        };
+        if (!window.CanvasApp.isMounted || !window.CanvasApp.isMounted()) {
+          await window.CanvasApp.mount($("[data-editor]"), { width: 794, height: 1123, mode: "edit", pageMode: "paging" });
+        }
+        await session.restore();
+        await session.ensureLinked();
+        await session.activate();
+      })(), SWITCH_TIMEOUT_MS);
+      session.claimLoop();
+      history.replaceState(null, "", url);
+      removeVeil();
+      announceSession();
+      ack();
+    } catch (error) {
+      ack();
+      location.replace(url);
+    }
+  }
+  function requestSwitch(sid, ack) {
+    const target = String(sid || "").trim();
+    if (!target) return Promise.resolve();
+    switchChain = switchChain.then(() => doSwitch(target, ack || (() => {
+    })));
+    return switchChain;
+  }
+  window.addEventListener("message", (ev) => {
+    if (ev.origin !== location.origin) return;
+    const data = ev.data;
+    if (!data || data.type !== "capyclaw:workbench:session") return;
+    const sid = String(data.sid || "").trim();
+    if (!sid) return;
+    const source = ev.source;
+    const origin = ev.origin;
+    requestSwitch(sid, () => {
+      try {
+        if (source) source.postMessage({ type: "capyclaw:workbench:session-ack", sid }, origin);
+      } catch {
+      }
+    });
+  });
   window.addEventListener("pagehide", (event) => {
     if (event && event.persisted) return;
-    session.release();
+    if (session) session.release();
   });
   document.addEventListener("click", (e) => {
     const t = e.target.closest("[data-act]");

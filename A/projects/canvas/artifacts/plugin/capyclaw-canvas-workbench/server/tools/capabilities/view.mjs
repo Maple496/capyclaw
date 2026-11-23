@@ -1,6 +1,6 @@
 /** 视图能力：截图（编辑器 canvas 出图）与页面级视图命令。 */
 import { defineCapability, defineTool } from '../kernel/define.mjs'
-import { okText, sleep } from '../../bridge-client.mjs'
+import { editorLive, okText, sleep } from '../../bridge-client.mjs'
 import { getTuning } from '../../../server/tuning.mjs'
 
 const VIEW_CMDS = new Set(['pageMode', 'pageScale', 'pageScaleAdd', 'pageScaleMinus', 'pageScaleRecovery', 'mode', 'toggleRuler', 'toggleTrace', 'print', 'locationCatalog'])
@@ -18,6 +18,47 @@ async function pollShotLegacy(ctx) {
   return shot
 }
 
+/** 截图专用的 live owner 等待（表面生命周期标准 §7 无头观察兜底）。
+ *  写路径的 requireEditor 保持毫秒级快速失败（标准 P2）；只有观察路径才值得
+ *  等影子补位——人类面板刚关、影子还没 reconcile（shadowReconcileMs）的窗口期
+ *  不该让截图立即失败。真实窗口或影子（owner.shadow）任一 live 即放行。
+ *  节奏与预算全部来自 tuning：deadline = shadowReconcileMs*2 + shadowWaitMarginMs。 */
+async function requireShotOwner(ctx) {
+  const tuning = getTuning()
+  const reconcileMs = Number(tuning.shadowReconcileMs) || 5000
+  const marginMs = Number(tuning.shadowWaitMarginMs) || 2000
+  const pollMs = Number(tuning.shadowWaitPollMs) || 500
+  const deadline = Date.now() + reconcileMs * 2 + marginMs
+  let st = await ctx.status.get()
+  for (;;) {
+    if (editorLive(st)) return st
+    if (Date.now() >= deadline) throw shotOwnerTimeoutError(st, ctx.status.editorUrl())
+    await sleep(pollMs)
+    st = await ctx.status.get()
+  }
+}
+
+/** deadline 内仍无 live owner：诚实失败，文案只说下一步（UX 原则 2），
+ *  按 /status 的 shadow_display 区分「影子还没起」与「无头截图不可用」。 */
+function shotOwnerTimeoutError(st, editorUrl) {
+  const shadow = st && st.shadow_display
+  let message
+  if (shadow && shadow.disabled) {
+    message = '无头截图不可用：影子显示器已禁用（playwright-core 或 Chromium 缺席）。'
+      + `恢复办法：安装 playwright-core 与 Chromium，或设 SHADOW_CHROMIUM_PATH 指向已有浏览器后重启工作台；`
+      + `也可以打开 ${editorUrl} ，用真实页面截图`
+  } else if (shadow && shadow.available === false) {
+    message = '无头截图不可用：影子显示器未启用（shadowDisplay 关闭或编辑器资产缺失）。'
+      + `恢复办法：启用 shadowDisplay 并构建编辑器资产后重启工作台；也可以打开 ${editorUrl} ，用真实页面截图`
+  } else {
+    message = '截图等待超时：暂无编辑器页面或影子显示器持有租约。'
+      + `影子显示器会在数秒内自动补位，请稍后重试；或打开 ${editorUrl} ，页面加载完成后会自动连接`
+  }
+  const error = new Error(message)
+  error.code = 'EDITOR_OFFLINE'
+  return error
+}
+
 export const viewCapability = defineCapability({
   id: 'view',
   title: '视图与截图',
@@ -33,7 +74,8 @@ export const viewCapability = defineCapability({
       kind: 'read',
       since: '1.0.0',
       handler: async (_args, ctx) => {
-        await ctx.editor.require()
+        /* 观察路径：写路径快速失败后等影子补位（标准 §7），不共用 requireEditor。 */
+        await requireShotOwner(ctx)
         const requested = await ctx.editor.requestShot()
         const reqWanted = (requested && requested.shot_req) || 0
         const shot = reqWanted > 0

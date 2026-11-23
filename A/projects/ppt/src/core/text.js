@@ -65,6 +65,18 @@ export function textHtml(current, props, st) {
   return '<p style="' + style + '">' + body + '</p>'
 }
 
+/** PPTist 的 image clip 只认 {shape, range:[[x,y],[x,y]]}（裁剪范围）。
+ *  历史上稿件编译曾写 {type:'cover'}（object-fit 语义），PPTist 不认 → 整张图渲染空白，
+ *  导出时解构 clip.range 还会 throw。统一在入口归一：非法 / 缺失一律 null（不裁剪）。 */
+export function normalizeImageClip(clip) {
+  if (!clip || typeof clip !== 'object') return null
+  const range = clip.range
+  const okRange = Array.isArray(range) && range.length === 2 &&
+    range.every(p => Array.isArray(p) && p.length === 2 && p.every(n => isFinite(Number(n))))
+  if (typeof clip.shape !== 'string' || !okRange) return null
+  return { shape: clip.shape, range: range.map(p => [Number(p[0]), Number(p[1])]) }
+}
+
 /** 元素属性补丁：几何 / 填充 / 文本样式（content 重写保留正文）。 */
 export function patchElement(el, props) {
   ;['left', 'top', 'width', 'height', 'rotate', 'opacity'].forEach(k => {
@@ -73,7 +85,7 @@ export function patchElement(el, props) {
   if (props.fill != null) el.fill = String(props.fill)
   if (el.type === 'image') {
     if (props.src != null) el.src = String(props.src)
-    if (props.clip != null) el.clip = props.clip
+    if (props.clip != null) el.clip = normalizeImageClip(props.clip)
     return
   }
   /* 公式元素：path/latex/viewBox 由渲染器产出，样式走 stroke。 */
@@ -175,7 +187,7 @@ export function makeElement(e) {
     }
     return Object.assign(base, {
       src,
-      clip: e.clip || null,
+      clip: normalizeImageClip(e.clip),
       ...(e.opacity != null ? { opacity: Number(e.opacity) } : {}),
     })
   }

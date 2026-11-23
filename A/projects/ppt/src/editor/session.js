@@ -10,6 +10,21 @@ import { normalizeDeck } from './deck-shape.js'
  * 业务代码不写死端口，也不知道基建把它挂在哪。 */
 const API_BASE = new URL('api/desktop/works/ppt-bridge', document.baseURI).pathname.replace(/\/$/, '')
 
+/* 渲染面可见性落地（表面生命周期标准 §2/§5）：宿主经共享 client 的 onVisibility
+ * 告知表面状态（iframe 内 document.hidden 只反映顶层 tab，被宿主藏起来不会触发
+ * visibilitychange，只能靠消息）。hidden/detached → 置全局挂起旗标，图片加载看门狗
+ * （index.html）每 tick 开头见旗标即跳过；同时广播 'capyclaw:render-visibility'
+ * 供 main.js 等旁路监听（foreground 时补 announceSession）。桥接面（心跳/claim/apply）
+ * 不受影响，任何可见性满速。win 参数只为可测，默认当前 window。 */
+export function applyRenderVisibility(state, win = window) {
+  const suspended = state === 'hidden' || state === 'detached'
+  win.__CAPYCLAW_RENDER_SUSPENDED__ = suspended
+  if (typeof win.CustomEvent === 'function' && typeof win.dispatchEvent === 'function') {
+    win.dispatchEvent(new win.CustomEvent('capyclaw:render-visibility', { detail: { state } }))
+  }
+  return suspended
+}
+
 export function createEditorSession({
   api,
   applyOp,
@@ -121,6 +136,8 @@ export function createEditorSession({
     storage: shadow ? null : (typeof localStorage !== 'undefined' ? localStorage : null),
     heartbeatWorkerUrl: './heartbeat-worker.js',
     singletonKey: sid ? 'ppt-workbench-singleton@' + sid : 'ppt-workbench-singleton',
+    /* 表面可见性回调（共享 client 订阅宿主 visibility 消息后调用）：只挂起渲染面。 */
+    onVisibility: (state) => applyRenderVisibility(state),
     onStatus: ui.badge,
     onNote: ui.note,
   })

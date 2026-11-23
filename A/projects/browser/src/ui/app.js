@@ -111,6 +111,9 @@
 
   function connectLive() {
     if (live) return
+    /* 渲染面挂起时不建帧订阅：SSE 关闭使 watching=frameSubs.size 归零，
+     * 引擎可空闲回收（标准 §5 的期望行为）。恢复前台由 startRenderLoops 重开。 */
+    if (renderSuspended) return
     if (typeof EventSource !== 'function') { startFallback(); return }
     try {
       live = new EventSource(apiPath('/api/live'))
@@ -130,6 +133,7 @@
   /* SSE 被中间层吃掉（或桌面 webview 不支持）时，退回 1.2s 截图，至少还能看。 */
   function startFallback() {
     if (state.fallbackTimer !== null) return
+    if (renderSuspended) return
     state.fallbackTimer = setInterval(function () {
       if (!state.running) return
       fetch(apiPath('/api/screenshot')).then(function (r) {
@@ -151,6 +155,72 @@
     clearInterval(state.fallbackTimer)
     state.fallbackTimer = null
   }
+
+  /* ---------- 表面可见性（渲染面生命周期，标准 §2/§5） ---------- */
+  /* 本 UI 无构建、原样拷贝部署（build-plugin.mjs 的 copyDirs），不能 import 共享包，
+   * 故内联一个最小 visibility 订阅器（纯订阅，无桥）。协议常量真源：
+   * C/packages/capyclaw-foundation/abi/visibility.mjs —— 改那边必须同步这里。
+   * iframe 内 document.hidden 只反映顶层 tab，被宿主藏起来不触发 visibilitychange，
+   * 表面可见性只能由宿主 postMessage 告知；hidden 必须挂起渲染面。 */
+  var VISIBILITY_MESSAGE = 'capyclaw:workbench:visibility'
+  var VISIBILITY_ACK_MESSAGE = 'capyclaw:workbench:visibility-ack'
+  var VISIBILITY_STATES = ['foreground', 'background', 'hidden', 'detached']
+
+  var renderSuspended = false
+  var statusTimer = null
+  var watchdogTimer = null
+
+  /* watchdog：SSE 断流超过 3s 且浏览器在跑 → 退回截图轮询。 */
+  function watchdogTick() {
+    if (!state.running) { stopFallback(); return }
+    if (state.fallbackTimer !== null) return
+    if (Date.now() - state.lastFrameAt > 3000) startFallback()
+  }
+
+  /* 渲染面循环的唯一起停点：句柄 null-guard，快速切换不会叠出重复定时器。
+   * 起 = 状态轮询 + SSE 看门狗 + 帧订阅（SSE，无 SSE 时兜底截屏）。 */
+  function startRenderLoops() {
+    if (statusTimer === null) statusTimer = setInterval(pollStatus, 2000)
+    if (watchdogTimer === null) watchdogTimer = setInterval(watchdogTick, 2000)
+    connectLive()
+  }
+
+  /* 停 = 状态轮询 + SSE 看门狗 + 兜底截屏 + 帧订阅全清。SSE 关闭使
+   * watching=frameSubs.size 归零 → 引擎可空闲回收（期望行为，标准 §5）。 */
+  function stopRenderLoops() {
+    if (statusTimer !== null) { clearInterval(statusTimer); statusTimer = null }
+    if (watchdogTimer !== null) { clearInterval(watchdogTimer); watchdogTimer = null }
+    stopFallback()
+    if (live) { try { live.close() } catch (e) { /* ignore */ } live = null }
+  }
+
+  /* 幂等：同态重复消息不重启/重停。hidden/detached 挂起渲染面；
+   * foreground/background 恢复（background 只是失焦、仍可见，渲染面保持运转）。 */
+  function setRenderVisibility(next) {
+    var suspend = next === 'hidden' || next === 'detached'
+    if (suspend === renderSuspended) return
+    renderSuspended = suspend
+    if (suspend) { stopRenderLoops(); return }
+    startRenderLoops()
+    /* 回前台立即补一次状态：隐藏期间引擎可能已被空闲回收，
+     * 靠这次 pollStatus 的 restorable→resume 把上次的页面找回来。 */
+    pollStatus()
+  }
+
+  function onVisibilityMessage(event) {
+    /* 只认同源宿主（浮标/portal 与本页同 origin）；跨源消息一律丢弃。 */
+    if (event.origin !== location.origin) return
+    var data = event.data
+    if (!data || data.type !== VISIBILITY_MESSAGE) return
+    if (VISIBILITY_STATES.indexOf(data.state) === -1) return
+    setRenderVisibility(data.state)
+    try {
+      if (event.source) {
+        event.source.postMessage({ type: VISIBILITY_ACK_MESSAGE, state: data.state, sid: data.sid }, event.origin)
+      }
+    } catch (e) { /* 宿主已关闭等场景忽略 */ }
+  }
+  window.addEventListener('message', onVisibilityMessage)
 
   /* ---------- 坐标映射与输入回放 ---------- */
 
@@ -437,15 +507,18 @@
         .catch(function () { /* 恢复失败不阻塞工作台 */ })
     }
   })
-  setInterval(pollStatus, 2000)
-  /* watchdog：SSE 断流超过 3s 且浏览器在跑 → 退回截图轮询。 */
-  setInterval(function () {
-    if (!state.running) { stopFallback(); return }
-    if (state.fallbackTimer !== null) return
-    if (Date.now() - state.lastFrameAt > 3000) startFallback()
-  }, 2000)
+  /* 渲染面循环统一由 startRenderLoops 起（状态轮询 2s + SSE 看门狗 2s + 帧订阅），
+   * 宿主 visibility 消息 hidden 时经 stopRenderLoops 全停、foreground 时重建。 */
+  startRenderLoops()
 
-  connectLive()
+  /* 真实卸载：清渲染面循环并摘订阅监听（新增定时器/监听皆可清理）；
+   * bfcache 冻结（persisted）保持原样——定时器被冻结而非销毁，恢复时自会续跑。 */
+  window.addEventListener('pagehide', function (event) {
+    if (event && event.persisted) return
+    stopRenderLoops()
+    window.removeEventListener('message', onVisibilityMessage)
+  })
+
   // 提示条：画面出现后第一次点击就藏起来
   els.frame.addEventListener('focus', function () { els.hint.hidden = true }, { once: true })
 })()

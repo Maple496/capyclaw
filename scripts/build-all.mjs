@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 /**
- * 并行构建三个项目；各项目产物目录（projects/<id>/artifacts）互不相交。
+ * 并行构建四桥（ppt/canvas/browser/wall，清单 A/build/bridges.mjs）；各项目产物目录（projects/<id>/artifacts）互不相交。
  * 用法：node scripts/build-all.mjs [--check]
  */
 import { spawn } from 'node:child_process'

@@ -1,4 +1,6 @@
 /** 兼容层：checkpoint 名称与载荷沿用 PPT 字段，底层由 DocumentSession 写入。 */
+import { deckPages } from './shape.mjs'
+
 export { checkpointName } from '@capyclaw/document-workbench/session'
 
 export function buildCheckpoint(doc, name, meta = {}) {
@@ -10,7 +12,8 @@ export function buildCheckpoint(doc, name, meta = {}) {
     appliedSeq: doc.applied_seq | 0,
     pending,
     title: doc.title || deck.title || '未命名',
-    slides: Array.isArray(deck.slides) ? deck.slides.length : 0,
+    /* 页解释走适配层形状声明（deckPages），不在这里硬编码 deck.slides。 */
+    slides: deckPages(doc).length,
     deck,
     meta: meta && typeof meta === 'object' ? meta : {},
     createdAt: new Date().toISOString(),

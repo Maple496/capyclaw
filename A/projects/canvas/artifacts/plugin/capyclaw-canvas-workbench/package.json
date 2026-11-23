@@ -52,7 +52,9 @@
     "@capyclaw/foundation": "^0.1.10",
     "@capyclaw/plugin-kit": "^0.2.7",
     "@capyclaw/service-host": "^0.1.6",
+    "@capyclaw/suite-kit": "^0.2.0",
     "@capyclaw/tool-host": "^0.3.1",
+    "@capyclaw/work-store": "^0.3.1",
     "playwright-core": "^1.60.0"
   },
   "author": {

@@ -69,6 +69,17 @@ await runBridgeBuild({
      * 开不开窗由舞台的内容闸与链接拦截决定。 */
     /* 浏览器工作台是桥，但不提供文档模型（无稳定元素寻址需求）。 */
     bridge: { model: null },
+    /* 表面可见性生命周期声明（标准 §6，阶段3）：四个渲染面钩子均已落地——
+     * onVisibility 由 src/ui/app.js 内联 visibility 订阅器提供（无构建、原样拷贝），
+     * suspendRender/resumeRender 由渲染循环（状态轮询/SSE 看门狗/兜底截屏）起停，
+     * rehydrate 由宿主 iframe 重载重建。无头观察兜底 = Playwright 引擎工具
+     * （browser_* 截图/快照不依赖可视化 UI）。协议真源
+     * C/packages/capyclaw-foundation/abi/visibility.mjs，由 bridge-build 注入清单
+     * capability + surfaceLifecycle 块（两处口径必须一致）。 */
+    surfaceLifecycle: {
+      hooks: ['onVisibility', 'suspendRender', 'resumeRender', 'rehydrate'],
+      headlessObservation: true,
+    },
     /* suite 包的版本源（bump 只改这一处；包外壳与清单都由它派生）。 */
     suiteVersion: '0.2.38',
     contractFile: 'browser-contract.json',

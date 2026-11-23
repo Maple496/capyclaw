@@ -52,8 +52,18 @@
         "capabilities": {
           "editor.bridge": "1.0.0",
           "wall.runtime": "1.0.0",
-          "wall.tools": "1.0.0"
+          "wall.tools": "1.0.0",
+          "wall.surfaceLifecycle": "1.0.0"
         }
+      },
+      "surfaceLifecycle": {
+        "hooks": [
+          "onVisibility",
+          "suspendRender",
+          "resumeRender",
+          "rehydrate"
+        ],
+        "headlessObservation": true
       }
     }
   },

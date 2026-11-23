@@ -41,7 +41,7 @@ const read = (...parts) => fs.readFileSync(path.join(...parts), 'utf8')
 // 形状层：入口只是转发，承载方式不写在业务入口里
 // ---------------------------------------------------------------------------
 
-test('每个 bridge 的入口都是薄转发：plugin.mjs / lib/host.mjs 直接转出 embedded-host', () => {
+test('每个 bridge 的入口：plugin.mjs 是 ABI wrapper，lib/host.mjs 仍薄转发 embedded-host', () => {
   for (const bridge of BRIDGES) {
     const dir = workbenchDir(bridge.id)
     const pluginFile = path.join(dir, 'plugin.mjs')
@@ -52,12 +52,16 @@ test('每个 bridge 的入口都是薄转发：plugin.mjs / lib/host.mjs 直接�
     assert.ok(fs.existsSync(hostFile), `${bridge.id}: lib/host.mjs 必须存在（旧引用仍有）`)
     assert.ok(fs.existsSync(embeddedFile), `${bridge.id}: server/embedded-host.mjs 必须存在`)
 
-    /* 入口一旦带上端口、home 目录或 runtimeDriver，就是把装配知识又写回了业务包。 */
-    assert.equal(
-      read(pluginFile).trim(),
-      "export { name, inject, apply } from './server/embedded-host.mjs'",
-      `${bridge.id}: plugin.mjs 必须是薄转发`,
-    )
+    /* 准入闸扩面后 plugin.mjs 必须走 foundation ABI（raw@1 wrapper）；入口一旦带上
+     * 端口、home 目录或 runtimeDriver，就是把装配知识又写回了业务包。 */
+    const pluginSrc = read(pluginFile)
+    assert.match(pluginSrc, /import \{ createPlugin, rawPlugin \} from '@capyclaw\/foundation\/abi'/,
+      `${bridge.id}: plugin.mjs 必须走 foundation ABI`)
+    assert.match(pluginSrc, /from '\.\/server\/embedded-host\.mjs'/,
+      `${bridge.id}: plugin.mjs 仍转出 embedded-host`)
+    assert.match(pluginSrc, /rawPlugin\(/, `${bridge.id}: plugin.mjs 必须是 raw@1 wrapper`)
+    assert.doesNotMatch(pluginSrc, /runtimeDriver|os\.proc|port:|envHome/,
+      `${bridge.id}: plugin.mjs 不得带装配知识`)
     const hostSrc = read(hostFile).trim()
     assert.match(hostSrc, /^export \{ .* \} from '\.\.\/server\/embedded-host\.mjs'$/m,
       `${bridge.id}: lib/host.mjs 必须是纯转发，实际内容:\n${hostSrc}`)
@@ -72,9 +76,11 @@ test('宿主插件契约：声明 name / inject webServer，不再走 runtimeDri
     assert.match(src, new RegExp(`export const name = '${bridge.id}-workbench-host'`), `${bridge.id}: 插件名`)
     assert.match(src, /export const inject = \['webServer'\]/, `${bridge.id}: 依赖倒置——等宿主的路由，不等端口`)
     assert.doesNotMatch(src, /runtimeDriver|os\.proc|child_process/, `${bridge.id}: 不得再起子进程（这就是端口问题的来源）`)
-    /* 零工具宿主（如 wall 展示墙，bridges.mjs hasTools=false）没有工具面可注册。 */
+    /* 零工具宿主（如 wall 展示墙，bridges.mjs hasTools=false）没有工具面可注册。
+     * 工具面经 tool-host registerWithDsh（ppt/canvas 模板）或直接 tools.register
+     * （browser/wall 手写宿主）注册，两者都算「在宿主里注册」。 */
     if (bridge.hasTools !== false) {
-      assert.match(src, /tools\.register\(/, `${bridge.id}: 工具面必须在宿主里注册`)
+      assert.match(src, /registerWithDsh\(|tools\.register\(/, `${bridge.id}: 工具面必须在宿主里注册`)
     }
   }
 })

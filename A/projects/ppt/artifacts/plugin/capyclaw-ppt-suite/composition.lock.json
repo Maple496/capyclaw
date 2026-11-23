@@ -3,40 +3,40 @@
   "suiteVersion": "2.5.70",
   "packages": {
     "@capyclaw/asset-service": {
-      "version": "0.1.4",
+      "version": "0.1.5",
       "apiVersion": "1.0.0",
       "path": "..\\..\\..\\..\\..\\..\\C\\packages\\capyclaw-asset-service",
-      "sha256": "a3fe6f1b0a37514a396d91f06dee214f18ea19fb4ecebfb994cf59a16420853d"
+      "sha256": "757290d20a3a1b36d28c16615e9d7e1151a3b29c687332abc85f78bd0c5c512e"
     },
     "@capyclaw/document-workbench": {
       "version": "0.2.3",
       "apiVersion": null,
       "path": "../../../../../../C/packages/capyclaw-document-workbench",
-      "sha256": "aa8ce388df5e0280334dfbf64902107a16608e4c2743d4e1c2c3380d8111731a"
+      "sha256": "79532d7285d32e1b148f7d1bdcc77aca4830f878b4e5c8a38f018298c880ad21"
     },
     "@capyclaw/editor-host": {
-      "version": "0.1.5",
+      "version": "0.1.6",
       "apiVersion": "1.0.0",
       "path": "..\\..\\..\\..\\..\\..\\C\\packages\\capyclaw-editor-host",
-      "sha256": "81c3d0ec29f61d957ff0083107b87b9f8d089a21ae51fca766abef2b3ff4bb4d"
+      "sha256": "162a5e6b4492b7d5fb5198caa56f75e4bccf58d511e1e6612bb01615788ccc73"
     },
     "@capyclaw/foundation": {
-      "version": "0.1.9",
+      "version": "0.1.10",
       "apiVersion": "1.0.0",
       "path": "../../../../../../C/packages/capyclaw-foundation",
-      "sha256": "5e7bab76caa09bee0a94a03650b2447cc880d743231c73695f49b7a92077d5fa"
+      "sha256": "ac6757778afedc00adea588204cc6e652ece68a423d15b5082d7f4d92c016c12"
     },
     "@capyclaw/plugin-kit": {
-      "version": "0.2.6",
+      "version": "0.2.7",
       "apiVersion": null,
       "path": "../../../../../../C/packages/capyclaw-plugin-kit",
-      "sha256": "02f74f615cd6baea890f768a141167d5623e8b8cfe4c50ab8639046231c98d33"
+      "sha256": "1d64f6777ee61ee465ad81e41621776499335f94cd32fae50a769dfce5bf05c0"
     },
     "@capyclaw/ppt-editor": {
       "version": "1.1.0",
       "apiVersion": null,
       "path": "../capyclaw-ppt-editor",
-      "sha256": "c5a86fb678d84ffb68495ba0b51a157841fdd10a467c6e501069022b1df01a93"
+      "sha256": "62956aa755bbfb537c849e7e0d6d1908bac582702d8c3ea431e8409f68dfd062"
     },
     "@capyclaw/ppt-skill-api": {
       "version": "2.3.4",
@@ -54,31 +54,31 @@
       "version": "2.5.70",
       "apiVersion": null,
       "path": "../capyclaw-ppt-workbench",
-      "sha256": "00cfdb3d92c63254edfe3f747e7c2079974ab0ab1cf9d9d0df3792b0263ac615"
+      "sha256": "c63c65292179b6ef839a7ddfc6adc8f734263cc1ef86e7bbe96b13c84f0eb1a0"
     },
     "@capyclaw/service-broker": {
-      "version": "0.2.25",
+      "version": "0.2.26",
       "apiVersion": "1.0.0",
       "path": "../../../../../../C/packages/capyclaw-service-broker",
-      "sha256": "0efd962a02fb2d6213cba67778b5e34ec2f57b8e9f50b4c94374e02d1dc9b6c5"
+      "sha256": "1ca9dae6e2d2590230b8fdb08d648b4563d9cfbb4d971a39227a4f1f1645310a"
     },
     "@capyclaw/service-host": {
-      "version": "0.1.5",
+      "version": "0.1.6",
       "apiVersion": "1.0.0",
       "path": "..\\..\\..\\..\\..\\..\\C\\packages\\capyclaw-service-host",
-      "sha256": "be7ef447a8c2dc6005edb0b28d0b171c7bc5c773185ad971811896bb9c6388ba"
+      "sha256": "5f59a16ec101c87695d39902e5907a54a09f4342dec7415bd789bc8ef4162d69"
     },
     "@capyclaw/skills-service": {
       "version": "0.2.2",
       "apiVersion": null,
       "path": "../../../../../../C/packages/capyclaw-skills-service",
-      "sha256": "5c6df92b6e4910adf4a03010ab797ab3f9b882e8fbca907d37c345482ee068c7"
+      "sha256": "a80a0da2bc33cd4da599164c3d3614696dcede1985f8ccc2c7d89d900027808a"
     },
     "@capyclaw/tool-host": {
-      "version": "0.3.0",
+      "version": "0.3.1",
       "apiVersion": "1.1.0",
       "path": "..\\..\\..\\..\\..\\..\\C\\packages\\capyclaw-tool-host",
-      "sha256": "35a4d64b102655bd31316cbfda2c5f811fe53ea81aa7741882d38e455c3a1bc5"
+      "sha256": "668bf8cd5f81db4c1464abe6024987465fd6c25636c17704037b5cb70e1ed07a"
     }
   }
 }

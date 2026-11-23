@@ -23,6 +23,7 @@ import os from 'node:os'
 import { currentSession, sessionContext } from '@capyclaw/document-workbench/session-context'
 import { isOwnerLive, isShadowOwner } from '@capyclaw/document-workbench/session'
 import { BridgeStore } from '../store.mjs'
+import { projectCanvasCheckpoint } from './shape.mjs'
 
 const DEFAULT_SESSION = 'default'
 const DOC_FILE = 'state.json'
@@ -131,7 +132,7 @@ export class SessionStores {
   create(key) {
     const ws = this.resolveWorkStore()
     if (ws) {
-      const backend = ws.backendFor({ suite: 'canvas', kind: 'doc', sessionId: key })
+      const backend = ws.backendFor({ suite: 'canvas', kind: 'doc', sessionId: key, project: projectCanvasCheckpoint })
       this.seedIntoDb(key, backend)
       return new BridgeStore({ backend })
     }

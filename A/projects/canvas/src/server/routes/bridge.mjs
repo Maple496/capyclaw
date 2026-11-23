@@ -11,7 +11,7 @@ import {
 } from '../store.mjs'
 import { wordCountOf, memoByDoc } from '../../core/doc.js'
 
-export function createBridgeRoutes({ store, modeRegistry = null }) {
+export function createBridgeRoutes({ store, modeRegistry = null, getShadowDisplay = null }) {
   const tuning = getTuning()
   /* /status 是写路径的高频等待端点：words 按镜像引用 memo，O(doc) → O(1) 摊销。 */
   const wordsOf = memoByDoc(wordCountOf)
@@ -60,6 +60,10 @@ export function createBridgeRoutes({ store, modeRegistry = null }) {
       bridge: 'canvas-workbench',
       has_doc: !!(doc.doc && Array.isArray(doc.doc.main) && doc.doc.main.length),
       words: wordsOf(doc.doc),
+      /* 影子可用性（additive 只读字段，表面生命周期标准 §7）：截图兜底据此区分
+       * 「影子还没起（稍后重试）」与「无头截图不可用（给恢复办法）」。未注入
+       * 探针（旧装配）时不附加该字段，既有字段与 snake_case 约定不变。 */
+      ...(getShadowDisplay ? { shadow_display: getShadowDisplay() } : {}),
     }),
     projectDocument: (doc) => ({
       doc: doc.doc || { header: [], main: [], footer: [] },

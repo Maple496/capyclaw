@@ -1,8 +1,14 @@
 /** 页面 op：背景、增删改移复制、选中。 */
-import { contrast } from '../text.js'
+import { contrast, normalizeImageClip } from '../text.js'
 
 const idx = (c) => (c.id != null ? c.id : c.index)
 const clone = (P, i) => JSON.parse(JSON.stringify(P.getSlides()[i]))
+/* 整页替换/新增时归一 image clip：编译产物或旧落库可能带 {type:'cover'}，
+ * 不经 makeElement 直接进 PPTist 会渲染空白。统一转合法 clip 或 null。 */
+const cleanSlide = (s) => {
+  if (!s || !Array.isArray(s.elements)) return s
+  return { ...s, elements: s.elements.map(e => (e && e.type === 'image' ? { ...e, clip: normalizeImageClip(e.clip) } : e)) }
+}
 
 export const slideOps = {
   'set-background': {
@@ -20,12 +26,12 @@ export const slideOps = {
   },
 
   'add-slide': {
-    run(P, c) { P.addSlide(c.slide || {}, c.index) },
+    run(P, c) { P.addSlide(cleanSlide(c.slide || {}), c.index) },
   },
 
   'update-slide': {
     run(P, c) {
-      if (!P.updateSlide(idx(c), c.slide)) throw new Error('update-slide 未命中')
+      if (!P.updateSlide(idx(c), cleanSlide(c.slide))) throw new Error('update-slide 未命中')
     },
   },
 

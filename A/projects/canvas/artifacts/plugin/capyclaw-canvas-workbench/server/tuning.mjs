@@ -34,6 +34,12 @@ export const DEFAULT_TUNING = Object.freeze({
   shadowReconcileMs: 5000,
   shadowMaxConcurrent: 4,
 
+  /* 无头观察兜底（表面生命周期标准 §7）：截图在写路径快速失败后，轮询等影子
+   * 补位。预算 = shadowReconcileMs*2 + shadowWaitMarginMs（默认 12s），节奏
+   * shadowWaitPollMs≈500ms。只影响观察路径，写路径仍毫秒级快速失败（标准 P2）。 */
+  shadowWaitPollMs: 500,
+  shadowWaitMarginMs: 2000,
+
   /* 请求体与 MCP 批量上限（canvas 文档可内嵌 dataURL 图片，body 上限放宽）。 */
   bodyLimitBytes: 12 * 1024 * 1024,
   mcpBatchLimit: 100,
@@ -43,7 +49,7 @@ const NUMERIC_KEYS = new Set([
   'watchPollMs', 'watchTimeoutSec', 'watchTimeoutMaxSec', 'statusPollMs',
   'pushBaseDeadlineMs', 'pushPerOpMs', 'httpRequestTimeoutMs', 'httpHeadersTimeoutMs',
   'httpKeepAliveTimeoutMs', 'journalMaxBytes', 'bodyLimitBytes', 'mcpBatchLimit',
-  'shadowReconcileMs', 'shadowMaxConcurrent',
+  'shadowReconcileMs', 'shadowMaxConcurrent', 'shadowWaitPollMs', 'shadowWaitMarginMs',
 ])
 
 let current = { ...DEFAULT_TUNING }

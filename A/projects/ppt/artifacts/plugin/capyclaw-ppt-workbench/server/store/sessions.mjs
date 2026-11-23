@@ -32,6 +32,7 @@ import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
 import { BridgeStore } from './index.mjs'
+import { projectPptCheckpoint } from './shape.mjs'
 import { currentSession, sessionContext } from '../session-context.mjs'
 import { isOwnerLive, isShadowOwner } from '@capyclaw/document-workbench/session'
 
@@ -224,7 +225,7 @@ export class SessionStores {
       /* 底座形态：deck 落 SQLite 作品库（自然键 ppt:deck:<会话id>）。
        * 旧文件数据在首次访问时一次性导入（只读种子，不覆盖已有库数据），
        * 旧 deck.json 保留作备份。文件专属的崩溃安全由 SQLite WAL 接管。 */
-      const backend = ws.backendFor({ suite: 'ppt', kind: 'deck', sessionId: key, transform: this.sanitizer })
+      const backend = ws.backendFor({ suite: 'ppt', kind: 'deck', sessionId: key, transform: this.sanitizer, project: projectPptCheckpoint })
       this.seedIntoDb(key, file, backend)
       return new BridgeStore({ backend })
     }

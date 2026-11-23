@@ -48,6 +48,17 @@ await runBridgeBuild({
     nsLabel: 'Wall',
     /* 展示墙是桥，但不提供文档模型（它是选择器，不是编辑器）。 */
     bridge: { model: null },
+    /* 表面可见性生命周期声明（标准 §6，阶段3）：展示墙是静态选择页，无编辑器、
+     * 无工具、无渲染循环可挂起——四钩子为平凡实现：onVisibility 由 src/ui/app.js
+     * 内联 visibility 订阅器收信号并存状态 + 回 ack（宿主靠 ack 判半挂起），
+     * suspendRender/resumeRender/rehydrate 无渲染面可操作（平凡满足）。
+     * headlessObservation:true——零工具，观察天然不依赖 UI。协议真源
+     * C/packages/capyclaw-foundation/abi/visibility.mjs，由 bridge-build 注入清单
+     * capability + surfaceLifecycle 块（两处口径必须一致）。 */
+    surfaceLifecycle: {
+      hooks: ['onVisibility', 'suspendRender', 'resumeRender', 'rehydrate'],
+      headlessObservation: true,
+    },
     /* 空态兜底标记：注册行 config.idleDefault=true → 会话没绑定模式时，
      * 主区舞台摆这扇选择器；真实模式一旦认领就让位（portal-hud 单一真源）。 */
     idleDefault: true,

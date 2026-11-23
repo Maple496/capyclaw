@@ -138,6 +138,16 @@ async function activate(ctx, config) {
     modeGate.declareTools('browser', registry.TOOLS.map((t) => t.name), 'browser')
     if (toolState.hasTools) modeGate.install(tools)
   }
+  /* 感知闸补挂（幂等）：锁定会话的系统提示里注入主区工作台感知，让模型知道主区界面
+   * 的存在与唯一交付地位（缺这道闸时模型会用内置文件工具绕过主区）。systemPrompt
+   * 缺席（老宿主）降级；引用计数 disposer 随本插件卸载释放。 */
+  if (modeGate && typeof modeGate.installPrompt === 'function') {
+    const systemPrompt = safeGet(ctx, 'systemPrompt')
+    if (systemPrompt && typeof systemPrompt.section === 'function') {
+      const promptDispose = modeGate.installPrompt(systemPrompt)
+      if (typeof promptDispose === 'function') disposers.push(promptDispose)
+    }
+  }
   const OUTPUT_SCHEMA = { type: 'object', additionalProperties: true }
 
   function toolText(value) {

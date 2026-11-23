@@ -85,8 +85,18 @@
         "capabilities": {
           "editor.bridge": "1.0.0",
           "browser.runtime": "1.3.0",
-          "browser.tools": "1.3.0"
+          "browser.tools": "1.3.0",
+          "browser.surfaceLifecycle": "1.0.0"
         }
+      },
+      "surfaceLifecycle": {
+        "hooks": [
+          "onVisibility",
+          "suspendRender",
+          "resumeRender",
+          "rehydrate"
+        ],
+        "headlessObservation": true
       }
     },
     "@capyclaw/document-workbench": {

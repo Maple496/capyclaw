@@ -142,14 +142,33 @@ test('raw / grandfathered 只剩登记在案的例外，且每条都带 until + 
   const allowlist = JSON.parse(fs.readFileSync(new URL('../../meta/foundation.allowlist.json', import.meta.url), 'utf8'))
   /* 原意是"零例外"。事实：publisher 拖拽发布必须同源挂宿主 webServer，而 http-router@1
    * 只能另起 origin，raw@1 又不能与 tool-provider@1 混用——这是设计上的真例外，不是漏迁移。
-   * grandfathered 则是几个纯 UI / 第三方插件，没有工具面与服务面。
+   * 准入闸扩面后，各套件宿主（ppt/canvas/browser/wall/capyclaw/conductor/rsp-workbench）
+   * 也登记为 raw@1：单 apply 多面共生命周期（webServer 路由 + toolHost 工具 + 描述符/表面/
+   * portal，共享 workId/relay），own-server/http-router 单 mount 表达不了。grandfathered
+   * 则是几个纯 UI / 第三方 / 静态资产定位 / 零依赖被控端件，没有工具面与服务面。
    * 于是把断言改成"例外必须登记且带期限与理由"，并把名单钉死：新增例外必须先改这张表。 */
-  const knownRaw = ['@capyclaw/gateway', '@capyclaw/publisher']
+  const knownRaw = [
+    '@capyclaw/browser-workbench',
+    '@capyclaw/canvas-workbench',
+    '@capyclaw/capyclaw-workbench',
+    '@capyclaw/conductor-workbench',
+    '@capyclaw/gateway',
+    '@capyclaw/ppt-workbench',
+    '@capyclaw/publisher',
+    '@capyclaw/rsp-workbench',
+    '@capyclaw/wall-workbench',
+  ]
   const knownGrandfathered = [
+    '@capyclaw/chat-dock',
     '@capyclaw/ddr0-account',
     '@capyclaw/my-works',
     '@capyclaw/plugin-drop',
     '@capyclaw/portal-hud',
+    '@capyclaw/ppt-editor',
+    '@capyclaw/session-keeper',
+    '@capyclaw/session-tabs',
+    '@capyclaw/window-kit',
+    '@local/rsp-agent-win',
     'dsh-guizang-design',
   ]
   assert.deepEqual(Object.keys(allowlist.raw).sort(), knownRaw)
@@ -179,9 +198,10 @@ test('迁移后的应用插件都声明 ABI v1 与 foundation 依赖', async () 
   }
 })
 
-test('三个工作台是 cordis 原生宿主插件：注入 webServer，不要 os 适配层', async () => {
-  /* 工作台不再走 foundation ABI（那是「应用插件」的迁移路径）。它们是宿主进程内的
-   * 路由插件：依赖倒置——等宿主给 webServer，自己不开端口、不拉子进程。 */
+test('三个工作台是 foundation ABI raw@1 宿主插件：inject os + webServer', async () => {
+  /* 准入闸扩面后工作台走 foundation ABI（raw@1 逃生舱，allowlist.raw 已登记）：
+   * createPlugin 恒注入 os，raw@1 额外声明 webServer——依赖倒置，等宿主给路由，
+   * 自己不开端口、不拉子进程。故 inject 由 ['webServer'] 变为 ['os','webServer']。 */
   const files = [
     '../../A/projects/browser/artifacts/plugin/capyclaw-browser-workbench/plugin.mjs',
     '../../A/projects/canvas/artifacts/plugin/capyclaw-canvas-workbench/plugin.mjs',
@@ -190,7 +210,7 @@ test('三个工作台是 cordis 原生宿主插件：注入 webServer，不要 o
   for (const file of files) {
     const mod = await import(file)
     assert.equal(typeof mod.apply, 'function', file)
-    assert.deepEqual(mod.inject, ['webServer'], file)
+    assert.deepEqual(mod.inject, ['os', 'webServer'], file)
     assert.ok(typeof mod.name === 'string' && mod.name.length > 0, file)
   }
 })

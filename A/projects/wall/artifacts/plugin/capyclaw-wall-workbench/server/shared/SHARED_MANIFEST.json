@@ -4,28 +4,28 @@
   "packages": {
     "service-host": {
       "package": "@capyclaw/service-host",
-      "version": "0.1.5",
+      "version": "0.1.6",
       "apiVersion": "1.0.0",
       "spec": "@capyclaw/service-host/src",
       "sha256": "af0a57d779bfe6a66dc935320178d591ef799a7e037f7a5823cdfa1fe5878eeb"
     },
     "tool-host": {
       "package": "@capyclaw/tool-host",
-      "version": "0.3.0",
+      "version": "0.3.1",
       "apiVersion": "1.1.0",
       "spec": "@capyclaw/tool-host/src",
       "sha256": "23256dbcd5cbee0b96b33c97e4eb4e74d0e169cbdde52f91d4526f2fc0f60d3e"
     },
     "asset-service": {
       "package": "@capyclaw/asset-service",
-      "version": "0.1.4",
+      "version": "0.1.5",
       "apiVersion": "1.0.0",
       "spec": "@capyclaw/asset-service/src",
       "sha256": "311a83e95d56dbb69b739d61aced0889b64e85eddd95b883e322e0fa5be8bd6f"
     },
     "editor-host": {
       "package": "@capyclaw/editor-host",
-      "version": "0.1.5",
+      "version": "0.1.6",
       "apiVersion": "1.0.0",
       "spec": "@capyclaw/editor-host/src",
       "sha256": "c8b80dbd4f1b2bee9ef9001423a013031a21ea9a3b8897b5536fe6e5687f01b3"

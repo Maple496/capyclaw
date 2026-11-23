@@ -6,9 +6,11 @@ import { DocumentSession, OWNER_TTL } from '@capyclaw/document-workbench/session
 import { FileBridgeBackend } from './backends/file-backend.mjs'
 import { EMPTY_DOC } from './doc.mjs'
 import { wordCountOf, elementStats } from '../../core/doc.js'
+import { CANVAS_SHAPE } from './shape.mjs'
 
 export * from './sanitize.mjs'
 export { OWNER_TTL, FileBridgeBackend }
+export { CANVAS_SHAPE, projectCanvasCheckpoint } from './shape.mjs'
 
 export class BridgeStore extends DocumentSession {
   constructor(fileOrOptions) {
@@ -22,6 +24,8 @@ export class BridgeStore extends DocumentSession {
       initialDoc: EMPTY_DOC(),
       documentKey: 'doc',
       stateCompact: true,
+      /* 形状标签随 checkpoint 写入；列表业务字段由 backend 的 project 声明叠加。 */
+      shape: CANVAS_SHAPE,
       summary: (doc) => {
         const stats = elementStats(doc.doc)
         return {

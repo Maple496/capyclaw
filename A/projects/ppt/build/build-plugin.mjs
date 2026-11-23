@@ -128,6 +128,10 @@ await runBridgeBuild({
       journalFile: 'ppt-journal.jsonl',
       envHome: 'PPT_BRIDGE_HOME',
       homeDefault: '.dsh-ppt-bridge',
+      /* M5 checkpoint 形状投影：内核 WorkspaceBackend 只产通用信封，PPT 的 slides
+       * 业务字段由 server/store/shape.mjs 的 projectPptCheckpoint 叠加（构造期 project）。
+       * 形状模块随 src/server/store/ 逐字拷入产物；standalone relay.mjs 已自行接好。 */
+      checkpointProject: { from: './store/shape.mjs', name: 'projectPptCheckpoint' },
     },
     /* 包外壳声明（B 段据此生成 package.json / plugin.mjs）。 */
     workbench: {
@@ -144,7 +148,7 @@ await runBridgeBuild({
        * 运行时动态 import + fail-safe：解析不到包或 Chromium 二进制时自动禁用，
        * 工具退回离线渲染，绝不因缺浏览器而报错。二进制复用本机 ms-playwright 缓存。 */
       dependencies: { pptxgenjs: '^3.12.0', 'playwright-core': '^1.60.0' },
-      workspaceDeps: ['@capyclaw/plugin-kit', '@capyclaw/document-workbench', '@capyclaw/foundation', '@capyclaw/service-host', '@capyclaw/tool-host', '@capyclaw/asset-service', '@capyclaw/editor-host'],
+      workspaceDeps: ['@capyclaw/plugin-kit', '@capyclaw/document-workbench', '@capyclaw/foundation', '@capyclaw/service-host', '@capyclaw/tool-host', '@capyclaw/asset-service', '@capyclaw/editor-host', '@capyclaw/suite-kit', '@capyclaw/work-store'],
       requires: { capabilities: { 'os.proc': '^1.0.0' } },
       /* 非 MIT 的许可与第三方声明是 A 段手写资产，放项目根，构建只做拷贝。 */
       copy: { 'LICENSE.agpl': 'LICENSE', 'THIRD_PARTY_NOTICES.md': 'THIRD_PARTY_NOTICES.md' },
@@ -153,6 +157,16 @@ await runBridgeBuild({
     /* 桥声明的 editor 模式（suite 元数据用）：编辑器是可选成员包。
      * 运行时真源在 src/server/relay.mjs 的 declareBridge（两处口径必须一致）。 */
     bridge: { editor: 'optional' },
+    /* 表面可见性生命周期声明（标准 §6，阶段3）：四个渲染面钩子均已落地——
+     * onVisibility 由 @capyclaw/document-workbench/client 的 visibility 订阅器提供，
+     * suspendRender/resumeRender 由编辑器渲染看门狗挂起/恢复，rehydrate 由宿主
+     * iframe 重载重建。无头观察兜底 = 离线渲染 / 影子截图（playwright-core 可选驱动），
+     * 不依赖编辑器 UI。协议真源 C/packages/capyclaw-foundation/abi/visibility.mjs，
+     * 由 bridge-build 注入清单 capability + surfaceLifecycle 块（两处口径必须一致）。 */
+    surfaceLifecycle: {
+      hooks: ['onVisibility', 'suspendRender', 'resumeRender', 'rehydrate'],
+      headlessObservation: true,
+    },
     /* editor 成员包：浏览器界面与运行时拆包——workbench headless 可用，
      * 装上本包才有实时编辑器。UI 线独立 semver（不跟 workbench 锁步）：
      * 兼容判定只认契约 major（ppt.runtime / bridge protocol / doc model），

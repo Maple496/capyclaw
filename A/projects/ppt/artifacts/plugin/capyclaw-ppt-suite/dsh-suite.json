@@ -99,8 +99,18 @@
           "editor.bridge": "1.0.0",
           "doc.model": "1.0.0",
           "ppt.runtime": "2.5.0",
-          "ppt.tools": "2.5.0"
+          "ppt.tools": "2.5.0",
+          "ppt.surfaceLifecycle": "1.0.0"
         }
+      },
+      "surfaceLifecycle": {
+        "hooks": [
+          "onVisibility",
+          "suspendRender",
+          "resumeRender",
+          "rehydrate"
+        ],
+        "headlessObservation": true
       }
     },
     "@capyclaw/service-broker": {

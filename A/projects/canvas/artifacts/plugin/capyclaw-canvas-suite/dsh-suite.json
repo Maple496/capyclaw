@@ -107,8 +107,18 @@
           "editor.bridge": "1.0.0",
           "doc.model": "1.0.0",
           "canvas.runtime": "1.0.0",
-          "canvas.tools": "1.0.0"
+          "canvas.tools": "1.0.0",
+          "canvas.surfaceLifecycle": "1.0.0"
         }
+      },
+      "surfaceLifecycle": {
+        "hooks": [
+          "onVisibility",
+          "suspendRender",
+          "resumeRender",
+          "rehydrate"
+        ],
+        "headlessObservation": true
       }
     },
     "@capyclaw/document-workbench": {

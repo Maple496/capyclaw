@@ -84,6 +84,10 @@ await runBridgeBuild({
       journalFile: 'canvas-journal.jsonl',
       envHome: 'CANVAS_BRIDGE_HOME',
       homeDefault: '.dsh-canvas-bridge',
+      /* M5 checkpoint 形状投影：内核 WorkspaceBackend 只产通用信封，canvas 的业务字段
+       * 由 server/store/shape.mjs 的 projectCanvasCheckpoint 叠加（构造期 project）。
+       * 形状模块随 src/server/store/ 逐字拷入产物；standalone relay.mjs 已自行接好。 */
+      checkpointProject: { from: './store/shape.mjs', name: 'projectCanvasCheckpoint' },
     },
     workbench: {
       pkgName: '@capyclaw/canvas-workbench',
@@ -95,13 +99,23 @@ await runBridgeBuild({
         description: 'AI 生成/编辑长文档：22 个 canvas_* 工具 + 浏览器实时编辑器（挂在 dsh 的 /capyclaw/canvas，端口由 dsh 决定）',
       },
       files: ['plugin.mjs', 'lib/', 'server/', 'core/', '!server/.relay-instance.lock', 'editor/', 'contract/', 'README.md'],
-      workspaceDeps: ['@capyclaw/plugin-kit', '@capyclaw/document-workbench', '@capyclaw/foundation', '@capyclaw/service-host', '@capyclaw/tool-host', '@capyclaw/asset-service', '@capyclaw/editor-host'],
+      workspaceDeps: ['@capyclaw/plugin-kit', '@capyclaw/document-workbench', '@capyclaw/foundation', '@capyclaw/service-host', '@capyclaw/tool-host', '@capyclaw/asset-service', '@capyclaw/editor-host', '@capyclaw/suite-kit', '@capyclaw/work-store'],
       /* playwright-core：影子显示器（无头 Chromium）的可选自动化驱动。
        * 运行时动态 import + fail-safe：解析不到包或 Chromium 二进制时自动禁用，
        * 工具退回离线渲染。二进制复用本机 ms-playwright 缓存。 */
       dependencies: { 'playwright-core': '^1.60.0' },
       requires: { capabilities: { 'os.proc': '^1.0.0' } },
       editorHost: true,
+    },
+    /* 表面可见性生命周期声明（标准 §6，阶段3）：四个渲染面钩子均已落地——
+     * onVisibility 由 @capyclaw/document-workbench/client 的 visibility 订阅器提供，
+     * suspendRender/resumeRender 由编辑器渲染看门狗挂起/恢复，rehydrate 由宿主
+     * iframe 重载重建。无头观察兜底 = 离线渲染 / 影子截图（playwright-core 可选驱动），
+     * 不依赖编辑器 UI。协议真源 C/packages/capyclaw-foundation/abi/visibility.mjs，
+     * 由 bridge-build 注入清单 capability + surfaceLifecycle 块（两处口径必须一致）。 */
+    surfaceLifecycle: {
+      hooks: ['onVisibility', 'suspendRender', 'resumeRender', 'rehydrate'],
+      headlessObservation: true,
     },
     suite: {
       name: 'capyclaw-canvas-suite',

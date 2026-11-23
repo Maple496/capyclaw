@@ -41,6 +41,18 @@ export function setLocalSession(store) {
   localSession = store || null
 }
 
+/* ---- 影子可用性探针（/status 附加只读字段 shadow_display） ----
+ * MCP 进程无法直调服务进程的 shadowManager，relay 装配时注入一个只读投影
+ * （() => ({ available, disabled })）。进程内直连时 getStatus 据此补字段，
+ * 与 HTTP /status 的 projectStatus 投影对齐；未注入（stdio 独立进程且旧
+ * relay 无字段）时为 null，截图兜底按「未知」处理，只提示稍后重试/打开面板。 */
+let shadowProbe = null
+
+/** relay 装配时注入影子可用性只读投影。 */
+export function setShadowProbe(fn) {
+  shadowProbe = typeof fn === 'function' ? fn : null
+}
+
 /** 等待下一次会话变更（事件先到，超时兜底）。 */
 const nextChange = (fallbackMs) => (localSession && typeof localSession.waitForChange === 'function')
   ? localSession.waitForChange(fallbackMs)
@@ -66,6 +78,8 @@ export function getStatus() {
       owner: ownerStatus(doc),
       editor_state: localSession.editorState ? localSession.editorState() : null,
       pending_age: localSession.pendingAge ? localSession.pendingAge() : 0,
+      /* 影子可用性（additive）：与 HTTP /status 的 shadow_display 对齐。 */
+      shadow_display: shadowProbe ? shadowProbe() : null,
     })
   }
   return http('GET', baseUrl() + '/status', undefined, { timeoutMs: 5000 })

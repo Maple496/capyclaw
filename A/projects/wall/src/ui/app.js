@@ -3,6 +3,8 @@
  *  - 从主区舞台 /__portal_hud__/state 读已注册的工作台类型（类型无关，不硬编码清单）；
  *  - 点选 → POST claim 显式认领会话模式（explicit），舞台随后收掉墙、摆出真实工作台；
  *  - 舞台换会话时 postMessage 通知本页（retarget）：立即回 ack，再按新会话重取清单。
+ *  - 表面可见性生命周期（标准 §4）：收宿主 visibility 信号，存状态并恒回 ack
+ *    （静态选择页无渲染循环可挂起，宿主靠 ack 判半挂起）。
  *
  * standalone（无 portal-hud）时 state 取不到 → 降级为提示，不报错。
  */
@@ -122,6 +124,33 @@
       setStatus('读不到已注册的工作台（standalone 形态没有主区舞台注册信息）。请在 DSH 宿主内打开本页。', 'warn')
     })
   }
+
+  /* ---- 表面可见性生命周期（标准 §4 信号通道，阶段3） ----
+   * 本 UI 无构建、原样拷贝部署（build-plugin.mjs copyDirs），不能 import 共享包，
+   * 故内联一个最小 visibility 订阅器（照 browser src/ui/app.js 先例）。展示墙是
+   * 静态选择页：没有渲染循环可挂起/恢复，只把表面状态存下来（平凡实现）；但必须
+   * 恒回 ack——宿主靠 ack 判半挂起（标准 §4 兜底）。协议常量真源：
+   * C/packages/capyclaw-foundation/abi/visibility.mjs —— 改那边必须同步这里。 */
+  var VISIBILITY_MESSAGE = 'capyclaw:workbench:visibility'
+  var VISIBILITY_ACK_MESSAGE = 'capyclaw:workbench:visibility-ack'
+  var VISIBILITY_STATES = ['foreground', 'background', 'hidden', 'detached']
+  var visibilityState = 'foreground'
+
+  function onVisibilityMessage(event) {
+    if (event.origin !== location.origin) return
+    var data = event.data
+    if (!data || data.type !== VISIBILITY_MESSAGE) return
+    if (VISIBILITY_STATES.indexOf(data.state) === -1) return
+    /* 静态页无渲染面可挂起/恢复：状态存下来即可（suspendRender/resumeRender 平凡）。 */
+    visibilityState = data.state
+    /* 无条件回 ack（即使状态未变，宿主可重发）：ack 形状与 abi 一致。 */
+    try {
+      if (event.source) {
+        event.source.postMessage({ type: VISIBILITY_ACK_MESSAGE, state: data.state, sid: data.sid }, event.origin)
+      }
+    } catch (err) { /* 回执失败不致命 */ }
+  }
+  window.addEventListener('message', onVisibilityMessage)
 
   /* 舞台 retarget：同工作台换会话不重载 iframe，只 postMessage。
    * 必须立刻回 ack（父侧 600ms 无 ack 会硬重载），再按新会话重取清单。 */

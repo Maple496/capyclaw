@@ -127,12 +127,18 @@ test('renderSkillPlugin：不同 bridge 的 cfg 产出互不串味（ns 前缀�
 // renderWorkbenchEntry
 // ---------------------------------------------------------------------------
 
-test('renderWorkbenchEntry：只转出 embedded host，业务入口不碰端口/承载方式', (t) => {
+test('renderWorkbenchEntry：foundation ABI raw@1 wrapper，业务入口不碰端口/承载方式', (t) => {
   const src = renderWorkbenchEntry({ cfg: WORKBENCH_CFG })
 
-  /* 入口是薄壳：承载方式（挂宿主路由 or 独立端口）由基建模板 renderWorkbenchHost 决定。
-   * 这里一旦出现端口、home 环境变量或 runtimeDriver，就是把装配知识又写回了业务包。 */
-  assert.equal(src.trim(), "export { name, inject, apply } from './server/embedded-host.mjs'")
+  /* 入口是 ABI 薄壳：准入闸扩面后必须走 foundation ABI（raw@1 逃生舱），承载方式
+   * （挂宿主路由 or 独立端口）仍由基建模板 renderWorkbenchHost 决定。这里一旦出现
+   * 端口、home 环境变量或 runtimeDriver，就是把装配知识又写回了业务包。 */
+  assert.match(src, /import \{ createPlugin, rawPlugin \} from '@capyclaw\/foundation\/abi'/, '入口必须走 foundation ABI')
+  assert.match(src, /import \{ name as hostName, apply as applyHost \} from '\.\/server\/embedded-host\.mjs'/, 'name/apply 仍取自 embedded-host')
+  assert.match(src, /createPlugin\(\{/, '必须经 createPlugin 包装')
+  assert.match(src, /inject: \['webServer'\]/, '额外 inject 由 raw@1 承载')
+  assert.match(src, /rawPlugin\(\(\{ ctx, config \}\) => applyHost\(ctx, config\)\)/, 'raw@1 单 apply 转发宿主装配')
+  assert.match(src, /\}, import\.meta\.url\)/, 'createPlugin 须带 baseUrl')
   assert.doesNotMatch(src, /runtimeDriver|os\.proc|port:|envHome|PPT_BRIDGE_HOME/)
   assertParsesAsModule(t, src, 'workbench-entry')
 })

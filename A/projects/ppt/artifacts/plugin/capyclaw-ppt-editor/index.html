@@ -164,6 +164,10 @@
     if (t && t.tagName === 'IMG' && isMedia(t.src)) attempts.delete(t);
   }, true);
   setInterval(function () {
+    /* 渲染面挂起（表面生命周期标准 §5）：表面 hidden/detached 时 session.js 的
+     * onVisibility 置此旗标——整 tick 直接跳过：不扫描、不重试、不累加退避计数。
+     * 恢复前台后旗标清零，下一 tick 自然继续，坏图重试从挂起前的进度接着走。 */
+    if (window.__CAPYCLAW_RENDER_SUSPENDED__) return;
     var imgs = document.images;
     for (var i = 0; i < imgs.length; i++) {
       var im = imgs[i];

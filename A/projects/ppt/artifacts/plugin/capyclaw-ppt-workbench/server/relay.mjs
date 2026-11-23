@@ -39,6 +39,7 @@ import { inspectContractSnapshots, describeMismatch } from './contract-snapshots
 import { getTuning } from './tuning.mjs'
 import { createRuntimeStoreClient, loadRuntimeContext } from './infra/runtime/context.mjs'
 import { WorkspaceBackend } from './infra/workspace/manager.mjs'
+import { projectPptCheckpoint } from './store/shape.mjs'
 import { createWorkbench, runIfMain } from './workbench-framework.mjs'
 
 export { BASE_PATH }
@@ -267,6 +268,7 @@ runIfMain(import.meta.url, async ({ port, dir }) => {
         client,
         workId,
         journalPath: runtime.paths?.logs ? path.join(runtime.paths.logs, 'ppt-journal.jsonl') : null,
+        project: projectPptCheckpoint,
       })
     : null
   const relay = await startRelay({

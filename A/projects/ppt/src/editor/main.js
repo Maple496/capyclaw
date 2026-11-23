@@ -134,6 +134,11 @@ function announceSession() {
 }
 window.addEventListener('focus', announceSession)
 document.addEventListener('visibilitychange', () => { if (!document.hidden) announceSession() })
+/* 表面可见性回到前台（session.js 的 onVisibility 广播）也补一次归属上报：
+ * iframe 被宿主藏起再亮出不会触发 document.visibilitychange，这条事件线兜住它。 */
+window.addEventListener('capyclaw:render-visibility', (e) => {
+  if (e && e.detail && e.detail.state === 'foreground') announceSession()
+})
 
 /* 空态里的身份证：会话短号 + 服务端页数 + 真实地址。
  * 「换会话了但窗口没换过来」这类问题，用户一张截图就能对上号。 */

@@ -33,6 +33,7 @@ import { getTuning } from './tuning.mjs'
 import { wordCountOf, memoByDoc } from '../core/doc.js'
 import { createRuntimeStoreClient, loadRuntimeContext } from './infra/runtime/context.mjs'
 import { WorkspaceBackend } from './infra/workspace/manager.mjs'
+import { projectCanvasCheckpoint } from './store/shape.mjs'
 import { createWorkbench, runIfMain } from './workbench-framework.mjs'
 
 export { DEFAULT_PORT, BASE_PATH }
@@ -60,6 +61,21 @@ function reconcileShadow(ctx) {
     }
   } catch (e) {
     console.log('[canvas-workbench] shadow reconcile error:', e.message)
+  }
+}
+
+/* 影子可用性只读投影（/status 附加字段 shadow_display，表面生命周期标准 §7）。
+ * MCP 进程无法直调 shadowManager，经此投影观察：装配了管理器且未 fail-safe
+ * 禁用 → available；playwright-core/Chromium 缺席 → disabled。截图兜底据此区分
+ * 「影子还没起（稍后重试/打开面板）」与「无头截图不可用（给恢复办法）」。
+ * 管理器缺席（shadowDisplay 关闭或编辑器资产缺失）→ available:false 且 disabled:false。 */
+function shadowDisplayOf(ctx) {
+  const manager = ctx.shadowManager
+  if (!manager || typeof manager.state !== 'function') return { available: false, disabled: false }
+  const state = manager.state()
+  return {
+    available: !state.disabled && !state.disposed,
+    disabled: !!state.disabled,
   }
 }
 
@@ -113,7 +129,7 @@ export const startRelay = createWorkbench({
       ...many(createExportRoutes({ exportsDir: path.join(ctx.hostDir, 'exports'), basePath: BASE_PATH })),
       /* view 路由先于 bridge：轻量投影走自己的端点，不被桥主端点吞掉。 */
       ...many(createViewRoutes({ store: ctx.store, basePath: BASE_PATH })),
-      ...many(createBridgeRoutes({ store: ctx.store, modeRegistry })),
+      ...many(createBridgeRoutes({ store: ctx.store, modeRegistry, getShadowDisplay: () => shadowDisplayOf(ctx) })),
     ]
     /* 外层只做一件事：定下这次请求属于哪个会话，然后按原顺序交给内层。 */
     return [createSessionDispatch(handlers, sessionStores)]
@@ -125,6 +141,9 @@ export const startRelay = createWorkbench({
       /* 进程内直连：MCP 工具与 store 同进程时，镜像读/回执等待不再走回环 HTTP。
        * ctx.store 是会话门面——每次 .get()/.push() 现场按当前会话（ALS）解析。 */
       tools.setLocalSession?.(ctx.store)
+      /* 影子可用性探针：进程内 getStatus 据此补 shadow_display，与 HTTP /status
+       * 的 projectStatus 投影对齐。闭包延迟读 ctx.shadowManager（onListening 才建）。 */
+      tools.setShadowProbe?.(() => shadowDisplayOf(ctx))
       const registry = tools.createRegistry(tools.CAPABILITIES, { enabled: ctx.capabilities, toolHost: ctx.toolHost })
       ctx.capabilitiesList = registry.CAPABILITIES || []
       /* F：工具写闸——非 read 工具执行前认领本会话为 canvas（已固化为别的工作台则硬拒）。
@@ -226,6 +245,7 @@ runIfMain(import.meta.url, async ({ port, dir }) => {
         client,
         workId,
         journalPath: runtime.paths?.logs ? path.join(runtime.paths.logs, 'canvas-journal.jsonl') : null,
+        project: projectCanvasCheckpoint,
       })
     : null
   const relay = await startRelay({
