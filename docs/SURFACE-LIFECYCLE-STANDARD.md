@@ -2,7 +2,7 @@
 
 > 可见性驱动的表面渲染生命周期 · 无头优先 · 注册类型统一遵循
 >
-> 状态：**提案 v1.0**（规范 + 现状符合度）。上游依据：`docs/ARCHITECTURE.md §八 双轨契约`、`docs/BRIDGE-STANDARD.md`、`docs/guides/plugin-ux-standard.md`。
+> 状态：**已落地 v1.0**（规范 + 实现记录 + 符合度闸）。三阶段全部实现并通过 `check:visibility` 闸（ppt/canvas/browser/wall/rsp 五类型对齐，含负例验证）。上游依据：`docs/ARCHITECTURE.md §八 双轨契约`、`docs/BRIDGE-STANDARD.md`、`docs/guides/plugin-ux-standard.md`。
 > 适用范围：**每一个被注册的工作台 / 表面类型**（ppt、canvas、browser、rsp、wall、capyclaw、scrapling……及未来新增者）。
 > 术语：**表面 surface** = 主区里一块给人看的可视化承载（通常是一个 iframe 编辑器 / 仪表盘）。**宿主 host** = portal-hud 主区舞台 + window-kit。**渲染面 render plane** = 表面里真正烧 CPU/GPU 的绘制与帧生产。
 
@@ -73,7 +73,7 @@
 
 ## 4. 统一可见性信号通道（规范性 · 新增原语）
 
-**这是当前完全缺失、必须新增的原语。** 现状宿主→iframe 的唯一 postMessage 是换会话 `capyclaw:workbench:session`（`portal-hud/client/client.js:684`），**没有任何 hidden/visible/pause/resume 消息**。
+**已实现。** 协议常量真源：`C/packages/capyclaw-foundation/abi/visibility.mjs`（`VISIBILITY_MESSAGE`/`VISIBILITY_ACK_MESSAGE`/`VISIBILITY_STATES`/`VISIBILITY_DEFAULTS`，foundation ABI 测试钉死）。落地前宿主→iframe 的唯一 postMessage 是换会话 `capyclaw:workbench:session`，没有任何可见性消息。
 
 - **消息协议**（沿用既有命名族）：
   - 宿主 → iframe：`{ type:'capyclaw:workbench:visibility', state:'foreground'|'background'|'hidden'|'detached', sid }`，`targetOrigin` 同源。
@@ -126,72 +126,70 @@
 AI 的眼睛**优先确定性数字，而非像素**（ARCHITECTURE §八）。三层兜底，任何表面状态下都可用：
 
 1. **确定性 inspect / audit**：服务端布局引擎给数字（PPT `core/inspect.js`，阈值 `OVERLAP_WARN=0.15/OVERLAP_ERROR=0.3/MIN_FONT=12/EDGE=24`；canvas `canvas_audit`）。**永远 headless**。
-2. **截图**：编辑器在线路径是**可选增强**；离线渲染兜底是**必需**。PPT 已有（`screenshot.mjs:177` auto→`offline-render.mjs renderDeckToPngs`，LibreOffice headless）。**canvas 必须补**（当前 `canvas_screenshot`/`canvas_view` 仅编辑器路径，无兜底，`view.mjs:36/76`）。
+2. **截图**：编辑器在线路径是**可选增强**；离线渲染兜底是**必需**。PPT 已有（`screenshot.mjs:177` auto→`offline-render.mjs renderDeckToPngs`，LibreOffice headless）。canvas 已补**影子等待兜底**（`view.mjs requireShotOwner`：无 live owner 时轮询等影子补位，预算 12s，deadline 无 owner 按 `shadow_display` 三分支诚实报错；写路径不受影响）。
 3. **影子编辑器**：无真实窗口 live 时，服务端 headless Chromium 载 `?shadow=1` 自动补位（`shadow.mjs`，ppt/canvas 已接线），保住编辑器权威型的 ops 与截图。playwright 缺席→永久 disable 并降级离线渲染（fail-safe 已存在）。
 
 **规范结论**：AI 工具**不得**仅因表面隐藏而抛 `EDITOR_OFFLINE`；只有「确实无任何无头路径」才允许失败，且错误信息只说下一步（UX 原则 2）。隐藏时租约由 Worker 心跳保住（canvas 写入仍可用）；卸载时由影子保住。
 
 ---
 
-## 8. 现状符合度与差距（逐注册类型 · 证据 grounded）
+## 8. 符合度现状（逐注册类型 · 已落地）
 
-图例：✅ 已存在（可复用）｜🟡 部分｜❌ 缺失（本标准要补）。引用为 `路径:行号`。
+图例：✅ 已实现｜🟡 部分/后续优化项。引用为 `路径:行号`（落地后源码）。原差距分析中的 ❌ 项除明确标注外均已补齐。
 
-### 跨类型共性差距（所有类型都缺）
-- ❌ **宿主→iframe 可见性信号**：唯一 postMessage 是换会话（`portal-hud/client/client.js:684`）；无 visibility/pause/resume。
-- ❌ **可见性状态机 / 渲染面挂起**：表面隐藏=`display:none`（`client.js:930-936`），iframe 内一切照跑；无「隐藏即节流」路径。
-- ❌ **服务端可见性字段**：桥 `/status`（`document-workbench/src/bridge/index.mjs:71-93`）、editor-host、framework healthz 均无 visibility/hidden 字段；无端点接收隐藏上报。
-- ❌ **统一注册生命周期契约 / 符合度闸**：各类型 ad-hoc，无 surfaceLifecycle 能力声明、无 check:visibility。
-- ✅ 可复用地基：租约状态机（unclaimed/live/stale，`OWNER_TTL=10s`，epoch fencing，`PENDING_TTL=120s`）；Worker 心跳抗节流（`heartbeat-worker.js`）；影子编辑器（`shadow.mjs`，5s reconcile，maxConcurrent 4，fail-safe）；`WINDOW_KIT.effect` 对称账本；`visibilitychange/online/focus` 唤醒（仅加速重连，`client/index.mjs:272-282`）。
+### 跨类型共性（统一底座，全部类型共用）
+- ✅ **宿主→iframe 可见性信号**：`WINDOW_KIT.visibility`（`C/packages/capyclaw-window-kit/client/client.js` visibility 命名空间）——`computeState({shown,tabHidden,focused})` 三路聚合 + `createDriver`（hidden 去抖 `hiddenGraceMs=250`、`detachAfterMs=120000` 卸载预算、ack 超时 `visibilityAckTimeoutMs=1500`、stop 清全部定时器）。常量与 `foundation/abi/visibility.mjs` parity 测试钉死。
+- ✅ **宿主状态驱动**：`portal-hud EmbeddedPanel` 由 200ms display 轮询升级为 driver 状态驱动（`B/official/capyclaw-portal-hud/client/client.js` effect4），display 仍按 shown，信号经同源 postMessage 下发；iframe onLoad/换会话后补发当前态；ACK 经 `WINDOW_KIT.page().on` 账本路由 `notifyAck`；底座缺失时防御退回原轮询行为。
+- ✅ **detach/rehydrate**：久藏超预算→摘除 iframe 元素（账本几何与 host 容器不动）；回可见在 `send()` 入口重建（还原完整原 src，onLoad 补发）；ack 超时同态只兜底一次 + `BAIL_COOLDOWN_MS=5000` 冷却防重载循环。卸载→租约 TTL 过期→影子 ≤5s 补位，AI 路径不断。
+- ✅ **编辑器客户端订阅器**：`document-workbench/src/client/visibility.mjs` `createVisibilitySubscriber`（同源+类型校验→normalize→onState+ack；独立窗口用自身 visibilitychange，嵌入忽略自身）；`createEditorClient` 暴露 `onVisibility`/`visibilityState`；**桥接面（claimLoop/pump/heartbeat/pushState）绝不节流**。
+- ✅ **统一注册契约 + 闸**：见 §6 与下文「注册与闸」。
+- 🟡 服务端 `/status`/healthz 的 visibility 诊断字段：未加（当前无消费方；canvas 已加 `shadow_display` 只读投影供截图兜底诊断）。后续按需补，不上屏（UX 原则 3/4）。
 
-### ppt（服务端权威，符合度最高）
-- ✅ 写入服务端执行、编辑器是镜像：`push()` 解耦批（`ppt/src/mcp/bridge-client.mjs:261-264`）。仅 2 处需编辑器 live：`ppt_import_pptx`（`import.mjs:115`）、`ppt_screenshot` 编辑器引擎路径（`screenshot.mjs:25`）。
-- ✅ 截图离线兜底（`screenshot.mjs:177`→`offline-render.mjs:204`）；inspect/audit/export 全 headless；`editor:'optional'`（`relay.mjs:84`）+ 资产缺失降级 headless（`editor-assets.mjs:106-116`）。
-- ✅ 影子接线（`relay.mjs:54-74/233-252`，tuning `shadowDisplay:true/shadowReconcileMs:5000/shadowMaxConcurrent:4`）。
-- 🟡 渲染面隐藏不节流：图片看门狗 1500ms 无 hidden 守卫（`index.html:166-172`）；`visibilitychange` 仅回来 announceSession（`main.js:136`）。内核编辑态无空闲渲染循环（放映自动播放 2500ms / 演讲计时 1000ms 等场景性）。
-- ❌ 无 visibility 信号订阅、无 detach/rehydrate 契约。
+### ppt（服务端权威）
+- ✅ 写入服务端执行、编辑器是镜像（`push()` 解耦批）；截图离线兜底（LibreOffice）；inspect/audit/export 全 headless；影子接线。
+- ✅ 渲染面节流：`src/editor/session.js` `applyRenderVisibility` 设 `__CAPYCLAW_RENDER_SUSPENDED__` + dispatch `capyclaw:render-visibility`；图片看门狗 tick 开头 suspended→return（`src/editor/index.html`）；foreground 也 announceSession（`main.js`）。
+- ✅ detach/rehydrate 由宿主统一提供（iframe 重建→claimLoop 自动重连，服务端权威无数据丢失）。
 
-### canvas（编辑器权威，缺口最关键）
-- ✅ 租约/心跳/影子同 ppt（`canvas/src/server/relay.mjs:50-59/197-213`）；headless 读：`canvas_read/search/audit/export/task/checkpoint/capabilities/commands`。
-- ❌ **每个写都需 live 编辑器**（push 只排队、页面 apply+ack，`canvas/src/mcp/bridge-client.mjs:258`；`EDITOR_LIVE_GRACE=15` :76）。隐藏时靠 Worker 心跳保 live 才可写——**渲染面挂起必须保留 apply/ack**（§2 关键区分）。
-- ❌ **截图无离线兜底**：`canvas_screenshot`/`canvas_view` 仅编辑器路径（`view.mjs:36/76`），失败「截图超时：编辑器页面未回传画面」。**必须补**（§7）。
-- ❌ **编辑器无 message 监听 / 无 visibilitychange / 无 announceSession**（`canvas/src/editor/main.js` 88 行）→ 换会话 post 必然 600ms 超时硬重载。内核唯一可见性钩子 `_handleVisibilityChange @388201` 仅 visible 重绘、hidden 无动作；setInterval 0、rAF 全事件驱动。
-- ❌ 无 visibility 订阅、无 detach/rehydrate。
+### canvas（编辑器权威）
+- ✅ 订阅器 + `applyRenderVisibility` 同 ppt；singletonKey 改按 sid（`canvas-workbench-singleton@<sid>`）。
+- ✅ **message 监听补齐**（`src/editor/main.js` 88→250 行）：换会话 post 就地切换（同 sid 直接 ack/异 sid 串行重建+15s 超时保护+session-ack），修复原「post 必 600ms 超时硬重载」缺陷；focus/visibilitychange/render-visibility foreground→`POST /activate`。
+- ✅ **截图影子兜底**（`src/mcp/tools/capabilities/view.mjs` `requireShotOwner`）：无 live owner 时按 `shadowWaitPollMs=500` 轮询等影子补位，预算 `shadowReconcileMs*2+shadowWaitMarginMs=12000ms`（tuning 单一真源）；deadline 无 owner 按 `shadow_display` 三分支诚实报错（playwright 缺席/影子未启用/稍后重试）。**写路径保持毫秒级快速失败**（P2，测试钉死 1.1ms）。`/status` 增 additive 只读 `shadow_display:{available,disabled}`（HTTP 与进程内双投影）。
+- ✅ 隐藏时 apply/ack 保留（桥接面不节流），AI 写入不受渲染挂起影响。
 
-### browser（无租约，订阅者门控已存在）
-- ✅ 无 lease / 无 EDITOR_OFFLINE（`declareBridge model:null`）；所有工具对 Playwright 引擎运行，与人类观众无关。引擎懒启动；embedded 默认 headless（`relay.mjs:58`）、standalone 默认有头（`engine.mjs:33`）、运行时 `setHeadless`（`engine.mjs:2096`）。
-- ✅ **订阅者门控**：空闲回收 + LRU 以 `watching=frameSubs.size` 门控（`session-engines.mjs:84-131`，`idleTimeoutMs=30min/maxRunning=6/reapIntervalMs=30s`）；screencast 仅订阅时拉、末位退订即停（`engine.mjs:1770-1860`）。**这是可见性统一的现成落点**。
-- 🟡 UI 渲染面隐藏不节流：pollStatus 2000ms + SSE 看门狗 2000ms + 兜底截屏 1200ms + `/api/live` 帧全速（`ui/app.js:116/133-146/440-446`）；无 visibilitychange/postMessage。面板开着 watching>0 保护引擎不被回收（`app.js:429-432`）。
-- ❌ healthz 未暴露 `watching`；❌ 无 visibility 信号把 watching 归零。
+### browser（无租约，订阅者门控）
+- ✅ UI 内联订阅器（原样拷贝分发无 bundler，常量与 abi 逐字一致 + parity 测试）；`startRenderLoops`/`stopRenderLoops` 统一起停 pollStatus/SSE 看门狗/兜底截屏/`live.close()`。
+- ✅ **隐藏→`watching=frameSubs.size` 归零**→screencast 自停 + 引擎进入空闲回收候选（复用既有门控，`session-engines.mjs reap`）；foreground 重启循环+重开 EventSource+立即补 pollStatus。AI 工具对 Playwright 引擎运行，与 UI 可见性无关（P1）。
+- 🟡 healthz 暴露 `watching`：未加（后续诊断项）。
 
-### rsp（viewer 门控半套）
-- ✅ agent 侧采集按观众数启停（`rsp-agent-win/lib/capture.mjs:224-244`，`graceMs=4000/heartbeatMs=5000`）。
-- ❌ **控制侧 screen.ws 常驻**（`rsp/workbench/lib/client.mjs:151`），连接即在、无空闲/隐藏停；仅显式 disconnect / manager paused。无 healthz/bridgeInfo。
-- ❌ 无 visibility 信号；需补控制侧空闲停 + 纳入统一门控。
+### rsp（viewer 门控 · 关键架构事实）
+- ✅ UI 内联订阅器（`workbench/ui/index.html`，照 browser 先例 + parity）；hidden/detached 停 1.5s 状态轮询 + 250ms 帧龄循环、abort MJPEG/H.264 代理流 + `decoder.close()`；foreground 重建 + 立即 refresh；pagehide/bfcache 处理。
+- ✅ **AI 无头独立性（重要结论，修正原计划）**：被控端采集由**服务端常驻 `screen.ws`**（`workbench/lib/client.mjs:151`）驱动，恒为 ≥1 个 jpeg viewer；UI 的 MJPEG/H.264 只是**代理流**（`workbench.mjs /api/screen.mjpg|h264`）。因此门控落在 **abort UI 代理流**，**刻意不关常驻 screen.ws**——若关它，4s grace 后 agent 停采集，AI 无头观察即被破坏（违反 P1）。集成测试实证：UI abort 后 `waitFrame` 仍拿新帧、`sendEvent` 仍经 ws 注入成功。**控制通道绝不因隐藏关闭**。
+- ✅ 注册契约：`A/projects/rsp/dsh-suite.json` 声明 `rsp.surfaceLifecycle@1.0.0` + 四钩子块（源码形态分发，无构建步骤，UI 改动直接生效）。
 
 ### wall / capyclaw / scrapling
-- 🟡 wall 是空态选择器（零工具零引擎，`idleDefault:true`），本身无重渲染面；作为**注册枚举面**承载生命周期契约（§6）。
-- 🟡 capyclaw（子会话编排）、scrapling（可视化爬虫，渲染依赖外部 Python，已如实标注）：按同一契约声明钩子；scrapling 的外部渲染依赖须在无头观察声明里如实标注兜底能力。
+- ✅ wall：静态页最小订阅器（`src/ui/app.js`，照 browser 先例，同态重发也回 ack）+ 四钩子声明（零工具=观察天然不依赖 UI，`headlessObservation:true` 语义已在配置注释写明）。
+- 🟡 capyclaw（子会话编排）、scrapling（外部 Python 渲染）：非 bridge-build 类型，暂不在闸枚举内；接入时按同一契约声明（scrapling 须如实标注外部渲染兜底能力）。
+
+### 注册与闸（阶段 3）
+- ✅ **单一插入点**：`A/build/bridge-build.mjs` `renderSuiteManifest`——`cfg.surfaceLifecycle` 存在时先跑 `assertSurfaceLifecycle`（构建期即拒坏清单），再向 workbench `provides.capabilities` 追加 `<ns>.surfaceLifecycle@1.0.0` + 同源 `surfaceLifecycle:{hooks,headlessObservation}` 声明块。四桥项目 `build-plugin.mjs` 各自声明（口径注释仿 bridge 声明先例）。
+- ✅ **闸**：`A/build/check-visibility-conformance.mjs`（挂根 `check:visibility`，在 `check:bridge` 之后）——遍历四桥产物清单 + 源码形态清单（rsp），断言能力版本 + 声明块过 `assertSurfaceLifecycle`；缺清单报「先跑构建」。负例验证：篡改版本/删声明块→exit 1 精确报因，恢复复绿。
+- ✅ schema：`C/packages/capyclaw-suite-kit/suite.schema.json` 包条目补 `surfaceLifecycle` 定义（hooks 四名 uniqueItems + `headlessObservation:const true`）；suite-kit 27 测试全绿。
 
 ---
 
-## 9. 落地路线（分阶段 · 建议）
+## 9. 实现记录（三阶段 · 已完成）
 
 > 只构建插件 + 打包产物，不改 dsh 源码；共享改动落 `C/packages` 单一真源，经漂移闸同步到各套件。
 
-- **阶段 1 · 信号通道 + 渲染面节流（MUST 核心）**
-  - `window-kit`：新增可见性探针 + 发射器；`portal-hud EmbeddedPanel` 由 200ms display 轮询升级为状态驱动 + 下发 `capyclaw:workbench:visibility`。
-  - `document-workbench/src/client`：新增 message 监听 → 渲染面状态迁移；canvas 编辑器补 message 监听。
-  - 各渲染面定时器按 §5 在 hidden 挂起（桥接面不动）。
-  - 测试：page-ledger 式确定性 DOM 测试 + e2e 探针（隐藏→渲染定时器停、心跳仍 4s、AI 写成功）。
-- **阶段 2 · detach/rehydrate + 无头兜底补齐**
-  - detach 预算 + iframe 卸载 + 影子交接固化；rehydrate 对齐 stateSeq。
-  - **canvas 离线截图兜底**（对齐 ppt `offline-render`）；canvas announceSession/message 补齐。
-  - rsp 控制侧空闲停。
-- **阶段 3 · 注册契约 + 符合度闸 + 门控统一**
-  - `declareBridge` 旁 surfaceLifecycle 能力 + 四钩子；`check:visibility` 闸。
-  - browser/rsp 订阅者门控统一由 visibility 信号触发；healthz 暴露 watching/visibility。
-  - 服务端 `/status`/healthz 增 visibility 字段（供诊断，不上屏，遵循 UX 原则 3/4）。
+- **阶段 1 · 信号通道 + 渲染面节流** ✅
+  - `foundation/abi/visibility.mjs` 协议锚点（常量 + normalize + assertSurfaceLifecycle，143 测试）；`window-kit` visibility 命名空间（44 测试）；`document-workbench` 订阅器 + onVisibility（93 测试）；`portal-hud` driver 接线（120 测试）；ppt/canvas/browser 渲染面节流（191/108/239 测试）。统一重建三份 editor app.js，产物验证含 visibility+ack。
+- **阶段 2 · detach/rehydrate + 无头兜底补齐** ✅
+  - portal-hud 真卸载/重建/ack 兜底（125 测试，假时钟确定性）；canvas 影子截图兜底（117 测试，写路径快速失败钉死）；rsp UI 代理流门控 + AI 无头独立性集成测试（81 测试）。
+- **阶段 3 · 注册契约 + 符合度闸** ✅
+  - bridge-build 单一插入点 + 四项目声明 + wall 静态页回执（21 测试）+ `check:visibility` 闸（含负例）+ rsp 源码清单纳入 + schema 补字段。`test:build` 25/25。
+- **验收状态**：全仓 `check` 链、`gate:mcp`（27 通过 1 跳过）、`gate:ui`（5 通过 1 跳过）、`check:visibility`（五类型对齐）**全部通过**。落地过程中顺带对账了两处既有漂移（与本功能无关，均为已提交面与滞后记录的对账，diff 留作评审材料）：
+  - `gate:mcp` 契约基线：HEAD 已提交面含 domain 字段/browser_upload/文案更新而基线滞后 → 按仓库流程 `npm run contract:baseline` 重生 ppt/canvas/browser/wall 基线（wall 原缺基线）；`scripts/gates/gate-mcp.mjs:57` FLOWS 表 browser toolCount 17→18 同步。
+  - `check:ports`：`A/projects/rsp-agent-win/scripts/split-probe.mjs` 是有意保留的采集架构对比探针（文件头记录 FINDING，Kept as evidence），监听 Windows 命名管道非 TCP → 按端口闸自身流程在 `scripts/checks/check-no-new-ports.mjs` ALLOWED 登记理由。
 
 ---
 
@@ -222,6 +220,10 @@ AI 的眼睛**优先确定性数字，而非像素**（ARCHITECTURE §八）。�
 | browser `idleTimeoutMs`/`maxRunning`/`reapIntervalMs` | 30min / 6 / 30s | `browser/src/server/session-engines.mjs:79-81` |
 | rsp `graceMs` / `heartbeatMs` | 4000ms / 5000ms | `rsp-agent-win/lib/capture.mjs:71-72` |
 | PPT `IDLE_TTL_MS` / `EVICT_INTERVAL_MS` | 5min / 60s | `ppt/src/server/store/sessions.mjs:45-46` |
-| **新增** `detachAfterMs` / `visibilityAckTimeoutMs` | 建议 120000ms / 1500ms | 本标准 §3/§4（经 tuning 暴露） |
+| `detachAfterMs` / `visibilityAckTimeoutMs` / `hiddenGraceMs` | 120000ms / 1500ms / 250ms | `foundation/abi/visibility.mjs` `VISIBILITY_DEFAULTS`（createDriver 可覆盖） |
+| `BAIL_COOLDOWN_MS`（ack 兜底重载冷却） | 5000ms | `portal-hud/client/client.js` effect4 |
+| canvas `shadowWaitPollMs` / `shadowWaitMarginMs` | 500ms / 2000ms | `canvas/src/server/tuning.mjs`（截图等影子预算 = shadowReconcileMs*2 + margin = 12s） |
 
-> 维护：本标准随共享模块（window-kit / document-workbench / plugin-kit）演进；改共享模块即让所有注册类型获得同一行为。现状证据来自两份源码盘点（服务端生命周期 / 客户端渲染生命周期），引用行号以盘点时源码为准。
+> 维护：本标准随共享模块（window-kit / document-workbench / plugin-kit / foundation abi）演进；改共享模块即让所有注册类型获得同一行为。协议常量改动必须先改 `foundation/abi/visibility.mjs`，各内联点（window-kit/browser/rsp/wall）由 parity 测试拦漂移。
+>
+> 测试底座：window-kit `test/visibility.test.mjs`（假时钟确定性）、portal-hud `test/visibility.test.mjs`（11 用例含 detach/兜底/降级）、document-workbench client 测试、ppt/canvas/browser/rsp/wall 各自 visibility 测试（含 AI 无头独立性集成测试）、foundation `test/visibility-abi.test.mjs`、闸负例验证。

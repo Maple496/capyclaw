@@ -848,6 +848,7 @@
       "features": [
         "canvas.contract"
       ],
+      "domain": "",
       "tools": [
         {
           "name": "canvas_capabilities",
@@ -858,7 +859,8 @@
             "additionalProperties": false
           },
           "kind": "read",
-          "since": "1.0.0"
+          "since": "1.0.0",
+          "domain": ""
         }
       ]
     },
@@ -879,6 +881,7 @@
         "doc.read",
         "doc.write"
       ],
+      "domain": "",
       "tools": [
         {
           "name": "canvas_read",
@@ -900,7 +903,8 @@
             "additionalProperties": false
           },
           "kind": "read",
-          "since": "1.0.0"
+          "since": "1.0.0",
+          "domain": ""
         },
         {
           "name": "canvas_write_document",
@@ -991,7 +995,8 @@
             "additionalProperties": false
           },
           "kind": "write",
-          "since": "1.0.0"
+          "since": "1.0.0",
+          "domain": ""
         },
         {
           "name": "canvas_append_blocks",
@@ -1081,7 +1086,8 @@
             "additionalProperties": false
           },
           "kind": "write",
-          "since": "1.0.0"
+          "since": "1.0.0",
+          "domain": ""
         },
         {
           "name": "canvas_clear",
@@ -1092,7 +1098,8 @@
             "additionalProperties": false
           },
           "kind": "write",
-          "since": "1.0.0"
+          "since": "1.0.0",
+          "domain": ""
         }
       ]
     },
@@ -1113,6 +1120,7 @@
         "text.replace",
         "text.search"
       ],
+      "domain": "",
       "tools": [
         {
           "name": "canvas_replace_text",
@@ -1143,7 +1151,8 @@
             "additionalProperties": false
           },
           "kind": "write",
-          "since": "1.0.0"
+          "since": "1.0.0",
+          "domain": ""
         },
         {
           "name": "canvas_search",
@@ -1166,7 +1175,8 @@
             "additionalProperties": false
           },
           "kind": "read",
-          "since": "1.0.0"
+          "since": "1.0.0",
+          "domain": ""
         }
       ]
     },
@@ -1186,6 +1196,7 @@
       "features": [
         "element.insert"
       ],
+      "domain": "",
       "tools": [
         {
           "name": "canvas_insert_table",
@@ -1226,7 +1237,8 @@
             "additionalProperties": false
           },
           "kind": "write",
-          "since": "1.0.0"
+          "since": "1.0.0",
+          "domain": ""
         },
         {
           "name": "canvas_insert_image",
@@ -1261,7 +1273,8 @@
             "additionalProperties": false
           },
           "kind": "write",
-          "since": "1.0.0"
+          "since": "1.0.0",
+          "domain": ""
         },
         {
           "name": "canvas_element",
@@ -1308,7 +1321,8 @@
             "additionalProperties": false
           },
           "kind": "write",
-          "since": "1.0.0"
+          "since": "1.0.0",
+          "domain": ""
         }
       ]
     },
@@ -1328,6 +1342,7 @@
       "features": [
         "table.edit"
       ],
+      "domain": "",
       "tools": [
         {
           "name": "canvas_table",
@@ -1393,7 +1408,8 @@
             "additionalProperties": false
           },
           "kind": "write",
-          "since": "1.0.0"
+          "since": "1.0.0",
+          "domain": ""
         }
       ]
     },
@@ -1413,6 +1429,7 @@
       "features": [
         "style.inline"
       ],
+      "domain": "",
       "tools": [
         {
           "name": "canvas_style",
@@ -1484,7 +1501,8 @@
             "additionalProperties": false
           },
           "kind": "write",
-          "since": "1.0.0"
+          "since": "1.0.0",
+          "domain": ""
         }
       ]
     },
@@ -1503,6 +1521,7 @@
       "features": [
         "page.setup"
       ],
+      "domain": "",
       "tools": [
         {
           "name": "canvas_page_setup",
@@ -1553,7 +1572,8 @@
             "additionalProperties": false
           },
           "kind": "write",
-          "since": "1.0.0"
+          "since": "1.0.0",
+          "domain": ""
         }
       ]
     },
@@ -1573,6 +1593,7 @@
         "view.screenshot",
         "view.control"
       ],
+      "domain": "",
       "tools": [
         {
           "name": "canvas_screenshot",
@@ -1583,7 +1604,8 @@
             "additionalProperties": false
           },
           "kind": "read",
-          "since": "1.0.0"
+          "since": "1.0.0",
+          "domain": ""
         },
         {
           "name": "canvas_view",
@@ -1621,7 +1643,8 @@
             "additionalProperties": false
           },
           "kind": "control",
-          "since": "1.0.0"
+          "since": "1.0.0",
+          "domain": ""
         }
       ]
     },
@@ -1640,6 +1663,7 @@
       "features": [
         "doc.undo"
       ],
+      "domain": "",
       "tools": [
         {
           "name": "canvas_history",
@@ -1661,7 +1685,8 @@
             "additionalProperties": false
           },
           "kind": "control",
-          "since": "1.0.0"
+          "since": "1.0.0",
+          "domain": ""
         }
       ]
     },
@@ -1680,6 +1705,7 @@
       "features": [
         "doc.audit"
       ],
+      "domain": "",
       "tools": [
         {
           "name": "canvas_audit",
@@ -1690,7 +1716,8 @@
             "additionalProperties": false
           },
           "kind": "read",
-          "since": "1.0.0"
+          "since": "1.0.0",
+          "domain": ""
         }
       ]
     },
@@ -1711,6 +1738,7 @@
       "features": [
         "task.checkpoint"
       ],
+      "domain": "",
       "tools": [
         {
           "name": "canvas_task",
@@ -1721,7 +1749,8 @@
             "additionalProperties": false
           },
           "kind": "read",
-          "since": "1.0.0"
+          "since": "1.0.0",
+          "domain": ""
         },
         {
           "name": "canvas_checkpoint",
@@ -1753,7 +1782,8 @@
             "additionalProperties": false
           },
           "kind": "write",
-          "since": "1.0.0"
+          "since": "1.0.0",
+          "domain": ""
         }
       ]
     },
@@ -1772,6 +1802,7 @@
       "features": [
         "exec.passthrough"
       ],
+      "domain": "",
       "tools": [
         {
           "name": "canvas_exec",
@@ -1809,7 +1840,8 @@
             "additionalProperties": false
           },
           "kind": "write",
-          "since": "1.0.0"
+          "since": "1.0.0",
+          "domain": ""
         },
         {
           "name": "canvas_commands",
@@ -1825,7 +1857,8 @@
             "additionalProperties": false
           },
           "kind": "read",
-          "since": "1.0.0"
+          "since": "1.0.0",
+          "domain": ""
         }
       ]
     },
@@ -1844,6 +1877,7 @@
       "features": [
         "export.html"
       ],
+      "domain": "",
       "tools": [
         {
           "name": "canvas_export",
@@ -1863,7 +1897,8 @@
             "additionalProperties": false
           },
           "kind": "read",
-          "since": "1.0.0"
+          "since": "1.0.0",
+          "domain": ""
         }
       ]
     }

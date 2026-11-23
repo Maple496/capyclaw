@@ -525,6 +525,166 @@ window.__ModuleLoader__.load({
     WINDOW_KIT.inject = []
     WINDOW_KIT.apply = function () {}
 
+    /* ── 可见性驱动器：表面生命周期标准的宿主侧真源 ────────────────────────
+     * 依据 docs/SURFACE-LIFECYCLE-STANDARD.md §3/§4/§5：宿主是表面可见性的唯一真源，
+     * 聚合三路探针 —— (a) 表面是否当前主内容 shown、(b) 顶层 tab 是否隐藏 tabHidden、
+     * (c) 窗口是否焦点 focused —— 算出四态经统一信号通道下发。iframe 内 document.hidden
+     * 只反映顶层 tab，探不到「被宿主藏起来」，所以表面可见性必须宿主显式告知。
+     *
+     * 协议常量与 C/packages/capyclaw-foundation/abi/visibility.mjs 逐字段一致：
+     * 本文件是 CJS 自包含叶子，无法 import 那份 ESM，只能内联同名常量，
+     * 由 test/visibility.test.mjs 的 parity 用例钉死漂移。改协议先改 abi 再同步这里。
+     *
+     * 边界：驱动器只管「算状态 + 发信号 + 预算计时」；display/卸载 iframe 的动作、
+     * postMessage 的具体投递由 portal-hud 拿 send/onDetach 回调去做。权威/桥接面
+     * （租约心跳、apply/ack）不受这里任何状态影响 —— 只有渲染面响应可见性。
+     */
+    WINDOW_KIT.visibility = {
+      /* 宿主 → iframe：{ type, state, sid }，targetOrigin 同源。 */
+      MESSAGE: 'capyclaw:workbench:visibility',
+      /* iframe → 宿主 的回执；detached 由宿主直接卸载，无需回执。 */
+      ACK_MESSAGE: 'capyclaw:workbench:visibility-ack',
+      STATES: ['foreground', 'background', 'hidden', 'detached'],
+      DEFAULTS: { detachAfterMs: 120000, visibilityAckTimeoutMs: 1500, hiddenGraceMs: 250 },
+
+      /* 纯函数：三路探针 → 目标态。!shown||tabHidden→hidden；可见非焦点→background；否则 foreground。 */
+      computeState: function (input) {
+        var p = input || {}
+        if (!p.shown || p.tabHidden) return 'hidden'
+        if (!p.focused) return 'background'
+        return 'foreground'
+      },
+
+      /*
+       * 状态机驱动器。opts = { probe, send, onDetach, onAckTimeout, now, timers, defaults, pollMs }：
+       *   probe()          宿主探针，返回 { shown, tabHidden, focused }
+       *   send(state)      状态变化时调用（含 start 的初始状态）；投递 postMessage 是宿主的事
+       *   onDetach()       hidden 持续 detachAfterMs 后卸载回调，一次
+       *   onAckTimeout(s)  send(s) 后 visibilityAckTimeoutMs 内没 notifyAck(s)，一次
+       *   now / timers     可注入的时钟与定时器面（确定性测试用）；默认 Date.now 与全局四件套
+       *   defaults         覆盖 DEFAULTS 的个别预算；pollMs 轮询节奏，默认 200
+       *
+       * 行为契约：
+       *   - 可见→hidden 去抖 hiddenGraceMs（宽限内回可见即取消）；回可见态立即；
+       *   - hidden 起算 detachAfterMs（now 计时，随 tick 检查）→ detached + onDetach 一次；
+       *   - 每次 send（除 detached）挂一个 ack 等待，新 send 取代旧的等待；
+       *   - start/stop 幂等；stop 清掉 interval/去抖/ack 全部定时器，无泄漏。
+       */
+      createDriver: function (opts) {
+        var o = opts || {}
+        var base = WINDOW_KIT.visibility.DEFAULTS
+        var d = o.defaults || {}
+        var defaults = {
+          detachAfterMs: typeof d.detachAfterMs === 'number' ? d.detachAfterMs : base.detachAfterMs,
+          visibilityAckTimeoutMs: typeof d.visibilityAckTimeoutMs === 'number' ? d.visibilityAckTimeoutMs : base.visibilityAckTimeoutMs,
+          hiddenGraceMs: typeof d.hiddenGraceMs === 'number' ? d.hiddenGraceMs : base.hiddenGraceMs
+        }
+        var probe = typeof o.probe === 'function' ? o.probe : function () { return { shown: true, tabHidden: false, focused: true } }
+        var send = typeof o.send === 'function' ? o.send : function () {}
+        var onDetach = typeof o.onDetach === 'function' ? o.onDetach : function () {}
+        var onAckTimeout = typeof o.onAckTimeout === 'function' ? o.onAckTimeout : function () {}
+        var now = typeof o.now === 'function' ? o.now : Date.now
+        var timers = o.timers || { setTimeout: setTimeout, clearTimeout: clearTimeout, setInterval: setInterval, clearInterval: clearInterval }
+        var pollMs = typeof o.pollMs === 'number' ? o.pollMs : 200
+
+        var running = false
+        var current = null
+        /* hidden 起算时刻（now 计时）；离开 hidden 即清。detached 预算随 tick 检查，
+         * 不另挂定时器 —— 少一个要对称清理的定时器，账目更干净。 */
+        var hiddenSince = null
+        var pollId = null
+        var graceId = null
+        var ackId = null
+        var ackState = null
+
+        function clearGrace() {
+          if (graceId !== null) { timers.clearTimeout(graceId); graceId = null }
+        }
+        function clearAck() {
+          if (ackId !== null) { timers.clearTimeout(ackId); ackId = null }
+          ackState = null
+        }
+
+        /* 提交一个新状态：发信号、按状态挂/清预算。同态重复提交是空操作。 */
+        function commit(state) {
+          if (state === current) return
+          clearGrace()
+          current = state
+          hiddenSince = state === 'hidden' ? now() : null
+          send(state)
+          /* 新信号取代旧的回执等待；detached 由宿主直接卸载，无需回执。 */
+          clearAck()
+          if (state === 'detached') {
+            onDetach()
+            return
+          }
+          ackState = state
+          ackId = timers.setTimeout(function () {
+            ackId = null
+            var s = ackState
+            ackState = null
+            if (s !== null) onAckTimeout(s)
+          }, defaults.visibilityAckTimeoutMs)
+        }
+
+        /* 一次探针 + 状态迁移。start 后的 interval 与手动 tick 都走这里。 */
+        function tick() {
+          if (!running) return
+          var target = WINDOW_KIT.visibility.computeState(probe())
+          if (target === 'hidden') {
+            if (current === 'hidden') {
+              /* 久藏卸载：hidden 持续 detachAfterMs 才进 detached（标准 §3 预算）。 */
+              if (hiddenSince !== null && now() - hiddenSince >= defaults.detachAfterMs) commit('detached')
+              return
+            }
+            /* 已 detached 就停在 detached，等回可见再重建，不重复卸载。 */
+            if (current === 'detached') return
+            /* 初始即 hidden：没有「可见→hidden」的抖动可言，直接提交。 */
+            if (current === null) { commit('hidden'); return }
+            /* 可见→hidden 去抖：宽限内回可见即取消；已在宽限中不重置截止。 */
+            if (graceId === null) {
+              graceId = timers.setTimeout(function () {
+                graceId = null
+                commit('hidden')
+              }, defaults.hiddenGraceMs)
+            }
+            return
+          }
+          /* 目标是可见态：取消去抖，回 foreground/background 立即（回来即重建，P4）。 */
+          clearGrace()
+          if (target !== current) commit(target)
+        }
+
+        function start() {
+          if (running) return
+          running = true
+          current = null
+          hiddenSince = null
+          /* 初始状态当场发一次（契约：send 含 start 时的初始状态）。 */
+          tick()
+          pollId = timers.setInterval(tick, pollMs)
+        }
+
+        function stop() {
+          if (!running) return
+          running = false
+          if (pollId !== null) { timers.clearInterval(pollId); pollId = null }
+          clearGrace()
+          clearAck()
+          hiddenSince = null
+        }
+
+        /* iframe 回执：取消对应状态的回执等待（别的状态的等待不动）。 */
+        function notifyAck(state) {
+          if (ackId !== null && ackState === state) clearAck()
+        }
+
+        var driver = { notifyAck: notifyAck, tick: tick, start: start, stop: stop }
+        Object.defineProperty(driver, 'state', { enumerable: true, get: function () { return current } })
+        return driver
+      }
+    }
+
     module.exports = WINDOW_KIT
     return module.exports
   }

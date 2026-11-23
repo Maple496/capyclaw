@@ -1517,6 +1517,7 @@
         "compose",
         "edit"
       ],
+      "domain": "",
       "tools": [
         "ppt_outline",
         "ppt_write",
@@ -1531,6 +1532,7 @@
       "tags": [
         "meta"
       ],
+      "domain": "",
       "tools": [
         "ppt_capabilities"
       ]
@@ -1542,6 +1544,7 @@
       "tags": [
         "read"
       ],
+      "domain": "",
       "tools": [
         "ppt_get_deck"
       ]
@@ -1554,6 +1557,7 @@
         "read",
         "quality"
       ],
+      "domain": "",
       "tools": [
         "ppt_audit"
       ]
@@ -1567,6 +1571,7 @@
         "layout",
         "visual"
       ],
+      "domain": "",
       "tools": [
         "ppt_inspect"
       ]
@@ -1578,6 +1583,7 @@
       "tags": [
         "state"
       ],
+      "domain": "",
       "tools": [
         "ppt_task"
       ]
@@ -1590,6 +1596,7 @@
         "write",
         "content"
       ],
+      "domain": "",
       "tools": [
         "ppt_text",
         "ppt_fill"
@@ -1603,6 +1610,7 @@
         "write",
         "style"
       ],
+      "domain": "",
       "tools": [
         "ppt_style"
       ]
@@ -1615,6 +1623,7 @@
         "write",
         "layout"
       ],
+      "domain": "",
       "tools": [
         "ppt_element"
       ]
@@ -1627,6 +1636,7 @@
         "write",
         "structure"
       ],
+      "domain": "",
       "tools": [
         "ppt_slide"
       ]
@@ -1638,6 +1648,7 @@
       "tags": [
         "advanced"
       ],
+      "domain": "",
       "tools": [
         "ppt_apply"
       ]
@@ -1650,6 +1661,7 @@
         "recipe",
         "layout"
       ],
+      "domain": "",
       "tools": [
         "ppt_deck",
         "ppt_page"
@@ -1663,6 +1675,7 @@
         "recipe",
         "style"
       ],
+      "domain": "",
       "tools": [
         "ppt_recolor"
       ]
@@ -1675,6 +1688,7 @@
         "write",
         "media"
       ],
+      "domain": "",
       "tools": [
         "ppt_image"
       ]
@@ -1686,6 +1700,7 @@
       "tags": [
         "read"
       ],
+      "domain": "",
       "tools": [
         "ppt_images"
       ]
@@ -1698,6 +1713,7 @@
         "read",
         "visual"
       ],
+      "domain": "",
       "tools": [
         "ppt_screenshot"
       ]
@@ -1709,6 +1725,7 @@
       "tags": [
         "control"
       ],
+      "domain": "",
       "tools": [
         "ppt_present"
       ]
@@ -1720,6 +1737,7 @@
       "tags": [
         "control"
       ],
+      "domain": "",
       "tools": [
         "ppt_history"
       ]
@@ -1732,6 +1750,7 @@
         "write",
         "data"
       ],
+      "domain": "",
       "tools": [
         "ppt_chart"
       ]
@@ -1744,6 +1763,7 @@
         "write",
         "data"
       ],
+      "domain": "",
       "tools": [
         "ppt_table",
         "ppt_table_cells"
@@ -1757,6 +1777,7 @@
         "write",
         "content"
       ],
+      "domain": "",
       "tools": [
         "ppt_notes"
       ]
@@ -1769,6 +1790,7 @@
         "write",
         "layout"
       ],
+      "domain": "",
       "tools": [
         "ppt_shape"
       ]
@@ -1781,6 +1803,7 @@
         "write",
         "layout"
       ],
+      "domain": "",
       "tools": [
         "ppt_line"
       ]
@@ -1793,6 +1816,7 @@
         "write",
         "content"
       ],
+      "domain": "",
       "tools": [
         "ppt_formula"
       ]
@@ -1805,6 +1829,7 @@
         "write",
         "file"
       ],
+      "domain": "",
       "tools": [
         "ppt_import_pptx"
       ]
@@ -1817,6 +1842,7 @@
         "write",
         "file"
       ],
+      "domain": "",
       "tools": [
         "ppt_export_pptx"
       ]

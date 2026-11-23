@@ -54,7 +54,7 @@ const FLOWS = {
     },
   },
   canvas: { capTool: 'canvas_capabilities', toolCount: 22, editorFiles: ['/index.html', '/app.js', '/canvas-full-app.js'] },
-  browser: { capTool: 'browser_capabilities', toolCount: 17, editorFiles: ['/index.html', '/app.js', '/style.css'] },
+  browser: { capTool: 'browser_capabilities', toolCount: 18, editorFiles: ['/index.html', '/app.js', '/style.css'] },
 }
 
 const suitePackageDir = (id) => path.join(ROOT, 'A/artifacts/suites', id, 'package')
