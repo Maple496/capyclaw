@@ -45,7 +45,7 @@ cordis insert 唯一一行（`cordis.patch.yml`），config：
         controlPort: 0                    # >0 时embedded 也开控制端点
         stopOnUnload: false               # true=插件卸载时全停（默认服务独立存活）
         skills:
-          url: "http://127.0.0.1:<真实端口>"   # 可选：ctx.skills 瘦客户端数据源（从 discovery 读回）
+          url: "http://127.0.0.1:<真实端口>"   # 可选 standalone 模式：ctx.skillsHttp 瘦客户端数据源（默认不启用；技能标准路径是 skillProvider@1 进程内注册，不占用原生 ctx.skills）
 ```
 
 ## 服务规格 spec（与桌面后端 works_services 契约对齐）

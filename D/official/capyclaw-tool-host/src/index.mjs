@@ -363,6 +363,16 @@ export function registerWithDsh(ctx, registry, { namespace = '', domain = '', mo
   const gateDispose = modeGate ? modeGate.install(ctx.tools) : null
   const disposers = []
   if (typeof gateDispose === 'function') disposers.push(gateDispose)
+  /* 感知闸补挂（幂等）：driver apply 那一刻 systemPrompt 可能尚未就绪，套件注册时再挂一次。
+   * 引用计数 disposer 随本次注册一起释放。cordis 服务缺席时访问可能抛错，try 包裹降级。 */
+  if (modeGate && typeof modeGate.installPrompt === 'function') {
+    let systemPrompt = null
+    try { systemPrompt = ctx.systemPrompt } catch { systemPrompt = null }
+    if (systemPrompt && typeof systemPrompt.section === 'function') {
+      const promptDispose = modeGate.installPrompt(systemPrompt)
+      if (typeof promptDispose === 'function') disposers.push(promptDispose)
+    }
+  }
   try {
     for (const tool of registry?.TOOLS || []) {
       const impl = registry.TOOL_IMPL?.[tool.name]
@@ -422,8 +432,10 @@ export function createToolHost(config = {}) {
   // （driver 注入 () => safeGet(ctx,'workStore')）；底座缺席则降级为恒可见、不拒。
   const modeGate = createModeGate({ getWorkStore: config.getWorkStore })
   return {
-    api: createServiceApi('toolHost', '1.2.0', ['dsl', 'registry', 'validate', 'contract', 'mcp', 'instructions', 'native-tools', 'descriptors', 'mode-gate']),
-    version: '0.3.0',
+    // M12 对齐：自报以 package.json 为权威——dsh.apiVersion=1.1.0（对外契约，
+    // 消费者 assertServiceApi 只断言 major 1），version=0.3.1。旧自报 1.2.0/0.3.0 是漂移。
+    api: createServiceApi('toolHost', '1.1.0', ['dsl', 'registry', 'validate', 'contract', 'mcp', 'instructions', 'native-tools', 'descriptors', 'mode-gate']),
+    version: '0.3.1',
     defineTool,
     defineCapability,
     createRegistry: (capabilities, options = {}) => createRegistry(capabilities, { ...config, ...options }),
@@ -431,7 +443,7 @@ export function createToolHost(config = {}) {
     createToolDispatcher,
     createCapabilityReport,
     buildInstructions,
-    // 服务级注册自动带会话模式锁（when 可见性 + guard 硬拒 + 调用者会话 ALS），套件零接线。
+    // 服务级注册自动带会话模式锁（when 可见性 + guard 硬拒 + 感知提示 + 调用者会话 ALS），套件零接线。
     registerWithDsh: (ctx, registry, options = {}) => registerWithDsh(ctx, registry, { modeGate, ...options }),
     validateToolArguments,
     modeGate,

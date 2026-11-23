@@ -1,11 +1,10 @@
 {
   "name": "@capyclaw/plugin-generator",
-  "version": "1.0.0",
+  "version": "1.0.1",
   "description": "DSH 插件脚手架生成器：快速创建符合规范的插件骨架",
   "type": "module",
-  "main": "./lib/index.mjs",
   "bin": {
-    "create-plugin": "./bin/cli.mjs",
+    "create-plugin": "./bin/create-plugin.mjs",
     "create-doc-model": "./bin/create-doc-model.mjs"
   },
   "scripts": {},

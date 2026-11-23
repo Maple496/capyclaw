@@ -54,6 +54,22 @@
                 "additionalProperties": { "type": "string", "minLength": 1 }
               }
             }
+          },
+          "surfaceLifecycle": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": ["hooks", "headlessObservation"],
+            "description": "表面可见性生命周期标准声明（docs/SURFACE-LIFECYCLE-STANDARD.md §6）：四个渲染面钩子齐全 + 无头观察兜底。协议真源 C/packages/capyclaw-foundation/abi/visibility.mjs。",
+            "properties": {
+              "hooks": {
+                "type": "array",
+                "items": { "enum": ["onVisibility", "suspendRender", "resumeRender", "rehydrate"] },
+                "minItems": 4,
+                "maxItems": 4,
+                "uniqueItems": true
+              },
+              "headlessObservation": { "const": true }
+            }
           }
         }
       }

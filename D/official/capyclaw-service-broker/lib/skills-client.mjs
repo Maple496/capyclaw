@@ -1,14 +1,22 @@
 /**
- * 技能瘦客户端：把「技能服务」的 HTTP 面适配成原 ctx.skills 的进程内形状。
+ * 技能瘦客户端：把独立技能服务的 HTTP 面适配成进程内形状（list/get）。
  *
- * 技能内容（SKILL.md 正文）不再通过 ctx.skills.registerProvider 进程内注册，
- * 而是从独立技能服务拉取——dsh 进程里只剩这一个瘦适配层。
- * 服务端形状见 packages/capyclaw-skills-service（GET /skills、GET /skills/:name）。
+ * 定位（P1-10 决策）：技能的标准路径是 skillProvider@1 进程内注册 →
+ * DSH 原生 SkillRegistry（ctx.skills）；本客户端只在显式配置 skills.url 的
+ * standalone 模式下启用，默认不启用。
+ *
+ * 服务名刻意叫 **skillsHttp** 而不是 skills：'skills' 是 DSH 原生 SkillRegistry
+ * 的服务名（foundation 经 getService(ctx,'skills') 取用，skillProvider@1 靠它的
+ * registerProvider 挂载）。若本客户端 provide('skills') 会遮蔽原生注册表，且瘦
+ * 客户端没有 registerProvider，全部 skillProvider@1 插件将 E_CAP_MISSING 挂载
+ * 失败。改名后原生 ctx.skills 永不被遮蔽，两条路可共存。
+ *
+ * 服务端形状见 C/packages/capyclaw-skills-service（GET /skills、GET /skills/:name）。
  */
 export function createSkillsClient(baseUrl) {
   const root = String(baseUrl || '').replace(/\/$/, '')
   return {
-    api: { name: 'skills', version: '1.0.0', kind: 'thin-client' },
+    api: { name: 'skillsHttp', version: '1.0.0', kind: 'thin-client' },
     async list(signal) {
       let res
       try {

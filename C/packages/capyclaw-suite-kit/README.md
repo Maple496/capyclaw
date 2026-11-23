@@ -231,8 +231,59 @@ node scripts/build-bundle.mjs \
 `setup.mjs` 调用 `installDomain({ runPnpm: false })`，在 bundle 自带的
 `DSH_HOME` 下建立 profile 和组件链接，不依赖 pnpm，也不写用户主目录。
 
+## 双重身份：构建期库 + 运行时库（P2-12 决策记录）
+
+这个包同时是**构建期库**（suite/domain 清单 validate/compose/profile）与**运行时库**
+（orchestration 闸/Mandate/事件/步骤、embed 握手、surface 挂载）。两类模块同包共存，
+但依赖方向严格单向：**运行时模块绝不 import 构建期模块**。
+
+### 构建期模块（清单校验 / 组合 / 安装，构建与安装期执行）
+
+| 子路径 | 模块 | 职责 |
+| --- | --- | --- |
+| `@capyclaw/suite-kit/manifest` | `src/manifest.mjs` | suite/domain 清单读取与静态校验（`loadSuiteManifest`） |
+| `@capyclaw/suite-kit/compose` | `src/compose.mjs` | 套件组合、冲突检测、`renderCordisPatch`、`composeToDir` |
+| `@capyclaw/suite-kit/profile` | `src/profile.mjs` | profile 生成/安装（`installSuites`）、`doctor` 诊断 |
+| `@capyclaw/suite-kit/domain` | `src/domain.mjs` | 领域解析（`resolveDomain`）与 staging（`stageDomain`） |
+| `@capyclaw/suite-kit/artifacts` | `src/artifacts.mjs` | 版本化 artifact store：打包/回滚 |
+| 仅根入口导出 | `src/activation-registry.mjs` | 安装期编译 launch-engine 激活注册表（无独立子路径） |
+| `dsh-suite` / `dsh-domain` | `bin/` | CLI 入口 |
+| `@capyclaw/suite-kit/schema` / `./domain-schema` | 两个 JSON Schema | 清单 schema |
+
+构建期内部依赖：`profile → compose / manifest / artifacts / activation-registry`，
+`compose → manifest`，`domain → compose / manifest`。
+
+### 运行时模块（宿主无关的协议原语，被套件工作台在运行时 import）
+
+| 子路径 | 模块 | 职责 | 现有消费者（grep 实证） |
+| --- | --- | --- | --- |
+| `@capyclaw/suite-kit/capability` | `src/capability.mjs` | 能力描述符词表/校验/匹配/发现（纯函数，无内部依赖） | capyclaw/rsp/conductor 工作台 `lib/host.mjs` |
+| `@capyclaw/suite-kit/orchestration` | `src/orchestration.mjs` | 确认闸 `evaluateGate`、Mandate、事件、步骤原语（仅依赖 `node:crypto`） | conductor 工作台 `lib/engine.mjs`、`lib/plan-store.mjs` |
+| `@capyclaw/suite-kit/embed` | `src/embed.mjs` | 嵌入握手协议原语（无内部依赖） | `surface.mjs` 与浏览器侧客户端 |
+| `@capyclaw/suite-kit/surface` | `src/surface.mjs` | `attachSurface`：挂 `GET /embed.js` 与 `/api/surface`（import `./embed.mjs`） | capyclaw/rsp/conductor 工作台 `lib/workbench.mjs`、B/official/capyclaw-offline-ddr0 |
+| `@capyclaw/suite-kit/client/embed.js` | `client/embed.js` | 浏览器侧握手客户端（经 surface 分发） | 嵌入页面 |
+
+### 依赖方向与使用约定
+
+- 运行时模块（capability/orchestration/embed/surface/client）绝不 import 构建期模块；
+  运行时内部唯一依赖是 `surface → embed`。
+- 根入口 `export *` 同时导出两类模块：构建脚本 import 根入口会连带拉入运行时件
+  （均为纯函数、无副作用，不会触发安装逻辑）；**运行时消费者应优先走子路径**，
+  避免把构建期代码拉进运行时依赖图。
+
+### 为什么暂不拆包（决策记录）
+
+拆成 `suite-kit-build` / `suite-kit-runtime` 两个包会破坏既有项目的 import 面
+（架构审查 M7/P2-12 统计涉及 9 个项目；本轮 grep 实证至少包括 A/projects 的
+capyclaw/rsp/conductor 工作台、A/build 构建脚本、B/official/capyclaw-offline-ddr0、
+C/tools/capyclaw-plugin-generator），所有消费者都要同步改 import 与依赖声明。
+而两类模块已按子路径隔离、依赖方向单向，实际耦合成本低。**收益不抵成本，暂不拆包**，
+改为以本节 + package.json description + 主入口头注释显式文档化双重身份。
+将来若确需拆包，应先把所有消费者迁到子路径 import，再做物理拆分。
+
 ## 设计边界
 
-- 这个包是**开发/安装工具**，不是 DSH 运行时插件；不会出现在 agent 工具面里。
+- 这个包不是 DSH 运行时插件，不会出现在 agent 工具面里；但它有**双重身份**——
+  构建期库 + 运行时库（运行时协议原语被套件工作台 import），见上节「双重身份」。
 - 组合层不替子包做业务；它只负责“谁和谁一起跑、怎么验证、冲突在哪”。
 - 运行时通信用 Cordis service / MCP / HTTP；suite-kit 不创建跨进程总线。

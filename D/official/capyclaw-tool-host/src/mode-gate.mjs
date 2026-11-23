@@ -5,11 +5,15 @@
  * 该领域的工具；其余已注册能力（browser_* 等）从工具声明里消失，且即便被强行
  * 调用也在分发层硬拒。所有经 tool-host 注册的能力自动受此约束。
  *
- * 三道原生闸里的两道在此落地：
+ * 三道原生闸在此全部落地：
  *   · when（可见性）：registerWithDsh / bridge host 给每个领域工具挂 whenFor(name)，
  *     DSH 每步 resolve() 求值，false 同时从声明与分发中排除该工具。
  *   · guard（分发硬拒，兜底）：install(tools) 挂一个全局 ToolGuard，异领域调用返回
  *     denial。单调不可翻回，兜住任何绕过 when 的路径。
+ *   · awareness（模型感知）：installPrompt(systemPrompt) 注册一个动态提示 section，
+ *     每次组装按会话读锁状态，锁定即告知模型「主区工作台是唯一交付界面、用本领域
+ *     工具、勿用文件工具绕过」。缺了这道闸，when/guard 只挡得住领域工具，模型仍会
+ *     用无 domain 的内置文件工具（write/pwsh/office_*）绕过主区（2026-11-23 根因）。
  *
  * 领域来源：TOOL_META.domain（defineTool/defineCapability/createRegistry 声明）。
  * 存储真源：work-store.getSessionMode(sid)（终生固化，无 unlock）。
@@ -29,6 +33,9 @@ export function createModeGate({ getWorkStore } = {}) {
   let coreToolsRegistered = false
   const coreDisposers = []
   let installRefs = 0              // 安装方引用计数（见 install 注释）
+  let promptInstalled = false      // 感知闸：动态提示 section 是否已注册
+  const promptDisposers = []
+  let promptRefs = 0               // 感知闸安装方引用计数（与 install 同语义）
 
   function store() {
     try { return typeof getWorkStore === 'function' ? getWorkStore() : null } catch { return null }
@@ -197,6 +204,57 @@ export function createModeGate({ getWorkStore } = {}) {
   }
 
   /**
+   * 感知闸文本：锁定会话里注入系统提示，让模型知道主区工作台的存在与唯一交付地位。
+   * 只约束「工作台内容任务」的交付路径，不禁止为修插件/查资料等元任务读文件。
+   */
+  function awarenessText(kind) {
+    return `【会话工作模式锁】本会话已锁定为「${kind}」工作模式：GUI 主区界面就是「${kind}」工作台，它是本会话工作台内容任务的指定交付界面。\n`
+      + `- 用户要求创作/编辑文档、稿件等工作台内容时，必须用 ${kind}_* 专用工具直接读写主区工作台（先加载 ${kind} 相关 skill），让用户在主区实时看到结果。\n`
+      + `- 不得改用 write/pwsh/office_* 等通用文件工具生成独立文件来绕过主区交付；其他领域的工具与技能不适用于本会话。\n`
+      + `- 锁终生固化、不可解锁；确需其他领域，请提示用户新开会话。锁状态可用 mode_status 查询。`
+  }
+
+  /**
+   * 感知闸：把锁状态作为动态系统提示 section 挂到 DSH systemPrompt 服务（幂等）。
+   * text 回调每次 assemble 求值（DSH 每步组装提示时调用），按 context.agent.session.id
+   * 读锁：锁定 → 注入感知文本；未锁定/无会话 → 返回 ''（空 section 自动消失，零开销）。
+   * 锁可在会话中途被认领（墙上点选），回调动态读取故无需监听 agent 生命周期。
+   * 引用计数与 install(tools) 同语义：driver apply 与各套件 registerWithDsh 共享一份注册。
+   * 底座缺席（无 systemPrompt / 不支持 section）→ 降级为仅 when/guard 生效。
+   * @returns {() => void} 引用计数 disposer
+   */
+  function installPrompt(systemPrompt) {
+    if (!systemPrompt || typeof systemPrompt.section !== 'function') return () => {}
+    if (!promptInstalled) {
+      try {
+        const dispose = systemPrompt.section({
+          name: 'capyclaw:session-mode-lock',
+          order: 900,
+          interpolate: false,
+          text: (context) => {
+            const kind = modeOf(context?.agent?.session?.id)
+            return kind ? awarenessText(kind) : ''
+          },
+        })
+        if (typeof dispose === 'function') promptDisposers.push(dispose)
+        promptInstalled = true
+      } catch { /* 底座不支持 section 时降级：仅 when/guard 生效 */ }
+    }
+    promptRefs++
+    let released = false
+    return () => {
+      if (released) return
+      released = true
+      promptRefs--
+      if (promptRefs > 0) return
+      for (const dispose of promptDisposers.splice(0)) {
+        try { dispose() } catch { /* 忽略重复释放 */ }
+      }
+      promptInstalled = false
+    }
+  }
+
+  /**
    * 能力发现面过滤：锁定会话里剔除异领域描述符（conductor_discover 自动受约束）。
    * 无 domain 的描述符（编排/核心基建）保留。未锁定 → 原样返回。
    */
@@ -210,5 +268,5 @@ export function createModeGate({ getWorkStore } = {}) {
     })
   }
 
-  return { declareTools, domainOf, modeOf, isVisible, whenFor, guard, install, filterEntries }
+  return { declareTools, domainOf, modeOf, isVisible, whenFor, guard, install, installPrompt, filterEntries }
 }

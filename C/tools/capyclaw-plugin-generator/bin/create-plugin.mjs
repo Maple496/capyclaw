@@ -14,7 +14,7 @@ import path from 'node:path'
 import readline from 'node:readline'
 import { fileURLToPath } from 'node:url'
 import { renderCordisPatch } from '@capyclaw/suite-kit/compose'
-import { syncSharedDir } from '../../../../A/build/shared-sync.mjs'
+import { syncSharedDir } from '../../../../A/build/sync-shared.mjs'
 
 const HERE = path.dirname(fileURLToPath(import.meta.url))
 const TEMPLATES = path.join(HERE, '..', 'templates')
@@ -387,7 +387,7 @@ ${type === 'ui' ? `启动后浏览器打开：http://127.0.0.1:${options.port}/\
     fs.mkdirSync(path.join(suiteDir, 'lib'), { recursive: true })
     fs.writeFileSync(path.join(suiteDir, 'cordis.patch.yml'), renderCordisPatch(suite.rows, { header: true }))
     fs.writeFileSync(path.join(suiteDir, 'lib', 'index.mjs'), `export const name = '${suiteName}'\n\nexport function apply() {}\n`)
-    fs.writeFileSync(path.join(suiteDir, 'README.md'), `# ${suiteName}\n\n安装：\n\n\`\`\`bash\nnode packages/capyclaw-suite-kit/bin/dsh-suite.mjs install ${suiteDir.replace(/\\/g, '/')} --profile web\n\`\`\`\n`)
+    fs.writeFileSync(path.join(suiteDir, 'README.md'), `# ${suiteName}\n\n安装：\n\n\`\`\`bash\nnode C/packages/capyclaw-suite-kit/bin/dsh-suite.mjs install ${suiteDir.replace(/\\/g, '/')} --profile web\n\`\`\`\n`)
 
     writeJson(path.join(domainDir, 'dsh-domain.json'), {
       name: domainName,
@@ -449,8 +449,8 @@ ${type === 'ui' ? `启动后浏览器打开：http://127.0.0.1:${options.port}/\
   console.log('\n下一步:')
   console.log(`  npm run validate-plugin -- ${pluginDir.replace(/\\/g, '/')}`)
   if (withSuite) {
-    console.log(`  node packages/capyclaw-suite-kit/bin/dsh-suite.mjs validate ${suiteDir}`)
-    console.log(`  node packages/capyclaw-suite-kit/bin/dsh-domain.mjs validate ${domainDir}`)
+    console.log(`  node C/packages/capyclaw-suite-kit/bin/dsh-suite.mjs validate ${suiteDir}`)
+    console.log(`  node C/packages/capyclaw-suite-kit/bin/dsh-domain.mjs validate ${domainDir}`)
   }
 }
 

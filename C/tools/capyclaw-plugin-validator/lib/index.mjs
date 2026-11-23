@@ -9,8 +9,9 @@ import semver from 'semver'
 
 /**
  * 验证规则定义
+ * （导出供回归测试使用：test/versions.test.mjs 校验版本表与实际包版本对齐，M12）
  */
-const RULES = {
+export const RULES = {
   // 必需文件
   REQUIRED_FILES: ['package.json', 'README.md', 'lib'],
   
@@ -29,14 +30,18 @@ const RULES = {
   // 有效的平台
   VALID_PLATFORMS: ['web', 'desktop', 'both'],
   
-  // 基础设施包的锁定版本范围（统一走 @capyclaw/* scope 名）
+  // 基础设施包的锁定版本范围（统一走 @capyclaw/* scope 名）。
+  // M12 对齐：以 C/packages/<pkg>/package.json 的实际版本为准（2026-11-23 核对：
+  // foundation 0.1.10 / plugin-kit 0.2.7 / service-host 0.1.6 / tool-host 0.3.1 /
+  // asset-service 0.1.5 / suite-kit 0.2.0）。检查用 intersects/satisfies 语义，
+  // 旧声明（如 ^0.1.1、^0.3.0）仍与现值相交，不会新增噪音；真正过期的范围才告警。
   INFRASTRUCTURE_VERSIONS: {
-    '@capyclaw/foundation': '^0.1.1',
-    '@capyclaw/plugin-kit': '^0.2.0',
-    '@capyclaw/service-host': '^0.1.0',
-    '@capyclaw/tool-host': '^0.1.0',
-    '@capyclaw/asset-service': '^0.1.0',
-    '@capyclaw/suite-kit': '^0.1.0'
+    '@capyclaw/foundation': '^0.1.10',
+    '@capyclaw/plugin-kit': '^0.2.7',
+    '@capyclaw/service-host': '^0.1.6',
+    '@capyclaw/tool-host': '^0.3.1',
+    '@capyclaw/asset-service': '^0.1.5',
+    '@capyclaw/suite-kit': '^0.2.0'
   }
 }
 

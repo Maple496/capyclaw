@@ -5,8 +5,11 @@
  * 只做三件事：
  *   1. 按清单（config.manifest 指向 services.json）把各服务作为独立进程拉起；
  *   2. 向同进程提供 ctx.serviceBroker（list/start/stop/apply 控制面）；
- *   3. 可选：config.skills.url 指向技能服务时，提供 ctx.skills 瘦客户端
- *      （数据来自 HTTP，技能内容不再进程内注册）。
+ *   3. 可选：config.skills.url 指向技能服务时，提供 ctx.skillsHttp 瘦客户端
+ *      （数据来自 HTTP）。技能的标准路径是 skillProvider@1 进程内注册 →
+ *      DSH 原生 SkillRegistry（ctx.skills）；此 HTTP 路是 standalone 可选模式，
+ *      默认不启用。服务名用 skillsHttp 而非 skills，避免遮蔽原生注册表
+ *      （详见 lib/skills-client.mjs 头注释，P1-10 决策）。
  *
  * 生命周期：keepAlive 服务（默认）不随插件卸载停止——服务独立于 dsh；
  * config.stopOnUnload === true 时才随卸载全停。
@@ -40,13 +43,15 @@ export const { name, inject, apply } = defineDriver({
   }
   const disposeService = ctx.provide('serviceBroker', api)
 
-  // 技能瘦客户端：ctx.skills 形状与原进程内注册表一致（list/get），
-  // 数据源改为 HTTP 技能服务——技能内容不再进 dsh 进程。
+  // 技能瘦客户端（可选 standalone 模式，默认不启用）：list/get 形状与进程内
+  // 注册表一致，数据源改为 HTTP 技能服务。服务名 skillsHttp——'skills' 归 DSH
+  // 原生 SkillRegistry，provide('skills') 会遮蔽它并令 skillProvider@1 插件
+  // 因缺 registerProvider 挂载失败（P1-10 决策，见 lib/skills-client.mjs）。
   let disposeSkills = null
   if (config.skills?.url) {
     const client = createSkillsClient(config.skills.url)
-    disposeSkills = ctx.provide('skills', client)
-    console.log(`[service-broker] skills ← ${config.skills.url}`)
+    disposeSkills = ctx.provide('skillsHttp', client)
+    console.log(`[service-broker] skillsHttp ← ${config.skills.url}`)
   }
 
   // 开机清单：有清单就按 up 命令投递给自己（幂等，复用优先）

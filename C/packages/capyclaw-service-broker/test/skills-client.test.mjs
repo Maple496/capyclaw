@@ -55,6 +55,15 @@ test('正常 get/list 不回归', async (t) => {
   assert.deepEqual(await client.list(), [{ name: 'known' }])
 })
 
+test('api 自报 skillsHttp（P1-10：不占用原生 ctx.skills 服务名）', () => {
+  const client = createSkillsClient('http://127.0.0.1:1')
+  assert.equal(client.api.name, 'skillsHttp')
+  assert.equal(client.api.version.split('.')[0], '1', 'major 保持 1，契约兼容')
+  assert.equal(client.api.kind, 'thin-client')
+  /* 瘦客户端只有 list/get，没有 registerProvider——绝不能冒充原生 SkillRegistry。 */
+  assert.equal(typeof client.registerProvider, 'undefined')
+})
+
 test('服务不可达：带原因的明确错误（保留 cause）', async () => {
   /* 端口 1 几乎必然无人监听（loopback 保留端口）。 */
   const client = createSkillsClient('http://127.0.0.1:1')

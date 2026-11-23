@@ -1,17 +1,27 @@
 #!/usr/bin/env node
 /**
- * capyclaw-skills-service：独立技能服务（服务解耦标准形态）。
+ * capyclaw-skills-service：可选的 standalone 技能 HTTP 聚合服务。
  *
- * 职责：把原「ctx.skills 进程内注册表」的技能内容（SKILL.md）搬出 dsh
- * 进程，作为独立端口服务对外提供：
+ * 定位（P1-10 决策记录）：
+ *  - 技能的标准路径 = skillProvider@1 进程内注册 → DSH 原生 SkillRegistry
+ *    （ctx.skills）。全部技能包默认走这条路，不经过本服务。
+ *  - 本服务是可选 standalone 模式：把技能内容（SKILL.md）搬出 dsh 进程，
+ *    聚合后经 HTTP 对外提供。**默认不启用**（全仓无 skills.url 配置）；
+ *    仅当显式给 @capyclaw/service-broker 配置 skills.url 时才拉起本服务，
+ *    并由 broker 提供 ctx.skillsHttp 瘦客户端——服务名是 skillsHttp 而非
+ *    skills，避免遮蔽原生 SkillRegistry（见 broker lib/skills-client.mjs）。
+ *
+ * HTTP 面：
  *   GET /healthz        { ok, service, pid, port, providers, skills }
  *   GET /skills         全量技能清单（汇总各 provider）
  *   GET /skills/:name   单技能正文（原 provider.get 形状）
  *
- * dsh 侧经 @capyclaw/service-broker 的 skills 瘦客户端（ctx.skills）访问本服务。
- * 技能数据源 = 各 capyclaw-ppt-skill-* 插件目录（不搬内容，按目录聚合）。
+ * 技能数据源 = 套件清单（dsh-suite.json / suite.json / suite-compose.json）里
+ * provides.skills 声明的技能包目录。发现只认清单声明，不按目录名前缀猜测
+ * （旧 capyclaw-ppt-skill-* 硬编码已去除）；不搬内容，按目录聚合。
+ * --providers 可显式覆盖发现结果。
  *
- * 由 @capyclaw/service-broker 按清单拉起：
+ * 由 @capyclaw/service-broker 按清单拉起（仅启用 standalone 模式时）：
  *   { "id": "dsh-skills",
  *     "cmd": ["node", "<本目录>/server.mjs", "--port", "${PORT}"],
  *     "ports": { "main": "auto" },
@@ -51,7 +61,7 @@ function loopback(method, url) {
 
 /** 收集技能 provider：每个插件目录含 plugin.mjs（foundation ABI）。
  *  宿主只提供 ctx.skills，其余能力不承诺——与 dsh 里的装配路径完全一致。 */
-async function loadProviders(dirs) {
+export async function loadProviders(dirs) {
   const providers = []
   const seen = new Set()
   for (const dir of dirs) {
@@ -86,32 +96,102 @@ async function loadProviders(dirs) {
   return providers
 }
 
-/** 候选技能目录：四种布局都要覆盖。
- *  dev 树：<repo>/projects/<项目>/artifacts/plugin/capyclaw-ppt-skill-*（构建产物目录）。
- *  npm 扁平安装：node_modules/@capyclaw/ppt-skill-*——父目录本身就是 @capyclaw
- *    作用域目录，ppt-skill-* 是它的直接子项。
- *  pnpm 提升可见时：<profile>/node_modules/@capyclaw/ppt-skill-*（同上）。
- *  pnpm 严格布局：本包真实路径在 <profile>/node_modules/.pnpm/<pkg>/node_modules/@capyclaw/skills-service，
- *    上溯 4 级是 .pnpm；技能包以虚拟目录 @capyclaw+ppt-skill-<x>@<ver> 平铺在 .pnpm 下，
- *    每个虚拟目录的真实树在其 node_modules/@capyclaw/ 里。 */
+/** 套件清单文件名（与 @capyclaw/suite-kit 的清单方言一致）：
+ *  dsh-suite.json / suite.json = 单套件清单，packages 为「包名 → entry」对象；
+ *  suite-compose.json = composeToDir 的组合结果快照，packages 为
+ *    [{name, entry, suite, dir, file}] 数组，entry.path 相对 dir 解析。
+ *  技能包 = entry.provides.skills 为非空字符串数组的条目（role:'skills' 是
+ *  约定，但发现只认 provides.skills 声明本身，不认目录名）。 */
+const SUITE_FILENAMES = ['dsh-suite.json', 'suite.json', 'suite-compose.json']
 
-/** dev 树里的技能包根：仓库根 A/projects/<项目>/artifacts/plugin（每个项目一个，互不混放）。 */
-function devPluginRoots() {
+/** dev 树里的清单搜索根：项目根目录（rsp/conductor/capyclaw 的清单在项目根）
+ *  与各项目 artifacts/plugin（ppt/canvas/browser/wall 的成品套件包在其下一层）。 */
+export function devManifestRoots() {
   const projectsDir = path.resolve(HERE, '..', '..', '..', 'A', 'projects')
   const out = []
   let entries = []
   try { entries = fs.readdirSync(projectsDir, { withFileTypes: true }) } catch { return out }
   for (const entry of entries) {
     if (!entry.isDirectory()) continue
-    const root = path.join(projectsDir, entry.name, 'artifacts', 'plugin')
-    if (fs.existsSync(root)) out.push(root)
+    const proj = path.join(projectsDir, entry.name)
+    out.push(proj)
+    const artifacts = path.join(proj, 'artifacts', 'plugin')
+    if (fs.existsSync(artifacts)) out.push(artifacts)
   }
   return out
 }
 
-function defaultProviderDirs() {
+/** 收集一个根下的套件清单文件：根本身、直接子目录、@capyclaw 作用域下一层、
+ *  pnpm 虚拟目录（@capyclaw+<name>@<ver> → 真实树 <dir>/node_modules/@capyclaw/<name>）。
+ *  覆盖 dev 产物目录 / npm 扁平安装 / pnpm 提升 / pnpm 严格布局四种形态。 */
+export function manifestsUnder(root) {
+  const files = []
+  const addDir = (dir) => {
+    for (const name of SUITE_FILENAMES) {
+      const f = path.join(dir, name)
+      if (fs.existsSync(f)) files.push(f)
+    }
+  }
+  addDir(root)
+  let entries = []
+  try { entries = fs.readdirSync(root, { withFileTypes: true }) } catch { return files }
+  for (const e of entries) {
+    if (!e.isDirectory()) continue
+    const dir = path.join(root, e.name)
+    if (e.name === '@capyclaw') {
+      let scoped = []
+      try { scoped = fs.readdirSync(dir, { withFileTypes: true }) } catch { continue }
+      for (const s of scoped) if (s.isDirectory()) addDir(path.join(dir, s.name))
+    } else if (e.name.startsWith('@capyclaw+') && e.name.includes('@', '@capyclaw+'.length)) {
+      const base = e.name.slice('@capyclaw+'.length).split('@')[0]
+      addDir(path.join(dir, 'node_modules', '@capyclaw', base))
+    } else {
+      addDir(dir)
+    }
+  }
+  return files
+}
+
+/** npm 解析风格的声明（entry 无 path）：从清单目录逐级上溯找 node_modules/<包名>。 */
+export function resolveInstalled(name, fromDir) {
+  let cur = path.resolve(fromDir)
+  for (;;) {
+    const cand = path.join(cur, 'node_modules', ...name.split('/'))
+    if (fs.existsSync(path.join(cand, 'package.json'))) return cand
+    const parent = path.dirname(cur)
+    if (parent === cur) return null
+    cur = parent
+  }
+}
+
+/** 从一份清单提取技能包目录：只认 provides.skills 非空的 entry，
+ *  目录按 entry.path 解析（绝对路径直接用，相对路径相对清单目录）。 */
+export function skillDirsFromManifest(file) {
+  let manifest
+  try { manifest = JSON.parse(fs.readFileSync(file, 'utf8')) } catch { return [] }
+  const dirs = []
+  const consider = (name, entry, baseDir) => {
+    const declared = entry?.provides?.skills
+    if (!Array.isArray(declared) || declared.length === 0) return
+    const dir = entry.path
+      ? (path.isAbsolute(entry.path) ? entry.path : path.resolve(baseDir, entry.path))
+      : resolveInstalled(name, baseDir)
+    if (dir && fs.existsSync(dir)) dirs.push(dir)
+  }
+  if (Array.isArray(manifest.packages)) {
+    // suite-compose.json：dir 是原清单目录（entry.path 的解析基准）
+    for (const p of manifest.packages) consider(p.name, p.entry, p.dir || path.dirname(file))
+  } else if (manifest.packages && typeof manifest.packages === 'object') {
+    for (const [name, entry] of Object.entries(manifest.packages)) consider(name, entry, path.dirname(file))
+  }
+  return dirs
+}
+
+/** 默认发现：dev 树 + 本包周边安装布局里找套件清单 → 收 provides.skills 声明的目录。
+ *  不再按 capyclaw-ppt-skill-* 等目录名前缀猜测（P1-10：通用化，任何套件声明的技能都认）。 */
+export function defaultProviderDirs() {
   const roots = [
-    ...devPluginRoots(),
+    ...devManifestRoots(),
     path.resolve(HERE, '..'),
     path.resolve(HERE, '..', '..'),
     path.resolve(HERE, '..', '..', 'node_modules'),
@@ -119,33 +199,20 @@ function defaultProviderDirs() {
     path.resolve(HERE, 'node_modules'),
     path.resolve(HERE, '..', '..', '..', '..'),
   ]
+  const manifests = new Set()
+  for (const root of roots) {
+    for (const file of manifestsUnder(root)) manifests.add(path.resolve(file))
+  }
   const seen = new Set()
   const dirs = []
-  const add = (dir) => {
-    const key = path.resolve(dir)
-    if (!seen.has(key)) { seen.add(key); dirs.push(key) }
-  }
-  for (const root of roots) {
-    let entries = []
-    try { entries = fs.readdirSync(root, { withFileTypes: true }) } catch { continue }
-    for (const e of entries) {
-      if (!e.isDirectory()) continue
-      // dev 目录名 capyclaw-ppt-skill-* 与安装态 @capyclaw/ppt-skill-* 都认（后者在作用域目录下出现）
-      if (e.name.startsWith('capyclaw-ppt-skill-') || (root.endsWith('@capyclaw') && e.name.startsWith('ppt-skill-'))) {
-        add(path.join(root, e.name))
-      } else if (e.name === '@capyclaw') {
-        // 作用域目录：扫一层，收 ppt-skill-*
-        let scoped = []
-        try { scoped = fs.readdirSync(path.join(root, e.name), { withFileTypes: true }) } catch { continue }
-        for (const s of scoped) {
-          if (s.isDirectory() && s.name.startsWith('ppt-skill-')) add(path.join(root, e.name, s.name))
-        }
-      } else if (e.name.startsWith('@capyclaw+ppt-skill-') && e.name.includes('@', '@capyclaw+ppt-skill-'.length)) {
-        // pnpm 虚拟目录：@capyclaw+ppt-skill-<x>@<version> → 真实树在 <dir>/node_modules/@capyclaw/<x>
-        const base = e.name.slice('@capyclaw+'.length).split('@')[0]
-        const real = path.join(root, e.name, 'node_modules', '@capyclaw', base)
-        if (fs.existsSync(path.join(real, 'package.json'))) add(real)
-      }
+  for (const file of manifests) {
+    const found = skillDirsFromManifest(file)
+    if (found.length) {
+      console.log(`[dsh-skills] 清单 ${path.basename(path.dirname(file))}/${path.basename(file)} → ${found.length} 个技能包`)
+    }
+    for (const dir of found) {
+      const key = path.resolve(dir).toLowerCase()
+      if (!seen.has(key)) { seen.add(key); dirs.push(path.resolve(dir)) }
     }
   }
   return dirs
@@ -231,7 +298,18 @@ async function main() {
   process.on('SIGTERM', shutdown)
 }
 
-main().catch((err) => {
-  console.error('[dsh-skills] 启动失败:', err.message)
-  process.exit(1)
-})
+/* 主模块判定：直接 node server.mjs（含 pnpm 符号链接路径）才启动 HTTP 服务；
+ * 被测试/工具 import 时只暴露发现函数，不起服务。 */
+const isMain = (() => {
+  try {
+    return Boolean(process.argv[1])
+      && fs.realpathSync(path.resolve(process.argv[1])) === fs.realpathSync(fileURLToPath(import.meta.url))
+  } catch { return false }
+})()
+
+if (isMain) {
+  main().catch((err) => {
+    console.error('[dsh-skills] 启动失败:', err.message)
+    process.exit(1)
+  })
+}

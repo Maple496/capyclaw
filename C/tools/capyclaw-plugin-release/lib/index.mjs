@@ -145,7 +145,39 @@ export function resolvePluginDir(nameOrPath, { root = REPO_ROOT } = {}) {
       }
     }
   }
+  /* 兜底：目录名不合命名约定时（如 A/projects/capyclaw/workbench），按 package.json
+   * 的 name 递归找——与 discoverPlugins 同一套遍历规则，保证「能发现即能解析」。
+   * 只在候选名落空时触发，不影响常规路径的性能。 */
+  const byName = findDirByPackageName(nameOrPath, root)
+  if (byName) return byName
   throw new Error(`找不到插件: ${nameOrPath}（已查找 ${PLUGIN_BASES.join(' / ')}，候选目录名 ${candidates.join(' / ')}）`)
+}
+
+/** 在 PLUGIN_BASES 内递归找 package.json name 精确匹配的目录（跳过 node_modules 等）。 */
+function findDirByPackageName(name, root) {
+  let found = null
+  const visit = (dir) => {
+    if (found) return
+    const pkgPath = path.join(dir, 'package.json')
+    if (fs.existsSync(pkgPath)) {
+      try {
+        if (JSON.parse(fs.readFileSync(pkgPath, 'utf8')).name === name) { found = dir; return }
+      } catch { /* 坏 package.json 交给验证器报 */ }
+    }
+    let entries = []
+    try { entries = fs.readdirSync(dir, { withFileTypes: true }) } catch { return }
+    for (const entry of entries) {
+      if (!entry.isDirectory()) continue
+      if (['node_modules', '.git', 'dist', 'archive', 'test'].includes(entry.name)) continue
+      visit(path.join(dir, entry.name))
+      if (found) return
+    }
+  }
+  for (const base of PLUGIN_BASES) {
+    for (const dir of expandBase(base, root)) visit(dir)
+    if (found) return found
+  }
+  return null
 }
 
 /** 找出本仓所有**可发布**的插件目录（过得了发布闸的才算）。

@@ -67,9 +67,10 @@ test('unregister + catalog', () => {
   assert.equal(reg.size, 0)
 })
 
-test('createToolHost 暴露描述符面且 api 升到 1.2.0', () => {
+test('createToolHost 暴露描述符面且自报与 package.json 契约一致（api 1.1.0 / version 0.3.1）', () => {
   const host = createToolHost()
-  assert.equal(host.api.version, '1.2.0')
+  assert.equal(host.api.version, '1.1.0')
+  assert.equal(host.version, '0.3.1')
   assert.ok(host.api.capabilities.includes('descriptors'))
   assert.ok(host.api.capabilities.includes('mode-gate'))
   host.registerCapabilityDescriptor(base, { baseUrl: 'http://x' })

@@ -80,7 +80,7 @@ async function main() {
     console.log('  安装:')
     console.log('    1) 解压到任意目录')
     if (result.pkg.dsh?.suite) {
-      console.log('    2) node packages/capyclaw-suite-kit/bin/dsh-suite.mjs install <解压后的目录> --profile web')
+      console.log('    2) node C/packages/capyclaw-suite-kit/bin/dsh-suite.mjs install <解压后的目录> --profile web')
     } else {
       console.log('    2) dsh plugin --profile web add <解压后的目录>')
     }
