@@ -73,17 +73,29 @@ const closeOf = tab => findAll(tab, n => n.props.className === 'cst-close')[0]
 const clickClose = tab => closeOf(tab).props.onClick({ stopPropagation() {} })
 const dangerBtn = tree => findAll(tree, n => n.props.className === 'cst-btn danger')[0]
 const flush = () => new Promise(r => setImmediate(r))
-/* paint-first：宿主交换推迟到两帧后（无 rAF 沙箱降级 setTimeout 0），等它执行完再断言 */
-const hostFlush = () => new Promise(r => setTimeout(r, 20))
+/* paint-first + 静置合并（v0.7）：宿主交换推迟到「画过一帧 + 160ms 静置窗口」后
+   （无 rAF 沙箱降级 setTimeout 0），等它执行完再断言 */
+const hostFlush = () => new Promise(r => setTimeout(r, 200))
 const render = () => currentElement.type(currentElement.props)
 
 /* ---- mock 唯一接口 sessionKeeper ---- */
-const manages = [], unmanages = []
+const manages = [], manageCalls = [], unmanages = [], moves = []
 const keeperSubs = new Set()
 let kstate = { phase: 'pending', ids: [], activeId: null, sessions: {}, beatAt: 0 }
 const keeper = {
-  manage: id => manages.push(id),
+  manage: (id, source) => { manages.push(id); manageCalls.push({ id, source }) },
   unmanage: id => unmanages.push(id),
+  /* v0.8 mock move：记录意图并真实重排 kstate.ids（序真源语义），触发订阅 */
+  move: (id, to) => {
+    moves.push({ id, to })
+    const i = kstate.ids.indexOf(id)
+    if (i < 0) return false
+    const t = Math.max(0, Math.min(kstate.ids.length - 1, to))
+    if (t === i) return false
+    kstate.ids.splice(i, 1); kstate.ids.splice(t, 0, id)
+    setKeeper(Object.assign({}, kstate))
+    return true
+  },
   subscribe: fn => { keeperSubs.add(fn); return () => keeperSubs.delete(fn) },
   getState: () => kstate
 }
@@ -174,7 +186,8 @@ async function main() {
   t = render()
   assert(hasClass(tabOf(t, 's2'), 'cst-active') && hasClass(tabOf(t, 's2'), 'cst-switching'), '乐观高亮立即进 DOM')
   await hostFlush()
-  assert(opened.join(',') === 's2' && manages.join(',') === 's2', '两帧后 ⇒ openSession + keeper.manage')
+  assert(opened.join(',') === 's2' && manages.join(',') === 's2', '先画一帧+静置窗口后 ⇒ openSession + keeper.manage')
+  assert(manageCalls[manageCalls.length - 1].source === 'user-open', '规则先行：open ⇒ manage 带 user-open 来源')
   /* 连点 latest-wins：未执行的交换被取消，只最后一次目标进宿主 */
   tabOf(t, 's3').props.onClick()
   tabOf(t, 's2').props.onClick()
@@ -186,6 +199,77 @@ async function main() {
   tabOf(render(), 's2').props.onClick()
   await hostFlush()
   assert(opened.length === ob, '点当前标签 ⇒ 零操作（不重复宿主交换）')
+
+  /* v0.7 pointerdown：按下即激活（鼠标），触屏/关闭按钮/修饰键不抢占 */
+  const pd = (id, kind) => tabOf(render(), id).props.onPointerDown({
+    button: 0, pointerType: kind === 'touch' ? 'touch' : 'mouse',
+    ctrlKey: false, metaKey: false, shiftKey: false, altKey: false,
+    target: { closest: sel => (kind === 'close' && sel === '.cst-close') ? {} : null }
+  })
+  pd('s3')
+  assert(opened.length === ob, 'pointerdown 任务同样零同步宿主调用（高亮先画）')
+  t = render()
+  assert(hasClass(tabOf(t, 's3'), 'cst-active') && hasClass(tabOf(t, 's3'), 'cst-switching'), '鼠标按下 ⇒ 乐观高亮立即（不等抬手）')
+  pd('s1', 'touch'); pd('s1', 'close')
+  t = render()
+  assert(hasClass(tabOf(t, 's3'), 'cst-active') && !hasClass(tabOf(t, 's1'), 'cst-switching'), '触屏滚动/关闭按钮按下 ⇒ 不抢占激活')
+  await hostFlush()
+  assert(opened.length === ob + 1 && opened[opened.length - 1] === 's3', '静置窗口后 ⇒ 宿主交换落在按下目标')
+  /* v0.7 静置合并：窗口内连点重置计时，一串连点只触发一次宿主重建 */
+  const obX = opened.length
+  tabOf(render(), 's1').props.onClick()
+  await new Promise(r => setTimeout(r, 80))
+  assert(opened.length === obX, '静置窗口内连点 ⇒ 上一次交换尚未执行（合并窗口生效）')
+  tabOf(render(), 's2').props.onClick()
+  await hostFlush()
+  assert(opened.length === obX + 1 && opened[opened.length - 1] === 's2', '连点一串 ⇒ 仅一次宿主重建（最后目标）')
+
+  /* v0.8 拖拽排序：draggable + dragstart/dragover/drop/dragend，序变更只经 keeper.move */
+  t = render()
+  assert(tabOf(t, 's2').props.draggable === true, '标签 draggable（HTML5 原生 DnD）')
+  const dt = { setData() {}, effectAllowed: '' }
+  const dragStart = (id, fromClose) => tabOf(render(), id).props.onDragStart({
+    dataTransfer: dt, preventDefault() { prevented = true },
+    target: { closest: sel => (fromClose && sel === '.cst-close') ? {} : null }
+  })
+  let prevented = false
+  dragStart('s1')
+  t = render()
+  assert(hasClass(tabOf(t, 's1'), 'cst-dragging') && moves.length === 0, 'dragstart ⇒ 仅本地拖拽态（零 keeper 调用）')
+  dragStart('s2', true)
+  assert(prevented === true && moves.length === 0 && !hasClass(tabOf(render(), 's2'), 'cst-dragging'), '从关闭按钮起拖 ⇒ preventDefault（不进入拖拽）')
+  const overEv = x => ({ preventDefault() {}, stopPropagation() {}, clientX: x, currentTarget: { getBoundingClientRect: () => ({ left: 0, width: 100 }) } })
+  tabOf(t, 's3').props.onDragOver(overEv(90))
+  t = render()
+  assert(hasClass(tabOf(t, 's3'), 'cst-drop-after'), 'dragover 右半 ⇒ after 插入指示（标签自身 shadow，零图层）')
+  tabOf(t, 's3').props.onDragOver(overEv(10))
+  t = render()
+  assert(hasClass(tabOf(t, 's3'), 'cst-drop-before'), 'dragover 左半 ⇒ before 插入指示')
+  tabOf(t, 's3').props.onDrop(overEv(90))
+  assert(moves.length === 1 && moves[0].id === 's1' && moves[0].to === 2, 'drop s3 右半 ⇒ keeper.move(s1,2)（from<to 先移除再插入换算）')
+  t = render()
+  assert(tabIds(t).join(',') === 's2,s3,s1' && !hasClass(tabOf(t, 's1'), 'cst-dragging'), '序真源 keeper 重排立即呈现 + 拖拽态清除')
+  /* 拖到滚动口空白/「+」区 ⇒ 末尾 */
+  const scrollOf = tree => findAll(tree, n => String(n.props.className || '').indexOf('cst-scroll') === 0)[0]
+  dragStart('s2')
+  const endEv = { preventDefault() {}, stopPropagation() {}, target: { closest: () => null } }
+  scrollOf(render()).props.onDragOver(endEv)
+  assert(hasClass(scrollOf(render()), 'cst-drop-end'), '空白区 dragover ⇒ 末尾插入指示（滚动口自身 shadow）')
+  scrollOf(render()).props.onDrop(endEv)
+  assert(moves.length === 2 && moves[1].id === 's2' && moves[1].to === 2, '空白区 drop ⇒ keeper.move 到末尾')
+  /* dragend（Esc/取消）⇒ 清拖拽态，零 keeper 调用 */
+  dragStart('s3')
+  tabOf(render(), 's3').props.onDragEnd()
+  t = render()
+  assert(!hasClass(tabOf(t, 's3'), 'cst-dragging') && moves.length === 2, 'dragend ⇒ 清拖拽态（取消不排序）')
+  /* drop 回自身 ⇒ 零排序 */
+  dragStart('s1')
+  const mBefore = moves.length
+  tabOf(render(), 's1').props.onDrop(overEv(90))
+  assert(moves.length === mBefore, 'drop 回自身 ⇒ 零排序')
+  /* 键盘 Alt+方向键排序（可达性，与拖拽同一落点） */
+  tabOf(render(), 's3').props.onKeyDown({ key: 'ArrowRight', altKey: true, preventDefault() {} })
+  assert(moves.length === mBefore + 1 && moves[moves.length - 1].id === 's3', 'Alt+→ ⇒ keeper.move（键盘排序）')
 
   clickClose(tabOf(t, 's1'))
   t = render()
@@ -227,12 +311,25 @@ async function main() {
   await hostFlush()
   assert(unmanages[unmanages.length - 1] === 's2' && opened[opened.length - 1] === 's3', 'active 标签关闭 ⇒ unmanage + 打开邻居')
 
+  /* 规则先行：关最后一个标签不再自动新建会话（自动添加被禁止） */
+  const kstateBeforeLast = kstate
+  setKeeper({ phase: 'ready', ids: ['solo'], activeId: 'solo', beatAt: 3, sessions: { solo: { title: 'Solo', running: false, status: 'alive' } } })
+  t = render()
+  const createdBeforeLast = created, manageBeforeLast = manages.length
+  clickClose(tabOf(t, 'solo'))
+  await hostFlush()
+  assert(unmanages[unmanages.length - 1] === 'solo', '关最后一个标签 ⇒ unmanage')
+  assert(created === createdBeforeLast, '关最后一个标签 ⇒ 不自动 startSession 新建')
+  assert(manages.length === manageBeforeLast, '关最后一个标签 ⇒ 不自动 manage 新会话')
+  setKeeper(kstateBeforeLast)  // 还原状态，避免影响后续新建/卸载用例
+
   /* v0.5 独立新建：+ 绕开空白复用，必新建 */
   findAll(render(), n => n.props.className === 'cst-new')[0].props.onClick()
   assert(createCalls.length === 1 && createCalls[0].workspaceId === 'w1' && !('sessionId' in createCalls[0]), '+ ⇒ sessions.create({workspaceId}) 不传 sessionId（绕开宿主空白复用）')
   await flush()
   await hostFlush()
   assert(created === 0 && manages[manages.length - 1] === 'n1' && opened[opened.length - 1] === 'n1', '新建成功 ⇒ manage+openSession（新标签立即受管并打开），不走 startSession')
+  assert(manageCalls.some(c => c.id === 'n1' && c.source === 'user-create'), '规则先行：create ⇒ manage 带 user-create 来源')
   createResult = 'n2'
   findAll(render(), n => n.props.className === 'cst-new')[0].props.onClick()
   await flush()
@@ -337,7 +434,7 @@ async function main() {
     setTimeout, clearTimeout, setInterval, clearInterval, console, MutationObserver: MO2, ResizeObserver: RO2,
     requestAnimationFrame: cb => setTimeout(cb, 0), cancelAnimationFrame: id => clearTimeout(id)
   }
-  const hostFlush2 = () => new Promise(r => setTimeout(r, 30))
+  const hostFlush2 = () => new Promise(r => setTimeout(r, 200))
   vm.createContext(sandbox2)
   vm.runInContext(fs.readFileSync(SRC, 'utf8'), sandbox2, { filename: SRC })
   const api2 = loaded2.factory(requireStub2)

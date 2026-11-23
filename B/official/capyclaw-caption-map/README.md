@@ -316,7 +316,7 @@ renderSlot 统一带上，无需占用方配合。
   预留栏位挂载锚契约（acquire 交 mount/隐占位/去虚线、release 对称还原、卸载 unprovide）、
   多租约可拓展（第二消费者独立 mount 共存/按序横排/同键幂等/单独 release 不影响他人/全释放回占位）、
   **三插件链路集成**（真源同沙箱装配 caption-map 锚 + session-keeper 服务 + session-tabs 薄 UI：
-  标签挂进真实 mount、随 keeper 心跳扩容并持久化；门控循环 8 次 mount/React 根收支平衡、单 mount、
+  标签挂进真实 mount、规则先行（心跳不自动纳入，仅 manage 合法来源加入并落盘 v4）；门控循环 8 次 mount/React 根收支平衡、单 mount、
   样式不泄漏、卸载后无僵尸根；命名租约共存与交接；全卸载清空注册表/释放 retain 后重新装配仍工作），
   假 DOM 带最小选择器引擎（`:has` / 属性前缀 / 类包含 / 后代与子组合）与带 hook deps 比较的 React stub。
 - `cordis.patch.yml`：一行插件本体 + `fixedSidebarWidth` 设定。

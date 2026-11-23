@@ -21,8 +21,18 @@
           "rsp_*"
         ],
         "capabilities": {
-          "rsp.remote": "0.1.0"
+          "rsp.remote": "0.1.0",
+          "rsp.surfaceLifecycle": "1.0.0"
         }
+      },
+      "surfaceLifecycle": {
+        "hooks": [
+          "onVisibility",
+          "suspendRender",
+          "resumeRender",
+          "rehydrate"
+        ],
+        "headlessObservation": true
       }
     },
     "@capyclaw/rsp-skill-remote-screen": {

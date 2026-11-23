@@ -3,7 +3,7 @@
 # 宿主半（index.js）是空操作 —— 本包没有路由、没有模型面，只提供一个浏览器模块。
 # 浏览器半（client/client.js）注册 id 为 @capyclaw/session-keeper 的 factory：
 #   inject ['sessions', 'uiSession']，经 ctx.provide 暴露唯一接口 ctx.sessionKeeper；
-#   对内只做 retain 保活 + 周期心跳判活 + auto 归位收掉，不含任何 UI。
+#   对内只做 retain 保活 + 周期心跳判活 + 标签纳入规则闸（manage 来源白名单），不含任何 UI。
 - insert:
     - id: session-keeper
       name: "@capyclaw/session-keeper"

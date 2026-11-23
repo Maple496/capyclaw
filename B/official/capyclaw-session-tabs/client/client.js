@@ -6,12 +6,14 @@
  *   （@capyclaw/session-keeper）。本插件不读 ctx.sessions.list、不订阅
  *   api-session/status、不持久化标签序、不持有 retain 引用；
  *   唯一例外：新建时读 ctx.workspaces.list 快照做导航定位（v0.5）。
- *   仅保留三类本地 presentation 状态：待确认关闭(pendingClose)、失败提示(notice)、
- *   乐观切换目标(switchTo)。
- *   用户意图翻译：open⇒uiWorkspace.openSession+keeper.manage；
+ *   仅保留五类本地 presentation 状态：待确认关闭(pendingClose)、失败提示(notice)、
+ *   乐观切换目标(switchTo)、拖拽源(dragId)、放置提示(dropHint)（v0.8 排序）。
+ *   用户意图翻译（规则先行：manage 必带合法来源，keeper 侧白名单闸校验）：
+ *   open⇒uiWorkspace.openSession+keeper.manage(id,'user-open')；
  *   create⇒sessions.create({workspaceId}) 必新建（v0.5：绕开宿主 startSession 的空白复用，
- *   连点"+"像 Chrome 一样产出彼此独立的新标签；失败回退 startSession）；
- *   close⇒keeper.unmanage（运行中先主题化确认并 sessions.using(...).cancel()）。
+ *   连点"+"像 Chrome 一样产出彼此独立的新标签；失败回退 startSession）+manage(id,'user-create')；
+ *   close⇒keeper.unmanage（运行中先主题化确认并 sessions.using(...).cancel()）；
+ *   关最后一个标签不再自动新建（自动添加被规则禁止）。
  * 放置：经 ctx.captionExtra（@capyclaw/caption-map 预留栏位挂载锚）acquire 一枚 mount
  *   节点，用 react-dom/client createRoot 挂进去；锚缺席/让位时不渲染、不崩页。
  * 切换体验（v0.3 起无任何附加图层）：宿主 openSession 同步换选择，历史拉取/渲染在
@@ -20,6 +22,20 @@
  *   宿主 activeId 跟上点击目标后乐观态自动清除。
  *   标签层 spinner 仅指示 running（v0.6 移除切换伴随 spinner，点击无中间态闪烁）；
  *   会话等待用户操作（待答问题/审批，keeper 的 awaiting）时改画红色问号。
+ * v0.7 输入优先调度（按下即切换、连点不阻塞）：
+ *   ① pointerdown 即激活（Chrome 同款按下即切换，不等抬手；触屏仍走 click 防滚动误触，
+ *     关闭按钮/修饰键不抢占）；高亮在按下任务里同步进 DOM 先画。
+ *   ② 宿主换选择（openSession+manage，同步重建视图的重活）推迟到「画过一帧 + 静置窗口」
+ *     之后：双 rAF 保证高亮先画，再经 HOST_SETTLE_MS trailing 防抖——窗口内任何新点击
+ *     取消上一次未执行的交换并重新静置，一串连点只触发一次宿主重建，重活不与输入抢主线程。
+ *   ③ 激活条滚入视野只调 .cst-scroll 自身 scrollLeft，不再 scrollIntoView 连带祖先容器。
+ * v0.8 拖拽排序（Chrome 同款左右拖标签换序）：
+ *   ① HTML5 原生 DnD：draggable 标签 + dragstart/dragover/drop/dragend；dragover 以
+ *     中线判 before/after，放置指示画在标签自身 inset box-shadow 与滚动口右缘（end），
+ *     零附加图层；拖到空白/「+」区＝移到末尾；drop 回自身/取消(Esc)＝零排序。
+ *   ② 序真源在 keeper：drop 与键盘 Alt+←→ 只调 keeper.move(id,toIndex)（keeper 侧
+ *     落盘+publish），本插件零持久化不变；触屏无 HTML5 DnD，键盘 Alt+←→ 兜底可达。
+ *   ③ 拖拽按下仍走 v0.7 pointerdown 即激活（Chrome 拖拽也先激活该标签）。
  */
 window.__ModuleLoader__.load({
   id: '@capyclaw/session-tabs',
@@ -31,14 +47,22 @@ window.__ModuleLoader__.load({
     /* ================= 本地 presentation 状态（pendingClose/notice/switchTo） ================= */
     function createLocal() {
       var listeners = []
-      var state = { pendingClose: null, notice: null, switchTo: null }
+      var state = { pendingClose: null, notice: null, switchTo: null, dragId: null, dropHint: null }
       function emit() { state = Object.assign({}, state); listeners.forEach(function (fn) { fn() }) }
       return {
         getState: function () { return state },
         subscribe: function (fn) { listeners.push(fn); return function () { listeners = listeners.filter(function (x) { return x !== fn }) } },
         setPending: function (id) { state.pendingClose = id; emit() },
         setNotice: function (msg) { state.notice = msg; emit() },
-        setSwitchTo: function (id) { if (state.switchTo === id) return; state.switchTo = id; emit() }
+        setSwitchTo: function (id) { if (state.switchTo === id) return; state.switchTo = id; emit() },
+        /* v0.8 拖拽 presentation：dragover 高频触发，同值不 emit（避免渲染风暴）。 */
+        setDrag: function (id) { if (state.dragId === id) return; state.dragId = id; emit() },
+        setDropHint: function (h) {
+          var p = state.dropHint
+          if (p === h) return
+          if (p && h && p.overId === h.overId && p.side === h.side) return
+          state.dropHint = h; emit()
+        }
       }
     }
 
@@ -55,30 +79,46 @@ window.__ModuleLoader__.load({
       function cancelPending() {
         if (pendingOpen) { pendingOpen.cancel(); pendingOpen = null }
       }
-      /* paint-first（Chrome 式点击手感的关键）：高亮在点击任务里进 DOM、由浏览器先画出来；
-         宿主 openSession+manage 是同步换选择+重建视图的重活，推迟到两帧之后再做——
-         否则高亮要等宿主重活干完才画得出来，点击就"卡"。双 rAF 保证中间至少画过一帧
-         带高亮的画面；无 rAF 的环境降级 setTimeout。连点取消上一次未执行的交换。 */
+      /* paint-first + 静置合并（v0.7，Chrome 式点击手感的关键）：高亮在点击任务里进
+         DOM、由浏览器先画出来；宿主 openSession+manage 是同步换选择+重建视图的重活，
+         推迟到「画过一帧 + HOST_SETTLE_MS 静置窗口」之后再做——重活不与输入事件抢
+         主线程。双 rAF 保证中间至少画过一帧带高亮的画面；随后 trailing 防抖：窗口内
+         任何新点击取消上一次未执行的交换并重新静置，一串连点只触发一次宿主重建，
+         且落在最后一次点击之后。无 rAF 的环境降级 setTimeout。 */
+      var HOST_SETTLE_MS = 160 /* 连点合并窗口：最后一次点击后静置这么久才交换宿主 */
       function scheduleHost(id) {
         cancelPending()
         var done = false
-        var handles = []
+        var cancels = []
         function run() {
           if (done || disposed) return
           done = true
           pendingOpen = null
           try { ctx.uiWorkspace.openSession(id) } catch (err) {}
-          keeper.manage(id)
+          keeper.manage(id, 'user-open')
+        }
+        function afterPaint() {
+          if (done || disposed) return
+          var t = setTimeout(run, HOST_SETTLE_MS)
+          cancels.push(function () { clearTimeout(t) })
         }
         var raf = typeof requestAnimationFrame === 'function' ? requestAnimationFrame : null
         var caf = typeof cancelAnimationFrame === 'function' ? cancelAnimationFrame : null
-        if (raf) handles.push(raf(function () { handles.push(raf(run)) }))
-        else handles.push(setTimeout(run, 0))
+        if (raf) {
+          var h1 = raf(function () {
+            var h2 = raf(afterPaint)
+            cancels.push(function () { try { caf(h2) } catch (err) {} })
+          })
+          cancels.push(function () { try { caf(h1) } catch (err) {} })
+        } else {
+          var t0 = setTimeout(afterPaint, 0)
+          cancels.push(function () { clearTimeout(t0) })
+        }
         pendingOpen = {
           id: id,
           cancel: function () {
             done = true
-            handles.forEach(function (h) { try { (caf || clearTimeout)(h) } catch (err) {} })
+            cancels.forEach(function (fn) { fn() })
           }
         }
       }
@@ -131,7 +171,7 @@ window.__ModuleLoader__.load({
         if (pr && typeof pr.then === 'function') {
           pr.then(function (id) {
             if (disposed || !id) return
-            keeper.manage(id)
+            keeper.manage(id, 'user-create')
             open(id)
           }).catch(fallbackCreate)
         } else fallbackCreate()
@@ -142,11 +182,15 @@ window.__ModuleLoader__.load({
         var idx = st.ids.indexOf(id)
         var neighbor = st.ids[idx + 1] || st.ids[idx - 1] || null
         keeper.unmanage(id)
-        if (wasActive) { if (neighbor) open(neighbor); else create() }
+        /* 规则先行：关最后一个标签不再自动新建会话（那是一种自动添加）。
+           有邻居则切到邻居；无邻居则留空标签条，主视图维持现状，由用户自行点开/新建。 */
+        if (wasActive && neighbor) open(neighbor)
       }
       return {
         open: open,
         create: create,
+        /* v0.8 排序意图：序真源在 keeper（落盘+publish 在那侧），薄 UI 只翻译。 */
+        move: function (id, toIndex) { if (!disposed && typeof keeper.move === 'function') keeper.move(id, toIndex) },
         requestClose: function (id) {
           var info = keeper.getState().sessions[id]
           if (info && info.running) local.setPending(id)
@@ -191,6 +235,11 @@ window.__ModuleLoader__.load({
       '.cst-tab:hover{background:var(--dsw-alias-interactive-bg-hover,rgba(127,127,127,.12));color:var(--dsw-alias-label-primary,inherit);}',
       '.cst-tab.cst-active{background:var(--dsw-alias-interactive-bg-active,rgba(127,127,127,.16));color:var(--dsw-alias-label-primary,inherit);border-color:var(--dsw-alias-border-l3,rgba(127,127,127,.25));}',
       '.cst-tab.cst-missing{opacity:.45;}',
+      /* v0.8 拖拽排序指示：画在标签/滚动口自身（inset shadow），零附加图层。 */
+      '.cst-tab.cst-dragging{opacity:.4;}',
+      '.cst-tab.cst-drop-before{box-shadow:inset 2px 0 0 0 var(--dsw-alias-state-business-primary,#3b82f6);}',
+      '.cst-tab.cst-drop-after{box-shadow:inset -2px 0 0 0 var(--dsw-alias-state-business-primary,#3b82f6);}',
+      '.cst-scroll.cst-drop-end{box-shadow:inset -2px 0 0 0 var(--dsw-alias-state-business-primary,#3b82f6);}',
       /* 橙圈=疑似停滞：同款 spinner 但转速比蓝圈慢三倍（.8s→2.4s/圈），
          视觉上"转得吃力"，与正常运行的快蓝圈一眼可分。 */
       '.cst-tab.cst-stalled .cst-spin{border-top-color:var(--dsw-alias-state-warn-primary,#f5a524);animation-duration:2.4s;}',
@@ -238,8 +287,16 @@ window.__ModuleLoader__.load({
           return function () { if (style.parentNode) style.parentNode.removeChild(style) }
         }, [])
         React.useEffect(function () {
-          var act = document.querySelector('.cst-tab.cst-active')
-          if (act && act.scrollIntoView) act.scrollIntoView({ block: 'nearest', inline: 'nearest' })
+          /* 只滚标签条自身（scrollLeft），不 scrollIntoView 连带祖先容器/整页——
+             避免每次切换触发外层布局与滚动跳动（v0.7）。 */
+          var sc = document.querySelector('.cst-scroll')
+          var act = sc && sc.querySelector('.cst-tab.cst-active')
+          if (!sc || !act || !sc.getBoundingClientRect) return
+          var sr = sc.getBoundingClientRect(), ar = act.getBoundingClientRect()
+          var left = ar.left - sr.left + sc.scrollLeft
+          var right = left + ar.width
+          if (left < sc.scrollLeft) sc.scrollLeft = left - 4
+          else if (right > sc.scrollLeft + sc.clientWidth) sc.scrollLeft = right - sc.clientWidth + 4
         }, [ks.activeId, ls.switchTo, ks.ids.length])
 
         function onKey(ev, id, idx) {
@@ -250,6 +307,11 @@ window.__ModuleLoader__.load({
             ev.preventDefault()
             var r = ev.currentTarget.getBoundingClientRect()
             openMenu(id, (keeper.getState().sessions[id] || {}).title || '会话', r.left, r.bottom)
+          }
+          else if (ev.altKey && (k === 'ArrowRight' || k === 'ArrowLeft')) {
+            /* v0.8 键盘排序（触屏/无鼠标可达性兜底）：与拖拽同一落点 keeper.move。 */
+            ev.preventDefault()
+            bridge.move(id, idx + (k === 'ArrowRight' ? 1 : -1))
           }
           else if (k === 'ArrowRight' || k === 'ArrowLeft') {
             ev.preventDefault()
@@ -262,6 +324,46 @@ window.__ModuleLoader__.load({
         /* 右键/菜单键 ⇒ 复用宿主会话右键菜单（与工作区侧栏同一组贡献，不复制菜单项）。 */
         function openMenu(id, title, x, y) {
           if (menus && menus.open) menus.open({ kind: 'session', value: { sessionId: id, displayTitle: title } }, { x: x, y: y })
+        }
+
+        /* v0.8 拖拽排序（HTML5 原生 DnD）：dragover 以中线判 before/after；drop 换算
+           目标索引（先移除再插入：from<to 时 to--）；序变更只经 keeper.move。
+           指示画在标签/滚动口自身（inset shadow），零附加图层。 */
+        function dragOverTab(ev, id) {
+          if (!ls.dragId || ls.dragId === id) return
+          ev.preventDefault()
+          ev.stopPropagation()
+          var r = ev.currentTarget.getBoundingClientRect()
+          var side = ev.clientX < r.left + r.width / 2 ? 'before' : 'after'
+          local.setDropHint({ overId: id, side: side })
+        }
+        function dropOnTab(ev, id, idx) {
+          if (!ls.dragId) return
+          ev.preventDefault()
+          ev.stopPropagation()
+          if (ls.dragId !== id) {
+            var r = ev.currentTarget.getBoundingClientRect()
+            var after = ev.clientX >= r.left + r.width / 2
+            var from = ks.ids.indexOf(ls.dragId)
+            var to = idx + (after ? 1 : 0)
+            if (from >= 0 && from < to) to--
+            bridge.move(ls.dragId, to)
+          }
+          local.setDrag(null); local.setDropHint(null)
+        }
+        /* 空白/「+」区（非标签目标）⇒ 移到末尾；标签自身的事件已 stopPropagation。 */
+        function dragOverEnd(ev) {
+          if (!ls.dragId) return
+          if (ev.target && ev.target.closest && ev.target.closest('.cst-tab')) return
+          ev.preventDefault()
+          local.setDropHint({ overId: null, side: 'end' })
+        }
+        function dropOnEnd(ev) {
+          if (!ls.dragId) return
+          if (ev.target && ev.target.closest && ev.target.closest('.cst-tab')) return
+          ev.preventDefault()
+          bridge.move(ls.dragId, ks.ids.length - 1)
+          local.setDrag(null); local.setDropHint(null)
         }
 
         /* 乐观高亮：宿主 activeId 未跟上时先亮点击目标；跟上后 switchTo 被清。 */
@@ -277,10 +379,29 @@ window.__ModuleLoader__.load({
           var suffix = awaiting ? '（等待你的操作）' : running ? '（运行中）' : stalled ? '（疑似停滞）' : missing ? '（已消失）' : ''
           return e('div', {
             key: id,
-            className: 'cst-tab' + (active ? ' cst-active' : '') + (missing ? ' cst-missing' : '') + (stalled ? ' cst-stalled' : '') + (id === switching ? ' cst-switching' : ''),
+            className: 'cst-tab' + (active ? ' cst-active' : '') + (missing ? ' cst-missing' : '') + (stalled ? ' cst-stalled' : '') + (id === switching ? ' cst-switching' : '') + (id === ls.dragId ? ' cst-dragging' : '') + (ls.dropHint && ls.dropHint.overId === id ? (ls.dropHint.side === 'before' ? ' cst-drop-before' : ' cst-drop-after') : ''),
             role: 'tab', tabIndex: 0,
             'aria-selected': active, 'aria-busy': id === switching ? true : undefined,
             title: title + suffix,
+            /* v0.8 拖拽排序：原生 DnD；从关闭按钮起拖不进入拖拽。 */
+            draggable: true,
+            onDragStart: function (ev) {
+              if (ev.target && ev.target.closest && ev.target.closest('.cst-close')) { ev.preventDefault(); return }
+              if (ev.dataTransfer) { try { ev.dataTransfer.setData('text/plain', id); ev.dataTransfer.effectAllowed = 'move' } catch (err) {} }
+              local.setDrag(id)
+            },
+            onDragOver: function (ev) { dragOverTab(ev, id) },
+            onDrop: function (ev) { dropOnTab(ev, id, idx) },
+            onDragEnd: function () { local.setDrag(null); local.setDropHint(null) },
+            /* v0.7 按下即激活（鼠标/笔）：高亮不等抬手，Chrome 同款手感。触屏留给
+               click（防滚动横条时误触）；关闭按钮/修饰键不抢占。随后的 click 再调
+               open 为幂等无操作（同目标不重复调度），键盘 Enter/Space 仍走 click。 */
+            onPointerDown: function (ev) {
+              if (ev.button !== 0 || ev.pointerType === 'touch') return
+              if (ev.ctrlKey || ev.metaKey || ev.shiftKey || ev.altKey) return
+              if (ev.target && ev.target.closest && ev.target.closest('.cst-close')) return
+              bridge.open(id)
+            },
             onClick: function () { bridge.open(id) },
             onContextMenu: function (ev) { ev.preventDefault(); ev.stopPropagation(); openMenu(id, title, ev.clientX, ev.clientY) },
             onKeyDown: function (ev) { onKey(ev, id, idx) }
@@ -301,7 +422,10 @@ window.__ModuleLoader__.load({
         /* 「+」紧跟最后一个标签（Chrome/Edge 同款），不再钉在条尾：作为滚动行
            最后一个子节点；溢出时 position:sticky;right:0 钉住滚动口右缘保持可见。 */
         var newBtn = e('button', { key: '__n', className: 'cst-new', 'aria-label': '新建会话', title: '新建会话（必新建独立标签）', onClick: function () { bridge.create() } }, '+')
-        var scroll = e('div', { className: 'cst-scroll' }, (tabs.length ? tabs : [e('span', { key: '__e', className: 'cst-empty' }, ks.phase === 'ready' ? '没有打开的会话' : '加载中…')]).concat([newBtn]))
+        var scroll = e('div', {
+          className: 'cst-scroll' + (ls.dropHint && ls.dropHint.side === 'end' ? ' cst-drop-end' : ''),
+          onDragOver: dragOverEnd, onDrop: dropOnEnd
+        }, (tabs.length ? tabs : [e('span', { key: '__e', className: 'cst-empty' }, ks.phase === 'ready' ? '没有打开的会话' : '加载中…')]).concat([newBtn]))
         var bar = e('div', { className: 'cst-top', role: 'tablist' }, scroll)
 
         var modal = null

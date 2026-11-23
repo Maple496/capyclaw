@@ -638,6 +638,8 @@ window.__ModuleLoader__.load({ id: '@capyclaw/portal-hud', factory: (require) =>
 
   function PortalWindow(props) {
     var one = props.one
+    /* EmbeddedPanel 经 cloneElement 注入的 visibility 桥（可空：单独渲染 / 底座缺失时）。 */
+    var bridge = props.visibilityBridge
 
     /* 工作台不套沙箱（它要读自己的存储），静态产物才套 —— 见 sandboxFor。 */
     var sandbox = sandboxFor(one)
@@ -650,6 +652,39 @@ window.__ModuleLoader__.load({ id: '@capyclaw/portal-hud', factory: (require) =>
     var loadedRef = React.useRef(false)
     var prevUrlRef = React.useRef(targetUrl)
     var pendingRef = React.useRef(null)
+    /* 阶段2：detached=iframe 已摘除（宿主久藏卸载，渲染面停）；reloadTick 换 key 重挂
+     * iframe 实现兜底硬重载。frameSrc 状态不动，重建时原地址（含会话段）自然还原。 */
+    var detachedPair = React.useState(false)
+    var detached = detachedPair[0]; var setDetached = detachedPair[1]
+    var reloadPair = React.useState(0)
+    var reloadTick = reloadPair[0]; var setReloadTick = reloadPair[1]
+
+    /* 把本窗 iframe 指向的会话登记给宿主 driver（visibility 信号要带 sid）。
+     * 声明在换地址 effect 之前：同一提交里先更新 sid，post 换会话补发状态才带对新 sid。 */
+    React.useEffect(function () {
+      if (bridge) bridge.setSid(surfaceBaseAndSession(targetUrl).sid)
+    }, [bridge, targetUrl])
+
+    /* 阶段2：把卸载/重建/兜底重载钩子登记给宿主 driver（driver 住 EmbeddedPanel，
+     * iframe 在本组件，经桥回调）。卸载只摘 iframe：宿主容器与窗口账本（几何真源
+     * capyclaw.portalHud.v5）不动；重建还原 frameSrc 原地址；兜底重载换 key 重挂。
+     * 编辑器状态是服务端权威（journal+租约），重载后 claimLoop 自动重连，不缓存内部态。 */
+    React.useEffect(function () {
+      if (!bridge) return undefined
+      bridge.detachFrame = function () { loadedRef.current = false; setDetached(true) }
+      bridge.rehydrateFrame = function () { setDetached(false) }
+      bridge.reloadFrame = function () {
+        loadedRef.current = false
+        setReloadTick(function (n) { return n + 1 })
+      }
+      bridge.isLoaded = function () { return loadedRef.current }
+      return function () {
+        bridge.detachFrame = null
+        bridge.rehydrateFrame = null
+        bridge.reloadFrame = null
+        bridge.isLoaded = null
+      }
+    }, [bridge])
 
     /* 子窗口就地换会话成功的回执：清掉兜底重载定时器。 */
     React.useEffect(function () {
@@ -682,6 +717,8 @@ window.__ModuleLoader__.load({ id: '@capyclaw/portal-hud', factory: (require) =>
           }, 600)
           pendingRef.current = { sid: plan.sid, timer: timer }
           win.postMessage({ type: 'capyclaw:workbench:session', sid: plan.sid }, location.origin)
+          /* 就地换了会话：给新会话补发一份当前 visibility 状态（免它等到下次状态变化）。 */
+          if (bridge) bridge.notifyLoad()
           /* 卸载 / 再换地址：撤掉这条兜底定时器，别留一个延迟回调打进已卸载的组件。
            * 身份校验（p.timer === timer）确保只清自己这条，不误清后续新挂的。 */
           return function () {
@@ -695,25 +732,35 @@ window.__ModuleLoader__.load({ id: '@capyclaw/portal-hud', factory: (require) =>
     }, [targetUrl, sandbox])
 
     var frameProps = {
+      /* key 随 reloadTick 变：兜底硬重载靠换 key 重挂 iframe（src 不变也整页重装载，
+       * onLoad 自然走 notifyLoad 补发当前态）。 */
+      key: 'hud-frame-' + reloadTick,
       /* 老面板只记了 path（没记带会话段的 url）：退回 path 也好过一扇空白窗。 */
       src: frameSrc,
-      ref: frameRef,
-      onLoad: function () { loadedRef.current = true },
+      ref: function (el) { frameRef.current = el; if (bridge) bridge.bindFrame(el) },
+      onLoad: function () { loadedRef.current = true; if (bridge) bridge.notifyLoad() },
       referrerPolicy: 'no-referrer',
       title: (one.title || one.path || one.id || 'surface') + ' 预览',
       style: { width: '100%', height: '100%', border: '0', display: 'block', background: C.base },
     }
     if (sandbox) frameProps.sandbox = sandbox
     /* 没有地址就别画 iframe：`src=""` 会解析成当前页，窗口里塞进一份 dsh 自己，
-     * 看上去就是一整块黑的空壳。宁可写清楚「这扇窗没有地址」。 */
-    var content = frameSrc
-      ? e('iframe', frameProps)
-      : e('div', {
+     * 看上去就是一整块黑的空壳。宁可写清楚「这扇窗没有地址」。
+     * detached（阶段2 久藏卸载）：摘掉 iframe 释放渲染面资源，只留同底色占位——
+     * 宿主容器与窗口账本条目都在，回可见时原 src 重建（P4）。 */
+    var content
+    if (!frameSrc) {
+      content = e('div', {
         style: {
           padding: '16px', fontSize: '12px', lineHeight: 1.6, color: C.muted,
           wordBreak: 'break-all',
         },
       }, '这扇窗没有地址：表面「' + (one.title || one.id || '') + '」没给出路由。')
+    } else if (detached) {
+      content = e('div', { style: { width: '100%', height: '100%', background: C.base } })
+    } else {
+      content = e('iframe', frameProps)
+    }
     var body = e('div', { style: { position: 'relative', flex: '1 1 auto', minHeight: 0, background: C.base } },
       content)
 
@@ -908,6 +955,30 @@ window.__ModuleLoader__.load({ id: '@capyclaw/portal-hud', factory: (require) =>
     var showPair = React.useState(true)
     var shown = showPair[0]
     var setShown = showPair[1]
+    /* 宿主节点镜像：probe 判「host 已挂载」用（attach/重挂/卸载处同步，闭包不读旧 host）。 */
+    var hostRef = React.useRef(null)
+    /* visibility 桥：driver 住在 EmbeddedPanel，iframe 却在子组件 PortalWindow 里，
+     * 经 cloneElement 把这只桥注入子组件，登记 iframe / 会话 / onLoad，信号才发得进那扇窗。 */
+    var bridgeRef = React.useRef(null)
+    if (!bridgeRef.current) {
+      var b = { frame: null, sid: '', driver: null, send: null, ackTimeouts: 0, detached: false }
+      b.bindFrame = function (el) { b.frame = el || null }
+      b.setSid = function (sid) { b.sid = sid || '' }
+      /* 阶段2 钩子：由 PortalWindow 登记（单独渲染 / 底座缺失时为空，谁也不调）。
+       * detachFrame 摘 iframe、rehydrateFrame 还原、reloadFrame 兜底硬重载、isLoaded 报装载态。 */
+      b.detachFrame = null
+      b.rehydrateFrame = null
+      b.reloadFrame = null
+      b.isLoaded = null
+      /* 新 iframe 装载（含换会话硬重载）需要一份当前状态：driver 只在变化时发，这里显式补发。 */
+      b.notifyLoad = function () {
+        var d = b.driver
+        if (!d || typeof b.send !== 'function') return
+        var st = typeof d.state === 'function' ? d.state() : d.state
+        if (st) b.send(st)
+      }
+      bridgeRef.current = b
+    }
 
     /*
      * 主区是不是被别页占着？占着就让位。
@@ -918,13 +989,39 @@ window.__ModuleLoader__.load({ id: '@capyclaw/portal-hud', factory: (require) =>
      * 搬进侧栏后 conversationShown 恒真，会让嵌入页永不退场。藏用 display 不卸载：iframe 不重载。
      */
     React.useEffect(function () {
+      /* visibility driver 在场时由它统一轮询（probe 顺带刷 display），这条旧轮询退位；
+       * 底座缺失（WINDOW_KIT.visibility 未落地）则原样跑 200ms display 轮询，行为不变。 */
+      var visKit = WINDOW_KIT && WINDOW_KIT.visibility
+      if (visKit && typeof visKit.createDriver === 'function') return
+      /* yielded 本地镜像 shown：check 是唯一改 shown 的地方，闭包里读它判降频。 */
+      var yielded = false
       function check() {
         var next = !mainShowingOtherPage()
+        yielded = !next
         setShown(function (prev) { return prev === next ? prev : next })
       }
       check()
-      var timer = typeof window.setInterval === 'function' ? window.setInterval(check, 200) : 0
-      return function () { if (timer) window.clearInterval(timer) }
+      var tick = 0
+      function onTick() {
+        /* 整页隐藏（切走应用/标签）：跳过 getBoundingClientRect 强制布局遍历。
+           回到可见由 visibilitychange 立即补判一次，不必等下一拍。 */
+        if (typeof document !== 'undefined' && document.hidden) return
+        tick++
+        /* 已让位（别页占着主区）时降频：每 2 拍≈400ms 查一次即可，别 5Hz 强制布局；
+           仍在展示时每拍（200ms）查，保证切走即时让位。让位→回归延迟≤400ms，可接受。 */
+        if (yielded && (tick % 2 !== 0)) return
+        check()
+      }
+      function onVis() {
+        if (typeof document !== 'undefined' && !document.hidden) check()
+      }
+      var canVis = typeof document !== 'undefined' && typeof document.addEventListener === 'function'
+      if (canVis) document.addEventListener('visibilitychange', onVis)
+      var timer = typeof window.setInterval === 'function' ? window.setInterval(onTick, 200) : 0
+      return function () {
+        if (timer) window.clearInterval(timer)
+        if (canVis) document.removeEventListener('visibilitychange', onVis)
+      }
     }, [])
 
     React.useEffect(function () {
@@ -974,18 +1071,23 @@ window.__ModuleLoader__.load({ id: '@capyclaw/portal-hud', factory: (require) =>
         return node
       }
       el = attach()
+      hostRef.current = el
       setHost(el)
       /* 主区容器被 React 换掉过（切会话）：重新挂一次，别渲染进一个脱离文档的宿主。 */
       var timer = typeof window.setInterval === 'function'
         ? window.setInterval(function () {
+          /* 整页隐藏时不查 isConnected：反正看不见，回到可见后下一拍（≤500ms）再补挂。 */
+          if (typeof document !== 'undefined' && document.hidden) return
           if (el && el.isConnected) return
           if (el && el.parentNode) el.parentNode.removeChild(el)
           el = attach()
+          hostRef.current = el
           setHost(el)
         }, 500)
         : 0
       return function () {
         if (timer) window.clearInterval(timer)
+        hostRef.current = null
         setHost(null)
         if (el && el.parentNode) el.parentNode.removeChild(el)
         /* 把补过的主区 position 还回去，别把 relative + dataset 标记留在页面上。 */
@@ -995,8 +1097,148 @@ window.__ModuleLoader__.load({ id: '@capyclaw/portal-hud', factory: (require) =>
       }
     }, [])
 
+    /*
+     * 表面生命周期信号（docs/SURFACE-LIFECYCLE-STANDARD.md §4，阶段1 接线 + 阶段2 落地）：
+     * 用 WINDOW_KIT.visibility.createDriver 取代旧 200ms display 轮询 —— probe 顺带刷
+     * display（仍按 shown 切换，background 仍可见），state 经 postMessage 发进 iframe。
+     * 阶段2：detached 真卸载 iframe（onDetach）、回可见重建（send 里 rehydrate）、
+     * ack 超时兜底强制重载（onAckTimeout，同态一次 + 冷却护栏）。
+     * 底座缺失时此 effect 空转，退回上面那条原 display 轮询（不崩）。
+     */
+    React.useEffect(function () {
+      var vis = WINDOW_KIT && WINDOW_KIT.visibility
+      if (!vis || typeof vis.createDriver !== 'function') return
+      var bridge = bridgeRef.current
+      var lastShown = true
+      var tick = 0
+      /* 回可见那一拍强制量一次（不受让位降频摆布），对齐旧 onVis 立即补判。 */
+      var force = false
+      function probe() {
+        var tabHidden = typeof document !== 'undefined' && !!document.hidden
+        var focused = typeof document !== 'undefined' && typeof document.hasFocus === 'function'
+          ? document.hasFocus() : true
+        /* 整页隐藏：跳过 getBoundingClientRect 强制布局，回可见由 visibilitychange 立即补判。 */
+        if (tabHidden) return { shown: lastShown, tabHidden: true, focused: focused }
+        tick++
+        /* 已让位时降频：每 2 拍≈400ms 量一次布局；仍在展示时每拍量，切走即时让位。 */
+        var measure = force || lastShown || (tick % 2 === 0)
+        force = false
+        if (!measure) return { shown: lastShown, tabHidden: false, focused: focused }
+        var next = !mainShowingOtherPage() && !!hostRef.current
+        lastShown = next
+        setShown(function (prev) { return prev === next ? prev : next })
+        return { shown: next, tabHidden: false, focused: focused }
+      }
+      function send(state) {
+        /* 回可见且曾卸载：先重建 iframe（P4 回来即重建，还原原 src）。此刻窗还没挂载，
+         * 信号不往空窗发，等 onLoad 经 notifyLoad 补发当前态。 */
+        if (bridge.detached && (state === 'foreground' || state === 'background')) {
+          bridge.detached = false
+          if (typeof bridge.rehydrateFrame === 'function') bridge.rehydrateFrame()
+        }
+        /* detached：iframe 已卸载（contentWindow 已空），宿主不再向它发信号。 */
+        if (bridge.detached) return
+        var frame = bridge.frame
+        var w = frame && frame.contentWindow
+        if (!w) return
+        try {
+          w.postMessage({ type: vis.MESSAGE, state: state, sid: bridge.sid || '' }, location.origin)
+        } catch (error) { /* 窗已拆卸 / 跨域：忽略 */ }
+      }
+      bridge.send = send
+      /* 用宿主 window 的定时器（浏览器里与全局等价；测试桩里可控、不泄漏 Node 全局句柄）。
+         四件不全则交回底座默认（全局），不硬塞 undefined。 */
+      var hostTimers = null
+      if (typeof window !== 'undefined' && typeof window.setTimeout === 'function'
+        && typeof window.clearTimeout === 'function' && typeof window.setInterval === 'function'
+        && typeof window.clearInterval === 'function') {
+        hostTimers = {
+          setTimeout: function (fn, ms) { return window.setTimeout(fn, ms) },
+          clearTimeout: function (id) { return window.clearTimeout(id) },
+          setInterval: function (fn, ms) { return window.setInterval(fn, ms) },
+          clearInterval: function (id) { return window.clearInterval(id) },
+        }
+      }
+      /* 注入时钟：detach 预算与兜底冷却共用同一份 now（默认 Date.now，测试可钉）。 */
+      var now = function () { return Date.now() }
+      /* 兜底防循环护栏：同一状态只兜底重载一次（收到该状态 ack 即复位标记）；
+       * 两次兜底重载之间冷却 ≥5s，跨状态也不许连环重载。 */
+      var BAIL_COOLDOWN_MS = 5000
+      var bailedState = null
+      var bailedAt = 0
+      var driver = vis.createDriver({
+        probe: probe,
+        send: send,
+        /* 阶段2 真卸载：摘除 iframe 释放渲染面资源（保留宿主容器与窗口账本条目，
+         * 几何真源 capyclaw.portalHud.v5 不动）；标记 detached 后不再向该 iframe 发信号。
+         * 租约心跳随之停 → 影子编辑器按既有机制补位（标准 §3），AI 路径不断。 */
+        onDetach: function () {
+          if (bridge.detached) return
+          bridge.detached = true
+          if (typeof bridge.detachFrame === 'function') bridge.detachFrame()
+        },
+        /* 阶段2 兜底：发某状态后 visibilityAckTimeoutMs 内无 ack → 对该 iframe 强制重载
+         * 一次（reload 后 onLoad 自然补发当前态）。护栏：同态只兜底一次、冷却 ≥5s、
+         * iframe 已 detached/未加载时跳过。ackTimeouts 计数照旧。 */
+        onAckTimeout: function (state) {
+          bridge.ackTimeouts++
+          if (bridge.detached) return
+          var loaded = typeof bridge.isLoaded === 'function' ? bridge.isLoaded() : !!bridge.frame
+          if (!bridge.frame || !loaded) return
+          if (bailedState === state) return
+          if (bailedAt && now() - bailedAt < BAIL_COOLDOWN_MS) return
+          bailedState = state
+          bailedAt = now()
+          if (typeof bridge.reloadFrame === 'function') bridge.reloadFrame()
+        },
+        pollMs: 200,
+        now: now,
+        timers: hostTimers || undefined,
+      })
+      bridge.driver = driver
+      function onAck(ev) {
+        if (!ev || ev.origin !== location.origin) return
+        var d = ev.data
+        if (!d || d.type !== vis.ACK_MESSAGE) return
+        driver.notifyAck(d.state)
+        /* 页面回执了：复位该状态的「只兜底一次」标记，页面恢复后允许日后再次兜底。 */
+        if (bailedState === d.state) bailedState = null
+      }
+      function onVis() {
+        if (typeof document !== 'undefined' && !document.hidden) { force = true; driver.tick() }
+      }
+      /* ACK / visibilitychange 监听走页面账本登记，卸载倒序摘除（拆卸对称，teardown 会查）。 */
+      var book = typeof WINDOW_KIT.page === 'function' ? WINDOW_KIT.page() : null
+      if (book) {
+        book.on(window, 'message', onAck)
+        if (typeof document !== 'undefined') book.on(document, 'visibilitychange', onVis)
+      } else {
+        window.addEventListener('message', onAck)
+        if (typeof document !== 'undefined') document.addEventListener('visibilitychange', onVis)
+      }
+      driver.start()
+      /* 含初始：start 后再补一拍，确保新挂载的 iframe 立刻拿到当前 state（变化才发，不重复）。 */
+      driver.tick()
+      return function () {
+        driver.stop()
+        bridge.driver = null
+        bridge.send = null
+        if (book) book.undo()
+        else {
+          window.removeEventListener('message', onAck)
+          if (typeof document !== 'undefined') document.removeEventListener('visibilitychange', onVis)
+        }
+      }
+    }, [])
+
     if (!host || !ReactDOM || typeof ReactDOM.createPortal !== 'function') return null
-    return ReactDOM.createPortal(props.children, host)
+    var child = props.children
+    var bridge = bridgeRef.current
+    /* 只给组件子节点注入桥（DOM 子节点不认这个 prop，别塞出告警）。 */
+    if (bridge && React.isValidElement(child) && typeof child.type === 'function') {
+      child = React.cloneElement(child, { visibilityBridge: bridge })
+    }
+    return ReactDOM.createPortal(child, host)
   }
 
   function WindowsLayer() {

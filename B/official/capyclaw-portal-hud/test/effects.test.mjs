@@ -275,3 +275,56 @@ test('PH-Leak-6 StageDriver：未卸载时 /state 正常写入（对照，防守
     act(() => { root.unmount() })
   } finally { dom.restore() }
 })
+
+/* ── P1：EmbeddedPanel 让位判定降频 + 整页隐藏跳过布局遍历 ─────────────── */
+test('P1 EmbeddedPanel：隐藏跳过 getBoundingClientRect，让位时降频，回可见立即补判', () => {
+  const dom = installDom()
+  /* 捕获 interval 回调以便手动驱动（默认 mock 永不触发）。 */
+  const timers = []
+  dom.win.setInterval = (fn, ms) => { timers.push({ fn, ms, cleared: false }); return timers.length }
+  dom.win.clearInterval = (id) => { if (timers[id - 1]) timers[id - 1].cleared = true }
+  const visHandlers = []
+  dom.doc.hidden = false
+  dom.doc.addEventListener = (t, fn) => { if (t === 'visibilitychange') visHandlers.push(fn) }
+  dom.doc.removeEventListener = (t, fn) => { if (t !== 'visibilitychange') return; const i = visHandlers.indexOf(fn); if (i >= 0) visHandlers.splice(i, 1) }
+  try {
+    /* 一块「别页」大盒子：mainShowingOtherPage 命中它 ⇒ 让位(yielded)。
+       每次让位判定读一次 getBoundingClientRect，用计数验证降频/隐藏跳过。 */
+    let layoutReads = 0
+    const panel = makeNode('div', dom.doc)
+    panel.style.position = 'relative'
+    const otherPage = makeNode('div', dom.doc)
+    otherPage.getBoundingClientRect = () => { layoutReads++; return { width: 1000, height: 772 } }
+    otherPage.children = []
+    panel.children = [otherPage]
+    /* 本用例专测「底座无 visibility」时的原 display 轮询降级路径：剥掉 visibility，
+       让 EmbeddedPanel 走 effect1 旧轮询（driver 模式由 test/visibility.test.mjs 覆盖）。 */
+    const fallbackKit = { ...WINDOW_KIT_MODULE, mainPanel: () => panel }
+    delete fallbackKit.visibility
+    const internals = loadClient(fallbackKit)
+    const container = dom.doc.createElement('div')
+    dom.doc.body.appendChild(container)
+    const root = createRoot(container)
+    act(() => { root.render(React.createElement(internals.EmbeddedPanel, null, React.createElement('div', null, 'x'))) })
+    assert.equal(layoutReads, 1, '挂载即判一次让位')
+    assert.equal(visHandlers.length, 1, '装配注册 visibilitychange 监听')
+    const tick = timers.find((t) => t.ms === 200)
+    assert.ok(tick, '应有 200ms 让位判定定时器')
+    /* 可见 + 已让位：每 2 拍才查一次（4 拍 ⇒ 2 次布局读）。 */
+    const before = layoutReads
+    act(() => { for (let i = 0; i < 4; i++) tick.fn() })
+    assert.equal(layoutReads - before, 2, '让位时降频：4 拍只查 2 次（≈400ms 一次）')
+    /* 整页隐藏：拍再多也不读布局。 */
+    dom.doc.hidden = true
+    const hiddenBefore = layoutReads
+    act(() => { for (let i = 0; i < 6; i++) tick.fn() })
+    assert.equal(layoutReads, hiddenBefore, '整页隐藏 ⇒ 跳过 getBoundingClientRect 强制布局')
+    /* 回到可见：visibilitychange 立即补判一次（不等下一拍）。 */
+    dom.doc.hidden = false
+    act(() => { visHandlers.forEach((fn) => fn()) })
+    assert.equal(layoutReads, hiddenBefore + 1, '回到可见立即补判一次')
+    act(() => { root.unmount() })
+    assert.ok(timers.every((t) => t.cleared), '卸载清除全部定时器')
+    assert.equal(visHandlers.length, 0, '卸载对称移除 visibilitychange 监听')
+  } finally { dom.restore() }
+})

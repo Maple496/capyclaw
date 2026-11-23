@@ -151,6 +151,75 @@ window.addEventListener('message', (ev) => {
   refresh()
 })
 
+/* ---------- 表面可见性（渲染面生命周期，标准 §2/§5） ----------
+   本 UI 无构建、原样拷贝部署（workbench.mjs 的 app.static(uiDir)），不能 import 共享包，
+   故内联一个最小 visibility 订阅器（纯订阅，无桥）。协议常量真源：
+   C/packages/capyclaw-foundation/abi/visibility.mjs —— 改那边必须同步这里
+   （test/ui-visibility.test.mjs 有静态 parity 守护）。
+   iframe 内 document.hidden 只反映顶层 tab，被宿主藏起来不触发 visibilitychange，
+   表面可见性只能由宿主 postMessage 告知；hidden 必须挂起渲染面。
+   边界（标准 P1）：这里只停 UI 侧屏幕流（api/screen.mjpg、api/screen.h264 代理）与渲染循环；
+   服务端常驻 screen.ws/control.ws 是 AI 无头观察/操控通道，绝不因表面隐藏而关。 */
+const VISIBILITY_MESSAGE = 'capyclaw:workbench:visibility'
+const VISIBILITY_ACK_MESSAGE = 'capyclaw:workbench:visibility-ack'
+const VISIBILITY_STATES = ['foreground', 'background', 'hidden', 'detached']
+
+let renderSuspended = false
+let refreshTimer = null
+let ageTimer = null
+
+/* 渲染面循环的唯一起点：句柄 null-guard，快速切换不会叠出重复定时器。
+   起 = 状态轮询(1.5s) + 帧龄刷新(250ms)；屏幕流由 refresh→renderStatus 按需重开。 */
+function startRenderLoops() {
+  if (refreshTimer === null) refreshTimer = setInterval(refresh, 1500)
+  if (ageTimer === null) ageTimer = setInterval(tickAge, 250)
+}
+
+/* 停 = 渲染循环全清 + UI 侧屏幕流 abort（MJPEG img 与 H.264 fetch）。
+   上游每个 UI MJPEG 请求各算一个被控端 viewer，abort 即取消该订阅；
+   服务端常驻 screen.ws 仍是 AI 的 viewer，被控端采集不停（标准 P1/§5）。 */
+function stopRenderLoops() {
+  if (refreshTimer !== null) { clearInterval(refreshTimer); refreshTimer = null }
+  if (ageTimer !== null) { clearInterval(ageTimer); ageTimer = null }
+  stopStream()
+  stopH264()
+}
+
+/* 幂等：同态重复消息不重启/重停。hidden/detached 挂起渲染面；
+   foreground/background 恢复（background 只是失焦、仍可见，渲染面保持运转）。 */
+function setRenderVisibility(next) {
+  const suspend = next === 'hidden' || next === 'detached'
+  if (suspend === renderSuspended) return
+  renderSuspended = suspend
+  if (suspend) { stopRenderLoops(); return }
+  startRenderLoops()
+  /* 回前台立即补一次状态：重开屏幕流并刷新画面（隐藏期可能已换会话/断连）。 */
+  refresh()
+}
+
+function onVisibilityMessage(event) {
+  /* 只认同源宿主（浮标/portal 与本页同 origin）；跨源消息一律丢弃。
+     状态按 abi 白名单校验，非法状态丢弃不回 ack（宿主发送前已归一化）。 */
+  if (event.origin !== location.origin) return
+  const data = event.data
+  if (!data || data.type !== VISIBILITY_MESSAGE) return
+  if (VISIBILITY_STATES.indexOf(data.state) === -1) return
+  setRenderVisibility(data.state)
+  try {
+    if (event.source) event.source.postMessage({ type: VISIBILITY_ACK_MESSAGE, state: data.state, sid: data.sid }, event.origin)
+  } catch {}
+}
+window.addEventListener('message', onVisibilityMessage)
+
+/* 真实卸载：清渲染面循环并摘 visibility 订阅监听；
+   bfcache 冻结（persisted）保持原样——定时器被冻结而非销毁，恢复时自会续跑。 */
+window.addEventListener('pagehide', (event) => {
+  if (event && event.persisted) return
+  renderSuspended = true // 卸载期禁止 stopH264 的兜底回退再拉起新流
+  stopRenderLoops()
+  window.removeEventListener('message', onVisibilityMessage)
+})
+
 /* Single source of truth for which stage layer is visible. A layer is only made
    visible when it actually holds content, so transitions never flash blank. */
 function showLayer(name) {
@@ -171,6 +240,7 @@ function setPill(kind, text) { $('pill').className = 'pill ' + kind; $('pillText
 
 /* 静态快照层：保证任何时刻都有图可看（含静止画面/刚打开时）。 */
 async function refreshSnapshot() {
+  if (renderSuspended) return
   try {
     const r = await fetch('api/frame?t=' + Date.now() + sessQ())
     if (!r.ok) return
@@ -189,6 +259,7 @@ async function refreshSnapshot() {
 
 /* 实时流层：叠加在快照之上；有变化时由被控端推帧覆盖。 */
 function startStream() {
+  if (renderSuspended) return
   if (streaming) return
   streaming = true
   const my = ++streamToken
@@ -240,11 +311,16 @@ function buildAvcC(sps, pps) {
 }
 const hex2 = (n) => n.toString(16).padStart(2, '0')
 async function startH264() {
+  if (renderSuspended) return false
   if (h264) return
   if (!('VideoDecoder' in window)) return false // 无 WebCodecs → 回退 JPEG
   const abort = new AbortController()
   const canvas = $('video')
-  const ctx = canvas.getContext('2d')
+  // desynchronized = low-latency canvas: hints the browser to present this surface
+  // outside the normal compositor vsync queue (tearing allowed), cutting the
+  // present-phase wait (up to one refresh) toward native. Falls back silently where
+  // unsupported. This is the client-side half of "near-native" latency.
+  const ctx = canvas.getContext('2d', { desynchronized: true })
   let sps = null, pps = null, configured = false, ts = 0, decoded = 0, fpsT = performance.now(), lastOut = 0
   const decoder = new VideoDecoder({
     output: (frame) => {
@@ -476,9 +552,10 @@ $('fullscreen').onclick = () => {
   else if (el.webkitRequestFullscreen) el.webkitRequestFullscreen()
 }
 
+/* 渲染面循环统一由 startRenderLoops 起（状态轮询 1.5s + 帧龄 250ms），
+   宿主 visibility 消息 hidden 时经 stopRenderLoops 全停、foreground 时重建。 */
 refresh()
-setInterval(refresh, 1500)
-setInterval(tickAge, 250)
+startRenderLoops()
 </script>
 </body>
 </html>

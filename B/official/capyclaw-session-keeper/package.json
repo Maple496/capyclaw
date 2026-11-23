@@ -1,7 +1,7 @@
 {
   "name": "@capyclaw/session-keeper",
-  "version": "0.3.0",
-  "description": "Session keep-alive and heartbeat service for the DSH web shell: one external interface (ctx.sessionKeeper: manage/unmanage/move/subscribe/getState), internally only retention keep-alive, periodic liveness beats, and drag-reorder persistence (move).",
+  "version": "0.6.0",
+  "description": "Session keep-alive, heartbeat and tab-admission rule gate for the DSH web shell: one external interface (ctx.sessionKeeper: manage/unmanage/move/subscribe/getState). Rule-first: tabs are admitted only via manage(id, source) with source in {user-open, user-create, agent}; the heartbeat never auto-enrolls running/mainView sessions (human opens are recognized by main-view change + user gesture). Session independence, two gates: (1) new-session-must-be-new — wraps uiWorkspace.startSession and, when the host hands back a pre-existing blank (its blank-reuse), mints a genuinely new session at the same cwd and opens it; (2) closing a still-blank session archives it so the host's blank-reuse cannot pick it up again; sessions with history are never archived. Internally retention keep-alive, periodic liveness beats, and drag-reorder persistence (move). Tabs close only by the user and survive restarts (v3->v4 migration).",
   "type": "module",
   "main": "index.js",
   "exports": {
@@ -27,7 +27,7 @@
   },
   "meta": {
     "title": "会话保活心跳",
-    "description": "纯会话管理服务：对外唯一接口 ctx.sessionKeeper（manage/unmanage/move/subscribe/getState），对内只做受管会话的 retain 保活与周期心跳判活（alive/stalled/missing），不含任何 UI。move(id,toIndex)（v0.8）只重排标签序并落盘+publish，是拖拽排序的序真源，不碰保活。"
+    "description": "纯会话管理服务：对外唯一接口 ctx.sessionKeeper（manage/unmanage/move/subscribe/getState），对内做受管会话的 retain 保活与周期心跳判活（alive/stalled/missing），不含任何 UI。规则先行：标签只经 manage(id,source) 白名单闸加入（user-open/user-create/agent），心跳绝不自动纳入 running/主视图会话（人为点开靠主视图变更+用户手势识别）；标签只能人为关闭、重启不丢（v3→v4 迁移）。会话独立性两道闸：①新建必真新建——包装宿主 startSession，宿主把旧空白当新会话交出时铸一个同地址的真·新会话并打开（Ctrl+N/侧栏新建不再继承旧模式锁）；②关闭仍空白的会话顺手归档，宿主复用闸拒绝它；有历史的会话绝不归档。move(id,toIndex) 只重排标签序并落盘+publish，是拖拽排序的序真源，不碰保活。"
   },
   "files": [
     "index.js",

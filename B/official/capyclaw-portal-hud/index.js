@@ -18,10 +18,12 @@
  *     显式认领的种类豁免内容闸 —— 选了就要摆出来，哪怕那个会话还没内容。
  *
  * surfaces **按当前注册呈现**：读这个 profile 真正启用的套件
- * （`profiles/<DSH_PROFILE>/package.json` 的 `dsh.profile.bundles`），
+ * （`profiles/<profile>/package.json` 的 `dsh.profile.bundles`），
  * 每个套件 `dsh-suite.json` 里带 `config.mountPath` 的行就是一扇
  * 注册了的工作台（ppt / canvas / excel …认挂载路径，不认具体类型）。
- * 注册表读不到时（桌面进程未必带 `DSH_PROFILE`）用台账补**候选**；
+ * profile 目录优先认进程内 `profileContext` 服务的 dir（runProfile 必提供），
+ * `DSH_PROFILE` env 仅兜底——桌面宿主进程 env 不带它（只注入 shell 子进程）。
+ * 注册表读不到时用台账补**候选**；
  * 成员资格最终由「此刻真的挂载在本进程」探活决定 —— 没挂载的一律不
  * 出现，一个活的都没有就一行都没有，主区露宿主自己的主题背景板。
  * 台账（`portal-ledger.json`）另用来补标题 / 最近使用时间。
@@ -69,9 +71,9 @@ function readJsonFile(file, fallback) {
 }
 
 /**
- * 界面台账：历史使用记录，**只作装饰**——补工作台标题 / 最近使用时间（排序线索）。
- * 成员资格不由它决定（那由注册表说了算，见 readRegistration）：卸载掉的套件仍会
- * 留在台账里，若按它呈现就会把没注册的工作台也画出来。老版本记的 `count` 丢掉。
+ * 界面台账：历史使用记录——补工作台标题 / 最近使用时间（排序线索），并作为**探活 gated**
+ * 的候选补充源（见 surfaceRows 并集）：台账里卸载掉的套件探不通自然丢掉，不会画出来。
+ * 老版本记的 `count` 丢掉。
  */
 function readLedger() {
   const parsed = readJsonFile(path.join(HOME, 'portal-ledger.json'), null)
@@ -94,10 +96,14 @@ let getOrigin = () => ''
 /* 作品底座（work-store）同样懒取：它是核心基建，但本包不硬 inject——缺席就降级，
  * 主区选择退回「没有绑定模式」，露聊天窗，绝不因缺底座而报错或乱摆窗。 */
 let getWorkStore = () => null
-/* 单一真源（互联标准 v0.3）：运行时能力注册表（tool-host 描述符面）。
- * 有它时工作台成员资格只认注册表的 surface 投影——注册了带 surface 的能力必然上墙；
- * 没有它（standalone/老宿主）才回退 manifest 派生。台账只作最近使用富化，不作成员来源。 */
+/* 运行时能力注册表（tool-host 描述符面）：工作台成员的**富化主源**，不是唯一来源。
+ * 它在场时其 surface 投影（listSurfaces）参与候选并集；但混装世代/热重载会让部分活着的
+ * 工作台不在注册表里，故 manifest 与台账（探活 gated）始终并入，见 surfaceRows。 */
 let getToolHost = () => null
+/* profile 上下文（runProfile 进程内必提供的 profileContext 服务，带 name/dir）。
+ * 桌面宿主进程的 env 未必带 DSH_PROFILE——它只由 dsh-shell-env 注入到 shell 子进程，
+ * 宿主自身读不到。故 profile 目录优先认这个服务，env 仅作兜底（CLI / 测试）。 */
+let getProfileContext = () => null
 
 /* 可选服务的安全取法：reflect.get 对未 inject 的服务也放行（ctx.get 只认 inject）。
  * 与三桥 embedded 宿主的 safeGet 同一套约定，单一真源思路。 */
@@ -161,8 +167,15 @@ function sameOriginPath(value) {
   }
 }
 
-/** 这个工作区此刻用的 profile 目录；DSH_PROFILE 由 dsh 进程自动提供。拿不到 → 空。 */
+/** 这个工作区此刻用的 profile 目录。优先认进程内 profileContext 服务的 dir
+ * （runProfile 必提供；桌面宿主 env 不带 DSH_PROFILE），env 兜底（CLI / 测试）。拿不到 → 空。 */
 function profileDir() {
+  try {
+    const dir = String((getProfileContext() || {}).dir || '').trim()
+    if (dir) return dir
+  } catch {
+    /* 服务抖动退回 env 兜底 */
+  }
   const profile = String(process.env.DSH_PROFILE || '').trim()
   if (!profile) return ''
   return path.join(HOME, 'profiles', profile)
@@ -306,40 +319,37 @@ let describeFn = describeWorkbench
 async function surfaceRows() {
   const ledgerById = new Map()
   for (const entry of readLedger().entries) if (entry.id) ledgerById.set(entry.id, entry)
-  /* 单一真源：tool-host 描述符注册表在场时，成员只认它的 surface 投影（listSurfaces）。
-   * 注册即上墙、卸载即下墙；台账不再补候选（避免第二来源漂移），只富化 lastAt/title。 */
+  /* 成员资格 = 此刻真挂载在本进程（下面探活裁决）；候选取「注册表 ∪ manifest ∪ 台账」并集。
+   * 注册表（tool-host 描述符面）是富化主源，但**不能**在它在场时短路掉 manifest/台账：
+   * 混装世代里老工作台（rsp/wall）根本不注册描述符，热重载后新表也只含重载过的套件，
+   * 只认注册表会把活着的工作台静默丢掉（「墙上只剩 ppt」的根因）。并集后统一探活：
+   * 没挂载的（卸载/别 profile 残留）探不通自然丢掉；挂着的无论哪源登记都上墙 →
+   * 「要消失一起消失（宿主死、全探不通），要不消失一起不消失（活着都上墙)」。 */
   const toolHost = getToolHost()
   const registryLive = !!(toolHost && typeof toolHost.listSurfaces === 'function')
-  const registration = registryLive ? toolHost.listSurfaces() : readRegistration()
-  const candidates = []
-  for (const one of registration) {
-    if (candidates.some((c) => c.path === one.path)) continue
+  const sources = []
+  if (registryLive) sources.push(...toolHost.listSurfaces())
+  sources.push(...readRegistration())
+  for (const entry of readLedger().entries) {
+    const target = ledgerPath(entry)
+    if (target) sources.push({ id: entry.id || target, title: entry.title, path: target, lastAt: entry.lastAt || '' })
+  }
+  /* 同路径去重；idleDefault 跨源取或（manifest 才带空态兜底标记），标题/最近使用填缺。 */
+  const byPath = new Map()
+  for (const one of sources) {
+    if (!one || !one.path) continue
+    const prev = byPath.get(one.path)
     const enrich = ledgerById.get(one.id)
-    const slug = one.id.replace(/-workbench$/i, '')
-    candidates.push({
-      id: one.id,
-      title: one.title || (enrich && enrich.title) || `${slug} 工作台`,
+    const slug = String(one.id || '').replace(/-workbench$/i, '')
+    byPath.set(one.path, {
+      id: (prev && prev.id) || one.id || one.path,
+      title: one.title || (prev && prev.title) || (enrich && enrich.title) || `${slug} 工作台`,
       path: one.path,
-      lastAt: (enrich && enrich.lastAt) || one.lastAt || '',
-      idleDefault: !!one.idleDefault,
+      lastAt: (enrich && enrich.lastAt) || one.lastAt || (prev && prev.lastAt) || '',
+      idleDefault: !!one.idleDefault || !!(prev && prev.idleDefault),
     })
   }
-  /* 注册表读不到（standalone/老宿主无 toolHost，registration 为空）时才用台账补候选；
-   * 注册表读得到就以它为准（没注册的哪怕活着也不出现）。候选是否真挂载在本进程，
-   * 仍由下面的探活裁决：没挂载的（别 profile 的残留）探不通就丢掉。 */
-  if (!registryLive && !registration.length) {
-    for (const entry of readLedger().entries) {
-      const target = ledgerPath(entry)
-      if (!target || candidates.some((c) => c.path === target)) continue
-      const slug = entry.id.replace(/-workbench$/i, '')
-      candidates.push({
-        id: entry.id || target,
-        title: entry.title || `${slug} 工作台`,
-        path: target,
-        lastAt: entry.lastAt || '',
-      })
-    }
-  }
+  const candidates = [...byPath.values()]
   /* 最近用过的排前（台账 lastAt 仅作排序线索）；没记录的按注册顺序稳定排后。 */
   candidates.sort((a, b) => String(b.lastAt).localeCompare(String(a.lastAt)))
   const key = candidates.map((one) => one.path).join('|')
@@ -602,6 +612,7 @@ export function apply(ctx) {
       : () => ''
   getWorkStore = () => safeGet(ctx, 'workStore')
   getToolHost = () => safeGet(ctx, 'toolHost')
+  getProfileContext = () => safeGet(ctx, 'profileContext')
   const disposers = [
     ctx.webServer.register({ kind: 'exact', path: `${PREFIX}/state`, handler: handleState }),
     ctx.webServer.register({ kind: 'prefix', path: WALL_PREFIX, handler: handleWall }),
@@ -675,10 +686,14 @@ export const __hudInternals = {
   setWorkStore(next) {
     getWorkStore = typeof next === 'function' ? next : () => next || null
   },
-  /* 单一真源注入：测试给 fake toolHost（带 listSurfaces）即走注册表成员；null 回退 manifest。 */
+  /* 注册表注入：测试给 fake toolHost（带 listSurfaces）其 surface 投影并入候选；null 时仅 manifest∪台账。 */
   setToolHost(next) {
     getToolHost = typeof next === 'function' ? next : () => next || null
     surfaceCache = { at: 0, key: '', rows: [] }
+  },
+  /* profileContext 注入：测试给 fake {name,dir}；null 时 profileDir 退回 DSH_PROFILE env。 */
+  setProfileContext(next) {
+    getProfileContext = typeof next === 'function' ? next : () => next || null
   },
   /* 内置展示墙：空态行 + 页面 serve + 显式认领。测试可直接调 handler（伪造 req/res）。 */
   WALL_PREFIX,

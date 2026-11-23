@@ -113,7 +113,7 @@ export class RspClient extends EventEmitter {
     this.controlState = 'idle'
     this.controlMode = 'ws'          // ws|post
     this._seq = 0
-    this._pending = null             // {seq,resolve,reject,timer}
+    this._pending = new Map()        // seq -> {seq,resolve,reject,timer}（流水线多事件在途）
     this._pressedKeys = new Set()
     this._pressedButtons = new Set()
     this._lastMoveAt = 0
@@ -282,11 +282,15 @@ export class RspClient extends EventEmitter {
       ws.on('message', (data, isBinary) => {
         if (isBinary) return
         let msg; try { msg = JSON.parse(data.toString()) } catch { return }
-        if (msg.kind === 'ack' && this._pending && msg.seq === this._pending.seq) {
-          const p = this._pending; this._pending = null; clearTimeout(p.timer); p.resolve({ ok: true, seq: msg.seq })
+        if (msg.kind === 'ack') {
+          const p = this._pending.get(msg.seq)
+          if (p) { this._pending.delete(msg.seq); clearTimeout(p.timer); p.resolve({ ok: true, seq: msg.seq }) }
         } else if (msg.kind === 'error') {
           const err = new Error(msg.message || 'bad_event'); err.code = msg.code || 'bad_event'
-          if (this._pending) { const p = this._pending; this._pending = null; clearTimeout(p.timer); p.reject(err) }
+          // Error frames carry no seq: reject the oldest in-flight event (FIFO), which
+          // is the one the agent rejected (it processes messages in arrival order).
+          const oldest = this._pending.keys().next().value
+          if (oldest != null) { const p = this._pending.get(oldest); this._pending.delete(oldest); clearTimeout(p.timer); p.reject(err) }
           else this.emit('error', { code: err.code, message: err.message })
         }
       })
@@ -294,7 +298,7 @@ export class RspClient extends EventEmitter {
         this.controlWs = null
         // §5.5 被控端按连接自动补 up；本地状态同步清空
         this._pressedKeys.clear(); this._pressedButtons.clear()
-        if (this._pending) { const p = this._pending; this._pending = null; clearTimeout(p.timer); p.reject(new Error(`control.ws 关闭（${code}）`)) }
+        if (this._pending.size) { for (const [, p] of this._pending) { clearTimeout(p.timer); p.reject(new Error(`control.ws 关闭（${code}）`)) } this._pending.clear() }
         if (this.closed) { this.controlState = 'closed'; return }
         if (code === 4001) { this._authFailed = true; this.controlState = 'auth-error'; this.emit('auth-error', { channel: 'control' }); return }
         if (code === 4003) { this.controlMode = 'post'; this.controlState = 'disabled'; return }
@@ -345,11 +349,16 @@ export class RspClient extends EventEmitter {
     const payload = { ...ev, seq }
     return new Promise((resolve, reject) => {
       const timer = setTimeout(() => {
-        if (this._pending && this._pending.seq === seq) { this._pending = null; reject(new Error('ack 超时（5s）')) }
+        const p = this._pending.get(seq)
+        if (p) { this._pending.delete(seq); reject(new Error('ack 超时（5s）')) }
       }, ACK_TIMEOUT_MS)
-      this._pending = { seq, resolve, reject, timer }
+      // Pipelined control: multiple events may be in flight at once, each matched by
+      // seq. The old single _pending slot serialized bursts (a rapid move stream or
+      // click+move waited one full ack RTT per event). The agent already processes
+      // messages concurrently and acks per-seq, so a Map is safe and lowers RTT.
+      this._pending.set(seq, { seq, resolve, reject, timer })
       try { this.controlWs.send(JSON.stringify(payload)) }
-      catch (err) { this._pending = null; clearTimeout(timer); reject(err) }
+      catch (err) { this._pending.delete(seq); clearTimeout(timer); reject(err) }
     })
   }
 
@@ -428,7 +437,7 @@ export class RspClient extends EventEmitter {
     try { await this.releaseAll() } catch { /* best effort */ }
     this.closed = true
     if (this._screenTimer) { clearTimeout(this._screenTimer); this._screenTimer = null }
-    if (this._pending) { const p = this._pending; this._pending = null; clearTimeout(p.timer); p.reject(new Error('client 关闭')) }
+    if (this._pending.size) { for (const [, p] of this._pending) { clearTimeout(p.timer); p.reject(new Error('client 关闭')) } this._pending.clear() }
     try { this.screenWs?.close(1000) } catch { /* ignore */ }
     try { this.controlWs?.close(1000) } catch { /* ignore */ }
     try { this.h264Ws?.close(1000) } catch { /* ignore */ }

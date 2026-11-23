@@ -5,8 +5,8 @@
  *   1. 只读：`/state` 只接 GET，POST 一律 405；
  *   2. 地址只有一种写法：每条行的地址都是同源相对路径，响应里不出现任何端口；
  *   3. /state 只回 surfaces：会话产物改由浏览器半链接拦截认地址，不再服务端枚举；
- *   4. 工作台成员资格由「当前注册」定：没注册的（哪怕活着、哪怕台账里有）不出现，
- *      一个都没注册就返回空 surfaces（主区露宿主背景板）。
+ *   4. 工作台成员资格由「探活并集」定：注册表∪manifest∪台账里此刻真挂载的都出现，
+ *      没挂载的（哪怕注册了/台账有）不出现；一个都没挂载就返回空 surfaces（露背景板）。
  */
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
@@ -31,7 +31,7 @@ writeFileSync(path.join(home, 'portal-ledger.json'), JSON.stringify({
   ],
 }), 'utf8')
 
-/* 当前注册：这个 profile 只启用了 ppt-suite。browser 没注册（下面它虽然活着也不该出现）。 */
+/* 当前注册：这个 profile 只启用了 ppt-suite；browser 靠台账+探活并入（混装世代场景）。 */
 writeProfile(home, 'test', ['@capyclaw/ppt-suite'], {
   '@capyclaw/ppt-suite': suiteRows('ppt-workbench', '/capyclaw/ppt'),
 })
@@ -55,7 +55,7 @@ const server = http.createServer((req, res) => {
     })
     return
   }
-  /* 探活：ppt 和 browser 都活着（200）。browser 活着但没注册 → 仍不该出现。wall 同理。 */
+  /* 探活：ppt/browser/wall 都活着（200）。browser 虽没进 manifest 但台账有+活着 → 并集上墙。 */
   if (pathname === '/capyclaw/ppt/' || pathname === '/capyclaw/browser/' || pathname === '/capyclaw/wall/') {
     res.writeHead(200, { 'content-type': 'text/html; charset=utf-8' })
     res.end(`<!doctype html><title>${pathname}</title>`)
@@ -147,17 +147,15 @@ test('POST /state 被 405 挡住（HUD 不写入任何东西）', async () => {
   assert.equal(status, 405)
 })
 
-test('成员资格由注册表定：browser 活着、台账里也有，但没注册就不出现', async () => {
+test('成员资格=探活并集：browser 活着、台账里有，即使没进注册表也出现', async () => {
   const { json } = await call('state')
-  /* 内置空态墙（builtin）不算注册成员，单独验；真实注册成员只有 ppt。 */
   const real = json.surfaces.filter((one) => !one.builtin)
-  assert.equal(real.length, 1)
-  const ppt = real[0]
-  assert.equal(ppt.path, '/capyclaw/ppt/')
+  /* manifest 只注册 ppt，但台账记了 browser 且它活着 → 并集+探活让它也上墙（混装世代）。 */
+  assert.deepEqual(real.map((one) => one.path).sort(), ['/capyclaw/browser/', '/capyclaw/ppt/'])
+  const ppt = real.find((one) => one.path === '/capyclaw/ppt/')
   assert.equal(ppt.title, 'PPT 工作台')
   assert.equal(ppt.port, undefined)
   assert.equal(ppt.count, undefined, '不再显示工具调用次数')
-  assert.ok(!json.surfaces.some((one) => /browser/.test(one.path)), '没注册的工作台不该出现，哪怕它活着')
 })
 
 test('网关文件坏了也不影响工作台那一路（/state 已不读网关）', async () => {
@@ -166,21 +164,23 @@ test('网关文件坏了也不影响工作台那一路（/state 已不读网关�
   assert.equal(status, 200)
   assert.equal(json.ok, true)
   assert.equal(json.sessions, undefined, '会话行整套删了')
-  assert.equal(json.surfaces.filter((one) => !one.builtin).length, 1, '工作台行是另一路数据，网关坏不该一起消失')
+  assert.equal(json.surfaces.filter((one) => !one.builtin).length, 2, '工作台行是另一路数据，网关坏不该一起消失')
 })
 
 test('内容闸：/state?sid 把会话级 has_deck 译成 hasContent，并回 echo sid', async () => {
+  /* 并集后 surfaces[0] 可能是 lastAt 更新的 browser，故按 slug 挑 ppt 再验内容闸。 */
+  const pptOf = (json) => json.surfaces.find((one) => one.slug === 'ppt')
   const withDeck = await call('state?sid=with-deck')
   assert.equal(withDeck.status, 200)
   assert.equal(withDeck.json.sid, 'with-deck')
-  assert.equal(withDeck.json.surfaces[0].hasContent, true, '有 deck 才自动摆 ppt')
+  assert.equal(pptOf(withDeck.json).hasContent, true, '有 deck 才自动摆 ppt')
 
   const noDeck = await call('state?sid=no-deck')
   assert.equal(noDeck.json.sid, 'no-deck')
-  assert.equal(noDeck.json.surfaces[0].hasContent, false, '没 deck 露背景板')
+  assert.equal(pptOf(noDeck.json).hasContent, false, '没 deck 露背景板')
 
   const noSid = await call('state')
-  assert.equal(noSid.json.surfaces[0].hasContent, true, '没带 sid 默认放行，不挡手动开')
+  assert.equal(pptOf(noSid.json).hasContent, true, '没带 sid 默认放行，不挡手动开')
 })
 
 test('注册了 browser 后它也出现（类型无关，注册驱动）', async () => {

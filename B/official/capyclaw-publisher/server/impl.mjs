@@ -337,7 +337,17 @@ export async function packGateErrors(pkg, dir, npm) {
   for (const rel of Array.isArray(patch) ? patch : patch ? [patch] : []) {
     mustHave.push(String(rel).replace(/^\.\//, ''))
   }
-  if (pkg.dsh?.client) mustHave.push('client/client.js')
+  /* dsh.client 的浏览器半入口以 package.json 的 `./client` export 为准（DSH 就是这么
+   * 解析的）；只有没声明 export 时才回落约定的 client/client.js。
+   * 旧断言硬编码 client/client.js，把 skin-aurora（./client.js）、plugin-drop
+   * （./client.js）、my-works（./lib/client.js）这类合法布局误判成 pack-incomplete。 */
+  if (pkg.dsh?.client) {
+    const declared = pkg.exports?.['./client']
+    const entry = typeof declared === 'string'
+      ? declared
+      : declared?.default || declared?.import || declared?.require
+    mustHave.push(String(entry || 'client/client.js').replace(/^\.\//, ''))
+  }
   if (pkg.dsh?.suite) mustHave.push(String(pkg.dsh.suite).replace(/^\.\//, ''))
   const r = await npm.rawNpmRun(['pack', '--dry-run', '--json'], { cwd: dir })
   if (r.status !== 0) return [`npm pack --dry-run 失败: ${String(r.stderr || r.stdout || '').trim().slice(0, 200)}`]

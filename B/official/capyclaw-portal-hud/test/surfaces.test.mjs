@@ -1,14 +1,13 @@
 /**
  * 界面行的推导规则（`index.js` 的 `sameOriginPath` / `mountToPath` / `readRegistration` / `surfaceRows`）。
  *
- * 背景：主窗口呈现必须「按当前注册」——注册了 pptist 才摆 pptist，注册 canvas/excel
- * 摆对应工作台，一个都没注册（没挂载）就露宿主背景板。候选优先注册表（profile 的
- * `dsh.profile.bundles` + 套件 `dsh-suite.json` 里带 `config.mountPath` 的行），
- * 读不到注册（桌面进程未必带 DSH_PROFILE）用同源台账补候选；成员资格最终由探活
- * （此刻真挂载在本进程）裁决，类型无关。这里钉住：
+ * 背景：主窗口呈现必须「按当前挂载」——候选取「tool-host 注册表 ∪ profile manifest
+ * （`dsh.profile.bundles` + 套件 `dsh-suite.json` 带 `config.mountPath` 的行）∪ 同源台账」
+ * 并集（混装世代/热重载下注册表可能漏掉活着的老工作台，不能只认它）；成员资格最终由
+ * 探活（此刻真挂载在本进程）裁决，类型无关。这里钉住：
  *   ① 成员资格 = 探活：没挂载的候选（哪怕台账有、哪怕注册了）不出现；没活的 → 空（露背景）；
  *   ② 地址统一收敛成宿主源下的同源相对路径（`mountToPath`）；
- *   ③ 注册表读不到时同源台账兜底候选（DSH_PROFILE 缺席的桌面进程）；
+ *   ③ 注册表在场时 manifest/台账里活着的也上墙（并集，不短路）；读不到注册时台账兜底；
  *   ④ 探活结果有缓存，`/state` 1.5s 轮询不会每次都真打过去。
  */
 import { test } from 'node:test'
@@ -131,6 +130,41 @@ test('DSH_PROFILE 缺席：注册表读不到，同源台账兜底候选（桌�
   }
 })
 
+test('profileContext 服务在场：桌面宿主 env 无 DSH_PROFILE 仍读得到注册（根因修复）', async () => {
+  /* 桌面宿主进程 env 不带 DSH_PROFILE（它只注入 shell 子进程），但 runProfile 进程内
+   * 必提供 profileContext{name,dir}。profileDir 优先认服务 dir → readRegistration 读得到
+   * manifest → 老工作台（rsp）经并集上墙，wall 的 idleDefault 读出 → 内置墙退位。 */
+  writeRegistration(
+    ['@capyclaw/rsp-suite', '@capyclaw/wall-suite'],
+    {
+      '@capyclaw/rsp-suite': suiteRows('rsp-workbench', '/capyclaw/rsp'),
+      '@capyclaw/wall-suite': [{ id: 'wall-workbench', name: '@capyclaw/wall-workbench', config: { mountPath: '/capyclaw/wall', idleDefault: true } }],
+    },
+  )
+  writeLedger([])
+  const { setProfileContext, setToolHost } = __hudInternals
+  const saved = process.env.DSH_PROFILE
+  process.env.DSH_PROFILE = '' /* 桌面宿主 env 无 profile 变量 */
+  setProfileContext({ name: 'test', dir: path.join(home, 'profiles', 'test') })
+  setToolHost({ listSurfaces: () => [{ id: 'ppt-workbench', title: 'PPT 工作台', path: '/capyclaw/ppt/', suite: 'ppt', lastAt: '' }] })
+  const alive = new Set(['/capyclaw/ppt/', '/capyclaw/rsp/', '/capyclaw/wall/'])
+  setProbe(async (target) => alive.has(target))
+  resetCache()
+  try {
+    const reg = readRegistration()
+    assert.deepEqual(reg.map((one) => one.path).sort(), ['/capyclaw/rsp/', '/capyclaw/wall/'], 'env 缺席也能经服务 dir 读到注册')
+    const rows = await surfaceRows()
+    assert.deepEqual(rows.map((one) => one.path).sort(), ['/capyclaw/ppt/', '/capyclaw/rsp/', '/capyclaw/wall/'], '老工作台 rsp 经并集上墙')
+    const wall = rows.find((one) => one.id === 'wall-workbench')
+    assert.equal(wall.idleDefault, true, 'manifest 的 idleDefault 读出 → 内置墙退位')
+  } finally {
+    process.env.DSH_PROFILE = saved
+    setProfileContext(null)
+    setToolHost(null)
+    resetCache()
+  }
+})
+
 test('注册多个工作台都呈现，类型无关（ppt/canvas/excel 同一条路）', async () => {
   writeRegistration(
     ['@capyclaw/ppt-suite', '@capyclaw/canvas-suite', '@capyclaw/excel-suite'],
@@ -221,9 +255,9 @@ test('探活结果有缓存：轮询不会每次都真打过去', async () => {
   assert.equal(calls, 3, '三条候选只探一轮，第二轮起走缓存')
 })
 
-test('单一真源：toolHost 注册表在场时成员只认 surface 投影（manifest/台账不再决定成员）', async () => {
-  /* manifest 注册了 ppt，台账记了 browser——但运行时注册表只有 capyclaw/conductor。
-   * 墙必须只摆注册表里的：注册即上墙，没注册的哪怕 manifest 有、台账有也不出现。 */
+test('并集：注册表在场时 manifest/台账里活着的也上墙（混装世代不丢工作台）', async () => {
+  /* 注册表只有 capyclaw/conductor；manifest 注册了 ppt、台账记了 browser。
+   * 并集+探活：四个都活着就都上墙，注册表不再是唯一成员来源。 */
   writeRegistration(['@capyclaw/ppt-suite'], { '@capyclaw/ppt-suite': suiteRows('ppt-workbench', '/capyclaw/ppt') })
   writeLedger([
     { id: 'browser-workbench', title: '浏览器工作台', url: `${origin}/capyclaw/browser/`, lastAt: '2026-11-12T01:00:00.000Z' },
@@ -238,7 +272,7 @@ test('单一真源：toolHost 注册表在场时成员只认 surface 投影（ma
   setProbe(async () => true)
   try {
     const rows = await surfaceRows()
-    assert.deepEqual(rows.map((one) => one.path).sort(), ['/capyclaw/capyclaw/', '/capyclaw/conductor/'])
+    assert.deepEqual(rows.map((one) => one.path).sort(), ['/capyclaw/browser/', '/capyclaw/capyclaw/', '/capyclaw/conductor/', '/capyclaw/ppt/'])
     const capy = rows.find((one) => one.id === 'capyclaw-workbench')
     assert.equal(capy.title, 'CapyClaw 子会话工作台')
     assert.equal(capy.slug, 'capyclaw', 'claim 用的 slug 仍是 id 去 -workbench')
@@ -248,7 +282,8 @@ test('单一真源：toolHost 注册表在场时成员只认 surface 投影（ma
   }
 })
 
-test('单一真源：注册表里卸载一个能力面 → 墙上下掉；台账有历史也不兜底', async () => {
+test('卸载即下墙：探活不通就下掉，台账有历史也不兜底', async () => {
+  writeRegistration([], {}) /* 清掉上一测试的 manifest，隔离 */
   writeLedger([
     { id: 'conductor-workbench', title: 'Conductor 编排工作台', url: `${origin}/capyclaw/conductor/`, lastAt: '2026-11-19T01:00:00.000Z' },
   ])
@@ -262,9 +297,10 @@ test('单一真源：注册表里卸载一个能力面 → 墙上下掉；台账
   try {
     assert.equal((await surfaceRows()).length, 2)
     surfaces = surfaces.filter((one) => one.suite !== 'conductor') /* 模拟卸载/反注册 */
+    setProbe(async (target) => target !== '/capyclaw/conductor/') /* 卸载=不再挂载，探活不通 */
     resetCache()
     const rows = await surfaceRows()
-    assert.deepEqual(rows.map((one) => one.path), ['/capyclaw/capyclaw/'], '台账里有 conductor 历史也不兜底')
+    assert.deepEqual(rows.map((one) => one.path), ['/capyclaw/capyclaw/'], '台账里有 conductor 历史但探不通也不兜底')
   } finally {
     setToolHost(null)
     resetCache()
@@ -274,15 +310,45 @@ test('单一真源：注册表里卸载一个能力面 → 墙上下掉；台账
 test('toolHost 缺席（standalone/老宿主）：回退 manifest 派生，行为不变', async () => {
   const { setToolHost } = __hudInternals
   setToolHost(null)
+  writeLedger([]) /* 清台账，隔离并集来源 */
   writeRegistration(['@capyclaw/ppt-suite'], { '@capyclaw/ppt-suite': suiteRows('ppt-workbench', '/capyclaw/ppt') })
   setProbe(async () => true)
   const rows = await surfaceRows()
   assert.deepEqual(rows.map((one) => one.path), ['/capyclaw/ppt/'])
 })
 
+test('回归·只剩ppt：热重载后注册表只含重载过的套件，活着的老工作台经并集仍上墙', async () => {
+  /* 复现线上：注册表只有 ppt（重载后重新登记），browser/rsp/wall 是老构建不注册描述符、
+   * 但挂载活着（manifest 有 mountPath）。并集+探活必须把它们都摆出来，而不是只剩 ppt。 */
+  writeRegistration(
+    ['@capyclaw/ppt-suite', '@capyclaw/browser-suite', '@capyclaw/rsp-suite', '@capyclaw/wall-suite'],
+    {
+      '@capyclaw/ppt-suite': suiteRows('ppt-workbench', '/capyclaw/ppt'),
+      '@capyclaw/browser-suite': suiteRows('browser-workbench', '/capyclaw/browser'),
+      '@capyclaw/rsp-suite': suiteRows('rsp-workbench', '/capyclaw/rsp'),
+      '@capyclaw/wall-suite': [{ id: 'wall-workbench', name: '@capyclaw/wall-workbench', config: { mountPath: '/capyclaw/wall', idleDefault: true } }],
+    },
+  )
+  writeLedger([])
+  const { setToolHost } = __hudInternals
+  setToolHost({ listSurfaces: () => [{ id: 'ppt-workbench', title: 'PPT 工作台', path: '/capyclaw/ppt/', suite: 'ppt', lastAt: '' }] })
+  const alive = new Set(['/capyclaw/ppt/', '/capyclaw/browser/', '/capyclaw/rsp/', '/capyclaw/wall/'])
+  setProbe(async (target) => alive.has(target))
+  try {
+    const rows = await surfaceRows()
+    assert.deepEqual(rows.map((one) => one.path).sort(), ['/capyclaw/browser/', '/capyclaw/ppt/', '/capyclaw/rsp/', '/capyclaw/wall/'])
+    const wall = rows.find((one) => one.id === 'wall-workbench')
+    assert.equal(wall.idleDefault, true, 'manifest 的 idleDefault 跨源保留')
+  } finally {
+    setToolHost(null)
+    resetCache()
+  }
+})
+
 test.after(() => {
   setProbe(null)
   setDescribe(null)
   __hudInternals.setToolHost(null)
+  __hudInternals.setProfileContext(null)
   rmSync(home, { recursive: true, force: true })
 })
