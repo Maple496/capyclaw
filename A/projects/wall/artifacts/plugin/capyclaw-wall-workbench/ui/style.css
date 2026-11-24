@@ -1,13 +1,16 @@
-/* 展示墙选择器：中性纸面 + 单一强调色，铺满主区容器（无窗壳）。 */
+/* 展示墙选择器：直接复用宿主 DSH 主题肤色（--dsw-alias-*），铺满主区容器（无窗壳）。
+   iframe 不继承父页 CSS 变量：app.js 会把宿主计算值镜像到本页 :root；
+   这里的 var() 回退色仅在独立打开（无宿主）时生效。 */
 :root {
-  --paper: #f7f7f5;
-  --ink: #1c1e21;
-  --muted: #6b7075;
-  --line: #e3e4e0;
-  --accent: #2f6f4f;
-  --accent-soft: #eaf2ec;
-  --warn: #8a5a00;
-  --ok: #2f6f4f;
+  --paper: var(--dsw-alias-bg-base, #f7f7f5);
+  --card: var(--dsw-alias-bg-layer-1, #fff);
+  --ink: var(--dsw-alias-label-primary, #1c1e21);
+  --muted: var(--dsw-alias-label-secondary, #6b7075);
+  --line: var(--dsw-alias-border-l2, #e3e4e0);
+  --accent: var(--dsw-alias-brand-primary, #2f6f4f);
+  --accent-soft: color-mix(in srgb, var(--accent) 12%, transparent);
+  --warn: var(--dsw-alias-state-warn-label, #8a5a00);
+  --ok: var(--dsw-alias-state-success-primary, #2f6f4f);
 }
 
 * { box-sizing: border-box; }
@@ -48,7 +51,7 @@ html, body {
   gap: 6px;
   align-items: flex-start;
   padding: 20px 22px;
-  background: #fff;
+  background: var(--card);
   border: 1px solid var(--line);
   border-radius: 12px;
   cursor: pointer;
@@ -59,7 +62,7 @@ html, body {
 }
 .card:hover:not(:disabled) {
   border-color: var(--accent);
-  box-shadow: 0 4px 16px rgba(28, 30, 33, .08);
+  box-shadow: 0 4px 16px color-mix(in srgb, var(--ink) 8%, transparent);
   transform: translateY(-2px);
 }
 .card:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }

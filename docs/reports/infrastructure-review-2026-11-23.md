@@ -257,3 +257,17 @@ ppt/canvas/browser 描述符 `embeddable:true`（`bridge-build.mjs:681`、`brows
 ### 7.5 验收结论
 
 P0/P1/P2 共 17 项全部落地或形成决策记录并实施；治理闸全绿、相关包测试全绿、文档与代码对齐、本报告附执行结果。审查指出的最大系统性问题——「纸面规则与执行现实脱节」——已系统性纠正：准入闸覆盖全部插件（含套件侧）、三个主力桥进互操作标准（信封+嵌入+registerWithDsh+描述符语义）、文档计数与 raw 理由与代码一致。剩余为有意识决策（work-store standalone、own-server 保留等）与并发 WIP（已标注），不构成本整改的未竟项。
+
+## 八、后验收复核与收尾（2026-11-23）
+
+用户要求复核最初三个目标是否真正达成，并收好尾。复核结论：
+
+1. **基建分工/单一职责**：主要运行时职责边界已落到代码与闸。foundation 提供 ABI/kernel，六个 driver 按 ctx 服务隔离；静态路径计算收敛到 plugin-kit 纯函数，而 HTTP 响应策略仍由各宿主掌管；work-store 作为可选持久化层通过 `os.works` 暴露，不把 SQLite 强塞进 core。仍有有意兼容面（`foundation/kit` 稳定别名、suite-kit 构建期/运行时双身份），已记录移除/拆分前提，不伪称职责已完全纯化。
+2. **与 suite 的边界**：方向保持 suite→公共基建、套件间经描述符/信封/资产引用互通；新套件宿主共用 `suite-kit/host`，四桥与手写新套件两种接入轨道已在文档明示。闸覆盖 A/projects+B/suites 成员包；private B UI/window 耦合留在其正确层并有契约文档/测试。
+3. **suite 接入接口与标准**：raw@1 入口、能力版本校验、registerWithDsh、逐工具 produces/consumes、attachSurface 与 work-store 信封形成可执行接口；四桥模板和新套件脚手架均有回归测试。`check`、`validate-all`、`d:check` 复验通过；研究资料例外和并发可选包状态如下。
+
+本轮为避免把第三方研究资料误判成发布产物，在 `check-output-locations` 中仅豁免仓根 `research/` 子树；ZIP 未移动、未删除，其他目录中的 `.zip/.tgz` 仍受输出闸检查。新增纯 helper `scripts/lib/output-locations.mjs` 与回归测试 `scripts/test/output-locations.test.mjs`，覆盖 research 根/嵌套及相似目录边界；该测试已并入根 `test:scripts`。
+
+最终复验：`npm run check` 全绿（foundation 50 插件：标准 24/raw 9/driver 6/豁免 11/跳过 suite 9；outputs、四套件 assemble、组件版本、bridge、visibility、parity、npm-table 58 包、图像准入 6/6 均通过）；`npm run validate-all` exit 0（43 插件，42 通过，唯一失败为可选并发 WIP `A/projects/rsp-agent-win` 缺 main/meta）；`npm run d:check` exit 0（六组件与 D 镜像同步，core 7 包无越权）。第二轮 `npm run test:all` exit 0，30 组 **1885 测试、0 失败**，含新增 research 路径回归。此前一次全量运行中 RSP modifiers 测试偶发 1 失败，但隔离重跑两次以及最终全量运行均通过；不改动并发 RSP 代码/测试。
+
+因此，最初三项目标不是仅文档宣称：职责、suite 边界和接入标准都有对应实现/闸/测试证据，达到本轮验收。边界上的兼容决策与并发 WIP 均显式列明。

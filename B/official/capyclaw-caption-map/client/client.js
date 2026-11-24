@@ -86,11 +86,16 @@ window.__ModuleLoader__.load({
     var PACKAGE_ID = '@capyclaw/caption-map'
     var MARK = 'data-capyclaw-caption-map'
     var SRC_MARK = 'data-capyclaw-caption-map-src'
+    /** 平台分流：宿主 preload 在页面脚本前钉死 html[data-platform]，工厂作用域即可据此
+        常量分流。win32 / 纯 web 走原生标题栏映射；darwin 由本包自带的「标题栏壳」effect
+        把宿主归一成 windows-titlebar 形态，四条 effect 两平台共用同一套代码（单一真源）。 */
+    var IS_DARWIN = !!(document.documentElement && typeof document.documentElement.getAttribute === 'function'
+      && document.documentElement.getAttribute('data-platform') === 'darwin')
     /** 底部区域的席位清单（顺序即顶栏排布顺序）。新增底部席位时往这里加一行。 */
     var SEATS = ['settings.launcher', 'sidebar.footer.action']
     var GAP = 6
-    /** 标题栏右侧原生 min/max/close 按钮预留宽度。 */
-    var CAPTION_RIGHT_RESERVE = 150
+    /** 标题栏右侧原生 min/max/close 按钮预留宽度（win32 150；darwin 无系统按钮，仅留 12）。 */
+    var CAPTION_RIGHT_RESERVE = IS_DARWIN ? 12 : 150
     /** foot 竖排堆叠的高度上限；超过说明公共祖先取大了。 */
     var ROW_MAX_HEIGHT = 240
     /** 新会话整条按钮：CSS module 哈希前缀随版本变，后缀稳定；row/content 等不是 button，不会误中。 */
@@ -151,7 +156,10 @@ window.__ModuleLoader__.load({
     var MORE_ITEM_MARK = 'data-capyclaw-more-item'
     var MORE_ROW_MARK = 'data-capyclaw-more-row'
     var MORE_SEATS_MARK = 'data-capyclaw-more-seats'
-    var MORE_LEFT = 12
+    /** 「更多」按钮左缘：win32 12；darwin 80（让开左上角红黄绿交通灯，约 16,18）。 */
+    var MORE_LEFT = IS_DARWIN ? 80 : 12
+    /** darwin 标题栏壳注入的零宽假菜单栏标记（拆卸时据此只摘自己注入的那枚）。 */
+    var FAKE_MENU_ATTR = 'data-capyclaw-macos-fake-menu'
     var MORE_WIDTH = 240
     var MORE_PAD = 6
     var MORE_GAP = 2
@@ -224,7 +232,7 @@ window.__ModuleLoader__.load({
       /* ── 预留栏位：「其他」后的占位场（内容待定，虚线盒示意） ─────── */
       '[' + EXTRA_SLOT_MARK + ']{position:fixed!important;z-index:1080!important;box-sizing:border-box!important;',
       'display:inline-flex!important;align-items:center!important;gap:4px!important;',
-      'height:28px!important;width:auto!important;right:auto!important;max-width:160px!important;margin:0!important;padding:0 8px!important;',
+      'height:28px!important;width:auto!important;' + (IS_DARWIN ? '' : 'right:auto!important;') + 'max-width:160px!important;margin:0!important;padding:0 8px!important;' + (IS_DARWIN ? '-webkit-app-region:no-drag!important;' : ''),
       'border:1px dashed var(--dsw-alias-border-l2,rgba(0,0,0,.25))!important;border-radius:var(--dsw-radius-sm,6px)!important;',
       'background:transparent!important;color:var(--dsw-alias-label-secondary,inherit)!important;font:inherit!important;font-size:12px!important;line-height:1!important;',
       'white-space:nowrap!important}',
@@ -233,10 +241,12 @@ window.__ModuleLoader__.load({
          窗口控件预留区左缘 ⇒ width:auto 的 fixed 盒拉伸占满标题栏剩余宽度（Edge 式标签
          条填满到末尾，不再内容自撑半截停住）；内层 mount 均分槽宽承载消费者 React 根。
          未占用时 right:auto 回到虚线占位盒自撑。 */
-      '[' + EXTRA_SLOT_MARK + '][data-occupied]{border:none!important;max-width:calc(100vw - ' + CAPTION_RIGHT_RESERVE + 'px)!important;padding:0!important;gap:0!important;',
-      'right:' + CAPTION_RIGHT_RESERVE + 'px!important}',
-      '[' + EXTRA_SLOT_MOUNT_MARK + ']{display:flex!important;align-items:center!important;height:28px!important;',
-      'flex:1 1 0!important;min-width:0!important;max-width:100%!important;overflow:hidden!important}',
+      IS_DARWIN
+        ? '[' + EXTRA_SLOT_MARK + '][data-occupied]{border:none!important;max-width:none!important;padding:0!important;gap:0!important}'
+        : '[' + EXTRA_SLOT_MARK + '][data-occupied]{border:none!important;max-width:calc(100vw - ' + CAPTION_RIGHT_RESERVE + 'px)!important;padding:0!important;gap:0!important;right:' + CAPTION_RIGHT_RESERVE + 'px!important}',
+      IS_DARWIN
+        ? '[' + EXTRA_SLOT_MOUNT_MARK + ']{display:flex!important;align-items:center!important;height:28px!important;min-width:0!important;max-width:46vw!important;overflow:hidden!important;-webkit-app-region:no-drag!important}'
+        : '[' + EXTRA_SLOT_MOUNT_MARK + ']{display:flex!important;align-items:center!important;height:28px!important;flex:1 1 0!important;min-width:0!important;max-width:100%!important;overflow:hidden!important}',
 
       /* ── 「其他」分组：把 sidebar.panellist 收成下拉 ─────────────── */
       'nav[' + MARK + ']{position:fixed!important;z-index:1090!important;box-sizing:border-box!important;',
@@ -343,6 +353,21 @@ window.__ModuleLoader__.load({
       'nav[' + MORE_ITEM_MARK + '] [class*="panelUnpin"]{display:none!important}',
     ].join('')
 
+    /* darwin 标题栏壳样式（仅 darwin 注入）：宿主原生没有 windows-titlebar，壳把侧栏顶部
+       归一成与 win32 同形——topStrip / 侧栏开关藏起、logoRow 收零、frame 顶部刷一条标题栏底色，
+       工作区第二行 / 折叠态各自让位。区域映射与聊天停靠的门控因此两平台共用同一套。 */
+    var SHELL_CSS = [
+      'html[data-platform="darwin"][data-windows-titlebar] [data-slot="sidebar"] [class*="topStrip"]{display:none!important}',
+      'html[data-platform="darwin"][data-windows-titlebar] [data-slot="sidebar"] [data-sidebar-toggle]{display:none!important}',
+      'html[data-platform="darwin"][data-windows-titlebar] [data-slot="sidebar"] [class*="logoRow"]{height:0!important;min-height:0!important;margin:0!important;padding:0!important;overflow:hidden!important}',
+      'html[data-platform="darwin"][data-windows-titlebar] [data-slot="sidebar"] [class*="newSessionRow"]{margin-top:0!important}',
+      'html[data-platform="darwin"][data-windows-titlebar] div:has(> [data-shell-bottom]){background-image:linear-gradient(var(--dsw-specific-sidebar-fill),var(--dsw-specific-sidebar-fill))!important;background-repeat:no-repeat!important;background-position:top!important;background-size:100% var(--dsh-windows-titlebar-height)!important}',
+      'html[data-platform="darwin"][data-windows-titlebar][data-capyclaw-ws-row] div:has(> [data-shell-bottom]){background-size:100% calc(var(--dsh-windows-titlebar-height) + ' + WS_ROW_H + 'px)!important}',
+      'html[data-platform="darwin"][data-windows-titlebar]:has([data-sidebar-collapsed="true"]) div:has(> [data-shell-bottom]){padding-top:0!important;background-image:none!important}',
+      'html[data-platform="darwin"][data-windows-titlebar]:has([data-sidebar-collapsed="true"]){--dsh-frame-top-clearance:48px!important;--dsh-frame-chrome-top:0px!important}',
+      'html[data-platform="darwin"][data-windows-titlebar][data-capyclaw-ws-row]{--dsh-frame-top-clearance:calc(var(--dsh-windows-titlebar-height) + ' + WS_ROW_H + 'px)!important;--dsh-frame-chrome-top:calc(var(--dsh-windows-titlebar-height) + ' + WS_ROW_H + 'px)!important}',
+    ].join('')
+
     /** 注入一张归属本插件的样式表（卸载时调用方 remove）。id 可选（动态过滤表用）。 */
     function styleTag(css, id) {
       var t = document.createElement('style')
@@ -356,17 +381,46 @@ window.__ModuleLoader__.load({
     return {
       name: 'caption-map',
       apply: function (ctx) {
-        /* macOS 让位：宿主 preload 在页面脚本前钉死 html[data-platform]。darwin 上
-         * 区域映射 / 挂载锚 / 固定侧栏 / 聊天停靠整体交给 @capyclaw/caption-map-macos
-         * （它只在 darwin 生效），本包四条 effect 全部早退、不设 owner 标记，避免双
-         * provide captionExtra / 双 owner / 双 fixed-sidebar 冲突。win32 / 纯 web 照旧。 */
-        var IS_DARWIN = document.documentElement.getAttribute('data-platform') === 'darwin'
+        /* 平台分流：IS_DARWIN 在工厂作用域算好（preload 先于页面脚本钉死 data-platform）。
+         * darwin 由本包自带的「标题栏壳」effect 把宿主归一成 windows-titlebar 形态，
+         * 区域映射 / 挂载锚 / 固定侧栏 / 聊天停靠四条 effect 两平台共用同一套代码（单一真源），
+         * 不再让位给独立的 caption-map-macos 包。win32 / 纯 web 照旧原生形态。 */
 
         /* 让位标记：聊天窗停靠由本包接管。老的 @capyclaw/chat-dock 见到它就自己退出，
-         * 两个包同时启用时不会各有一个人去搬同一块面板。darwin 上由 mac 包设标记。 */
+         * 两个包同时启用时不会各有一个人去搬同一块面板。win32 / 纯 web 在此设标记；
+         * darwin 由标题栏壳 effect 设（含拆卸还原）。 */
         if (!IS_DARWIN) {
           try { window.__CAPYCLAW_CHAT_DOCK_OWNER__ = PACKAGE_ID } catch (error) { /* 忽略 */ }
         }
+
+        /* darwin 标题栏壳：把 macOS 宿主归一成 windows-titlebar 形态（设属性 + 40px 高度变量 +
+         * 注入零宽假菜单栏），让区域映射 active() 与聊天停靠 FILL_SEL 两平台共用同一套门控。
+         * 仅 darwin 生效；win32 / 纯 web 早退。拆卸还原属性 / 变量 / 假菜单 / owner。 */
+        ctx.effect(function () {
+          if (!IS_DARWIN) return function () {}
+          var ROOT = document.documentElement
+          var prevHeight = ROOT.style.getPropertyValue('--dsh-windows-titlebar-height')
+          ROOT.setAttribute('data-windows-titlebar', '')
+          ROOT.style.setProperty('--dsh-windows-titlebar-height', '40px')
+          var menu = document.querySelector('[data-windows-menu]')
+          if (!menu) {
+            menu = document.createElement('div')
+            menu.setAttribute('data-windows-menu', '')
+            menu.setAttribute(FAKE_MENU_ATTR, '')
+            menu.style.cssText = 'position:fixed;top:0;left:' + MORE_LEFT + 'px;width:0;height:40px;visibility:hidden;pointer-events:none;z-index:0'
+            document.body.appendChild(menu)
+          }
+          var tag = styleTag(SHELL_CSS, 'capyclaw-macos-titlebar-shell')
+          try { window.__CAPYCLAW_CHAT_DOCK_OWNER__ = PACKAGE_ID } catch (error) { /* 忽略 */ }
+          return function () {
+            try { if (menu && menu.hasAttribute(FAKE_MENU_ATTR) && menu.parentElement) menu.parentElement.removeChild(menu) } catch (error) { /* 忽略 */ }
+            ROOT.removeAttribute('data-windows-titlebar')
+            if (prevHeight) ROOT.style.setProperty('--dsh-windows-titlebar-height', prevHeight)
+            else ROOT.style.removeProperty('--dsh-windows-titlebar-height')
+            try { tag.remove() } catch (error) { /* 忽略 */ }
+            try { if (window.__CAPYCLAW_CHAT_DOCK_OWNER__ === PACKAGE_ID) delete window.__CAPYCLAW_CHAT_DOCK_OWNER__ } catch (error) { /* 忽略 */ }
+          }
+        }, 'caption-map: titlebar shell')
 
         /** 预留栏位 = 显式挂载锚：「其他」右侧一枚场。无消费者时是虚线占位盒；
             消费者经 ctx.captionExtra 服务 acquire 后，内层 mount 节点交给它挂 React 根，
@@ -433,15 +487,19 @@ window.__ModuleLoader__.load({
               s.top = ((capH - 28) / 2) + 'px'
               s.left = left + 'px'
               s.zIndex = '1080'
-              s.webkitAppRegion = '' /* 槽盒不挖拖拽区：空白尾继承宿主 drag；标签/按钮自带 no-drag 仍可点 */
+              s.webkitAppRegion = IS_DARWIN ? 'no-drag' : '' /* darwin 槽盒整体 no-drag（壳没有可拖标题栏）；win 空白尾继承宿主 drag，标签/按钮自带 no-drag 仍可点 */
               /* 不挤占右侧原生 min/max/close 预留区：放不下整枚隐藏。
                  占用态靠 left+right 拉伸、宽恒等于剩余空间，只看 left 是否已越过预留区
                  左缘（若再累加 rect 宽，亚像素舍入会把拉伸盒误判成挤占而整枚隐藏）；
                  未占用占位盒仍按内容宽判断。 */
               var w = node.getBoundingClientRect().width
-              var over = leases.length
-                ? left >= window.innerWidth - CAPTION_RIGHT_RESERVE
-                : left + w > window.innerWidth - CAPTION_RIGHT_RESERVE
+              /* darwin 槽盒自撑（无 right 钉），用简单越界判定；win 占用态是拉伸盒，
+               * 有租约时 left 已钉到预留区左缘，用 left>=阈值 防亚像素抖动。 */
+              var over = IS_DARWIN
+                ? left + w > window.innerWidth - CAPTION_RIGHT_RESERVE
+                : (leases.length
+                  ? left >= window.innerWidth - CAPTION_RIGHT_RESERVE
+                  : left + w > window.innerWidth - CAPTION_RIGHT_RESERVE)
               s.display = over ? 'none' : ''
               if (dirty) notify()
               return left + w + GAP
@@ -481,7 +539,6 @@ window.__ModuleLoader__.load({
 
         /* 挂载锚服务：cordis provide，卸载对称 unprovide（消费者 inject 随之失效）。 */
         ctx.effect(function () {
-          if (IS_DARWIN) return function () {} /* darwin 由 caption-map-macos 提供 */
           var svc = extraSlot.service
           var un = (typeof ctx.provide === 'function') ? ctx.provide('captionExtra', svc)
             : (ctx.reflect && typeof ctx.reflect.provide === 'function') ? ctx.reflect.provide('captionExtra', svc) : null
@@ -489,7 +546,6 @@ window.__ModuleLoader__.load({
         }, 'caption-map: extra slot mount service')
 
         ctx.effect(function () {
-          if (IS_DARWIN) return function () {} /* darwin 区域映射由 caption-map-macos 接管 */
           var tag = styleTag(CSS)
 
           /* ── 共享底座 kit ─────────────────────────────────────────── */
@@ -1123,7 +1179,7 @@ window.__ModuleLoader__.load({
                 box(rowNew, innerLeft, y, innerWidth, MORE_ROW_H); y += MORE_ROW_H + MORE_GAP
                 box(rowSidebar, innerLeft, y, innerWidth, MORE_ROW_H); y += MORE_ROW_H + MORE_GAP
                 /* ③ 应用/编辑菜单栏 host：height 保持 capH，编排器量 capH 不漂移 */
-                if (mb) { place(mb, innerLeft, y, innerWidth, capH); y += capH + MORE_GAP }
+                if (mb && !mb.hasAttribute(FAKE_MENU_ATTR)) { place(mb, innerLeft, y, innerWidth, capH); y += capH + MORE_GAP }
                 /* ④ 底部入口行（Maple 账户 + 手机/电脑）：横排，overflow 放行弹出菜单 */
                 var seatsTop = y
                 var sx = innerLeft
@@ -1269,6 +1325,9 @@ window.__ModuleLoader__.load({
           function pass() {
             timer = 0
             if (!active()) { yieldAll(); lastMode = ''; return }
+            /* darwin 抽屉 / 折叠态让位给宿主原生前导座（侧栏是浮层或 0 宽轨）；
+             * win 折叠态仍由本包在标题栏摆 brand+others+seats，不让位。 */
+            if (IS_DARWIN && (drawer() || collapsed())) { yieldAll(); lastMode = ''; return }
             var hosts = seatHosts()
             var navEl = panelNav()
             var wsEl = wsRoot()
@@ -1370,8 +1429,7 @@ window.__ModuleLoader__.load({
          * 门控：折叠（rail/全隐）、drawer（浮层）、折叠屏横屏居中侧栏都不插手，
          * 交还原外壳布局。 */
         ctx.effect(function () {
-          if (IS_DARWIN) return function () {} /* darwin 固定侧栏由 caption-map-macos 接管 */
-          var opts = window.__DSH_CAPTION_MAP__ || {}
+          var opts = window.__DSH_CAPTION_MAP__ || window.__DSH_CAPTION_MAP_MACOS__ || {}
           if (opts.fixedSidebarWidth === false) return function () {}
 
           var FIXED_ATTR = 'data-capyclaw-fixed-sidebar'
@@ -1494,7 +1552,6 @@ window.__ModuleLoader__.load({
         /* 聊天窗停靠：包内分块按需加载，与标题栏映射互不依赖（跨平台常驻）。
          * 独立一条 effect 管它的生命周期：分块还没到就卸载时，回来也不能再装。 */
         ctx.effect(function () {
-          if (IS_DARWIN) return function () {} /* darwin 聊天停靠由 caption-map-macos 接管 */
           var dead = false
           var dock = null
           if (typeof require === 'function' && typeof require.async === 'function') {

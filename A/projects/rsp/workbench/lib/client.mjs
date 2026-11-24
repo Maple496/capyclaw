@@ -20,6 +20,24 @@ const ACK_TIMEOUT_MS = 5000
 const MOVE_MIN_GAP_MS = 16              // §5.1 合并 move ≤ 60/s
 const RECONNECT_MIN_MS = 1000           // §8 退避 1s→5s
 const RECONNECT_MAX_MS = 5000
+const KEY_CODES = new Set([
+  ...Array.from({ length: 26 }, (_, i) => 'Key' + String.fromCharCode(65 + i)),
+  ...Array.from({ length: 10 }, (_, i) => 'Digit' + i),
+  'Minus', 'Equal', 'BracketLeft', 'BracketRight', 'Backslash', 'Semicolon', 'Quote', 'Comma', 'Period', 'Slash', 'Backquote',
+  'Enter', 'Tab', 'Space', 'Backspace', 'Escape', 'CapsLock', 'Delete', 'Insert', 'Home', 'End', 'PageUp', 'PageDown',
+  'ArrowLeft', 'ArrowRight', 'ArrowUp', 'ArrowDown', 'ShiftLeft', 'ShiftRight', 'ControlLeft', 'ControlRight', 'AltLeft', 'AltRight', 'MetaLeft', 'MetaRight',
+  ...Array.from({ length: 20 }, (_, i) => 'F' + (i + 1)), ...Array.from({ length: 10 }, (_, i) => 'Numpad' + i),
+  'NumpadDivide', 'NumpadMultiply', 'NumpadSubtract', 'NumpadAdd', 'NumpadEnter', 'NumpadDecimal',
+])
+
+// S4: 自动降档阶梯（低→高）。运行时调参只动 h264 通道三参；被控端按 features.quality 门控。
+export const QUALITY_LADDER = [
+  { bitrateKbps: 500, h264Fps: 15, h264MaxWidth: 960 },    // low
+  { bitrateKbps: 1000, h264Fps: 30, h264MaxWidth: 1280 },  // smooth
+  { bitrateKbps: 2000, h264Fps: 30, h264MaxWidth: 1920 },  // balanced
+  { bitrateKbps: 4000, h264Fps: 60, h264MaxWidth: 1920 },  // hd
+  { bitrateKbps: 8000, h264Fps: 60, h264MaxWidth: 3840 },  // uhd
+]
 
 /** 从 JPEG 字节解析像素尺寸（扫 SOF 段），无需图像库。返回 {width,height} 或 null。 */
 export function jpegSize(buf) {
@@ -117,6 +135,11 @@ export class RspClient extends EventEmitter {
     this._pressedKeys = new Set()
     this._pressedButtons = new Set()
     this._lastMoveAt = 0
+    // S4: 操控 ack 往返时延（EMA α=0.2），供 status() 与自动降档用。
+    this._rttEma = 0
+    this._rttLast = 0
+    this._rttSamples = 0
+    this._aq = null                    // 自动降档状态（enableAutoQuality 开启）
     this._screenRetry = 0
     this._screenTimer = null
     this._authFailed = false
@@ -284,9 +307,15 @@ export class RspClient extends EventEmitter {
         let msg; try { msg = JSON.parse(data.toString()) } catch { return }
         if (msg.kind === 'ack') {
           const p = this._pending.get(msg.seq)
-          if (p) { this._pending.delete(msg.seq); clearTimeout(p.timer); p.resolve({ ok: true, seq: msg.seq }) }
+          if (p) {
+            this._pending.delete(msg.seq); clearTimeout(p.timer)
+            const rttMs = p.t0 != null ? performance.now() - p.t0 : null
+            if (rttMs != null) this._recordRtt(rttMs)
+            // 透传 quality 快照（cmd:'quality' 的 ack 携带），供 rsp_quality 回显。
+            p.resolve({ ok: true, seq: msg.seq, quality: msg.quality, batch: msg.batch, rttMs })
+          }
         } else if (msg.kind === 'error') {
-          const err = new Error(msg.message || 'bad_event'); err.code = msg.code || 'bad_event'
+          const err = new Error(msg.message || 'bad_event'); err.code = msg.code || 'bad_event'; if (msg.batch) err.batch = msg.batch
           // Error frames carry no seq: reject the oldest in-flight event (FIFO), which
           // is the one the agent rejected (it processes messages in arrival order).
           const oldest = this._pending.keys().next().value
@@ -322,11 +351,92 @@ export class RspClient extends EventEmitter {
     }
   }
 
+  async sendBatch(events, options = {}) {
+    if (!Array.isArray(events) || events.length < 1 || events.length > 64) throw badArg('batch events must contain 1..64 events')
+    const moveIntervalMs = options.moveIntervalMs ?? 0
+    if (!Number.isInteger(moveIntervalMs) || moveIntervalMs < 0 || moveIntervalMs > 100) throw badArg('batch moveIntervalMs must be an integer in [0,100]')
+    const normalizeOne = (ev) => {
+      if (ev?.cmd === 'key' && Array.isArray(ev.modifiers) && ev.modifiers.length) {
+        const map = { cmd: 'MetaLeft', ctrl: 'ControlLeft', alt: 'AltLeft', shift: 'ShiftLeft' }
+        const mods = ev.modifiers.map((m) => map[m]).filter(Boolean)
+        if (!mods.length) return [ev]
+        return ev.action === 'down'
+          ? [...mods.map((code) => ({ cmd: 'key', action: 'down', code })), { cmd: 'key', action: 'down', code: ev.code }]
+          : [{ cmd: 'key', action: 'up', code: ev.code }, ...[...mods].reverse().map((code) => ({ cmd: 'key', action: 'up', code }))]
+      }
+      return [ev]
+    }
+    const normalized = events.map(normalizeOne).flat()
+    const pressed = new Set(this._pressedKeys)
+    const buttons = new Set(this._pressedButtons)
+    for (const ev of normalized) {
+      if (!ev || !['key', 'mouse', 'text'].includes(ev.cmd)) throw badArg('unsupported batch event')
+      if (ev.cmd === 'text' && (typeof ev.text !== 'string' || ev.text.length > MAX_TEXT_UNITS)) throw badArg('text too long')
+      if (ev.cmd === 'key') {
+        if (!['down', 'up'].includes(ev.action) || !KEY_CODES.has(ev.code)) throw badArg('bad key event')
+        if (ev.action === 'down') pressed.add(ev.code); else pressed.delete(ev.code)
+      }
+      if (ev.cmd === 'mouse') {
+        if (!['move', 'down', 'up', 'click', 'scroll'].includes(ev.action) || (ev.action !== 'scroll' && (!Number.isFinite(ev.x) || !Number.isFinite(ev.y)))) throw badArg('bad mouse event')
+        const b = ev.button || 'left'
+        if (ev.action === 'down') buttons.add(b); else if (ev.action === 'up' || ev.action === 'click') buttons.delete(b)
+      }
+      const bytes = Buffer.byteLength(JSON.stringify(ev), 'utf8')
+      if (bytes > MAX_EVENT_BYTES) throw badArg('事件超过 64KiB')
+    }
+    if (Buffer.byteLength(JSON.stringify({ events: normalized }), 'utf8') > 60000) throw badArg('batch payload exceeds 60KiB')
+    if (this.closed || this._authFailed) throw badArg('client unavailable')
+    // Preserve held-input tracking across a failed batch ack; the batch may have
+    // reached the agent even if its response was lost.
+    this._pressedKeys = pressed
+    this._pressedButtons = buttons
+    try {
+      let result
+      try {
+        result = await this.sendEvent({ cmd: 'batch', events: normalized, ...(moveIntervalMs ? { moveIntervalMs } : {}) })
+      } catch (err) {
+        if (err.batch?.processed != null && err.batch.processed !== normalized.length) {
+          err.code = 'partial_batch'
+          err.message = `helper processed ${err.batch.processed}/${normalized.length} batch events${err.message ? `: ${err.message}` : ''}`
+        }
+        throw err
+      }
+      if (result.batch?.processed != null && result.batch.processed !== normalized.length) {
+        const e = new Error(`helper processed ${result.batch.processed}/${normalized.length} batch events`)
+        e.batch = result.batch
+        e.code = 'partial_batch'
+        throw e
+      }
+      return { ...result, count: normalized.length, batched: true }
+    } catch (err) {
+      // Older RSP/1 agents reject unknown cmd:'batch' before injection; safely
+      // fall back only for that explicit validation response, never on timeout.
+      if (err?.code !== 'bad_event') throw err
+      for (const ev of normalized) await this.sendEvent(ev)
+      return { ok: true, count: normalized.length, via: 'ws', batched: false, fallback: true }
+    }
+  }
+
   /** 注入一个事件（自包含）。mouse move 限速；key/mouse 记录按下态。返回 {ok,seq?,via}。 */
   async sendEvent(ev) {
     if (this.closed) throw badArg('client 已关闭')
     if (this._authFailed) { const e = new Error('鉴权失败，请重新提供令牌'); e.code = 'unauthorized'; throw e }
     if (!ev || typeof ev !== 'object' || !ev.cmd) throw badArg('事件必须含 cmd')
+    // 快捷键修饰键展开：被控端助手只认物理键码（不解析 modifiers），所以控制端把
+    // modifiers 拆成真实的修饰键 down/up 事件。down=先按修饰键再按主键；up=先抬主键
+    // 再抬修饰键（逆序），与「down KeyA modifiers=[cmd] 再 up」的成对用法吻合。
+    if (ev.cmd === 'key' && Array.isArray(ev.modifiers) && ev.modifiers.length) {
+      const MODCODE = { cmd: 'MetaLeft', ctrl: 'ControlLeft', alt: 'AltLeft', shift: 'ShiftLeft' }
+      const mods = ev.modifiers.map((m) => MODCODE[m]).filter(Boolean)
+      const main = { cmd: 'key', action: ev.action, code: ev.code }
+      if (ev.action === 'down') {
+        for (const c of mods) await this.sendEvent({ cmd: 'key', action: 'down', code: c })
+        return await this.sendEvent(main)
+      }
+      const r = await this.sendEvent(main)
+      for (const c of [...mods].reverse()) await this.sendEvent({ cmd: 'key', action: 'up', code: c })
+      return r
+    }
     // move 限速（§5.1 ≤60/s）
     if (ev.cmd === 'mouse' && ev.action === 'move') {
       const wait = this._lastMoveAt + MOVE_MIN_GAP_MS - Date.now()
@@ -356,18 +466,20 @@ export class RspClient extends EventEmitter {
       // seq. The old single _pending slot serialized bursts (a rapid move stream or
       // click+move waited one full ack RTT per event). The agent already processes
       // messages concurrently and acks per-seq, so a Map is safe and lowers RTT.
-      this._pending.set(seq, { seq, resolve, reject, timer })
+      this._pending.set(seq, { seq, resolve, reject, timer, t0: performance.now() })
       try { this.controlWs.send(JSON.stringify(payload)) }
       catch (err) { this._pending.delete(seq); clearTimeout(timer); reject(err) }
     })
   }
 
   async _sendPost(ev) {
+    const t0 = performance.now()
     const res = await this.fetch(this._url('/control'), {
       method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(ev),
     })
     let body = null; try { body = await res.json() } catch { /* ignore */ }
-    if (res.status === 200 && body && body.ok) return { ok: true }
+    this._recordRtt(performance.now() - t0)
+    if (res.status === 200 && body && body.ok) return { ok: true, quality: body.quality }
     const code = body?.error?.code || httpCodeToError(res.status)
     const err = new Error(body?.error?.message || `POST /control 返回 ${res.status}`)
     err.code = code; throw err
@@ -389,6 +501,94 @@ export class RspClient extends EventEmitter {
     const keys = [...this._pressedKeys], buttons = [...this._pressedButtons]
     for (const code of keys) { try { await this.sendEvent({ cmd: 'key', action: 'up', code }) } catch { /* best effort */ } }
     for (const button of buttons) { try { await this.sendEvent({ cmd: 'mouse', action: 'up', x: 0, y: 0, button }) } catch { /* best effort */ } }
+  }
+
+  _recordRtt(ms) {
+    if (!(ms >= 0)) return
+    this._rttLast = ms
+    this._rttSamples++
+    this._rttEma = this._rttEma ? this._rttEma * 0.8 + ms * 0.2 : ms
+  }
+
+  /**
+   * S1: 运行时画质调参（被控端原子换档，画面不中断）。仅 h264 通道三参 + jpeg 三参。
+   * 被控端不支持（features.quality=false，旧版 agent）时抛 unsupported。返回 ack 的 quality 快照。
+   */
+  async setQuality(params = {}) {
+    if (!this.info?.features?.quality) { const e = new Error('被控端不支持运行时调参（features.quality）'); e.code = 'unsupported'; throw e }
+    const ev = { cmd: 'quality' }
+    for (const k of ['bitrateKbps', 'h264Fps', 'h264MaxWidth', 'jpegFps', 'jpegQuality', 'maxWidth']) {
+      if (typeof params[k] === 'number' && Number.isFinite(params[k])) ev[k] = params[k]
+    }
+    if (Object.keys(ev).length === 1) throw badArg('至少提供一个画质参数')
+    const r = await this.sendEvent(ev)
+    // Keep the cached info snapshot live so rsp_status/status() reflects the applied quality.
+    if (r?.quality && this.info) this.info.quality = r.quality
+    // 手动换档后同步自动降档的当前档位，避免 auto 从旧档继续阶梯。手动抬高时把基线
+    // 也抬到新档（用户的手动选择成为新的恢复上限）；并清零延迟累计防止立刻误触发。
+    if (this._aq && r?.quality && typeof r.quality.bitrateKbps === 'number') {
+      const lvl = this._levelForBitrate(r.quality.bitrateKbps)
+      this._aq.level = lvl
+      if (lvl > this._aq.baselineLevel) this._aq.baselineLevel = lvl
+      this._aq.highSince = 0
+      this._aq.lowSince = 0
+    }
+    return r
+  }
+
+  /** 阶梯中码率不超过 bitrate 的最高档索引。 */
+  _levelForBitrate(bitrate) {
+    let lvl = 0
+    for (let i = 0; i < QUALITY_LADDER.length; i++) if (QUALITY_LADDER[i].bitrateKbps <= bitrate) lvl = i
+    return lvl
+  }
+
+  /**
+   * S4: 自动降档（opt-in）。以操控 ack RTT 为信号：持续高延迟→沿阶梯降一档；持续健康→
+   * 升回但不超过启用时的基线。仅在被控端支持 features.quality 时生效。RTT 由操控流量驱动，
+   * 纯观看（无输入）时不更新——此时可手动 rsp_quality。
+   */
+  enableAutoQuality(opts = {}) {
+    if (!this.info?.features?.quality) { const e = new Error('被控端不支持运行时调参，无法自动降档'); e.code = 'unsupported'; throw e }
+    this.disableAutoQuality()
+    const o = {
+      highRttMs: opts.highRttMs ?? 200,
+      lowRttMs: opts.lowRttMs ?? 120,
+      degradeAfterMs: opts.degradeAfterMs ?? 5000,
+      recoverAfterMs: opts.recoverAfterMs ?? 30000,
+      tickMs: opts.tickMs ?? 1000,
+    }
+    const baseline = this.info?.quality ?? null
+    // 基线档位：阶梯中码率不超过基线的最高档（无基线时从 balanced 起）。
+    let baselineLevel = 2
+    if (baseline && typeof baseline.bitrateKbps === 'number') baselineLevel = this._levelForBitrate(baseline.bitrateKbps)
+    const aq = { opts: o, baseline, baselineLevel, level: baselineLevel, highSince: 0, lowSince: 0, changes: 0, timer: null }
+    aq.timer = setInterval(() => this._aqTick(), o.tickMs)
+    aq.timer.unref?.()
+    this._aq = aq
+    return { enabled: true, baselineLevel, level: aq.level }
+  }
+
+  disableAutoQuality() {
+    if (this._aq?.timer) clearInterval(this._aq.timer)
+    this._aq = null
+  }
+
+  _aqTick() {
+    const aq = this._aq
+    if (!aq || this.closed || this._authFailed) return
+    const rtt = this._rttEma
+    const step = aq.opts.tickMs
+    if (rtt > aq.opts.highRttMs) aq.highSince += step; else aq.highSince = 0
+    if (rtt > 0 && rtt < aq.opts.lowRttMs) aq.lowSince += step; else aq.lowSince = 0
+    let next = null
+    if (aq.highSince >= aq.opts.degradeAfterMs && aq.level > 0) { next = aq.level - 1; aq.highSince = 0 }
+    else if (aq.lowSince >= aq.opts.recoverAfterMs && aq.level < aq.baselineLevel) { next = aq.level + 1; aq.lowSince = 0 }
+    if (next == null) return
+    aq.level = next
+    aq.changes++
+    this.setQuality(QUALITY_LADDER[next]).catch((e) => this.log('autoQuality 调参失败：' + e.message))
+    this.emit('auto-quality', { level: next, quality: QUALITY_LADDER[next], rttEma: +rtt.toFixed(1) })
   }
 
   /** 等待一帧比 since 更新的帧（fresh 截图用）。超时返回最近帧。 */
@@ -414,6 +614,10 @@ export class RspClient extends EventEmitter {
       controlState: this.controlState,
       controlMode: this.controlMode,
       controlEnabled: this.info?.control?.enabled ?? null,
+      controlRttMs: { ema: +this._rttEma.toFixed(1), last: +this._rttLast.toFixed(1), samples: this._rttSamples },
+      quality: this.info?.quality ?? null,
+      features: this.info?.features ?? null,
+      autoQuality: this._aq ? { enabled: true, level: this._aq.level, baselineLevel: this._aq.baselineLevel, changes: this._aq.changes } : { enabled: false },
       hello: this.hello,
       logical: this.hello ? { width: this.hello.width, height: this.hello.height } : (this.info?.screen ? { width: this.info.screen.width, height: this.info.screen.height } : null),
       lastFrame: this.lastFrame ? { width: this.lastFrame.width, height: this.lastFrame.height, at: this.lastFrame.at, ageMs: Date.now() - this.lastFrame.at, bytes: this.lastFrame.bytes.length } : null,
@@ -434,6 +638,7 @@ export class RspClient extends EventEmitter {
 
   async disconnect() {
     if (this.closed) return
+    this.disableAutoQuality()
     try { await this.releaseAll() } catch { /* best effort */ }
     this.closed = true
     if (this._screenTimer) { clearTimeout(this._screenTimer); this._screenTimer = null }

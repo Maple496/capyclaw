@@ -50,6 +50,41 @@ export function validateEvent(ev) {
     if (ev.text.length > 4096) return { code: 'bad_event', message: 'text too long' }
     return null
   }
+  if (ev.cmd === 'batch') {
+    if (!Array.isArray(ev.events) || ev.events.length < 1 || ev.events.length > 64) return { code: 'bad_event', message: 'batch events must contain 1..64 events' }
+    if (JSON.stringify(ev).length > 60000) return { code: 'bad_event', message: 'batch payload exceeds 60KiB' }
+    if (ev.moveIntervalMs !== undefined && (!Number.isInteger(ev.moveIntervalMs) || ev.moveIntervalMs < 0 || ev.moveIntervalMs > 100)) return { code: 'bad_event', message: 'batch moveIntervalMs must be an integer in [0,100]' }
+    const moves = ev.events.filter((item) => item?.cmd === 'mouse' && item.action === 'move').length
+    if (moves * (ev.moveIntervalMs ?? 0) > 2000) return { code: 'bad_event', message: 'batch pacing duration exceeds 2000ms' }
+    for (let i = 0; i < ev.events.length; i++) {
+      const item = ev.events[i]
+      if (!item || typeof item !== 'object' || item.cmd === 'batch' || item.cmd === 'quality') return { code: 'bad_event', message: `batch event ${i} has unsupported command` }
+      const bad = validateEvent(item)
+      if (bad) return { code: 'bad_event', message: `batch event ${i}: ${bad.message}` }
+    }
+    return null
+  }
+  if (ev.cmd === 'quality') {
+    // 镜像 rsp-agent-win/lib/protocol.mjs 的 quality 校验（S1）。
+    const ranges = {
+      bitrateKbps: [100, 50000],
+      h264Fps: [1, 120],
+      h264MaxWidth: [320, 7680],
+      jpegFps: [1, 120],
+      jpegQuality: [1, 31],
+      maxWidth: [320, 7680],
+    }
+    let any = false
+    for (const [k, [lo, hi]] of Object.entries(ranges)) {
+      if (ev[k] === undefined) continue
+      any = true
+      if (typeof ev[k] !== 'number' || !Number.isFinite(ev[k]) || ev[k] < lo || ev[k] > hi) {
+        return { code: 'bad_event', message: `quality.${k} must be a number in [${lo},${hi}]` }
+      }
+    }
+    if (!any) return { code: 'bad_event', message: 'quality requires at least one knob' }
+    return null
+  }
   return { code: 'bad_event', message: 'unknown cmd: ' + ev.cmd }
 }
 
@@ -69,6 +104,13 @@ export async function createMockRspServer(opts = {}) {
   const fps = opts.fps ?? 30
   let controlEnabled = opts.controlEnabled ?? true
   let engineReady = opts.engineReady ?? true
+  // S1: 运行时调参 mock——只记录并回快照，不做真实编码。opts.quality=false 模拟旧 agent。
+  const qualitySupported = opts.quality !== false
+  const quality = {
+    bitrateKbps: opts.bitrateKbps ?? 2000, h264Fps: opts.h264Fps ?? 30, h264MaxWidth: opts.h264MaxWidth ?? 1920,
+    jpegFps: fps, jpegQuality: 5, maxWidth: frame.width,
+  }
+  const applyQuality = (ev) => { for (const k of Object.keys(quality)) if (typeof ev[k] === 'number') quality[k] = ev[k]; return { ...quality } }
   const controlWsEnabled = opts.controlWs !== false   // false=拒绝 /control.ws 升级（测 POST 降级）
   const events = []                 // 所有注入事件（ws + post）
   const releasedOnClose = []        // §5.5 断线自动补发的 up
@@ -80,6 +122,8 @@ export async function createMockRspServer(opts = {}) {
     screen: { width: logical.width, height: logical.height, format: 'jpeg', fps, maxWidth: logical.width },
     control: { enabled: controlEnabled },
     viewers: screenClients.size,
+    quality: qualitySupported ? { ...quality } : null,
+    features: { quality: qualitySupported },
     engine: { ready: engineReady, axTrusted: true, screenCapture: true },
   })
   const json = (res, code, obj) => { res.writeHead(code, { 'content-type': 'application/json' }); res.end(JSON.stringify(obj)) }
@@ -116,6 +160,15 @@ export async function createMockRspServer(opts = {}) {
         let ev; try { ev = JSON.parse(body) } catch { return json(res, 400, { error: { code: 'bad_event', message: 'bad json' } }) }
         const bad = validateEvent(ev)
         if (bad) return json(res, 400, { error: bad })
+        if (ev.cmd === 'batch') {
+          events.push(ev)
+          return json(res, 200, { ok: true, count: ev.events.length })
+        }
+        if (ev.cmd === 'quality') {
+          if (!qualitySupported) return json(res, 400, { error: { code: 'bad_event', message: 'unknown cmd: quality' } })
+          events.push(ev)
+          return json(res, 200, { ok: true, quality: applyQuality(ev) })
+        }
         events.push(ev)
         json(res, 200, { ok: true })
       })
@@ -126,6 +179,8 @@ export async function createMockRspServer(opts = {}) {
 
   const wssScreen = new WebSocketServer({ noServer: true })
   const wssControl = new WebSocketServer({ noServer: true })
+  let lastAck = null
+  let partialBatchAck = null
 
   function setupScreen(ws) {
     screenClients.add(ws)
@@ -145,6 +200,25 @@ export async function createMockRspServer(opts = {}) {
       let ev; try { ev = JSON.parse(text) } catch { ws.send(JSON.stringify({ kind: 'error', code: 'bad_event', message: 'bad json' })); return }
       const bad = validateEvent(ev)
       if (bad) { ws.send(JSON.stringify({ kind: 'error', ...bad })); return }
+      if (ev.cmd === 'batch') {
+        events.push(ev)
+        for (const item of ev.events) {
+          if (item.cmd === 'key') item.action === 'down' ? pressedKeys.add(item.code) : pressedKeys.delete(item.code)
+          if (item.cmd === 'mouse' && (item.action === 'down' || item.action === 'up' || item.action === 'click')) {
+            const b = item.button || 'left'
+            if (item.action === 'down') pressedButtons.add(b); else pressedButtons.delete(b)
+          }
+        }
+        if (ev.seq != null) { lastAck = partialBatchAck ?? { processed: ev.events.length, acceptedInputs: ev.events.length }; partialBatchAck = null; ws.send(JSON.stringify({ kind: 'ack', seq: ev.seq, count: ev.events.length, batch: lastAck })) }
+        return
+      }
+      if (ev.cmd === 'quality') {
+        if (!qualitySupported) { ws.send(JSON.stringify({ kind: 'error', code: 'bad_event', message: 'unknown cmd: quality' })); return }
+        events.push(ev)
+        const q = applyQuality(ev)
+        if (ev.seq != null) ws.send(JSON.stringify({ kind: 'ack', seq: ev.seq, quality: q }))
+        return
+      }
       events.push(ev)
       if (ev.cmd === 'key') { ev.action === 'down' ? pressedKeys.add(ev.code) : pressedKeys.delete(ev.code) }
       if (ev.cmd === 'mouse') { const b = ev.button || 'left'; ev.action === 'down' ? pressedButtons.add(b) : pressedButtons.delete(b) }
@@ -185,6 +259,9 @@ export async function createMockRspServer(opts = {}) {
 
   return {
     server, url, port, token, events, releasedOnClose, logical, frame,
+    get lastAck() { return lastAck },
+    setPartialBatchAck(value) { partialBatchAck = value },
+    get quality() { return { ...quality } },
     get controlEnabled() { return controlEnabled },
     setControlEnabled(v) { controlEnabled = v },
     get engineReady() { return engineReady },

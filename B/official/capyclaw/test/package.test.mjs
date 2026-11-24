@@ -1,0 +1,77 @@
+import test from 'node:test'
+import assert from 'node:assert/strict'
+import fs from 'node:fs'
+import path from 'node:path'
+import { fileURLToPath } from 'node:url'
+
+const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..')
+
+test('DSH bundle metadata points at a package-root apply plugin entry', () => {
+  const pkg = JSON.parse(fs.readFileSync(path.join(root, 'package.json'), 'utf8'))
+  assert.equal(pkg.dsh.platform, 'both')
+  assert.equal(pkg.main, './index.js')
+  assert.equal(pkg.exports['.'], './index.js')
+  assert.equal(fs.existsSync(path.join(root, pkg.main)), true)
+})
+
+test('starter manifest contains no host-specific paths and only exact registry pins', async () => {
+  const { MANIFEST } = await import('../manifest.js')
+  assert.equal(JSON.stringify(MANIFEST).includes('C:\\Users\\'), false)
+  for (const item of MANIFEST.packages) {
+    assert.match(item.spec, new RegExp(`^${item.name.replace(/[.*+?^${}()|[\\]\\]/g, '\\$&')}@\\d+\\.\\d+\\.\\d+(?:-[0-9A-Za-z.-]+)?$`))
+    assert.equal(item.required, false)
+  }
+})
+
+test('starter manifest is exactly the user-authoritative bundle scope', async () => {
+  const { MANIFEST } = await import('../manifest.js')
+  const byName = Object.fromEntries(MANIFEST.packages.map((p) => [p.name, p]))
+  // The authoritative installable bundles (user-defined groups). Suite members are carried
+  // inside their suite; core is the single declaration point for the infra providers.
+  const expected = [
+    'billion-context', '@capyclaw/core',
+    '@capyclaw/browser-suite', '@capyclaw/ppt-suite', '@capyclaw/canvas-suite', '@capyclaw/rsp-suite',
+    '@capyclaw/capyclaw-suite', '@capyclaw/conductor-suite',
+    '@capyclaw/session-keeper', '@capyclaw/session-tabs', '@capyclaw/window-kit', '@capyclaw/portal-hud',
+    '@capyclaw/wall-suite', '@capyclaw/work-store', '@capyclaw/caption-map', '@capyclaw/publisher', '@capyclaw/skin-clean',
+  ]
+  for (const name of expected) assert.ok(byName[name], `manifest must include ${name}`)
+  assert.equal(MANIFEST.packages.length, expected.length, 'manifest must contain exactly the authoritative scope')
+  // Library packages / suite members shipped inside a parent bundle are NOT standalone install
+  // targets (installBundle refuses non-bundles); they arrive nested inside their parent.
+  for (const name of [
+    '@capyclaw/browser-workbench', '@capyclaw/canvas-workbench', '@capyclaw/ppt-workbench',
+    '@capyclaw/wall-workbench', '@capyclaw/capyclaw-workbench', '@capyclaw/conductor-workbench',
+    '@capyclaw/rsp-workbench', '@capyclaw/document-workbench', '@capyclaw/portal', '@capyclaw/skills-service',
+    '@capyclaw/suite-kit', '@capyclaw/plugin-kit', '@capyclaw/plugin-validator', '@capyclaw/ppt-editor',
+  ]) assert.equal(byName[name], undefined, `non-bundle library ${name} must not be a direct install target`)
+  // Standalone skill bundles are carried inside their parent suite (redundant + conflict-prone).
+  for (const name of [
+    '@capyclaw/browser-skill-api', '@capyclaw/browser-skill-browser', '@capyclaw/browser-skill-ops',
+    '@capyclaw/canvas-skill-api', '@capyclaw/canvas-skill-authoring', '@capyclaw/canvas-skill-canvas',
+    '@capyclaw/canvas-skill-editing', '@capyclaw/ppt-skill-api', '@capyclaw/ppt-skill-proposal',
+    '@capyclaw/rsp-skill-remote-screen', '@capyclaw/conductor-skill-router',
+  ]) assert.equal(byName[name], undefined, `suite-carried skill bundle ${name} must not be a direct install target`)
+  // The infra providers run because core declares them; pinning them individually would create
+  // duplicate cordis rows, so they are NOT separate install targets.
+  for (const name of [
+    '@capyclaw/foundation', '@capyclaw/tool-host', '@capyclaw/service-host', '@capyclaw/service-broker',
+    '@capyclaw/editor-host', '@capyclaw/asset-service', '@capyclaw/gateway',
+  ]) assert.equal(byName[name], undefined, `core-declared provider ${name} must not be pinned individually`)
+  // Plugins outside the authoritative scope are excluded — they are never checked/enabled/activated.
+  for (const name of [
+    '@capyclaw/ddr0-account', '@capyclaw/ddr0-client', '@capyclaw/chat-dock', '@capyclaw/my-works',
+    '@capyclaw/plugin-drop', '@capyclaw/skin-aurora', '@capyclaw/launchpad', '@capyclaw/launch-engine',
+    '@capyclaw/plugin-sync', '@capyclaw/port-sidebar', '@capyclaw/windows-control', '@capyclaw/caption-map-macos',
+    '@capyclaw/llm-tempkey', '@capyclaw/offline-ddr0', '@capyclaw/scrapling',
+    'dsh-mobile-plugin', 'dsh-univer-office', 'dshmarket',
+  ]) assert.equal(byName[name], undefined, `out-of-scope plugin ${name} must be trimmed from the manifest`)
+  // The installer never lists itself (avoids replacing the running plugin mid-apply).
+  assert.equal(byName['@capyclaw/capyclaw'], undefined)
+  // Every kept pin is cross-platform.
+  for (const item of MANIFEST.packages) {
+    assert.deepEqual(item.platforms, ['windows', 'macos', 'linux'], `${item.name} should be cross-platform`)
+  }
+  // No duplicate names.
+  assert.equal(new Set(MANIFEST.packages.map((p) => p.name)).size, MANIFEST.packages.length)
+})

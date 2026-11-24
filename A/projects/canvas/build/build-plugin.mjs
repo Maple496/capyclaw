@@ -28,10 +28,10 @@ const ASSET = resolve(process.env.CANVAS_ASSET || resolve(ROOT, 'assets', 'canva
 /* skill 包：npm 发布名是 @capyclaw/canvas-skill-*（与 dsh-suite.json rows 一致），
  * 磁盘目录名 = 包名去 scope（capyclaw-canvas-skill-*）。 */
 const SKILL_PACKAGES = [
-  { slug: 'canvas', skill: 'canvas', name: '@capyclaw/canvas-skill-canvas', dir: 'capyclaw-canvas-skill-canvas', version: '0.3.3', title: 'Canvas 路由', description: 'Canvas 总入口：按意图路由到成稿、执行、API 手册技能。' },
-  { slug: 'api', skill: 'canvasist-api', name: '@capyclaw/canvas-skill-api', dir: 'capyclaw-canvas-skill-api', version: '0.3.3', title: 'Canvas 工具手册', description: 'canvas_* 工具契约、参数、命令白名单、撤销与页面命令。' },
-  { slug: 'authoring', skill: 'canvasist-authoring', name: '@capyclaw/canvas-skill-authoring', dir: 'capyclaw-canvas-skill-authoring', version: '0.3.3', title: 'Canvas 成稿', description: '结构设计 → 块级写作 → 一次成稿 → 精修。' },
-  { slug: 'editing', skill: 'canvasist-editing', name: '@capyclaw/canvas-skill-editing', dir: 'capyclaw-canvas-skill-editing', version: '0.3.3', title: 'Canvas 纯执行', description: '指哪打哪的修改执行器：每步落盘、不审美、不审计、不回头验证。' },
+  { slug: 'canvas', skill: 'canvas', name: '@capyclaw/canvas-skill-canvas', dir: 'capyclaw-canvas-skill-canvas', version: '0.3.4', title: 'Canvas 路由', description: 'Canvas 总入口：按意图路由到成稿、执行、API 手册技能。' },
+  { slug: 'api', skill: 'canvasist-api', name: '@capyclaw/canvas-skill-api', dir: 'capyclaw-canvas-skill-api', version: '0.3.4', title: 'Canvas 工具手册', description: 'canvas_* 工具契约、参数、命令白名单、撤销与页面命令。' },
+  { slug: 'authoring', skill: 'canvasist-authoring', name: '@capyclaw/canvas-skill-authoring', dir: 'capyclaw-canvas-skill-authoring', version: '0.3.4', title: 'Canvas 成稿', description: '结构设计 → 块级写作 → 一次成稿 → 精修。' },
+  { slug: 'editing', skill: 'canvasist-editing', name: '@capyclaw/canvas-skill-editing', dir: 'capyclaw-canvas-skill-editing', version: '0.3.4', title: 'Canvas 纯执行', description: '指哪打哪的修改执行器：每步落盘、不审美、不审计、不回头验证。' },
 ]
 
 const COPIES = [
@@ -68,7 +68,7 @@ await runBridgeBuild({
      * 也不声明窗口几何：工作台就绪只把编辑地址记进活动台账（recordActivity），
      * 开不开窗由舞台的内容闸与链接拦截决定。 */
     /* suite 包的版本源（bump 只改这一处；包外壳与清单都由它派生）。 */
-    suiteVersion: '0.3.42',
+    suiteVersion: '0.3.43',
     contractFile: 'canvas-contract.json',
     contractTitle: 'Canvas Workbench',
     contractCapabilitiesSource: 'raw',

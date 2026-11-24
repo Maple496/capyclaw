@@ -322,6 +322,13 @@ async function startH264() {
   // unsupported. This is the client-side half of "near-native" latency.
   const ctx = canvas.getContext('2d', { desynchronized: true })
   let sps = null, pps = null, configured = false, ts = 0, decoded = 0, fpsT = performance.now(), lastOut = 0
+  // S5: decode-queue backpressure. When the decoder falls behind (slow hardware /
+  // throttled tab), feeding more deltas only grows latency. Drop deltas until the
+  // next self-contained IDR, then resume — bounds latency instead of letting it
+  // climb. Normal path (queue≈0) is untouched, preserving the zero-drop render.
+  let waitingKey = false
+  const QUEUE_LIMIT = 8
+  const sameNal = (a, b) => a && b && a.length === b.length && a.every((v, i) => v === b[i])
   const decoder = new VideoDecoder({
     output: (frame) => {
       if (canvas.width !== frame.displayWidth || canvas.height !== frame.displayHeight) {
@@ -351,9 +358,19 @@ async function startH264() {
     const concat = (a, b) => { const m = new Uint8Array(a.length + b.length); m.set(a); m.set(b, a.length); return m }
     const push = (nal) => {
       const t = nalType(nal)
-      if (t === 7) { sps = nal; return }
+      if (t === 7) {
+        // S1: a resolution/quality switch emits a new SPS — reconfigure on the next
+        // IDR instead of decoding new geometry with the old avcC description.
+        if (configured && !sameNal(sps, nal)) { configured = false; waitingKey = true; try { decoder.reset() } catch {} }
+        sps = nal; return
+      }
       if (t === 8) { pps = nal; return }
       if (t !== 1 && t !== 5) return
+      if (decoder.decodeQueueSize > QUEUE_LIMIT) waitingKey = true
+      if (waitingKey) {
+        if (t !== 5) return // drop deltas until a keyframe resyncs the stream
+        waitingKey = false
+      }
       if (!configured) {
         if (!sps || !pps) return
         const s = nalBody(sps)

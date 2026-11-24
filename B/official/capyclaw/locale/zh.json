@@ -1,0 +1,6 @@
+{
+  "meta": {
+    "title": "CapyClaw 环境管理器",
+    "description": "自动识别 Windows、macOS 或 Linux。安装后扫描环境，弹窗列出要安装/更新/卸载的插件供你确认，同意后显示下载与安装进度。也可预览或应用可移植的 DSH profile 环境搭建与迁移计划。"
+  }
+}

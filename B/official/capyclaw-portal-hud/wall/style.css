@@ -1,35 +1,16 @@
-/* 展示墙选择器：铺满主区容器（无窗壳）。
- * 配色不写死：本页永远嵌在 DSH 主区舞台（同源 iframe），由 app.js 从宿主读取
- * --dsw-alias-* 主题变量并映射到本页调色板，随宿主黑白模式/皮肤实时切换；
- * 读不到宿主时退回下面的自有调色板，并用 prefers-color-scheme 跟随系统明暗。 */
+/* 展示墙选择器：直接消费 DSH 宿主主题变量；变量缺失时使用独立预览回退值。 */
 :root {
   color-scheme: light dark;
-  --paper: #f7f7f5;
-  --card: #ffffff;
-  --ink: #1c1e21;
-  --muted: #6b7075;
-  --line: #e3e4e0;
-  --accent: #2f6f4f;
-  --accent-soft: #eaf2ec;
-  --warn: #8a5a00;
-  --ok: #2f6f4f;
-  --shadow: rgba(28, 30, 33, .08);
-}
-
-@media (prefers-color-scheme: dark) {
-  :root {
-    color-scheme: dark;
-    --paper: #151517;
-    --card: #212226;
-    --ink: #e8e8ea;
-    --muted: #9a9fa5;
-    --line: #33353a;
-    --accent: #6fbf92;
-    --accent-soft: #24352c;
-    --warn: #e5b567;
-    --ok: #6fbf92;
-    --shadow: rgba(0, 0, 0, .45);
-  }
+  --paper: var(--dsw-alias-bg-base, #f7f7f5);
+  --card: var(--dsw-alias-bg-layer-1, #ffffff);
+  --ink: var(--dsw-alias-label-primary, #1c1e21);
+  --muted: var(--dsw-alias-label-secondary, #6b7075);
+  --line: var(--dsw-alias-border-l2, #e3e4e0);
+  --accent: var(--dsw-alias-brand-primary, #2f6f4f);
+  --accent-soft: color-mix(in srgb, var(--accent) 14%, transparent);
+  --warn: var(--dsw-alias-state-warn-label, #8a5a00);
+  --ok: var(--dsw-alias-state-success-primary, #2f6f4f);
+  --shadow: color-mix(in srgb, var(--ink) 12%, transparent);
 }
 
 * { box-sizing: border-box; }

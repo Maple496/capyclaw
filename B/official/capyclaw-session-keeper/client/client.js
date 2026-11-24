@@ -1,19 +1,17 @@
 /*
  * @capyclaw/session-keeper 浏览器半：会话保活 + 心跳检测 + 标签纳入规则闸（无 UI）。
  *
- * 规则先行（2026-11-23 重构）：顶栏标签只能经四种来源加入，其余一切自动添加一律禁止——
+ * 规则先行（2026-11-23 重构）：顶栏标签只能经三种来源加入，其余一切自动添加一律禁止——
  *   ① user-open   人为点开（侧栏/标签点击/快捷键打开，主视图在用户手势中切到该会话）
  *   ② user-create 人为创建（标签栏「+」新建会话）
  *   ③ agent       AI 经特定接口派发（capyclaw_open_session / conductor_spawn_subsession，
  *                 宿主侧记录后经固定端点 /capyclaw/session-tabs/agent-pending 送达）
- *   ④ host        宿主探测到的新会话（远程 LiveShare viewer fork、定时任务等不经
- *                 createSession 的路径）：宿主侧 session-watch 差分宿主会话列表发现
- *                 「启动后新出现的非子代理会话」，经固定端点 /capyclaw/session-tabs/host-pending
- *                 送达。这是「远程/后台会话不纳入统一管理」漏洞的修复（2026-11-23）。
  *   唯一纳入闸 = manage(id, source)：source 必须属于白名单，缺失/非法 ⇒ 拒绝并告警。
- *   心跳本身仍不自动纳入任何会话：beat 只判活。④ host 是宿主侧对「新建会话」的显式探测
- *   通道（首拍只 seed 不纳入、子代理 origin==='subagent' 永不占标签），不是心跳自动纳入；
- *   启动恢复（restoration）无用户手势 ⇒ 也不纳入。这是「莫名其妙开标签」的根治。
+ *   心跳本身不自动纳入任何会话：beat 只判活。启动恢复（restoration）无用户手势 ⇒ 也不纳入。
+ *   这是「莫名其妙开标签」的根治。
+ *   （2026-11-24：曾短暂加入的「④ host 宿主探测」来源已移除——session-watch 把每个
+ *   运行中的后台/定时/远程会话都自动加成标签，正是用户禁止的「不经用户/AI 的自动添加」，
+ *   导致大量顶栏窗口莫名出现。规则回归三来源；远程/后台会话要看就由用户从侧栏点开。）
  *
  * 关闭/留存规则（2026-11-23 补充）：
  *   - 标签只能人为关闭（unmanage）；心跳/重启/升级绝不自动收掉或丢弃标签。
@@ -61,22 +59,18 @@ window.__ModuleLoader__.load({
     var SCHEMA = 4            // 持久化结构版本：v4＝规则先行（仅白名单来源、无 auto）。v3 原样迁移保留（重启不丢标签）
     var BEAT_MS = 5000        // 心跳周期
     var STALL_MS = 120000     // running 但最后活动 max(updatedAt, liveAt) 超过该时长无进展 ⇒ stalled（仅提示，不 destructive）
-    /* 规则闸白名单：只有这四种来源能把会话加进顶栏标签。其余（含缺失 source）一律拒绝。 */
-    var ALLOWED_SOURCES = { 'user-open': true, 'user-create': true, 'agent': true, 'host': true }
+    /* 规则闸白名单：只有这三种来源能把会话加进顶栏标签。其余（含缺失 source）一律拒绝。 */
+    var ALLOWED_SOURCES = { 'user-open': true, 'user-create': true, 'agent': true }
     /* AI 派发标签的宿主→客户端固定端点（独立于 capyclaw mountPath，host.mjs 注册）。
        契约：GET 返回 { ids: string[] }（取走即清空）。未安装 capyclaw 时 404 ⇒ 冷却退避。 */
     var AGENT_PENDING_PATH = '/capyclaw/session-tabs/agent-pending'
     var AGENT_POLL_BACKOFF_MS = 30000
-    /* 规则④ 宿主新会话探测的宿主→客户端固定端点（与 agent-pending 同构，host.mjs 注册）。
-       契约相同：GET 返回 { ids }（取走即清空）。未安装/未启用时 404 ⇒ 冷却退避。 */
-    var HOST_PENDING_PATH = '/capyclaw/session-tabs/host-pending'
-    var HOST_POLL_BACKOFF_MS = 30000
 
     function loadPersisted() {
       /* 规则：标签只能人为关闭，重启/升级不得关闭 ⇒ 跨版本保留既有 ids。
          v4＝规则先行结构；v3＝旧结构（ids 同为受管标签序）⇒ 原样迁移保留，绝不因
          升级/刷新丢标签。仅 v1/v2 等更早异形结构或坏数据丢弃。升级后心跳不再自动纳入，
-         标签只经四种合法来源增长；既有标签里不想要的由用户手动关（关后不再自动冒回）。 */
+         标签只经三种合法来源增长；既有标签里不想要的由用户手动关（关后不再自动冒回）。 */
       try {
         var p = JSON.parse(localStorage.getItem(KEY) || 'null') || {}
         if ((p.v !== SCHEMA && p.v !== 3) || !Array.isArray(p.ids)) return []
@@ -292,7 +286,7 @@ window.__ModuleLoader__.load({
         if (disposed) return false
         if (typeof id !== 'string' || !id) return false
         if (!ALLOWED_SOURCES[source]) {
-          console.warn('[session-keeper] manage 拒绝：来源非法或缺失（规则：仅 user-open / user-create / agent / host 可加标签）', id, source)
+          console.warn('[session-keeper] manage 拒绝：来源非法或缺失（规则：仅 user-open / user-create / agent 可加标签）', id, source)
           return false
         }
         enroll(id)
@@ -371,32 +365,6 @@ window.__ModuleLoader__.load({
           })
           .catch(function () { agentPollRetryAt = Date.now() + AGENT_POLL_BACKOFF_MS })
           .then(function () { agentPollBusy = false })
-      }
-
-      /* ---- 规则④ 宿主新会话探测：宿主→客户端固定端点轮询 ----
-         capyclaw 宿主侧 session-watch 差分宿主会话列表，把启动后新出现的非子代理会话
-         （远程 LiveShare fork、定时任务等不走 createSession 的路径）记入队列；这里随周期
-         心跳取走并以 host 来源纳入（enroll 会 retain ⇒ materialize 进目录，会话记录可见）。
-         防重入 + 失败冷却，与 agent 轮询同构、相互独立。manage→beat 不触发本轮询，无递归。 */
-      var hostPollBusy = false
-      var hostPollRetryAt = 0
-      function pollHostTabs() {
-        if (disposed || hostPollBusy) return
-        if (typeof fetch !== 'function' || typeof location === 'undefined' || !location) return
-        if (Date.now() < hostPollRetryAt) return
-        hostPollBusy = true
-        fetch(location.origin + HOST_PENDING_PATH, { headers: { 'Accept': 'application/json' } })
-          .then(function (res) {
-            if (!res.ok) throw new Error('HTTP ' + res.status)
-            return res.json()
-          })
-          .then(function (data) {
-            hostPollRetryAt = 0
-            var ids = (data && Array.isArray(data.ids)) ? data.ids : []
-            ids.forEach(function (id) { if (typeof id === 'string' && id) manage(id, 'host') })
-          })
-          .catch(function () { hostPollRetryAt = Date.now() + HOST_POLL_BACKOFF_MS })
-          .then(function () { hostPollBusy = false })
       }
 
       /* ---- 会话独立性闸①：新建必真新建（包装宿主 startSession） ----
@@ -512,7 +480,7 @@ window.__ModuleLoader__.load({
          保活引用与事件驱动补一拍不受影响；回到可见立即补一拍刷新判活。
          用 null 作「无定时器」哨兵（setInterval 返回的 id 不会是 null）。 */
       var timer = null
-      function tick() { beat(); pollAgentTabs(); pollHostTabs() }
+      function tick() { beat(); pollAgentTabs() }
       function startTimer() {
         if (timer === null && !disposed) timer = setInterval(tick, BEAT_MS)
       }

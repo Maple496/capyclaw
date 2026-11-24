@@ -1,9 +1,12 @@
 {
   "name": "@capyclaw/session-keeper",
-  "version": "0.6.0",
+  "version": "0.7.0",
   "description": "Session keep-alive, heartbeat and tab-admission rule gate for the DSH web shell: one external interface (ctx.sessionKeeper: manage/unmanage/move/subscribe/getState). Rule-first: tabs are admitted only via manage(id, source) with source in {user-open, user-create, agent}; the heartbeat never auto-enrolls running/mainView sessions (human opens are recognized by main-view change + user gesture). Session independence, two gates: (1) new-session-must-be-new — wraps uiWorkspace.startSession and, when the host hands back a pre-existing blank (its blank-reuse), mints a genuinely new session at the same cwd and opens it; (2) closing a still-blank session archives it so the host's blank-reuse cannot pick it up again; sessions with history are never archived. Internally retention keep-alive, periodic liveness beats, and drag-reorder persistence (move). Tabs close only by the user and survive restarts (v3->v4 migration).",
   "type": "module",
   "main": "index.js",
+  "scripts": {
+    "test": "node test/regression.cjs && node test/rule-contract.cjs"
+  },
   "exports": {
     ".": "./index.js",
     "./client": "./client/client.js"
@@ -33,7 +36,8 @@
     "index.js",
     "client/",
     "cordis.patch.yml",
-    "README.md"
+    "README.md",
+    "test/"
   ],
   "license": "MIT",
   "publishConfig": {

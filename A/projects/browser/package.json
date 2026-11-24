@@ -1,6 +1,6 @@
 {
   "name": "@capyclaw/browser-bridge",
-  "version": "0.1.20",
+  "version": "0.1.21",
   "private": true,
   "type": "module",
   "description": "浏览器操控工作台中间件：Playwright 引擎、ref 快照交互、MCP 工具服务、插件包构建与 skill 源；relay 以独立进程运行，standalone 形态保留 headless 调试路径",

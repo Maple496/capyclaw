@@ -25,13 +25,30 @@ import path from 'node:path';
 
 export const DEFAULTS = {
   captureSource: 'ddagrab',
-  maxWidth: 1280,
+  maxWidth: 1920,
   h264MaxWidth: 1920,
-  jpegFps: 30, // was 15; self-loop bench: glass-to-glass p50 37ms@15 → 33ms@30 → 30ms@60 (encode keeps up; ~1 core at 30)
+  jpegFps: 60, // full tier when AI-only (no h264 viewer); idle tier kicks in when watched
   h264Fps: 30,
   gpuDirectFps: 60, // pure-GPU direct encode keeps up with a 60 Hz desktop; viewer gets 60 fps
-  bitrateKbps: 4000,
-  jpegQuality: 4,
+  // Evolved defaults v2 (scripts/evolve.mjs resource-aware GA, 30 genomes, seed 11):
+  // fitness 232.95, h264 glass-to-glass p50 ~5-11ms / interval 16ms (60fps), JPEG idle
+  // 10fps (interval 100ms) while watched, agent CPU 0.75 cores (vs ~2.1 baseline), 0 drops.
+  // ld_vbr + 0.5s GOP + 2000k base (x4 area-scale at 4K) beat u_vbr/cbr on latency;
+  // jpegIdleFps 10 saves the ~2-core 4K readback+scale+mjpeg cost when a human watches h264.
+  bitrateKbps: 2000,
+  jpegQuality: 5,
+  gopSeconds: 0.5,
+  bufMult: 2,
+  mfScenario: 'video_conference',
+  mfRateControl: 'ld_vbr',
+  // Phase-4 resource/stability genes: jpegIdleFps 0 = disabled (JPEG always full fps);
+  // >0 = JPEG drops to this fps while h264 has viewers (saves the ~2-core 4K
+  // readback+scale+mjpeg cost when a human watches the GPU path). GA optimum = 10.
+  // watchdogMs = restart a stalled channel after this long with viewers attached.
+  // GA scored 0 (no stalls in short windows) but production keeps 3000 as a zero-cost
+  // safety net for long-run stability (user m01556): healthy system never triggers it.
+  jpegIdleFps: 10,
+  watchdogMs: 3000,
 };
 
 // ---- process probe (selection logic belongs with the pipeline, not lifecycle) ----
@@ -135,7 +152,8 @@ export const ENCODERS = {
   // Media Foundation HARDWARE path: -hw_encoding true selects the GPU vendor's
   // MFT (NVIDIA/AMD/Intel); display_remoting scenario is tuned for screen share;
   // nv12 is the only system-memory format the HW MFT accepts. Keeps dup frames.
-  h264_mf_hw: { hardware: true, pixFmt: 'nv12', ffmpegName: 'h264_mf', args: () => ['-hw_encoding', 'true', '-scenario', 'display_remoting', '-rate_control', 'cbr'] },
+  // o.mfScenario / o.mfRateControl let the evolutionary tuner explore MF modes.
+  h264_mf_hw: { hardware: true, pixFmt: 'nv12', ffmpegName: 'h264_mf', args: (o = {}) => ['-hw_encoding', 'true', '-scenario', o.mfScenario ?? 'display_remoting', '-rate_control', o.mfRateControl ?? 'cbr'] },
   // Software MFT last resort (drops duplicate frames → idle slideshow).
   h264_mf: { hardware: false, args: () => [] },
 };
@@ -205,16 +223,20 @@ export function buildChannelArgs(o) {
   } else {
     const enc = ENCODERS[o.encoder];
     if (!enc) throw new Error('unknown encoder: ' + o.encoder);
-    const g = Math.max(2, Math.round(o.h264Fps * 2));
+    // GOP / buffer are tunable genes for the evolutionary search. Short GOP = faster
+    // recovery + more keyframes; small VBV buffer = lower encode latency (less rate
+    // smoothing). Defaults: g=2s of frames, bufsize=2x bitrate.
+    const g = Math.max(2, Math.round(o.h264Fps * (o.gopSeconds ?? 2)));
+    const bufMult = o.bufMult ?? 2;
     // gpuDirect: native-resolution hardware encode needs bitrate scaled by pixel
     // area (4K = 4x 1080p), and NO -pix_fmt (frames stay D3D11 textures end-to-end).
     const kbps = gpuDirect
       ? Math.max(o.bitrateKbps, Math.round(o.bitrateKbps * (w * h) / (1920 * 1080)))
       : o.bitrateKbps;
     args.push('-c:v', enc.ffmpegName ?? o.encoder, '-b:v', `${kbps}k`, '-maxrate', `${kbps}k`,
-      '-bufsize', `${kbps * 2}k`, '-g', String(g), '-bf', '0');
+      '-bufsize', `${Math.round(kbps * bufMult)}k`, '-g', String(g), '-bf', '0');
     if (!gpuDirect) args.push('-pix_fmt', enc.pixFmt ?? 'yuv420p');
-    args.push(...enc.args(), '-f', 'h264', 'pipe:1');
+    args.push(...enc.args(o), '-f', 'h264', 'pipe:1');
   }
   return args;
 }

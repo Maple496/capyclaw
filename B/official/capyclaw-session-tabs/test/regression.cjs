@@ -73,9 +73,8 @@ const closeOf = tab => findAll(tab, n => n.props.className === 'cst-close')[0]
 const clickClose = tab => closeOf(tab).props.onClick({ stopPropagation() {} })
 const dangerBtn = tree => findAll(tree, n => n.props.className === 'cst-btn danger')[0]
 const flush = () => new Promise(r => setImmediate(r))
-/* paint-first + 静置合并（v0.7）：宿主交换推迟到「画过一帧 + 160ms 静置窗口」后
-   （无 rAF 沙箱降级 setTimeout 0），等它执行完再断言 */
-const hostFlush = () => new Promise(r => setTimeout(r, 200))
+/* 等待 paint-first 宿主切换及 React/定时任务队列完成。 */
+const hostFlush = () => new Promise(r => setTimeout(r, 30))
 const render = () => currentElement.type(currentElement.props)
 
 /* ---- mock 唯一接口 sessionKeeper ---- */
@@ -186,7 +185,7 @@ async function main() {
   t = render()
   assert(hasClass(tabOf(t, 's2'), 'cst-active') && hasClass(tabOf(t, 's2'), 'cst-switching'), '乐观高亮立即进 DOM')
   await hostFlush()
-  assert(opened.join(',') === 's2' && manages.join(',') === 's2', '先画一帧+静置窗口后 ⇒ openSession + keeper.manage')
+  assert(opened.join(',') === 's2' && manages.join(',') === 's2', '画过一帧后立即 ⇒ openSession + keeper.manage（无静置延迟）')
   assert(manageCalls[manageCalls.length - 1].source === 'user-open', '规则先行：open ⇒ manage 带 user-open 来源')
   /* 连点 latest-wins：未执行的交换被取消，只最后一次目标进宿主 */
   tabOf(t, 's3').props.onClick()
@@ -214,15 +213,14 @@ async function main() {
   t = render()
   assert(hasClass(tabOf(t, 's3'), 'cst-active') && !hasClass(tabOf(t, 's1'), 'cst-switching'), '触屏滚动/关闭按钮按下 ⇒ 不抢占激活')
   await hostFlush()
-  assert(opened.length === ob + 1 && opened[opened.length - 1] === 's3', '静置窗口后 ⇒ 宿主交换落在按下目标')
-  /* v0.7 静置合并：窗口内连点重置计时，一串连点只触发一次宿主重建 */
+  assert(opened.length === ob + 1 && opened[opened.length - 1] === 's3', '画过一帧后 ⇒ 宿主交换落在按下目标')
+  /* 同一帧内的快速连点仍 latest-wins；单击路径不再等待静置窗口。 */
   const obX = opened.length
   tabOf(render(), 's1').props.onClick()
-  await new Promise(r => setTimeout(r, 80))
-  assert(opened.length === obX, '静置窗口内连点 ⇒ 上一次交换尚未执行（合并窗口生效）')
+  assert(opened.length === obX, '同一帧内快速连点 ⇒ 尚未执行的交换被合并')
   tabOf(render(), 's2').props.onClick()
   await hostFlush()
-  assert(opened.length === obX + 1 && opened[opened.length - 1] === 's2', '连点一串 ⇒ 仅一次宿主重建（最后目标）')
+  assert(opened.length === obX + 1 && opened[opened.length - 1] === 's2', '快速连点一串 ⇒ 仅一次宿主重建（最后目标）')
 
   /* v0.8 拖拽排序：draggable + dragstart/dragover/drop/dragend，序变更只经 keeper.move */
   t = render()

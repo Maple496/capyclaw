@@ -22,12 +22,11 @@
  *   宿主 activeId 跟上点击目标后乐观态自动清除。
  *   标签层 spinner 仅指示 running（v0.6 移除切换伴随 spinner，点击无中间态闪烁）；
  *   会话等待用户操作（待答问题/审批，keeper 的 awaiting）时改画红色问号。
- * v0.7 输入优先调度（按下即切换、连点不阻塞）：
+ * v0.9 输入优先调度（按下即切换、快速响应）：
  *   ① pointerdown 即激活（Chrome 同款按下即切换，不等抬手；触屏仍走 click 防滚动误触，
  *     关闭按钮/修饰键不抢占）；高亮在按下任务里同步进 DOM 先画。
- *   ② 宿主换选择（openSession+manage，同步重建视图的重活）推迟到「画过一帧 + 静置窗口」
- *     之后：双 rAF 保证高亮先画，再经 HOST_SETTLE_MS trailing 防抖——窗口内任何新点击
- *     取消上一次未执行的交换并重新静置，一串连点只触发一次宿主重建，重活不与输入抢主线程。
+  *   ② 双 rAF 让高亮先绘制一帧，随后立即执行宿主切换，不额外等待静置窗口；帧间新点击
+  *     取消尚未执行的交换，极快连点只提交最后目标，避免主线程重活抢首次视觉反馈。
  *   ③ 激活条滚入视野只调 .cst-scroll 自身 scrollLeft，不再 scrollIntoView 连带祖先容器。
  * v0.8 拖拽排序（Chrome 同款左右拖标签换序）：
  *   ① HTML5 原生 DnD：draggable 标签 + dragstart/dragover/drop/dragend；dragover 以
@@ -79,13 +78,8 @@ window.__ModuleLoader__.load({
       function cancelPending() {
         if (pendingOpen) { pendingOpen.cancel(); pendingOpen = null }
       }
-      /* paint-first + 静置合并（v0.7，Chrome 式点击手感的关键）：高亮在点击任务里进
-         DOM、由浏览器先画出来；宿主 openSession+manage 是同步换选择+重建视图的重活，
-         推迟到「画过一帧 + HOST_SETTLE_MS 静置窗口」之后再做——重活不与输入事件抢
-         主线程。双 rAF 保证中间至少画过一帧带高亮的画面；随后 trailing 防抖：窗口内
-         任何新点击取消上一次未执行的交换并重新静置，一串连点只触发一次宿主重建，
-         且落在最后一次点击之后。无 rAF 的环境降级 setTimeout。 */
-      var HOST_SETTLE_MS = 160 /* 连点合并窗口：最后一次点击后静置这么久才交换宿主 */
+      /* paint-first（v0.9）：先让乐观高亮绘制一帧，再执行宿主的同步视图切换。
+         双 rAF 期间的新点击仍 latest-wins；单击不再承担人为静置延迟。 */
       function scheduleHost(id) {
         cancelPending()
         var done = false
@@ -98,9 +92,7 @@ window.__ModuleLoader__.load({
           keeper.manage(id, 'user-open')
         }
         function afterPaint() {
-          if (done || disposed) return
-          var t = setTimeout(run, HOST_SETTLE_MS)
-          cancels.push(function () { clearTimeout(t) })
+          run()
         }
         var raf = typeof requestAnimationFrame === 'function' ? requestAnimationFrame : null
         var caf = typeof cancelAnimationFrame === 'function' ? cancelAnimationFrame : null

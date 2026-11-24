@@ -4,7 +4,7 @@
     {
       "id": "asset-service",
       "name": "@capyclaw/asset-service",
-      "version": "0.1.5",
+      "version": "0.1.6",
       "title": "公共资产服务",
       "description": "sha256 对象仓库、/assets 路由、base64 上传与 content-type，向插件提供 ctx.assets",
       "category": "service",
@@ -20,7 +20,7 @@
     {
       "id": "browser-skill-api",
       "name": "@capyclaw/browser-skill-api",
-      "version": "0.2.4",
+      "version": "0.2.5",
       "title": "Browser Skill · 浏览器工具手册",
       "description": "browser_* 工具契约、ref 快照语义、登录态与安全边界。",
       "category": "skills",
@@ -36,7 +36,7 @@
     {
       "id": "browser-skill-browser",
       "name": "@capyclaw/browser-skill-browser",
-      "version": "0.2.4",
+      "version": "0.2.5",
       "title": "Browser Skill · 浏览器路由",
       "description": "浏览器操控总入口：按意图路由到实操、API 手册技能。",
       "category": "skills",
@@ -52,7 +52,7 @@
     {
       "id": "browser-skill-ops",
       "name": "@capyclaw/browser-skill-ops",
-      "version": "0.2.4",
+      "version": "0.2.5",
       "title": "Browser Skill · 网活实操",
       "description": "快照→ref→动作→验证的互联网任务工作流。",
       "category": "skills",
@@ -68,7 +68,7 @@
     {
       "id": "browser-suite",
       "name": "@capyclaw/browser-suite",
-      "version": "0.2.38",
+      "version": "0.2.39",
       "title": "浏览器操控工作台套件",
       "description": "浏览器操控宿主内嵌工作台（挂在 dsh 的 /capyclaw/browser，路由与端口由基建决定；Playwright 引擎、有头可见、登录态持久化）+ 3 个独立 skill 包 + 服务中间件（broker）；公共基建（os / toolHost / serviceHost / assets / serviceBroker）由 @capyclaw/core 统一提供，需同一 profile 启用它。",
       "category": "service",
@@ -84,7 +84,7 @@
     {
       "id": "browser-workbench",
       "name": "@capyclaw/browser-workbench",
-      "version": "0.1.20",
+      "version": "0.1.21",
       "title": "浏览器操控工作台运行时",
       "description": "AI 直接操控浏览器完成互联网上的点击/打字工作：18 个 browser_* 工具 + 可视化工作台（挂在 dsh 的 /capyclaw/browser，端口由 dsh 决定）",
       "category": "service",
@@ -100,7 +100,7 @@
     {
       "id": "canvas-skill-api",
       "name": "@capyclaw/canvas-skill-api",
-      "version": "0.3.3",
+      "version": "0.3.4",
       "title": "Canvas Skill · Canvas 工具手册",
       "description": "canvas_* 工具契约、参数、命令白名单、撤销与页面命令。",
       "category": "skills",
@@ -116,7 +116,7 @@
     {
       "id": "canvas-skill-authoring",
       "name": "@capyclaw/canvas-skill-authoring",
-      "version": "0.3.3",
+      "version": "0.3.4",
       "title": "Canvas Skill · Canvas 成稿",
       "description": "结构设计 → 块级写作 → 一次成稿 → 精修。",
       "category": "skills",
@@ -132,7 +132,7 @@
     {
       "id": "canvas-skill-canvas",
       "name": "@capyclaw/canvas-skill-canvas",
-      "version": "0.3.3",
+      "version": "0.3.4",
       "title": "Canvas Skill · Canvas 路由",
       "description": "Canvas 总入口：按意图路由到成稿、执行、API 手册技能。",
       "category": "skills",
@@ -148,7 +148,7 @@
     {
       "id": "canvas-skill-editing",
       "name": "@capyclaw/canvas-skill-editing",
-      "version": "0.3.3",
+      "version": "0.3.4",
       "title": "Canvas Skill · Canvas 纯执行",
       "description": "指哪打哪的修改执行器：每步落盘、不审美、不审计、不回头验证。",
       "category": "skills",
@@ -164,7 +164,7 @@
     {
       "id": "canvas-suite",
       "name": "@capyclaw/canvas-suite",
-      "version": "0.3.42",
+      "version": "0.3.43",
       "title": "Canvas 文档工作台套件",
       "description": "Canvas 宿主内嵌工作台（编辑器挂 dsh 的 /capyclaw/canvas，路由与端口由基建决定）+ 4 个独立 skill 包 + 文档工作台框架 + 底层 kit + 服务中间件（broker）；公共基建（os / toolHost / serviceHost / assets / serviceBroker / editorHost）由 @capyclaw/core 统一提供，需同一 profile 启用它。",
       "category": "service",
@@ -180,7 +180,7 @@
     {
       "id": "canvas-workbench",
       "name": "@capyclaw/canvas-workbench",
-      "version": "0.2.22",
+      "version": "0.2.23",
       "title": "Canvas 文档工作台运行时",
       "description": "AI 生成/编辑长文档：22 个 canvas_* 工具 + 浏览器实时编辑器（挂在 dsh 的 /capyclaw/canvas，端口由 dsh 决定）",
       "category": "service",
@@ -196,9 +196,9 @@
     {
       "id": "caption-map",
       "name": "@capyclaw/caption-map",
-      "version": "0.3.1",
+      "version": "0.4.2",
       "title": "底栏映射 + 固定侧栏 + 侧栏聊天窗",
-      "description": "把底部入口行（更多 + 手机/电脑远程等 sidebar.footer.action 注册项）几何映射到 Windows 标题栏行；侧栏面板列表收成标题栏「其他」分组；侧栏宽度固定为拖拽上限 420px（fixedSidebarWidth 可关）；会话面板整块停靠在侧栏底部（含输入框）。占用方零改动，所有页面改动可撤销，停用立即还原。",
+      "description": "把底部入口行（更多 + 手机/电脑远程等 sidebar.footer.action 注册项）几何映射到标题栏行（Windows 原生 / macOS 经标题栏壳归一）；侧栏面板列表收成标题栏「其他」分组；侧栏宽度固定为拖拽上限 420px（fixedSidebarWidth 可关）；会话面板整块停靠在侧栏底部（含输入框）。占用方零改动，所有页面改动可撤销，停用立即还原。",
       "category": "ui",
       "platform": "web",
       "dsh": "^0.2.0-rc.2",
@@ -212,9 +212,9 @@
     {
       "id": "caption-map-macos",
       "name": "@capyclaw/caption-map-macos",
-      "version": "0.1.3",
-      "title": "macOS 顶栏映射 + 固定侧栏 + 侧栏聊天窗",
-      "description": "macOS 桌面专属：侧栏顶部 chrome 带（红绿灯/侧栏开关行下方）注入「其他」「工作区」两枚触发按钮与预留栏位（会话标签条挂载锚 ctx.captionExtra）；「其他」下拉承接底部入口行（手机/电脑远程等）+ 面板列表 + 新会话/折叠侧栏注入行；「工作区」下拉承接原生工作区树；侧栏宽度可锁拖拽上限 420px（fixedSidebarWidth 默认关、尊重宿主默认 280）；会话面板整块停靠侧栏底部并占满。仅 html[data-platform=darwin] 生效，纯 web / Windows no-op；@capyclaw/caption-map 在 darwin 整体让位由本包接管。占用方零改动，所有页面改动可撤销，停用立即还原。",
+      "version": "0.2.1",
+      "title": "（已弃用）macOS 顶栏映射 → 并入 caption-map",
+      "description": "已弃用的空操作垫片。macOS 适配自 @capyclaw/caption-map 0.4.0 起并入主包（单一真源）：主包在 darwin 自带「标题栏壳」effect 把宿主归一成 windows-titlebar 形态，区域映射/预留栏位/固定侧栏/聊天停靠四条 effect 两平台共用同一套代码。本包不再做任何页面改动，仅保留合法空模块（apply 空操作）供旧 profile 平滑过渡，绝不与主包争抢 darwin 标题栏所有权。请改装/启用 @capyclaw/caption-map（≥0.4.0）获得完整 macOS 体验，本包可停用。",
       "category": "ui",
       "platform": "web",
       "dsh": "^0.2.0-rc.2",
@@ -226,9 +226,25 @@
       "suite": false
     },
     {
+      "id": "capyclaw",
+      "name": "@capyclaw/capyclaw",
+      "version": "0.14.1",
+      "title": "CapyClaw environment manager",
+      "description": "Detects Windows, macOS, or Linux and previews or applies a portable DSH profile environment. Supports export, import, platform-specific packages, profile backup, and post-install verification.",
+      "category": "tool",
+      "platform": "both",
+      "dsh": "^0.2.0-rc.2",
+      "license": "MIT",
+      "path": "B/official/capyclaw",
+      "directory": "B/official/capyclaw",
+      "bundle": true,
+      "client": true,
+      "suite": false
+    },
+    {
       "id": "capyclaw-workbench",
       "name": "@capyclaw/capyclaw-workbench",
-      "version": "0.1.0",
+      "version": "0.1.2",
       "title": "CapyClaw 子会话工作台运行时",
       "description": "AI 在同一宿主进程内发起/驱动 DSH 子会话（俄罗斯套娃），并帮用户完成 DSH 设置；能力经描述符注册供上层编排器发现。",
       "category": "service",
@@ -244,7 +260,7 @@
     {
       "id": "chat-dock",
       "name": "@capyclaw/chat-dock",
-      "version": "0.2.1",
+      "version": "0.2.2",
       "title": "会话副窗",
       "description": "把 dsh 自己的会话面板钉成输入框正上方那扇停泊窗：副窗的开/收/高度偏好/画出矩形由这一个包说了算（单一真源）。用户主动收起后，本包自己在右下角画一枚召回按钮，点一下叫回副窗——不再依赖主区包的浮标。主区页面怎么摆全在 @capyclaw/portal-hud，两包彼此不 require，只靠 capyclaw:stage（主→副：顶层面板变了，钉/放副窗）与 capyclaw:dock（副→主：装载招呼 hello + 状态广播）两条事件协调。几何与 DOM 探针共用唯一底座 @capyclaw/window-kit。",
       "category": "ui",
@@ -260,7 +276,7 @@
     {
       "id": "ddr0-account",
       "name": "@capyclaw/ddr0-account",
-      "version": "0.1.2",
+      "version": "0.1.3",
       "title": "ddr0 账号",
       "description": "把「账号与余额」接到 ddr0.com：用 ddr0 账号登录，显示 points 余额，用量与充值跳 ddr0。",
       "category": "service",
@@ -276,7 +292,7 @@
     {
       "id": "ddr0-client",
       "name": "@capyclaw/ddr0-client",
-      "version": "1.0.5",
+      "version": "1.0.6",
       "title": "ddr0 客户端",
       "description": "在 DSH 中访问 ddr0.com - 登录、积分、社区等功能 by CapyClaw",
       "category": "service",
@@ -292,7 +308,7 @@
     {
       "id": "editor-host",
       "name": "@capyclaw/editor-host",
-      "version": "0.1.6",
+      "version": "0.1.7",
       "title": "公共编辑器宿主",
       "description": "静态托管、租约仲裁、心跳与连接状态，向插件提供 ctx.editorHost",
       "category": "service",
@@ -308,7 +324,7 @@
     {
       "id": "foundation",
       "name": "@capyclaw/foundation",
-      "version": "0.1.10",
+      "version": "0.1.11",
       "title": "插件基石层",
       "description": "接口 ABI、插件加载器与 ctx.os 内核服务；应用插件只声明接口",
       "category": "service",
@@ -324,7 +340,7 @@
     {
       "id": "gateway",
       "name": "@capyclaw/gateway",
-      "version": "0.1.1",
+      "version": "0.1.2",
       "title": "统一入口网关",
       "description": "给每个会话一个 127.0.0.1:10170/s/<会话id>/ 的入口：静态产物直接出链，工作台按会话别名跳转，端口隐身。",
       "category": "service",
@@ -340,7 +356,7 @@
     {
       "id": "launch-engine",
       "name": "@capyclaw/launch-engine",
-      "version": "0.1.3",
+      "version": "0.1.4",
       "title": "按需激活引擎",
       "description": "容器注入的组合根：capability 注册表声明「要求 → bundle/entry/服务」，引擎解析依赖闭包、逐波激活并按 fiberPhase=active 口径验证；不自己实现任何开关，进程生命周期仍归 dshd。",
       "category": "tool",
@@ -356,7 +372,7 @@
     {
       "id": "launchpad",
       "name": "@capyclaw/launchpad",
-      "version": "1.1.4",
+      "version": "1.1.5",
       "title": "启动清单管理器",
       "description": "用 dsh-stack DSL 管理启动模式：管理界面点击启动/停止、编辑校验 DSL、经 dshd 拉起 broker + dsh + 服务，并在 DSH 侧边栏提供入口。",
       "category": "tool",
@@ -372,7 +388,7 @@
     {
       "id": "llm-tempkey",
       "name": "@capyclaw/llm-tempkey",
-      "version": "1.0.5",
+      "version": "1.0.6",
       "title": "LLM 临时Key客户端",
       "description": "登录校验 + 千帆临时 Key 自动签发/轮换 + 积分计费，经 pi-ai 路由注入 dsh。",
       "category": "service",
@@ -388,7 +404,7 @@
     {
       "id": "my-works",
       "name": "@capyclaw/my-works",
-      "version": "0.1.2",
+      "version": "0.1.3",
       "title": "我的作品",
       "description": "侧边栏作品库：登记、搜索、按专栏归集、预览作品，一键用同主题同版式做新内容。",
       "category": "ui",
@@ -404,7 +420,7 @@
     {
       "id": "offline-ddr0",
       "name": "@capyclaw/offline-ddr0",
-      "version": "1.9.0",
+      "version": "1.9.1",
       "title": "离线 ddr0",
       "description": "断网也能打开的 ddr0：站点前端、社区列表、作品详情与作品代码全部由宿主半本地直出，命中即不出网 by CapyClaw",
       "category": "service",
@@ -420,7 +436,7 @@
     {
       "id": "plugin-drop",
       "name": "@capyclaw/plugin-drop",
-      "version": "0.1.2",
+      "version": "0.1.3",
       "title": "拖拽安装",
       "description": "把插件压缩包拖到插件页直接安装：自动解包、校验 package.json 与补丁文件，落到本地 drop 目录。",
       "category": "tool",
@@ -436,7 +452,7 @@
     {
       "id": "plugin-sync",
       "name": "@capyclaw/plugin-sync",
-      "version": "0.1.3",
+      "version": "0.1.4",
       "title": "插件同步",
       "description": "读取外部清单（本地 JSON；HTTP 源预留），与当前 profile 的插件集合比对，输出差异报告；可按清单启用/停用 bundle 与插件行。开关能力全部复用 dsh 原生 pluginManager，不自己实现。",
       "category": "tool",
@@ -452,7 +468,7 @@
     {
       "id": "port-sidebar",
       "name": "@capyclaw/port-sidebar",
-      "version": "1.0.6",
+      "version": "1.0.7",
       "title": "端口侧边栏",
       "description": "右侧边栏常驻展示指定服务（服务解耦标准：config.service 走中间件 discovery，端口不写死）的界面，切换会话/话题不消失。",
       "category": "ui",
@@ -468,7 +484,7 @@
     {
       "id": "portal-hud",
       "name": "@capyclaw/portal-hud",
-      "version": "0.4.1",
+      "version": "0.4.3",
       "title": "主区舞台",
       "description": "把工作台 / 会话产物铺满主区那扇窗，会话跟着钉成输入框上方的副窗（副窗是另一个包 @capyclaw/chat-dock）。没有浮标、没有清单：装载后按「这个会话有没有内容」自动摆当前注册的工作台；想开别的页，点聊天里的产物链接或工作台地址即可（通用链接拦截，按路径形状认，不为特例单开接口）。两包走 capyclaw:stage / capyclaw:dock 事件协调，几何底座共用 @capyclaw/window-kit。",
       "category": "ui",
@@ -484,7 +500,7 @@
     {
       "id": "ppt-editor",
       "name": "@capyclaw/ppt-editor",
-      "version": "1.1.0",
+      "version": "1.1.1",
       "title": "PPT 编辑器",
       "description": "PPTist 实时编辑器静态资产，由 @capyclaw/ppt-workbench 挂在 /capyclaw/ppt 前缀伺服",
       "category": "ui",
@@ -500,7 +516,7 @@
     {
       "id": "ppt-skill-api",
       "name": "@capyclaw/ppt-skill-api",
-      "version": "2.3.4",
+      "version": "2.3.5",
       "title": "PPT Skill · PPT 工具手册",
       "description": "PPTist 工具契约、稿件语法、容量、检查审计口径、错误处理。",
       "category": "skills",
@@ -516,7 +532,7 @@
     {
       "id": "ppt-skill-proposal",
       "name": "@capyclaw/ppt-skill-proposal",
-      "version": "2.4.0",
+      "version": "2.4.1",
       "title": "PPT Skill · PPT 方案架构",
       "description": "叙事（SCQA/金字塔/一页一观点）+ 设计基线（单一强调色/反 AI slop）+ 证据分析卡。",
       "category": "skills",
@@ -532,7 +548,7 @@
     {
       "id": "ppt-suite",
       "name": "@capyclaw/ppt-suite",
-      "version": "2.5.70",
+      "version": "2.5.71",
       "title": "PPT 工作台套件",
       "description": "PPT 工作台套件：workbench + 2 个独立 skill 包 + 文档工作台框架 + 底层 kit + 服务中间件（broker）与技能服务；公共基建（os / toolHost / serviceHost / assets / serviceBroker / editorHost）由 @capyclaw/core 统一提供，需同一 profile 启用它。",
       "category": "service",
@@ -548,7 +564,7 @@
     {
       "id": "ppt-workbench",
       "name": "@capyclaw/ppt-workbench",
-      "version": "2.5.70",
+      "version": "2.5.71",
       "title": "PPT 工作台运行时",
       "description": "AI 生成/编辑 PPT：32 个 ppt_* 工具（headless 可用）；装上 @capyclaw/ppt-editor 后在 dsh 的 /capyclaw/ppt 提供浏览器实时编辑器",
       "category": "service",
@@ -564,7 +580,7 @@
     {
       "id": "publisher",
       "name": "@capyclaw/publisher",
-      "version": "0.1.5",
+      "version": "0.1.6",
       "title": "npm 发布器",
       "description": "把打好的插件包拖进插件页即可发布或更新到 npm，发布后可就地更新本机安装；也提供 publisher_* 工具做批量预演与真发布。",
       "category": "tool",
@@ -580,7 +596,7 @@
     {
       "id": "scrapling",
       "name": "@capyclaw/scrapling",
-      "version": "1.1.7",
+      "version": "1.1.8",
       "title": "Scrapling 网页抓取",
       "description": "网页数据爬取工具：HTTP 抓取、CSS 选择器提取（::text/::attr，纯 Node 实现）、可视化爬虫工作台（http://127.0.0.1:39640/，步骤回放 + 选择器试玩 + JSON/CSV 导出，内置离线演示页）。浏览器渲染与 XPath 依赖外部 Python scrapling，未实现并如实标注。",
       "category": "tool",
@@ -596,7 +612,7 @@
     {
       "id": "service-broker",
       "name": "@capyclaw/service-broker",
-      "version": "0.2.26",
+      "version": "0.2.27",
       "title": "服务中间件",
       "description": "按清单把各服务作为独立进程拉起，守护、发现与控制端点；服务之间不互相带动",
       "category": "service",
@@ -612,7 +628,7 @@
     {
       "id": "service-host",
       "name": "@capyclaw/service-host",
-      "version": "0.1.6",
+      "version": "0.1.7",
       "title": "公共服务宿主",
       "description": "统一 HTTP 路由、健康检查、指标、单实例锁与端口复用，向插件提供 ctx.serviceHost",
       "category": "service",
@@ -628,9 +644,9 @@
     {
       "id": "session-keeper",
       "name": "@capyclaw/session-keeper",
-      "version": "0.2.0",
+      "version": "0.7.0",
       "title": "会话保活心跳",
-      "description": "纯会话管理服务：对外唯一接口 ctx.sessionKeeper（manage/unmanage/subscribe/getState），对内只做受管会话的 retain 保活与周期心跳判活（alive/stalled/missing），不含任何 UI。",
+      "description": "纯会话管理服务：对外唯一接口 ctx.sessionKeeper（manage/unmanage/move/subscribe/getState），对内做受管会话的 retain 保活与周期心跳判活（alive/stalled/missing），不含任何 UI。规则先行：标签只经 manage(id,source) 白名单闸加入（user-open/user-create/agent），心跳绝不自动纳入 running/主视图会话（人为点开靠主视图变更+用户手势识别）；标签只能人为关闭、重启不丢（v3→v4 迁移）。会话独立性两道闸：①新建必真新建——包装宿主 startSession，宿主把旧空白当新会话交出时铸一个同地址的真·新会话并打开（Ctrl+N/侧栏新建不再继承旧模式锁）；②关闭仍空白的会话顺手归档，宿主复用闸拒绝它；有历史的会话绝不归档。move(id,toIndex) 只重排标签序并落盘+publish，是拖拽排序的序真源，不碰保活。",
       "category": "service",
       "platform": "both",
       "dsh": "^0.2.0-rc.2",
@@ -644,9 +660,9 @@
     {
       "id": "session-tabs",
       "name": "@capyclaw/session-tabs",
-      "version": "0.7.0",
+      "version": "0.9.2",
       "title": "会话标签页",
-      "description": "会话标签条薄 UI：挂进 caption-map 预留栏位挂载锚（ctx.captionExtra），只经唯一接口 ctx.sessionKeeper 消费受管会话状态并呈现标签；关闭运行中标签即停止会话，末尾加号必新建独立会话（绕开宿主空白复用，连点可得多个互不影响的新标签；失败回退宿主 startSession）。按下标签立即乐观高亮（v0.7 输入优先调度：pointerdown 即激活、连点静置合并、宿主交换落在画过一帧后的静置窗口）；主区完全交给宿主默认背景与加载态（零附加图层、零观察器，不挡点击、不拖慢宿主渲染）。会话保活与心跳在 @capyclaw/session-keeper。",
+      "description": "会话标签条薄 UI：挂进 caption-map 预留栏位挂载锚（ctx.captionExtra），只经唯一接口 ctx.sessionKeeper 消费受管会话状态并呈现标签。规则先行：open/create 经 keeper.manage(id,source) 白名单闸纳入（user-open/user-create），其余自动添加被禁止；标签只能人为关闭、重启不丢、运行中会话常驻顶栏，关闭运行中标签先确认并停止会话，关最后一个不再自动新建。末尾加号必新建独立会话（绕开宿主空白复用，连点可得多个互不影响的新标签；失败回退宿主 startSession）。按下标签立即乐观高亮（v0.7 输入优先调度：pointerdown 即激活、连点静置合并、宿主交换落在画过一帧后的静置窗口）；主区完全交给宿主默认背景与加载态（零附加图层、零观察器，不挡点击、不拖慢宿主渲染）。会话保活与心跳在 @capyclaw/session-keeper。左右拖拽标签排序（v0.8：HTML5 原生 DnD，插入指示线画在标签/滚动口自身、零附加图层；空白/加号区放置=末尾；Alt+←→ 键盘兜底；序真源 keeper.move 落盘）。",
       "category": "ui",
       "platform": "web",
       "dsh": "^0.2.0-rc.2",
@@ -660,7 +676,7 @@
     {
       "id": "skin-aurora",
       "name": "@capyclaw/skin-aurora",
-      "version": "0.1.3",
+      "version": "0.1.4",
       "title": "极光皮肤",
       "description": "深空青紫极光配色：半透明星云底色、青绿主色、靛蓝状态色；设置 → 通用可开关并调整光晕强度。",
       "category": "ui",
@@ -676,7 +692,7 @@
     {
       "id": "skin-clean",
       "name": "@capyclaw/skin-clean",
-      "version": "0.2.1",
+      "version": "0.2.2",
       "title": "CapyClaw 品牌皮肤",
       "description": "侧边栏与欢迎页使用水豚 logo，侧边栏字标 CapyClaw.com，窗口名改为 CapyClaw；只换品牌，不动配色与布局。",
       "category": "ui",
@@ -692,7 +708,7 @@
     {
       "id": "tool-host",
       "name": "@capyclaw/tool-host",
-      "version": "0.3.1",
+      "version": "0.3.2",
       "title": "公共服务工具面",
       "description": "能力 DSL、工具注册表、参数校验、契约报告与 MCP 协议壳，向插件提供 ctx.toolHost",
       "category": "service",
@@ -708,7 +724,7 @@
     {
       "id": "wall-suite",
       "name": "@capyclaw/wall-suite",
-      "version": "0.1.0",
+      "version": "0.1.1",
       "title": "展示墙工作台套件",
       "description": "主区空态选择器（挂在 dsh 的 /capyclaw/wall，路由与端口由基建决定）：会话未绑定模式时列出已注册的工作台类型，点选即显式认领会话模式；零工具零技能。公共基建（os / toolHost / serviceHost / assets / serviceBroker）由 @capyclaw/core 统一提供，需同一 profile 启用它。",
       "category": "service",
@@ -724,7 +740,7 @@
     {
       "id": "wall-workbench",
       "name": "@capyclaw/wall-workbench",
-      "version": "0.1.0",
+      "version": "0.1.2",
       "title": "展示墙工作台运行时",
       "description": "主区空态选择器：会话未绑定模式时列出已注册的工作台类型，点选即显式认领会话模式（挂在 dsh 的 /capyclaw/wall，路由与端口由基建决定）",
       "category": "service",
@@ -740,7 +756,7 @@
     {
       "id": "window-kit",
       "name": "@capyclaw/window-kit",
-      "version": "0.1.0",
+      "version": "0.1.1",
       "title": "窗口底座",
       "description": "窗口几何与 dsh DOM 探针的唯一底座：一份 fitRect 夹算式、frameLayout、mainPanel/conversationRoot 探针、Z 层序与 mountOverlay 浮层样板。主区页面包（portal-hud）与会话副窗包（chat-dock）都 require 这同一份，彼此不依赖——单一真源，不再有「谁先装载、探不到全局就罢工」的跨包约定。",
       "category": "ui",
@@ -756,7 +772,7 @@
     {
       "id": "windows-control",
       "name": "@capyclaw/windows-control",
-      "version": "0.1.2",
+      "version": "0.1.3",
       "title": "Windows 桌面控制",
       "description": "把 windows-mcp 的 21 个桌面工具（Snapshot/Screenshot/Click/Type/App/PowerShell/Registry/FileSystem/Process 等）接入 DSH。插件负责拉起并守护 Python 侧服务、补 /healthz 与 windows_capabilities；工具默认全量暴露，可用 tools / excludeTools 裁剪。仅支持 Windows，且授予模型整机操作能力。",
       "category": "tool",
@@ -772,7 +788,7 @@
     {
       "id": "work-store",
       "name": "@capyclaw/work-store",
-      "version": "0.3.1",
+      "version": "0.3.2",
       "title": "作品持久化底座",
       "description": "SQLite 作品目录 + 版本 + journal + checkpoint + 前端查询面（ctx.workStore）；字节走内容寻址 blob 仓，正文只存引用",
       "category": "service",
@@ -790,7 +806,7 @@
     "services": 22,
     "skills": 9,
     "ui": 11,
-    "tools": 7
+    "tools": 8
   },
   "author": {
     "name": "CapyClaw Team",
@@ -807,6 +823,6 @@
     "discord": "https://discord.gg/capyclaw",
     "email": "support@capyclaw.dev"
   },
-  "generatedAt": "2026-11-22T16:11:52.612Z",
+  "generatedAt": "2026-11-24T12:01:25.259Z",
   "generatedBy": "scripts/release/gen-registry.mjs"
 }

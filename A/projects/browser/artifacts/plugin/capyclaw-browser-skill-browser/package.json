@@ -1,6 +1,6 @@
 {
   "name": "@capyclaw/browser-skill-browser",
-  "version": "0.2.4",
+  "version": "0.2.5",
   "description": "Browser skill：浏览器操控总入口：按意图路由到实操、API 手册技能。",
   "type": "module",
   "main": "./plugin.mjs",

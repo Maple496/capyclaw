@@ -166,6 +166,22 @@
       "risk": "low",
       "confirm": false,
       "surface": { "standalone": true, "embeddable": true, "embedPath": "/capyclaw/rsp", "title": "RSP 远程屏幕工作台" }
+    },
+    {
+      "name": "rsp.control.quality",
+      "capability": "control.quality",
+      "suite": "rsp",
+      "controlMode": "interface",
+      "kind": "control",
+      "since": "0.1.0",
+      "description": "运行时调节被控端画质（原子换档不中断）：preset 档位或显式码率/帧率/宽度；auto 按操控 RTT 自动降档。需被控端 features.quality。",
+      "tool": "rsp_quality",
+      "consumes": [],
+      "produces": ["result:status"],
+      "auth": null,
+      "risk": "low",
+      "confirm": false,
+      "surface": { "standalone": true, "embeddable": true, "embedPath": "/capyclaw/rsp", "title": "RSP 远程屏幕工作台" }
     }
   ]
 }

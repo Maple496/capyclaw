@@ -31,7 +31,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { ENCODERS, targetDims } from './pipeline.mjs';
 
-export const PROBE_VERSION = 2; // v2: + gpuDirect pure-GPU encode probe
+export const PROBE_VERSION = 3; // v3: + evolved encode defaults (video_conference/u_vbr/1s GOP) change gpuDirect throughput
 export const MIN_IDLE_RATIO = 0.6;   // idle fps must be >= 60% of target to pass
 const MAX_IDLE_RATIO = 2.5;          // > 2.5x target ⇒ multi-slice NALs (WebCodecs-hostile)
 

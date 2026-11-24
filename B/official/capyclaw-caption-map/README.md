@@ -15,6 +15,30 @@
 下方画面整体挤下去），每枚点开是只显该组会话的独立下拉浮窗。区域级映射：占用方代码
 零改动，未来注册进底部席位或面板列表的项自动跟随。
 
+## 跨平台（macOS 适配，单一真源）
+
+本包是单一真源：Windows 与 macOS 共用同一套区域映射 / 挂载锚 / 固定侧栏 / 聊天窗停靠
+代码，只在两系统真正不兼容的少数处分流，靠 `html[data-platform]`（preload 先于页面
+脚本钉死，工厂作用域算一次 `IS_DARWIN`）判定：
+
+- **标题栏壳（仅 darwin 的 effect）**：macOS 宿主没有原生 `windows-titlebar`。壳给
+  `<html>` 设 `data-windows-titlebar` + `--dsh-windows-titlebar-height:40px`，注入一枚
+  零宽假 `[data-windows-menu]`（带 `data-capyclaw-macos-fake-menu` 标记，不参与排布），
+  并注入 `SHELL_CSS` 藏 topStrip / 侧栏开关、logoRow 收零、frame 顶部刷标题栏底色。
+  此后区域映射 `active()` 与聊天停靠 `FILL_SEL` 两平台共用同一套门控——不为 darwin
+  另写一套选择器。拆卸还原属性 / 变量 / 假菜单 / owner。
+- **几何常量**：`CAPTION_RIGHT_RESERVE` win 150px（原生 min/max/close 预留）/ darwin 12px
+  （无系统按钮预留）；`MORE_LEFT` win 12px / darwin 80px（避开左上角红绿灯）。
+- **预留栏位**：win 占用态是拉伸盒（`right` 钉预留区左缘 + 限宽 + mount 均分），darwin
+  自撑（`max-width:none`、mount `max-width:46vw`），槽整体 `-webkit-app-region:no-drag`。
+- **让位**：darwin drawer / 折叠态整块让位给宿主原生前导座（侧栏是浮层或 0 宽轨）；win
+  折叠态仍由本包在标题栏摆 brand+others+seats。聊天停靠 darwin 折叠态把面板搬回原父并
+  撤槽（否则整块看不见）、首装无会话时兜底搬欢迎页整块；win 不做这两搬（行为不变）。
+- **聊天窗底座**：优先外部 `@capyclaw/window-kit`；macOS 缺失时回退包内内联最小面（同判据）。
+
+旧的独立 `@capyclaw/caption-map-macos` 已并入本包并废弃（保留空壳避免老配置报错）；
+darwin 上由本包直接接管，无需再单独启用 macos 包。
+
 ## 为什么不是插槽镜像
 
 顶栏那一行**没有可注入的 web 插槽**：
@@ -86,8 +110,9 @@ DOM 节点**——React 仍拥有这些节点；席位内未来新增注册项�
   `require.async('./client.chat.js')` 按需加载（模块系统支持
   `chunk: 'client.chat.js'` 的包内分块，服务端 `/plugins/<id>/<file>` 现取）；
 - 拆卸：整段挂在 `WINDOW_KIT.effect(ctx, 'caption-map: 聊天窗停靠', mount)` 上，
-  停用插件即搬回原位、删槽、撤监听、摘 `<style>`。缺 `@capyclaw/window-kit`
-  时这一半整半缺席（只告警），标题栏映射照常。
+  停用插件即搬回原位、删槽、撤监听、摘 `<style>`。优先外部 `@capyclaw/window-kit`；
+  缺失时（macOS boot graph 不含它）回退包内内联最小面（同判据），不再整半缺席；
+  标题栏映射不依赖 window-kit，照常。
 
 老的 `@capyclaw/chat-dock` 做的是同一件事，但带了一套自己的窗口/停靠/动画机制。
 它现在见到 `window.__CAPYCLAW_CHAT_DOCK_OWNER__` 就让位（`apply` 直接返回 null），
@@ -218,8 +243,10 @@ toggleSidebar 等，没有 setSidebar；而外壳的内联 `grid-template-column
 
 ## 行为与护栏
 
-- 仅 `html[data-windows-titlebar]` 且 menubar 在场时生效；纯 web / macOS no-op，
-  底部保持原样。禁用插件即逐字还原内联样式。
+- 仅 `html[data-windows-titlebar]` 且 menubar 在场时生效；纯 web no-op，底部保持原样。
+  macOS 无原生 windows-titlebar，由本包「标题栏壳」effect 先把宿主归一成同形（设属性 +
+  40px 高度变量 + 注入零宽假 menubar），同一套门控随之生效（见「跨平台」节）。
+  禁用插件即逐字还原内联样式。
 - 公共祖先护栏：若祖先行装进了会话列表 / 面板列表 / 输入框 / menubar（说明两席位
   不在同一行），放弃整行映射，退化为**逐席位映射**（手机/电脑仍上顶栏），
   绝不把整条侧栏搬走。
@@ -286,8 +313,8 @@ renderSlot 统一带上，无需占用方配合。
   不占服务；吞 `E_DUP_PLUGIN` 保证 bundle 重复启用幂等。
 - `options.mjs`：两半共享的设定面——`BOOT_GLOBAL`、`DEFAULTS`、`normalizeConfig`。
   新设定键加在这里，宿主/浏览器/测试三方共用同一份收敛逻辑。
-- `client/client.js`：浏览器半入口，三条 `ctx.effect`：标题栏映射（纯 CSS、卸载还原）、
-  侧栏宽度固定（CSS 覆盖 + 镜像变量，见上节）、聊天窗停靠的加载器
+- `client/client.js`：浏览器半入口，四条 `ctx.effect`：标题栏壳（仅 darwin，把宿主归一成
+  windows-titlebar 形态）、标题栏映射（纯 CSS、卸载还原）、侧栏宽度固定（CSS 覆盖 + 镜像变量，见上节）、聊天窗停靠的加载器
   （`require.async('./client.chat.js')`，卸载时先置 `dead` 再调子半的 disposer）。
   标题栏映射 effect 内部 = 共享底座（门控 / 样式账本 / SRC_MARK 记账 /
   容器隔离兜底 / 触发按钮工厂 / 开合互斥注册表）+ 六个特性模块

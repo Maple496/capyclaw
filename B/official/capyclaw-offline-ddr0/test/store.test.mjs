@@ -68,6 +68,12 @@ test('add 无 code/html/session 抛 E_NO_CODE；html 自动包装', (t) => {
 })
 
 test('session 型作品：会话落盘、消息追加、continueUrl 生成', (t) => {
+  const prevWebUrl = process.env.DSH_WEB_URL
+  process.env.DSH_WEB_URL = 'http://dsh.local'
+  t.after(() => {
+    if (prevWebUrl === undefined) delete process.env.DSH_WEB_URL
+    else process.env.DSH_WEB_URL = prevWebUrl
+  })
   const dir = tmpDir(t)
   const store = createStore({ dir })
   const item = store.add({

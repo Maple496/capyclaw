@@ -76,6 +76,9 @@
     "test": "node --test test/*.test.mjs"
   },
   "license": "AGPL-3.0-only",
+  "publishConfig": {
+    "access": "public"
+  },
   "bundledDependencies": [
     "@capyclaw/foundation",
     "@capyclaw/plugin-kit",

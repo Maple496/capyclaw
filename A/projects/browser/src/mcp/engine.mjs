@@ -24,6 +24,7 @@ import { mulberry32, randInt, resolveHumanProfile, bezierPath, moveDurationMs, m
 import { openInput, closeInput } from './input.mjs'
 import { readVault, writeVault, vaultSummary } from './login-vault.mjs'
 import { createGovernor } from './governor.mjs'
+import { isMissingBrowserError, resolvePlaywrightCli, ensureBrowserInstalled } from './ensure-browser.mjs'
 
 /* --------------------------------------------------------------------------
  * 配置解析（纯函数，可单测）
@@ -95,6 +96,13 @@ export const ENGINE_CONFIG_DEFAULTS = Object.freeze({
   actionRate: 8,
   backoffBaseMs: 4000,
   backoffMaxMs: 60000,
+  /* 跨平台内核兜底：启动候选链全失败且判明「没有浏览器内核」时，自动跑一次
+     `playwright install chromium` 再重试（macOS 全新安装最常见——安装链 --ignore-scripts
+     跳过浏览器下载、又没有系统 Edge 兜底）。单一真源，任何平台开箱即用。
+     DSH_BROWSER_AUTO_INSTALL=false 关闭（回到只给安装提示的旧行为）。 */
+  autoInstallBrowser: true,
+  /* 自动安装 Chromium 的超时（ms）：下载 ~150MB，慢网络给足 10 分钟；超时强杀并回落安装提示。 */
+  autoInstallTimeoutMs: 600000,
 })
 
 const ENV_FIELDS = [
@@ -131,6 +139,8 @@ const ENV_FIELDS = [
   ['DSH_BROWSER_ACTION_RATE', 'actionRate', 'number'],
   ['DSH_BROWSER_BACKOFF_BASE_MS', 'backoffBaseMs', 'number'],
   ['DSH_BROWSER_BACKOFF_MAX_MS', 'backoffMaxMs', 'number'],
+  ['DSH_BROWSER_AUTO_INSTALL', 'autoInstallBrowser', 'boolean'],
+  ['DSH_BROWSER_AUTO_INSTALL_TIMEOUT_MS', 'autoInstallTimeoutMs', 'number'],
 ]
 
 /* 这几个数字字段允许 0（idleTimeoutMs=0 禁用空闲回收；maxRunningEngines=0 不限；
@@ -631,7 +641,7 @@ export function dshAuthWallNote(text) {
   return '这是 DSH Web 自身的鉴权页（401）：受控浏览器没有宿主浏览器的认证 cookie，不是目标网站故障。不要重试、不要试图登录宿主 GUI；请让用户在宿主浏览器打开 dsh web 打印的带 token 地址查看界面，受控浏览器继续用于互联网任务'
 }
 
-export async function createBrowserEngine({ hostDir, config, playwright, processOps } = {}) {  if (!hostDir) throw new Error('createBrowserEngine: 缺少 hostDir')
+export async function createBrowserEngine({ hostDir, config, playwright, processOps, installBrowser } = {}) {  if (!hostDir) throw new Error('createBrowserEngine: 缺少 hostDir')
   /* 局部配置必须能覆盖默认值：传 {headless:true} 时 viewport 等未给的键要落到默认，
      否则 launchPersistentContext 收到 viewport.width=undefined 直接起不来。 */
   const cfg = config ? { ...ENGINE_CONFIG_DEFAULTS, ...config } : resolveEngineConfig()
@@ -653,6 +663,7 @@ export async function createBrowserEngine({ hostDir, config, playwright, process
   /* ---- 运行态 ---- */
   let context = null
   let launching = null
+  let autoInstallTried = false   // 本引擎是否已自动装过一次 Chromium（防缺内核→装→仍缺的死循环）
   let channelUsed = ''
   let detectedUa = ''            // 本次启动实际使用的 UA（真实内核版本，只去掉了 Headless 一词）
   let detectedUaFull = ''        // 内核完整版本（CDP product，如 156.0.8078.4）：UA 字符串按 Chrome 规则削减成 major.0.0.0，完整值只用于 UA-CH
@@ -963,131 +974,155 @@ export async function createBrowserEngine({ hostDir, config, playwright, process
       const cachedUa = cfg.stealth ? readUaCache(hostDir) : null
       let uaHint = cachedUa ? cachedUa.ua : ''
       let uaFullHint = cachedUa ? cachedUa.build : ''
-      const candidates = []
-      if (cfg.executablePath) candidates.push({ label: `executablePath(${cfg.executablePath})`, options: { executablePath: cfg.executablePath } })
-      if (cfg.channel) candidates.push({ label: `channel:${cfg.channel}`, options: { channel: cfg.channel } })
-      /* 实测（bench/probe-stealth-modes.mjs）：Playwright 默认的 headless 走 chromium_headless_shell，
-         淘宝 baxia 会直接判定异常并下发 punish 框；`channel: 'chromium'` 是完整浏览器的新无头模式，
-         同一台机器上 punish 从 4 个降到 0。所以反检测模式下优先完整浏览器。 */
-      if (cfg.stealth) candidates.push({ label: 'channel:chromium', options: { channel: 'chromium' } })
-      candidates.push({ label: 'chromium', options: {} })
-      if (process.platform === 'win32') {
-        candidates.push({ label: 'channel:msedge', options: { channel: 'msedge' } })
-        candidates.push({ label: 'channel:chrome', options: { channel: 'chrome' } })
-      } else {
-        candidates.push({ label: 'channel:chrome', options: { channel: 'chrome' } })
-        candidates.push({ label: 'channel:msedge', options: { channel: 'msedge' } })
-      }
-      const seen = new Set()
-      for (const candidate of candidates) {
-        const key = candidate.label
-        if (seen.has(key)) continue
-        seen.add(key)
-        /* 每个候选最多试两次：首次撞 profile 锁（ProcessSingleton）时强制清扫
-           占用该 profile 的进程（无论父进程死活——profile 每会话独占，撞锁即冲突），
-           然后原样重试一次。其余错误直接记入明细换下一个候选。 */
-        /* 每个候选最多重起一次（换 UA）。计数放在 pass 循环外：放里面会被 pass 递增重置，
-           变成「每轮都重起」，启动时间翻几倍。 */
-        let relaunched = false
-        for (let pass = 0; pass < 2; pass += 1) {
-          const launchUa = uaHint
-          try {
-            const ctx = await launchAttempt(pw.chromium.launchPersistentContext(profileDir, {
-              headless: cfg.headless,
-              viewport: { width: cfg.viewportWidth, height: cfg.viewportHeight },
-              /* 反自动化：去掉 --enable-automation（它会让 navigator.webdriver 为 true、
-                 并在窗口上挂「正在受到自动测试软件控制」条），关掉 Blink 的自动化特征，
-                 并把 UA 换成与 JS 侧一致的正牌 Chrome（HeadlessChrome 是最显眼的标记）。 */
-              ...(cfg.stealth ? {
-                ignoreDefaultArgs: ['--enable-automation'],
-                /* 口径一致：Accept-Language / 时区 / 屏幕尺寸都要和 JS 侧补丁报的对上。
-                   locale 决定 Accept-Language 头与 navigator.language；timezoneId 用宿主时区
-                   （和 Intl 报的一致）；screen 给一个常见桌面分辨率（无头默认屏幕=视口，很假）。
-                   window-size = 视口 + 一点窗口边框，让 outerHeight > innerHeight 像真窗口。 */
-                locale: 'zh-CN',
-                timezoneId: (() => { try { return Intl.DateTimeFormat().resolvedOptions().timeZone || 'Asia/Shanghai' } catch { return 'Asia/Shanghai' } })(),
-                screen: { width: 1920, height: 1080 },
-                args: ['--disable-blink-features=AutomationControlled', `--window-size=${cfg.viewportWidth},${cfg.viewportHeight + 100}`],
-                ...(uaHint ? { userAgent: uaHint } : {}),
-              } : {}),
-              ...candidate.options,
-            }))
-            context = ctx
-            channelUsed = candidate.label
-            /* 真实内核 UA 对齐：缓存里的版本必须与本次启动的内核一致。
-               首启无缓存、缓存是假的、或换了 channel 都会不一致——那就带真实 UA 重起一次，
-               让 HTTP 头与 JS 侧报同一个版本（每个候选只重起一次，避免冷启动死循环）。 */
-            if (cfg.stealth) {
-              const probe = ctx.pages()[0] || (typeof ctx.newPage === 'function' ? await ctx.newPage() : null)
-              /* UA 探测也在启动关键路径上：CDP/evaluate 卡死时 8s 封顶，降级为「无真实 UA」。 */
-              let real = null
-              if (probe) { try { real = await withTimeout(detectRealUserAgent(probe), 8000, '真实 UA 探测') } catch { real = null } }
-              if (real) {
-                detectedUa = real.ua
-                detectedUaFull = real.build
-                uaHint = real.ua
-                uaFullHint = real.build
-                writeUaCache(hostDir, real.ua, real.build)
-              } else if (uaHint) {
-                detectedUa = uaHint
+      /* 候选链抽成可重跑的函数：首轮全失败且判明「缺内核」时，自动装一次 Chromium 后再调它重试。 */
+      const runCandidates = async () => {
+        const candidates = []
+        if (cfg.executablePath) candidates.push({ label: `executablePath(${cfg.executablePath})`, options: { executablePath: cfg.executablePath } })
+        if (cfg.channel) candidates.push({ label: `channel:${cfg.channel}`, options: { channel: cfg.channel } })
+        /* 实测（bench/probe-stealth-modes.mjs）：Playwright 默认的 headless 走 chromium_headless_shell，
+           淘宝 baxia 会直接判定异常并下发 punish 框；`channel: 'chromium'` 是完整浏览器的新无头模式，
+           同一台机器上 punish 从 4 个降到 0。所以反检测模式下优先完整浏览器。 */
+        if (cfg.stealth) candidates.push({ label: 'channel:chromium', options: { channel: 'chromium' } })
+        candidates.push({ label: 'chromium', options: {} })
+        if (process.platform === 'win32') {
+          candidates.push({ label: 'channel:msedge', options: { channel: 'msedge' } })
+          candidates.push({ label: 'channel:chrome', options: { channel: 'chrome' } })
+        } else {
+          candidates.push({ label: 'channel:chrome', options: { channel: 'chrome' } })
+          candidates.push({ label: 'channel:msedge', options: { channel: 'msedge' } })
+        }
+        const seen = new Set()
+        for (const candidate of candidates) {
+          const key = candidate.label
+          if (seen.has(key)) continue
+          seen.add(key)
+          /* 每个候选最多试两次：首次撞 profile 锁（ProcessSingleton）时强制清扫
+             占用该 profile 的进程（无论父进程死活——profile 每会话独占，撞锁即冲突），
+             然后原样重试一次。其余错误直接记入明细换下一个候选。 */
+          /* 每个候选最多重起一次（换 UA）。计数放在 pass 循环外：放里面会被 pass 递增重置，
+             变成「每轮都重起」，启动时间翻几倍。 */
+          let relaunched = false
+          for (let pass = 0; pass < 2; pass += 1) {
+            const launchUa = uaHint
+            try {
+              const ctx = await launchAttempt(pw.chromium.launchPersistentContext(profileDir, {
+                headless: cfg.headless,
+                viewport: { width: cfg.viewportWidth, height: cfg.viewportHeight },
+                /* 反自动化：去掉 --enable-automation（它会让 navigator.webdriver 为 true、
+                   并在窗口上挂「正在受到自动测试软件控制」条），关掉 Blink 的自动化特征，
+                   并把 UA 换成与 JS 侧一致的正牌 Chrome（HeadlessChrome 是最显眼的标记）。 */
+                ...(cfg.stealth ? {
+                  ignoreDefaultArgs: ['--enable-automation'],
+                  /* 口径一致：Accept-Language / 时区 / 屏幕尺寸都要和 JS 侧补丁报的对上。
+                     locale 决定 Accept-Language 头与 navigator.language；timezoneId 用宿主时区
+                     （和 Intl 报的一致）；screen 给一个常见桌面分辨率（无头默认屏幕=视口，很假）。
+                     window-size = 视口 + 一点窗口边框，让 outerHeight > innerHeight 像真窗口。 */
+                  locale: 'zh-CN',
+                  timezoneId: (() => { try { return Intl.DateTimeFormat().resolvedOptions().timeZone || 'Asia/Shanghai' } catch { return 'Asia/Shanghai' } })(),
+                  screen: { width: 1920, height: 1080 },
+                  args: ['--disable-blink-features=AutomationControlled', `--window-size=${cfg.viewportWidth},${cfg.viewportHeight + 100}`],
+                  ...(uaHint ? { userAgent: uaHint } : {}),
+                } : {}),
+                ...candidate.options,
+              }))
+              context = ctx
+              channelUsed = candidate.label
+              /* 真实内核 UA 对齐：缓存里的版本必须与本次启动的内核一致。
+                 首启无缓存、缓存是假的、或换了 channel 都会不一致——那就带真实 UA 重起一次，
+                 让 HTTP 头与 JS 侧报同一个版本（每个候选只重起一次，避免冷启动死循环）。 */
+              if (cfg.stealth) {
+                const probe = ctx.pages()[0] || (typeof ctx.newPage === 'function' ? await ctx.newPage() : null)
+                /* UA 探测也在启动关键路径上：CDP/evaluate 卡死时 8s 封顶，降级为「无真实 UA」。 */
+                let real = null
+                if (probe) { try { real = await withTimeout(detectRealUserAgent(probe), 8000, '真实 UA 探测') } catch { real = null } }
+                if (real) {
+                  detectedUa = real.ua
+                  detectedUaFull = real.build
+                  uaHint = real.ua
+                  uaFullHint = real.build
+                  writeUaCache(hostDir, real.ua, real.build)
+                } else if (uaHint) {
+                  detectedUa = uaHint
+                }
+                /* 判据是「本次实际用出去的 UA」：拿它和真实值比，才不会每轮都判成不一致。 */
+                if (!relaunched && real && launchUa !== real.ua) {
+                  relaunched = true
+                  context = null
+                  try { await closeAttempt(ctx) } catch { /* 已关/超时：下面重起会撞锁再强清 */ }
+                  continue   /* 同一候选带真实 UA 重起一次 */
+                }
               }
-              /* 判据是「本次实际用出去的 UA」：拿它和真实值比，才不会每轮都判成不一致。 */
-              if (!relaunched && real && launchUa !== real.ua) {
-                relaunched = true
-                context = null
-                try { await closeAttempt(ctx) } catch { /* 已关/超时：下面重起会撞锁再强清 */ }
-                continue   /* 同一候选带真实 UA 重起一次 */
+              /* 指纹补丁必须在任何导航之前注入：addInitScript 对之后创建的文档生效。 */
+              if (cfg.stealth && typeof ctx.addInitScript === 'function') {
+                try {
+                  await ctx.addInitScript({
+                    content: stealthInitScript({
+                      platform: process.platform === 'win32' ? 'Win32' : process.platform === 'darwin' ? 'MacIntel' : 'Linux x86_64',
+                      languages: ['zh-CN', 'zh', 'en-US', 'en'],
+                      ua: uaHint || undefined,
+                      uaFull: uaFullHint || undefined,
+                      screen: { width: 1920, height: 1080 },
+                    }),
+                  })
+                } catch { /* 老驱动不支持：stealth 降级，不影响可用性 */ }
               }
+              /* 先把保险箱里的 cookie 注回去，再注册页面与恢复标签：
+                 恢复出来的页面一加载就是已登录状态，不会先闪一下登录页。
+                 注入失败（cookie 全过期/坏数据）不影响启动。 */
+              if (cfg.loginVault && typeof ctx.addCookies === 'function') {
+                try {
+                  const cookies = readVault(hostDir)
+                  vaultInjected = cookies.length
+                  if (cookies.length) await ctx.addCookies(cookies)
+                } catch { vaultInjected = 0 }
+              }
+              for (const page of ctx.pages()) { registerPage(page); await applyUaHints(page) }
+              ctx.on('page', (page) => { registerPage(page); activeTabId = tabIds.get(page); void applyUaHints(page) })
+              if (!activeTabId && tabs.size) activeTabId = [...tabs.keys()][0]
+              await restoreJournal(ctx)
+              return ctx
+            } catch (error) {
+              const msg = String(error && error.message || error)
+              /* 撞 profile 锁或启动超时：都可能有一个占着 profile 的进程在挡路
+                 （超时往往是半启动的浏览器卡住了）。强清占用者后重试本候选一次。 */
+              const timedOut = !!(error && error.code === 'TIMEOUT')
+              if (pass === 0 && cfg.reapOrphans && (isProfileLockError(msg) || timedOut)) {
+                try {
+                  const swept = await reapOrphanBrowsers({ profileDirs: [profileDir], processOps: ops, force: true })
+                  counters.orphansKilled += swept.killed.length
+                  if (swept.killed.length) continue   // 清掉了占用者 → 重试本候选
+                } catch { /* 清扫失败 → 按原错误记录 */ }
+              }
+              attempts.push(`${candidate.label}: ${msg.split('\n')[0].slice(0, 200)}`)
+              break
             }
-            /* 指纹补丁必须在任何导航之前注入：addInitScript 对之后创建的文档生效。 */
-            if (cfg.stealth && typeof ctx.addInitScript === 'function') {
-              try {
-                await ctx.addInitScript({
-                  content: stealthInitScript({
-                    platform: process.platform === 'win32' ? 'Win32' : process.platform === 'darwin' ? 'MacIntel' : 'Linux x86_64',
-                    languages: ['zh-CN', 'zh', 'en-US', 'en'],
-                    ua: uaHint || undefined,
-                    uaFull: uaFullHint || undefined,
-                    screen: { width: 1920, height: 1080 },
-                  }),
-                })
-              } catch { /* 老驱动不支持：stealth 降级，不影响可用性 */ }
-            }
-            /* 先把保险箱里的 cookie 注回去，再注册页面与恢复标签：
-               恢复出来的页面一加载就是已登录状态，不会先闪一下登录页。
-               注入失败（cookie 全过期/坏数据）不影响启动。 */
-            if (cfg.loginVault && typeof ctx.addCookies === 'function') {
-              try {
-                const cookies = readVault(hostDir)
-                vaultInjected = cookies.length
-                if (cookies.length) await ctx.addCookies(cookies)
-              } catch { vaultInjected = 0 }
-            }
-            for (const page of ctx.pages()) { registerPage(page); await applyUaHints(page) }
-            ctx.on('page', (page) => { registerPage(page); activeTabId = tabIds.get(page); void applyUaHints(page) })
-            if (!activeTabId && tabs.size) activeTabId = [...tabs.keys()][0]
-            await restoreJournal(ctx)
-            return ctx
-          } catch (error) {
-            const msg = String(error && error.message || error)
-            /* 撞 profile 锁或启动超时：都可能有一个占着 profile 的进程在挡路
-               （超时往往是半启动的浏览器卡住了）。强清占用者后重试本候选一次。 */
-            const timedOut = !!(error && error.code === 'TIMEOUT')
-            if (pass === 0 && cfg.reapOrphans && (isProfileLockError(msg) || timedOut)) {
-              try {
-                const swept = await reapOrphanBrowsers({ profileDirs: [profileDir], processOps: ops, force: true })
-                counters.orphansKilled += swept.killed.length
-                if (swept.killed.length) continue   // 清掉了占用者 → 重试本候选
-              } catch { /* 清扫失败 → 按原错误记录 */ }
-            }
-            attempts.push(`${candidate.label}: ${msg.split('\n')[0].slice(0, 200)}`)
-            break
           }
         }
+        return null
       }
+      let ctx = await runCandidates()
+      /* 跨平台内核兜底（单一真源，见 ensure-browser.mjs）：全候选失败且明细里判明「没有浏览器
+         内核」时，自动跑一次 `playwright install chromium` 再重试候选链。macOS 全新安装最常见
+         （安装链 --ignore-scripts 跳过浏览器下载、无系统 Edge 兜底）；Windows/Linux 干净系统同样受益。
+         每引擎只试一次；撞锁/超时等非缺内核错误不触发安装。DSH_BROWSER_AUTO_INSTALL=false 关闭。 */
+      let installNote = ''
+      if (!ctx && cfg.autoInstallBrowser && !autoInstallTried && attempts.some((a) => isMissingBrowserError(a))) {
+        autoInstallTried = true
+        const cliPath = resolvePlaywrightCli({ driver: cfg.stealthDriver, requireFn: engineRequire })
+        process.stderr.write('[browser] 未检测到浏览器内核，自动安装 Playwright Chromium（一次性；DSH_BROWSER_AUTO_INSTALL=false 可关闭）…\n')
+        const res = await (installBrowser || ensureBrowserInstalled)({ cliPath, timeoutMs: cfg.autoInstallTimeoutMs })
+        if (res.ok) {
+          process.stderr.write('[browser] Chromium 安装完成，重试启动。\n')
+          attempts.length = 0
+          ctx = await runCandidates()
+        } else {
+          installNote = `自动安装 Chromium 失败（${res.timedOut ? '超时' : '退出码 ' + res.code}）：${String(res.log).slice(-300)}。`
+        }
+      }
+      if (ctx) return ctx
       throw engineError('ENGINE_LAUNCH_FAILED',
         `浏览器启动失败（已尝试 ${attempts.length} 种方式）`,
-        `安装 Playwright Chromium（npx playwright install chromium）或系统 Chrome/Edge 后重试。尝试明细：${attempts.join('；')}`)
+        `${installNote}安装 Playwright Chromium（npx playwright install chromium）或系统 Chrome/Edge 后重试。尝试明细：${attempts.join('；')}`)
     })()
     try {
       return await launching

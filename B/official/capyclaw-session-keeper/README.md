@@ -4,16 +4,21 @@ DSH Web shell 的**会话保活 + 心跳判活 + 顶栏标签纳入规则闸**�
 
 ## 规则先行（2026-11-23 重构，最高优先级）
 
-**加入规则——顶栏标签只能经四种来源加入，其余一切自动添加一律禁止：**
+> **规则真源与变更管制**：用户规则全文在工作区根 `AGENTS.md`（DSH 自动载入每个会话）；
+> `test/rule-contract.cjs` 是规则契约测试（源码结构绊线，独立于行为测试）。
+> 任何改动使契约测试失败时，**禁止改测试迁就实现**——停下向用户请求授权。
+> 背景：2026-11-23 夜另一会话曾新增第四来源 host 并改写行为测试迁就之，2026-11-24 移除。
+
+**加入规则——顶栏标签只能经三种来源加入，其余一切自动添加一律禁止：**
 | 来源 | 含义 | 触发 |
 |---|---|---|
 | `user-open` | 人为点开 | 侧栏/标签点击/快捷键打开，主视图在用户手势中切到该会话 |
 | `user-create` | 人为创建 | 标签栏「+」新建会话 |
 | `agent` | AI 经特定接口派发 | `capyclaw_open_session` / `conductor_spawn_subsession`，宿主记录后经固定端点送达 |
-| `host` | 宿主探测到的新会话 | 远程 LiveShare viewer fork、定时任务等不走 `createSession` 的路径；宿主侧 `session-watch` 差分宿主会话列表发现后经固定端点送达 |
 
-- **唯一纳入闸 = `manage(id, source)`**：`source` 必须属于白名单 `{user-open, user-create, agent, host}`；缺失/非法 ⇒ 拒绝并 `console.warn`，返回 `false`。任何想悄悄加标签的旧路径在此被挡下。
-- **心跳本身不自动纳入任何会话**：beat 只判活。④ `host` 是宿主侧对「新建会话」的显式探测通道（首拍只 seed 不纳入、子代理 `origin==='subagent'` 永不占标签），不是心跳自动纳入；启动恢复（restoration）无用户手势 ⇒ 也不纳入。这是「莫名其妙开标签」的根治。
+- **唯一纳入闸 = `manage(id, source)`**：`source` 必须属于白名单 `{user-open, user-create, agent}`；缺失/非法 ⇒ 拒绝并 `console.warn`，返回 `false`。任何想悄悄加标签的旧路径在此被挡下。
+- **心跳本身不自动纳入任何会话**：beat 只判活。启动恢复（restoration）无用户手势 ⇒ 也不纳入。这是「莫名其妙开标签」的根治。
+- **2026-11-24：第四来源 `host`（宿主 session-watch 探测）已废除**。它曾把每个运行中的非子代理会话（后台/定时/远程/别窗）自动加成标签——正是用户最初投诉的「不经过我就冒出来」的复活，违背加入规则，故整条通道（host 来源 + host-pending 轮询 + 宿主 session-watch/端点）移除。远程/后台会话需要进顶栏时，由用户从侧栏点开（`user-open`）或经 AI 特定接口派发（`agent`）。
 - **人为点开的识别**：主视图（`retainedBy.mainView>0`）切到一个尚不是标签的新会话，且此刻存在用户手势（`navigator.userActivation.isActive`，标准浏览器 API，feature-detect）⇒ 以 `user-open` 纳入。只认「变更 + 手势」，故启动恢复（无手势）不纳入、running 后台会话（不改主视图）永远走不到这里。
 
 **关闭/留存规则：**
@@ -46,9 +51,7 @@ DSH Web shell 的**会话保活 + 心跳判活 + 顶栏标签纳入规则闸**�
 
 **规则③ AI 派发通道（宿主→客户端）**：capyclaw 宿主在 AI 派发创建会话后把 `sessionId` 记入队列（`session-port.createSession`），经固定端点 `GET /capyclaw/session-tabs/agent-pending`（独立于 mountPath，`host.mjs` 注册，返回 `{ids}` 取走即清空）送达；本插件随周期心跳轮询该端点，对每个 id 调 `manage(id,'agent')`。防重入 + 失败 30s 冷却退避（未安装 capyclaw 时 404 不空转刷屏）。这是 AI 加标签的唯一合法通道。
 
-**规则④ 宿主新会话探测通道（宿主→客户端，2026-11-23 漏洞修复）**：远程 LiveShare viewer fork、定时任务等路径创建的会话不经 `createSession`，进不了 agent 队列——它们曾在宿主后台真实运行却不出现在顶栏/会话记录（用户报告的会话管理漏洞）。修复：capyclaw 宿主侧 `session-watch`（`workbench/lib/session-watch.mjs`）每 5s 差分 `sessionQuery.listSessions()`（宿主权威语料，含未激活的持久会话），把**启动后新出现的非子代理会话**记入 host 队列（`session-port.noteHostTabs`），经固定端点 `GET /capyclaw/session-tabs/host-pending`（同构契约）送达；本插件轮询后对每个 id 调 `manage(id,'host')`。首拍只 seed 当前全部 id 不纳入（启动已存在的会话遵循「无手势不纳入」）；子代理（`header.origin==='subagent'`）只记不纳（嵌套展示）；用户关掉的标签只要会话还在列表里就不会被重新入队（尊重「关闭只由用户」）。`enroll` 会 retain ⇒ materialize 进宿主客户端目录，**会话记录可见性一并解决**。防重入 + 失败 30s 冷却，与 agent 轮询相互独立。
-
-常量：`BEAT_MS=5000`、`STALL_MS=120000`、`AGENT_POLL_BACKOFF_MS=30000`、`HOST_POLL_BACKOFF_MS=30000`。持久化键 `localStorage['capyclaw.sessionKeeper.v1']`（键名遗留），结构 `{v:4, ids}`、SCHEMA=4：**v3 原样迁移保留**（重启/升级不丢标签），仅 v1/v2 异形或坏数据丢弃；还原去重。写盘去重（内容相同跳过 `setItem`）。
+常量：`BEAT_MS=5000`、`STALL_MS=120000`、`AGENT_POLL_BACKOFF_MS=30000`。持久化键 `localStorage['capyclaw.sessionKeeper.v1']`（键名遗留），结构 `{v:4, ids}`、SCHEMA=4：**v3 原样迁移保留**（重启/升级不丢标签），仅 v1/v2 异形或坏数据丢弃；还原去重。写盘去重（内容相同跳过 `setItem`）。
 
 ## 边界（不做什么）
 不渲染 UI；不读 UI 状态；不取消/停止会话（停止是消费方的用户意图）；`uiWorkspace` 仅用于两处会话独立性动作——包装 `startSession` 纠正空白复用（闸①）与关闭空白会话时归档（闸②），不做导航/呈现。`inject:['sessions','uiSession','uiWorkspace']`（uiSession 缺席 awaiting 恒 false；uiWorkspace 缺席则两道闸降级、照常管理标签）。
@@ -59,11 +62,11 @@ DSH Web shell 的**会话保活 + 心跳判活 + 顶栏标签纳入规则闸**�
 - 消费方：`inject:['sessionKeeper']` 后 `ctx.sessionKeeper.getState()/subscribe(...)`；加标签必须 `manage(id, 合法来源)`。
 
 ## 验证边界
-隔离浏览器无法通过宿主鉴权（root 401），故无运行截图；视觉/运行时确认请在已鉴权 GUI 刷新（Ctrl+R）。逻辑回归 `node test/regression.cjs`（**113 断言全过**）：vm 沙箱 + fake 定时器/`Date.now`/`navigator.userActivation`/`fetch`。覆盖：manage 白名单（缺失/auto/mainView/空 拒绝+告警、四合法来源纳入、幂等、非法 id 拒绝）；**心跳无手势不纳入 mainView+running（核心修复）**；running 新子智能体有手势也不纳入；手势+主视图变更⇒纳入、恢复无手势不纳入、切回已有不重复；保活/判活三态/awaiting/发布去重；liveAt append 回蓝；**SCHEMA4 v3 迁移保留**、v1/v2 丢弃、v4 还原去重、跨刷新 prune、坏 JSON 降级；move/unmanage/dispose 幂等零副作用；**会话独立性闸②（关空白⇒归档、关有历史/running⇒不归档、blank 缺席保守不归档、uiWorkspace 缺席降级、dispose 零归档）**；**会话独立性闸①（startSession 复用旧会话⇒铸新+沿用 cwd+打开新会话、站在带锁空白上新建（主视图未变）稳定窗口后仍铸新、目录已增长不双铸、真新建不重复铸新、带 prompt 不纠正、铸新失败 fail-open、dispose 还原包装、无 uiWorkspace 降级）**；AI 轮询（成功纳入 agent、空 drain 不重复、404 冷却退避+恢复、pending 防重入、无 fetch 不崩）；**宿主探测轮询（host 纳入+retain 连带会话记录可见、host 独立冷却不影响 agent、host 防重入）**。宿主侧探测器/队列回归见 `A/projects/capyclaw/workbench/test/session-watch.test.mjs` 与 `session-port.test.mjs`。链路集成见 `@capyclaw/caption-map` 的 `test/workspaces-dropdown.test.mjs`（真源同沙箱装配，28 用例，含关空白归档断言）。
+隔离浏览器无法通过宿主鉴权（root 401），故无运行截图；视觉/运行时确认请在已鉴权 GUI 刷新（Ctrl+R）。逻辑回归 `node test/regression.cjs`（**99 断言全过**）：vm 沙箱 + fake 定时器/`Date.now`/`navigator.userActivation`/`fetch`。覆盖：manage 白名单（缺失/auto/mainView/空/已废除的 host 拒绝+告警、三合法来源纳入、幂等、非法 id 拒绝）；**心跳无手势不纳入 mainView+running（核心修复）**；running 新子智能体有手势也不纳入；手势+主视图变更⇒纳入、恢复无手势不纳入、切回已有不重复；保活/判活三态/awaiting/发布去重；liveAt append 回蓝；**SCHEMA4 v3 迁移保留**、v1/v2 丢弃、v4 还原去重、跨刷新 prune、坏 JSON 降级；move/unmanage/dispose 幂等零副作用；**会话独立性闸②（关空白⇒归档、关有历史/running⇒不归档、blank 缺席保守不归档、uiWorkspace 缺席降级、dispose 零归档）**；**会话独立性闸①（startSession 复用旧会话⇒铸新+沿用 cwd+打开新会话、站在带锁空白上新建（主视图未变）稳定窗口后仍铸新、目录已增长不双铸、真新建不重复铸新、带 prompt 不纠正、铸新失败 fail-open、dispose 还原包装、无 uiWorkspace 降级）**；AI 轮询（成功纳入 agent、空 drain 不重复、404 冷却退避+恢复、pending 防重入、tick 只发 agent 一路、无 fetch 不崩）。宿主侧队列/端点回归见 `A/projects/capyclaw/workbench/test/session-port.test.mjs` 与 `host.test.mjs`（含 host-pending 端点不再注册断言）。链路集成见 `@capyclaw/caption-map` 的 `test/workspaces-dropdown.test.mjs`（真源同沙箱装配，28 用例，含关空白归档断言）。
 
 ## 设计来源
 - 2026-11-20：单一职责（只管理会话、对外一个接口、对内保活+心跳）；拆独立 UI 插件 / 长期 retain / 周期轮询判活 / 单一 cordis 服务。
 - 2026-11-22：标签只能用户主动关闭 ⇒ 移除 auto 归位收掉、mainView 升级 user 落盘。
 - 2026-11-23（v0.8）：标签拖拽排序 ⇒ 第五成员 `move`。
 - 2026-11-23（规则先行重构）：用户要求「标签只能人为点开/创建/AI 特定接口加入，禁止其余一切自动添加」⇒ `manage(id,source)` 白名单闸、心跳彻底移除 running/mainView 自动纳入、手势门控人为点开、SCHEMA4。补充规则「标签只能人为关闭、重启不关闭、运行中会话常驻顶栏、关运行中标签需确认」⇒ v3→v4 迁移保留（重启不丢标签）、关闭确认在 session-tabs（已有）。覆盖旧「mainView 自动升级 user」决策。
-- 2026-11-23（规则④ 宿主探测）：用户报告「远程连接（LiveShare）发起的会话不在顶栏、也不在会话记录」，并明确「所有会话不管前台后台都应遵循同一套管理规则」⇒ 新增第四来源 `host`：宿主侧 session-watch 差分发现启动后新建的非子代理会话（远程 fork/定时任务等），经 host-pending 端点纳入。选择「只改 capyclaw、宿主探测」而非改 DSH 安装内 liveshare（升级会被覆盖）；心跳仍不自动纳入，首拍 seed 不纳入恢复会话，子代理永不占标签。
+- 2026-11-23（规则④ 宿主探测，**2026-11-24 已废除**）：曾为「远程 LiveShare 会话不在顶栏/会话记录」新增第四来源 `host`（宿主 session-watch 差分纳入）。但其 v2 判据放宽为「每个 live 非子代理会话都纳入（含启动前已在跑的）」，导致后台/定时/别窗的运行中会话全部自动变标签——用户再次投诉「不经过我也不是 AI 发起就冒出来」，与加入规则直接冲突 ⇒ 2026-11-24 整条通道移除（host 来源、host-pending 轮询、宿主 session-watch/端点/队列），恢复三来源。教训：「所有会话遵循同一套管理规则」≠「所有运行中会话都要成为标签」；远程/后台会话进顶栏必须走用户点开或 AI 特定接口。工作区成员补登记（workspace-attach）不加标签，保留。

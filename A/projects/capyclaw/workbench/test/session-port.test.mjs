@@ -140,49 +140,6 @@ test('规则③：队列上限防无界增长（保留最近 200）', async () =
   assert.equal(ids[ids.length - 1], 's-205', '保留最新')
 })
 
-/* 规则④（宿主新会话探测）宿主侧待取队列：session-watch 差分发现的新会话经
-   noteHostTabs 入队，drainHostTabs 供固定端点 /host-pending 取走。与 agent 队列
-   相互独立。以下是该通道的行为契约。 */
-test('规则④：noteHostTabs 入队，drainHostTabs 取走即清空', () => {
-  const port = createSessionPort(fakeDsh())
-  port.noteHostTabs(['fork-1', 'fork-2'])
-  assert.deepEqual(port.drainHostTabs(), { ids: ['fork-1', 'fork-2'] }, '探测到的新会话进入待取队列')
-  assert.deepEqual(port.drainHostTabs(), { ids: [] }, '取走后清空，二次 drain 为空')
-})
-
-test('规则④：去重 + 过滤非法 id（非字符串/空串）', () => {
-  const port = createSessionPort(fakeDsh())
-  port.noteHostTabs(['fork-1', 'fork-1', '', null, 42, 'fork-2'])
-  assert.deepEqual(port.drainHostTabs(), { ids: ['fork-1', 'fork-2'] }, '去重且只收非空字符串')
-})
-
-test('规则④：非数组入参安全忽略', () => {
-  const port = createSessionPort(fakeDsh())
-  port.noteHostTabs(null)
-  port.noteHostTabs(undefined)
-  port.noteHostTabs('fork-1')
-  assert.deepEqual(port.drainHostTabs(), { ids: [] }, '非数组 ⇒ 不入队')
-})
-
-test('规则④：host 队列与 agent 队列相互独立', async () => {
-  const port = createSessionPort(fakeDsh())
-  await port.createSession({ cwd: 'C:/w' })   // agent 队列
-  port.noteHostTabs(['fork-1'])               // host 队列
-  assert.deepEqual(port.drainHostTabs(), { ids: ['fork-1'] }, 'host drain 只取 host')
-  assert.deepEqual(port.drainAgentTabs(), { ids: ['session-abc'] }, 'agent drain 只取 agent')
-})
-
-test('规则④：队列上限防无界增长（保留最近 200）', () => {
-  const port = createSessionPort(fakeDsh())
-  const ids = []
-  for (let i = 1; i <= 205; i += 1) ids.push('h-' + i)
-  port.noteHostTabs(ids)
-  const drained = port.drainHostTabs().ids
-  assert.equal(drained.length, 200, '上限 200')
-  assert.equal(drained[0], 'h-6', '丢弃最旧 5 条')
-  assert.equal(drained[drained.length - 1], 'h-205', '保留最新')
-})
-
 /* 工作区登记：只传 cwd 的创建 DSH 不登记工作区成员（落「未分组」），createSession
    成功后按 cwd 补登记进匹配的已存在工作区。以下是该行为契约。 */
 function fakeRegistry(path = 'C:/work/dev') {
@@ -239,4 +196,28 @@ test('工作区登记：attachSession 抛错不阻断创建（best-effort）', a
   const port = createSessionPort({ ...dsh, workspaceRegistry: registry })
   const r = await port.createSession({ cwd: 'C:/work' })
   assert.equal(r.sessionId, 'session-abc', '登记失败 ⇒ 创建结果不受影响')
+})
+
+test('服务懒解析：装配早于服务注册也不丢（resolver 函数，2026-11-23 回归）', async () => {
+  const dsh = fakeDsh()
+  let controllerReady = false
+  let registryReady = false
+  const attached = []
+  const registry = { list: () => [{ path: 'C:/work', sessionIds: [], attachSession: async (id) => { attached.push(id) } }] }
+  const port = createSessionPort({
+    sessionController: () => (controllerReady ? dsh.sessionController : null),
+    sessionQuery: () => dsh.sessionQuery,
+    settings: () => dsh.settings,
+    workspaceRegistry: () => (registryReady ? registry : null),
+  })
+  assert.equal(port.available, false, '服务未注册 ⇒ available=false')
+  assert.equal(port.services.workspaceRegistry, false)
+  await assert.rejects(() => port.createSession({ cwd: 'C:/work' }), (e) => e.code === 'SESSION_SERVICE_UNAVAILABLE')
+  controllerReady = true
+  registryReady = true
+  assert.equal(port.available, true, '服务晚注册 ⇒ available 翻真（不被一次性快照定格）')
+  assert.equal(port.services.workspaceRegistry, true)
+  const r = await port.createSession({ cwd: 'C:/work' })
+  assert.equal(r.sessionId, 'session-abc')
+  assert.deepEqual(attached, ['session-abc'], '晚注册的 workspaceRegistry 也用于登记')
 })

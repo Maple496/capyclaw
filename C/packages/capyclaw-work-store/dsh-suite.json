@@ -7,7 +7,7 @@
   "packages": {
     "@capyclaw/work-store": {
       "role": "provider",
-      "version": "^0.3.1",
+      "version": "^0.3.2",
       "path": ".",
       "provides": {
         "services": [

@@ -32,6 +32,42 @@ export function validateEvent(ev) {
     if (ev.text.length > 4096) return { code: 'bad_event', message: 'text too long' };
     return null;
   }
+  if (ev.cmd === 'batch') {
+    if (!Array.isArray(ev.events) || ev.events.length < 1 || ev.events.length > 64) return { code: 'bad_event', message: 'batch events must contain 1..64 events' };
+    if (JSON.stringify(ev).length > 60000) return { code: 'bad_event', message: 'batch payload exceeds 60KiB' };
+    if (ev.moveIntervalMs !== undefined && (!Number.isInteger(ev.moveIntervalMs) || ev.moveIntervalMs < 0 || ev.moveIntervalMs > 100)) return { code: 'bad_event', message: 'batch moveIntervalMs must be an integer in [0,100]' };
+    const moves = ev.events.filter((item) => item?.cmd === 'mouse' && item.action === 'move').length;
+    if (moves * (ev.moveIntervalMs ?? 0) > 2000) return { code: 'bad_event', message: 'batch pacing duration exceeds 2000ms' };
+    for (let i = 0; i < ev.events.length; i++) {
+      const item = ev.events[i];
+      if (!item || typeof item !== 'object' || item.cmd === 'batch' || item.cmd === 'quality') return { code: 'bad_event', message: `batch event ${i} has unsupported command` };
+      const bad = validateEvent(item);
+      if (bad) return { code: 'bad_event', message: `batch event ${i}: ${bad.message}` };
+    }
+    return null;
+  }
+  if (ev.cmd === 'quality') {
+    // Runtime capture re-tune (S1). At least one knob; each bounded so a bad
+    // value can't wedge the encoder. Mirrored in workbench/test/mock-server.mjs.
+    const ranges = {
+      bitrateKbps: [100, 50000],
+      h264Fps: [1, 120],
+      h264MaxWidth: [320, 7680],
+      jpegFps: [1, 120],
+      jpegQuality: [1, 31],
+      maxWidth: [320, 7680],
+    };
+    let any = false;
+    for (const [k, [lo, hi]] of Object.entries(ranges)) {
+      if (ev[k] === undefined) continue;
+      any = true;
+      if (typeof ev[k] !== 'number' || !Number.isFinite(ev[k]) || ev[k] < lo || ev[k] > hi) {
+        return { code: 'bad_event', message: `quality.${k} must be a number in [${lo},${hi}]` };
+      }
+    }
+    if (!any) return { code: 'bad_event', message: 'quality requires at least one knob' };
+    return null;
+  }
   return { code: 'bad_event', message: 'unknown cmd: ' + ev.cmd };
 }
 

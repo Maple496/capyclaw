@@ -49,3 +49,22 @@ capyclaw/
 cd workbench
 node --test --test-isolation=none test/*.test.mjs
 ```
+
+## 发布
+
+本套件是**直接源码布局**（成员 `./workbench` 就在套件目录旁），不走 ppt/canvas/browser/wall
+那条「先 build 到 `artifacts/plugin/<suite>` 再拼装」的流水线，因此用专用拼装脚本：
+
+```pwsh
+npm run assemble:capyclaw          # → A/artifacts/suites/capyclaw/package（自包含产物）
+npm run check:assemble:capyclaw    # 校验产物是否落后于源码
+```
+
+publisher 只发布**拼装产物**：成员进包内 `node_modules/@capyclaw/…`、依赖闭包写进
+`bundledDependencies`，安装时不再回 registry 解析。成员一律用版本范围声明
+（`"@capyclaw/capyclaw-workbench": "^0.1.3"`），**不要写 `file:./workbench`**——
+npm 安装带 `file:` 依赖的 tarball 会以 `ENOENT: symlink` 失败（0.1.0 的真实事故）。
+
+发版顺序：先发成员（workbench）→ 再发套件 → 最后更新 `B/official/capyclaw/manifest.js`
+的 pin 并发 `@capyclaw/capyclaw`。
+

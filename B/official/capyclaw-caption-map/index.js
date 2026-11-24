@@ -17,7 +17,7 @@ import { BOOT_GLOBAL, normalizeConfig } from './options.mjs'
 
 const plugin = createPlugin({
   name: 'caption-map',
-  description: '把底部入口行区域映射到 Windows 标题栏行（占用方零改动，新注册自动跟随）；侧栏宽度固定为拖拽上限',
+  description: '把底部入口行区域映射到标题栏行（Windows 原生 / macOS 经标题栏壳归一，占用方零改动，新注册自动跟随）；侧栏宽度固定为拖拽上限',
   implements: [
     /* 设定经 bootGlobals 注入页面（每次 index 渲染重放，改 config 刷新页面生效）。 */
     clientPanel({

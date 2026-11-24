@@ -63,7 +63,7 @@ await runBridgeBuild({
      * 主区舞台摆这扇选择器；真实模式一旦认领就让位（portal-hud 单一真源）。 */
     idleDefault: true,
     /* suite 包的版本源（bump 只改这一处；包外壳与清单都由它派生）。 */
-    suiteVersion: '0.1.0',
+    suiteVersion: '0.1.1',
     contractFile: 'wall-contract.json',
     contractCapabilitiesSource: 'raw',
     workbenchDir: 'capyclaw-wall-workbench',

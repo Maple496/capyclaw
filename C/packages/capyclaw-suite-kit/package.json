@@ -1,6 +1,6 @@
 {
   "name": "@capyclaw/suite-kit",
-  "version": "0.2.0",
+  "version": "0.2.1",
   "description": "DSH suite/domain 标准件（双重身份：构建期库 + 运行时库，暂不拆包，见 README「双重身份」）。构建期：manifest 校验、compose、profile 生成、domain 解析、artifact 打包；运行时：统一能力描述符、编排闸/授权、嵌入握手与 surface 挂载。",
   "type": "module",
   "main": "./src/index.mjs",

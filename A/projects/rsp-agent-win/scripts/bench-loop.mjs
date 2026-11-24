@@ -5,7 +5,8 @@
 // the nearest frame ARRIVAL (content-time matching — robust to decoder lag / GOP replay).
 //   - glass-to-glass latency = arrival - displayedTimestamp  (JPEG channel = AI rsp_screen path)
 //   - control closed-loop RTT = click -> square color flip visible in a decoded JPEG frame
-//   - h264 cadence/stability from VCL NAL arrivals (no heavy decode on the main thread)
+//   - h264 cadence/stability from VCL NAL arrivals + true glass-to-glass via a second
+//     persistent ffmpeg decoder fed with the Annex-B NAL stream (same readTime/matchLatency)
 // Run with the production viewer paused (rsp_disconnect) to avoid 4x 4K-capture contention.
 //
 // Usage: node scripts/bench-loop.mjs [--seconds 15] [--clicks 15] [--stability 30] [--port 8766] [--encoder h264_mf_hw] [--jpegfps 15]
@@ -25,6 +26,8 @@ const stability = Number(arg('stability', '30'));
 const port = Number(arg('port', '8766'));
 const encoder = arg('encoder', '');
 const jpegfps = arg('jpegfps', '');
+// Tuner genes (forwarded to run-local → buildChannelArgs) for pressure/quality A-B.
+const geneFlags = ['bitrate', 'gop', 'bufmult', 'maxwidth', 'jpegq', 'mfscenario', 'mfrate', 'gpudirectfps', 'h264fps', 'jpegidlefps', 'watchdogms'];
 const url = `http://127.0.0.1:${port}`;
 const token = JSON.parse(fs.readFileSync(path.join(os.homedir(), '.dsh-rsp-agent', 'agent.json'), 'utf8')).token;
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
@@ -61,6 +64,7 @@ function startAgent() {
   const args = [path.join(root, 'scripts', 'run-local.mjs'), '--port', String(port)];
   if (encoder) args.push('--encoder', encoder);
   if (jpegfps) args.push('--jpegfps', jpegfps);
+  for (const f of geneFlags) { const v = arg(f, ''); if (v) args.push('--' + f, v); }
   const proc = spawn(process.execPath, args, { cwd: root, stdio: ['ignore', 'pipe', 'pipe'], windowsHide: true });
   return new Promise((res, rej) => {
     let out = ''; const t = setTimeout(() => rej(new Error('agent timeout\n' + out.slice(-1200))), 40000);
@@ -104,6 +108,29 @@ const onJpegFrame = (gray) => {
 };
 jpegDec.stdout.on('data', (c) => { if (jpegAsm) jpegAsm(c); });
 
+// Persistent H.264 decoder: NALs (Annex-B, incl. SPS/PPS/IDR head replayed on connect)
+// go straight into stdin; decoded gray frames reuse readTime/matchLatency. Frame size is
+// read from ffmpeg's stream dump (gpuDirect encodes native 3840x2160; scaled fallback 1920x1080).
+const h264Dec = spawn('ffmpeg', ['-hide_banner', '-loglevel', 'info', '-fflags', 'nobuffer', '-flags', 'low_delay', '-probesize', '524288', '-analyzeduration', '0', '-f', 'h264', '-i', 'pipe:0', '-fps_mode', 'passthrough', '-f', 'rawvideo', '-pix_fmt', 'gray', 'pipe:1'], { stdio: ['pipe', 'pipe', 'pipe'], windowsHide: true });
+let h264Err = '', h264Size = null, h264Asm = null, h264Invalid = 0, dumpedH = false;
+const h264Lat = [];
+const onH264Frame = (gray) => {
+  if (!h264Size) return;
+  const val = readTime(gray, h264Size.w, h264Size.h); const tDisplay = epoch + val;
+  const lat = matchLatency(h264Arrivals, tDisplay);
+  if (!dumpedH) { dumpedH = true; console.log('DBG h264 readTime=', val, 'matchedLat=', lat, 'size=', h264Size.w + 'x' + h264Size.h); }
+  if (lat != null && lat >= -20 && lat < 1500) h264Lat.push(lat); else h264Invalid++;
+};
+h264Dec.stderr.on('data', (d) => {
+  h264Err += d;
+  if (!h264Size) {
+    const m = /Video: h264[^\n]*?(\d{2,5})x(\d{2,5})/.exec(h264Err);
+    if (m) { h264Size = { w: +m[1], h: +m[2] }; h264Asm = assembler(h264Size.w * h264Size.h, onH264Frame); console.log(`h264 decode ${h264Size.w}x${h264Size.h}`); }
+  }
+});
+h264Dec.stdin.on('error', () => {}); h264Dec.stdout.on('error', () => {}); h264Dec.on('error', () => {});
+h264Dec.stdout.on('data', (c) => { if (h264Asm) h264Asm(c); });
+
 // light handlers: timestamp arrival + feed decoder; no heavy work here
 client.on('frame', (f) => {
   if (shuttingDown) return;
@@ -115,6 +142,7 @@ client.on('frame', (f) => {
 });
 client.on('h264', (nal) => {
   const b = Buffer.isBuffer(nal) ? nal : Buffer.from(nal);
+  try { h264Dec.stdin.write(b); } catch {}
   const i = (b[0] === 0 && b[1] === 0 && b[2] === 0 && b[3] === 1) ? 4 : 3;
   const t = b[i] & 0x1f;
   if (t === 1 || t === 5) { const now = Date.now(); if (lastH264At != null) h264Ival.push(now - lastH264At); lastH264At = now; h264Arrivals.push(now); }
@@ -124,19 +152,20 @@ await client.connect();
 await client.waitFrame(Date.now(), 5000).catch(() => null);
 await sleep(1000);
 console.log(`measuring glass-to-glass ${seconds}s...`);
-const mStart = jpegLat.length;
+const mStart = jpegLat.length, mStartH = h264Lat.length;
 await sleep(seconds * 1000);
-const latWindow = jpegLat.slice(mStart);
-const latReport = { jpeg: sum(latWindow), jpegInvalid, jpegIval: sum(jpegIval), h264Ival: sum(h264Ival), h264VclPerSec: Math.round(h264Arrivals.length / ((seconds + 1))) };
+const latWindow = jpegLat.slice(mStart), h264LatWindow = h264Lat.slice(mStartH);
+const latReport = { jpeg: sum(latWindow), jpegInvalid, h264: sum(h264LatWindow), h264Invalid, jpegIval: sum(jpegIval), h264Ival: sum(h264Ival), h264VclPerSec: Math.round(h264Arrivals.length / ((seconds + 1))) };
 console.log('LATENCY', JSON.stringify(latReport));
 
-console.log(`closed-loop ${clicks} clicks (JPEG channel)...`);
+console.log(`closed-loop ${clicks} key-toggles (JPEG channel; Space flips square, immune to mouse/DPI/virtual-display)...`);
 const clickJpeg = [];
 for (let k = 0; k < clicks; k++) {
   await sleep(300);
   const prev = lastJpegSquare;
   pending = { prev, tSend: Date.now(), jpegDone: null };
-  await client.sendEvent({ cmd: 'mouse', action: 'click', x: 1600, y: 800, button: 'left' }).catch(() => {});
+  await client.sendEvent({ cmd: 'key', action: 'down', code: 'Space' }).catch(() => {});
+  await client.sendEvent({ cmd: 'key', action: 'up', code: 'Space' }).catch(() => {});
   const deadline = Date.now() + 2500;
   while (pending.jpegDone == null && Date.now() < deadline) await sleep(5);
   if (pending.jpegDone != null) clickJpeg.push(pending.jpegDone);
@@ -159,11 +188,12 @@ if (stability > 0) {
 }
 
 let stats = null; try { stats = await (await fetch(`${url}/stats?token=${encodeURIComponent(token)}`)).json(); } catch {}
-const report = { at: new Date().toISOString(), encoder: stats?.capture?.encoder, encoderInfo: stats?.capture?.encoderInfo, gpuScale: stats?.capture?.gpuScale, gpuDirect: stats?.capture?.gpuDirect, h264Fps: stats?.capture?.h264Fps, jpegFpsTarget: stats?.capture?.jpeg?.fps, latency: latReport, closedLoop: clickReport, stability: stabReport, server: stats ? { inputRoundtripMs: stats.input?.roundtripMs, helperExecUs: stats.input?.helperExecUs, jpeg: stats.capture?.jpeg, h264: stats.capture?.h264 } : null, decErr: decErr.slice(-300) };
+const report = { at: new Date().toISOString(), source: stats?.capture?.source, encoder: stats?.capture?.encoder, encoderInfo: stats?.capture?.encoderInfo, gpuScale: stats?.capture?.gpuScale, gpuDirect: stats?.capture?.gpuDirect, h264Fps: stats?.capture?.h264Fps, h264Size, jpegFpsTarget: stats?.capture?.jpeg?.fps, latency: latReport, closedLoop: clickReport, stability: stabReport, server: stats ? { inputRoundtripMs: stats.input?.roundtripMs, helperExecUs: stats.input?.helperExecUs, jpeg: stats.capture?.jpeg, h264: stats.capture?.h264 } : null, decErr: decErr.slice(-300), h264DecErr: h264Err.slice(-300) };
 fs.writeFileSync(path.join(root, 'bench-loop-result.json'), JSON.stringify(report, null, 2));
 console.log('\n================ LOOP SUMMARY ================');
-console.log('encoder', report.encoder, 'hardware', report.encoderInfo?.hardware, 'gpuDirect', report.gpuDirect, 'h264Fps', report.h264Fps);
+console.log('source', report.source, 'encoder', report.encoder, 'hardware', report.encoderInfo?.hardware, 'gpuDirect', report.gpuDirect, 'h264Fps', report.h264Fps);
 console.log('glass-to-glass JPEG p50/p90/p99 (ms):', latReport.jpeg.p50, latReport.jpeg.p90, latReport.jpeg.p99, 'n=', latReport.jpeg.n, 'invalid', jpegInvalid);
+console.log('glass-to-glass H264 p50/p90/p99 (ms):', latReport.h264.p50, latReport.h264.p90, latReport.h264.p99, 'n=', latReport.h264.n, 'invalid', h264Invalid);
 console.log('closed-loop JPEG    p50/p90/p99 (ms):', clickReport.jpeg.p50, clickReport.jpeg.p90, clickReport.jpeg.p99, 'n=', clickReport.jpeg.n);
 console.log('h264 VCL/s', latReport.h264VclPerSec, 'interval p50/p99', latReport.h264Ival.p50, latReport.h264Ival.p99);
 if (stabReport) console.log('stability gaps>200ms jpeg/h264:', stabReport.jpegGapsOver200ms, stabReport.h264GapsOver200ms);
@@ -173,5 +203,6 @@ shuttingDown = true;
 await client.disconnect();
 killTree(agent.pid); killTree(pattern.pid);
 try { jpegDec.stdin.end(); jpegDec.kill(); } catch {}
+try { h264Dec.stdin.end(); h264Dec.kill(); } catch {}
 await sleep(1000);
 process.exit(0);

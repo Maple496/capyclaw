@@ -20,27 +20,28 @@ CapyClaw 子会话工作台运行时：让 AI 在同一宿主进程内发起、�
 
 ## 承载形态
 
-宿主进程内插件（foundation ABI）：有 `ctx.webServer` 时挂宿主路由前缀，不单独占端口；工具经 `tools.registry` / `tools.descriptors` 能力注册。公共胶水收敛在 `@capyclaw/suite-kit/host` 的 `mountSuiteWorkbench`；`lib/host.mjs` 只保留 capyclaw 差异（sessionPort/session-watch 装配 + 两个 drain 端点）。
+宿主进程内插件（foundation ABI）：有 `ctx.webServer` 时挂宿主路由前缀，不单独占端口；工具经 `tools.registry` / `tools.descriptors` 能力注册。公共胶水收敛在 `@capyclaw/suite-kit/host` 的 `mountSuiteWorkbench`；`lib/host.mjs` 只保留 capyclaw 差异（sessionPort 装配 + agent-pending drain 端点 + 工作区补登记）。
 
 ## 顶栏标签通道（宿主 → 客户端 keeper）
 
-顶栏标签由 `@capyclaw/session-keeper` 按来源白名单纳入。本工作台提供两条固定 drain 端点（路径独立于 mountPath，GET 返回 `{ ids }`，取走即清空，`no-store`）：
+顶栏标签由 `@capyclaw/session-keeper` 按来源白名单（`user-open`/`user-create`/`agent`）纳入。本工作台提供一条固定 drain 端点（路径独立于 mountPath，GET 返回 `{ ids }`，取走即清空，`no-store`）：
 
 | 端点 | 来源 | 喂入方 |
 | --- | --- | --- |
 | `/capyclaw/session-tabs/agent-pending` | `agent` | `session-port.createSession`（AI 派发创建的会话） |
-| `/capyclaw/session-tabs/host-pending` | `host` | `lib/session-watch.mjs` 周期差分宿主会话列表 |
 
-`session-watch`（规则④）每 5s 差分 `sessionQuery.listSessions()`，把**运行中（live）的非子代理会话**入队——覆盖远程 LiveShare fork、定时任务等不走 `createSession` 的路径，含启动前就在跑的会话；冷会话不纳入，变 live 时再纳入；子代理（`header.origin==='subagent'`）不占标签。没有 `sessionQuery` 时不启动。keeper 取走后以 `host` 来源纳入顶栏（enroll 会 retain，连带把会话 materialize 进客户端目录，会话记录可见性一并解决）。
+**2026-11-24：`host-pending`/`session-watch`（曾称规则④）已移除。** 它把每个运行中的非子代理会话（后台/定时/远程/别窗，含启动前已在跑的）自动入队加成顶栏标签，违背「标签只经用户点开/创建/AI 特定接口加入」的规则（用户再次投诉「不经过我就冒出来」）。远程/后台会话需要进顶栏时，由用户从侧栏点开或经 AI 特定接口派发。工作区成员补登记（下节）不加标签，保留。
 
 ## 工作区登记（规则⑤）
 
 DSH 的 `session.create` 只有传 `workspaceId` 才登记工作区成员；**只传 `cwd` 创建不登记**，会话落「未分组」桶，不出现在对应目录的工作区清单里。远程客户端（工作台 GUI）新建恰恰只传 `cwd`，故本工作台经 `lib/workspace-attach.mjs` 补登记：
 
 - **创建时**：`session-port.createSession` 成功后按 `cwd` 把会话登记进路径匹配的**已存在**工作区（best-effort，失败不阻断创建；传 `workspaceId` 时 DSH 已登记，不重复处理）。
-- **启动时一次性补登记**：`createWorkspaceReconcile` 把「运行中、非子代理、未被任何工作区认领」的会话按 `cwd` 补登记进匹配的已存在工作区（修复重启前已存在的远程会话，如 46d7）。首次成功即停，不持续干扰用户手动移出。
+- **周期补登记**：`createWorkspaceReconcile` 每 5s 把「运行中、非子代理、未被任何工作区认领」的会话按 `cwd` 补登记进匹配的已存在工作区（修复重启前已存在的远程会话，如 46d7）。带 `handled` 集合：已登记/已认领的会话不再重纳（尊重用户手动移出）；冷转 live、稍后新建工作区的会话会在后续拍被捕捉。
 
-口径：**只登记进已存在的工作区，绝不擅自新建**；已被任何工作区认领的会话不搬动；子代理不参与。路径匹配用字符串规范化（分隔符/尾斜杠/Windows 不区分大小写），`attachSession` 自身再按 realpath 校验兜底。没有 `sessionQuery`/`workspaceRegistry` 时不启动。
+口径：**只登记进已存在的工作区，绝不擅自新建**；已被任何工作区认领的会话不搬动；子代理不参与。路径匹配用字符串规范化（分隔符/尾斜杠/Windows 不区分大小写），`attachSession` 自身再按 realpath 校验兜底。
+
+**服务懒解析**：工作台装配可能早于 `sessionController`/`workspaceRegistry` 注册，故端口与补登记运行器都接受零参解析函数、用的时候现取（不被一次性快照定格成缺席）；服务晚注册也能用上，未就绪时静默重试。
 
 ## 测试
 
@@ -49,7 +50,6 @@ npm test
 ```
 
 - `test/workbench.test.mjs`：核心工具面 / HTTP / MCP / 描述符 / 呈现面。
-- `test/session-port.test.mjs`：会话端口 + 两条标签队列（入队/去重/上限/drain）+ 创建时工作区登记。
-- `test/session-watch.test.mjs`：宿主探测（live 纳入 / 冷转 live / 子代理跳过 / 容错 / 防重入）。
-- `test/workspace-attach.test.mjs`：工作区登记（路径匹配 / 幂等 / 只登记已存在 / 补登记跳过规则 / 一次性运行器）。
-- `test/host.test.mjs`：宿主装配（两个 drain 端点 / watch 接线 / 工作区补登记接线 / __host__ / 释放）。
+- `test/session-port.test.mjs`：会话端口 + AI 标签队列（入队/去重/上限/drain）+ 创建时工作区登记。
+- `test/workspace-attach.test.mjs`：工作区登记（路径匹配 / 幂等 / 只登记已存在 / 补登记跳过规则 / 周期运行器 + handled / 懒解析）。
+- `test/host.test.mjs`：宿主装配（agent-pending 端点 / host-pending 不再注册 / 工作区补登记接线 / __host__ / 释放）。

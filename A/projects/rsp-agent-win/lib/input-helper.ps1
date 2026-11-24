@@ -2,7 +2,7 @@
 # Spawned by lib/input.mjs as: powershell -NoProfile -NonInteractive -File input-helper.ps1
 # Protocol over stdin/stdout (newline-delimited JSON):
 #   first stdout line: {"kind":"hello","width":..,"height":..,"vx":..,"vy":..,"vw":..,"vh":..}
-#   stdin  request : {"id":N,"cmd":"mouse|key|text|ping|screen", ...}
+#   stdin  request : {"id":N,"cmd":"mouse|key|text|ping|screen|power", ...}
 #   stdout response: {"id":N,"ok":true,"us":<exec microseconds>}
 # All injection uses Win32 SendInput from a DPI-aware (PerMonitorV2) process.
 # Zero managed dependencies; C# compiled once via Add-Type at startup.
@@ -37,11 +37,21 @@ public static class RspInput
     public static extern bool SetProcessDpiAwarenessContext(IntPtr value);
     [DllImport("user32.dll")]
     public static extern bool SetProcessDPIAware();
+    [DllImport("kernel32.dll")]
+    public static extern uint SetThreadExecutionState(uint esFlags);
+
+    // S3: prevent sleep/display-off while a remote viewer is connected.
+    public static void Power(string mode)
+    {
+        if (mode == "awake") SetThreadExecutionState(0x80000000u | 0x1u | 0x2u);
+        else SetThreadExecutionState(0x80000000u);
+    }
 
     const uint MOVE = 0x0001, ABSOLUTE = 0x8000, VIRTUALDESK = 0x4000;
     const uint WHEEL = 0x0800, HWHEEL = 0x1000;
     const uint KEYUP = 0x0002, UNICODE = 0x0004, EXTENDED = 0x0001;
 
+    public static long AcceptedInputEvents;
     static int vx, vy, vw, vh, pw, ph;
     static readonly Dictionary<string, int> VK = new Dictionary<string, int>();
     static readonly HashSet<string> Ext = new HashSet<string>();
@@ -107,7 +117,10 @@ public static class RspInput
     static void Send(INPUT[] inputs)
     {
         if (inputs == null || inputs.Length == 0) return;
-        SendInput((uint)inputs.Length, inputs, Marshal.SizeOf(typeof(INPUT)));
+        uint sent = SendInput((uint)inputs.Length, inputs, Marshal.SizeOf(typeof(INPUT)));
+        AcceptedInputEvents += sent;
+        if (sent != inputs.Length)
+            throw new InvalidOperationException("SendInput accepted " + sent + "/" + inputs.Length + " events (error " + Marshal.GetLastWin32Error() + ")");
     }
 
     public static void Mouse(string action, double x, double y, string button, double dx, double dy)
@@ -165,7 +178,7 @@ public static class RspHost
     static string S(Dictionary<string, object> o, string k)
     { object v; if (!o.TryGetValue(k, out v) || v == null) return null; return Convert.ToString(v); }
 
-    static void Dispatch(Dictionary<string, object> ev)
+    static string Dispatch(Dictionary<string, object> ev, int moveIntervalMs = 0)
     {
         string cmd = S(ev, "cmd");
         if (cmd == "mouse")
@@ -177,34 +190,55 @@ public static class RspHost
         }
         else if (cmd == "key") RspInput.KeyCode(S(ev, "code"), S(ev, "action") == "down");
         else if (cmd == "text") RspInput.Text(S(ev, "text"));
-        else if (cmd == "screen") RspInput.Init();
+        else if (cmd == "screen") return RspInput.Init(); // re-emit hello so geometry refresh lands
+        else if (cmd == "power") RspInput.Power(S(ev, "mode"));
         else if (cmd == "ping") { }
         else if (cmd == "batch")
         {
             object evs;
-            if (ev.TryGetValue("events", out evs))
+            if (!ev.TryGetValue("events", out evs)) throw new Exception("missing batch events");
             {
-                var list = evs as System.Collections.IEnumerable;
-                if (list != null) foreach (var e in list) { var d = e as Dictionary<string, object>; if (d != null) Dispatch(d); }
+                var list = evs as System.Collections.IList;
+                if (list == null || list.Count < 1 || list.Count > 64) throw new Exception("bad batch size");
+                int interval = (int)D(ev, "moveIntervalMs", 0);
+                if (interval < 0 || interval > 100) throw new Exception("bad batch move interval");
+                foreach (var e in list) {
+                    var d = e as Dictionary<string, object>;
+                    if (d == null || S(d, "cmd") == "batch" || S(d, "cmd") == "quality") throw new Exception("bad batch item");
+                }
+                long processed = 0;
+                long acceptedBefore = RspInput.AcceptedInputEvents;
+                foreach (var e in list) {
+                    var item = (Dictionary<string, object>)e;
+                    Dispatch(item, interval);
+                    processed++;
+                    if (S(item, "cmd") == "mouse" && S(item, "action") == "move" && interval > 0) System.Threading.Thread.Sleep(interval);
+                }
+                return "{\"kind\":\"batch\",\"processed\":" + processed + ",\"acceptedInputs\":" + (RspInput.AcceptedInputEvents - acceptedBefore) + "}";
             }
         }
         else throw new Exception("unknown cmd");
+        return null;
     }
 
     public static string Handle(string line)
     {
-        long id = -1; bool ok = true;
+        long id = -1; bool ok = true; string extra = null; string error = null;
         var sw = Stopwatch.StartNew();
         try
         {
             var ev = Json.Deserialize<Dictionary<string, object>>(line);
             object idv; if (ev.TryGetValue("id", out idv) && idv != null) id = Convert.ToInt64(idv);
-            Dispatch(ev);
+            extra = Dispatch(ev);
         }
-        catch { ok = false; }
+        catch (Exception ex) { ok = false; error = ex.Message; }
         sw.Stop();
         long us = (long)Math.Round(sw.Elapsed.TotalMilliseconds * 1000.0);
-        return "{\"id\":" + (id < 0 ? "null" : id.ToString()) + ",\"ok\":" + (ok ? "true" : "false") + ",\"us\":" + us + "}";
+        string batch = extra != null && extra.StartsWith("{\"kind\":\"batch\"") ? extra : null;
+        string batchField = batch == null ? "" : ",\"batch\":" + batch;
+        string errorField = error == null ? "" : ",\"error\":\"" + error.Replace("\\", "\\\\").Replace("\"", "\\\"") + "\"";
+        string ack = "{\"id\":" + (id < 0 ? "null" : id.ToString()) + ",\"ok\":" + (ok ? "true" : "false") + ",\"us\":" + us + batchField + errorField + "}";
+        return extra != null ? extra + "\n" + ack : ack;
     }
 }
 '@

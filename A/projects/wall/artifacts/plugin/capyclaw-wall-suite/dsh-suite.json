@@ -1,7 +1,7 @@
 {
   "$schema": "../../../../../../C/packages/capyclaw-suite-kit/suite.schema.json",
   "name": "capyclaw-wall-suite",
-  "version": "0.1.0",
+  "version": "0.1.1",
   "title": "展示墙工作台套件",
   "description": "主区空态选择器（挂在 dsh 的 /capyclaw/wall，路由与端口由基建决定）：会话未绑定模式时列出已注册的工作台类型，点选即显式认领会话模式；零工具零技能。公共基建（os / toolHost / serviceHost / assets / serviceBroker）由 @capyclaw/core 统一提供，需同一 profile 启用它。",
   "components": [
@@ -12,17 +12,17 @@
   "packages": {
     "@capyclaw/foundation": {
       "role": "runtime",
-      "version": "^0.1.10",
+      "version": "^0.1.11",
       "path": "../../../../../../C/packages/capyclaw-foundation"
     },
     "@capyclaw/plugin-kit": {
       "role": "support",
-      "version": "^0.2.7",
+      "version": "^0.2.8",
       "path": "../../../../../../C/packages/capyclaw-plugin-kit"
     },
     "@capyclaw/service-broker": {
       "role": "runtime",
-      "version": "^0.2.26",
+      "version": "^0.2.27",
       "path": "../../../../../../C/packages/capyclaw-service-broker",
       "provides": {
         "services": [
@@ -36,7 +36,7 @@
     },
     "@capyclaw/wall-workbench": {
       "role": "runtime",
-      "version": "^0.1.0",
+      "version": "^0.1.2",
       "path": "../capyclaw-wall-workbench",
       "requires": {
         "capabilities": {

@@ -18,6 +18,16 @@ const MODIFIERS = new Set(['cmd', 'ctrl', 'alt', 'shift'])
 const MOUSE_ACTIONS = new Set(['move', 'down', 'up', 'click', 'scroll'])
 const BUTTONS = new Set(['left', 'right', 'middle'])
 
+// S1: 画质档位（与 client.mjs QUALITY_LADDER 对齐）。preset 选档，显式参数覆盖。
+const QUALITY_PRESETS = {
+  low: { bitrateKbps: 500, h264Fps: 15, h264MaxWidth: 960 },
+  smooth: { bitrateKbps: 1000, h264Fps: 30, h264MaxWidth: 1280 },
+  balanced: { bitrateKbps: 2000, h264Fps: 30, h264MaxWidth: 1920 },
+  hd: { bitrateKbps: 4000, h264Fps: 60, h264MaxWidth: 1920 },
+  uhd: { bitrateKbps: 8000, h264Fps: 60, h264MaxWidth: 3840 },
+}
+const QUALITY_KNOBS = ['bitrateKbps', 'h264Fps', 'h264MaxWidth', 'jpegFps', 'jpegQuality', 'maxWidth']
+
 // ---- 输出辅助 ----
 function ok(text, extra) { return { content: [{ type: 'text', text }], isError: false, ...(extra || {}) } }
 function okBlocks(blocks) { return { content: blocks, isError: false } }
@@ -36,6 +46,7 @@ function hintFor(code) {
     no_frame: '先调用 rsp_screen 获取画面，再用帧像素坐标操控。',
     no_dimensions: '尚未收到 hello/info 尺寸；先 rsp_screen 或 rsp_status。',
     bad_event: '检查事件字段是否符合 RSP/1 §5。',
+    unsupported: '被控端为旧版 agent，不支持运行时调参/自动降档；升级 rsp-agent-win 并重启宿主后重试。',
   })[code] || ''
 }
 
@@ -292,13 +303,14 @@ export function createRspCapabilities({ toolHost, manager, config = {} }) {
 
   const dragTool = defineTool({
     name: 'rsp_drag', kind: 'write', since,
-    description: '拖拽：从 (fromX,fromY) 按住拖到 (toX,toY) 再抬起，中间插值 move（拖拽语义）。坐标默认最近帧像素（space=frame）。steps 控制中间步数（默认 12）。',
+    description: '拖拽：从 (fromX,fromY) 按住拖到 (toX,toY) 再抬起，中间插值 move（拖拽语义）。一次批量发送；默认 moveIntervalMs=16 提供约 60Hz 平滑轨迹。坐标默认最近帧像素（space=frame）。steps 默认 12，最大 60。',
     inputSchema: {
       type: 'object',
       properties: {
         fromX: { type: 'number' }, fromY: { type: 'number' }, toX: { type: 'number' }, toY: { type: 'number' },
         steps: { type: 'integer', description: '中间 move 步数 2…60，默认 12' },
         button: { type: 'string', enum: ['left', 'right', 'middle'], description: '默认 left' },
+        moveIntervalMs: { type: 'integer', description: '每个中间 move 后的被控端等待，0–100ms；默认 16ms，最长累计等待 2s' },
         space: { type: 'string', enum: ['frame', 'logical'], description: '默认 frame' },
       },
       required: ['fromX', 'fromY', 'toX', 'toY'], additionalProperties: false,
@@ -312,25 +324,32 @@ export function createRspCapabilities({ toolHost, manager, config = {} }) {
         const to = toLogical(client, a.toX, a.toY, space)
         const steps = clamp(Math.trunc(a.steps ?? 12), 2, 60)
         const button = a.button || 'left'
-        await client.sendEvent({ cmd: 'mouse', action: 'down', x: from.x, y: from.y, button })
-        for (let i = 1; i <= steps; i++) {
-          const t = i / steps
-          await client.sendEvent({ cmd: 'mouse', action: 'move', x: from.x + (to.x - from.x) * t, y: from.y + (to.y - from.y) * t, button })
-        }
-        await client.sendEvent({ cmd: 'mouse', action: 'up', x: to.x, y: to.y, button })
-        return ok(JSON.stringify({ ok: true, from: { x: from.x, y: from.y }, to: { x: to.x, y: to.y }, steps, button }))
+        const moveIntervalMs = a.moveIntervalMs ?? 16
+        if (!Number.isInteger(moveIntervalMs) || moveIntervalMs < 0 || moveIntervalMs > 100) return fail('bad_event', 'moveIntervalMs 必须是 0–100 的整数')
+        if (steps * moveIntervalMs > 2000) return fail('bad_event', 'drag pacing duration exceeds 2000ms')
+        const events = [
+          { cmd: 'mouse', action: 'down', x: from.x, y: from.y, button },
+          ...Array.from({ length: steps }, (_, i) => {
+            const t = (i + 1) / steps
+            return { cmd: 'mouse', action: 'move', x: from.x + (to.x - from.x) * t, y: from.y + (to.y - from.y) * t, button }
+          }),
+          { cmd: 'mouse', action: 'up', x: to.x, y: to.y, button },
+        ]
+        const r = await client.sendBatch(events, { moveIntervalMs })
+        return ok(JSON.stringify({ ok: true, from: { x: from.x, y: from.y }, to: { x: to.x, y: to.y }, steps, button, moveIntervalMs, batched: r.batched }))
       } catch (e) { return errToResult(e) }
     },
   })
 
   const batchTool = defineTool({
     name: 'rsp_batch', kind: 'write', since,
-    description: '一次提交多个输入事件顺序注入（减少往返）。events 每项是 mouse/key/text 对象（cmd 可省略按字段推断）；mouse 坐标默认 space=frame。可选 gapMs 事件间隔、screenshot=true 末尾抓一帧新画面回模型。典型：填账号+填密码+勾选+点登录。',
+    description: '按序提交多个输入事件，通常一次控制确认。连续鼠标轨迹可设 moveIntervalMs（0–100ms）让被控端按节奏注入；最多 64 个事件、总节奏等待不超过 2s。gapMs>0 仍可选逐事件 ACK 间隔；screenshot=true 末尾抓帧。',
     inputSchema: {
       type: 'object',
       properties: {
         events: { type: 'array', description: '事件数组（mouse/key/text）', items: { type: 'object' } },
-        gapMs: { type: 'integer', description: '事件间隔毫秒，默认 0' },
+        moveIntervalMs: { type: 'integer', description: 'batch 内每个鼠标 move 后的等待，0–100ms；最多累计 2s。用于连续轨迹，默认 0' },
+        gapMs: { type: 'integer', description: '兼容模式：逐事件发送时的间隔毫秒，默认 0' },
         screenshot: { type: 'boolean', description: '末尾抓一帧新画面，默认 false' },
         space: { type: 'string', enum: ['frame', 'logical'], description: 'mouse 坐标空间默认值，默认 frame' },
       },
@@ -343,15 +362,30 @@ export function createRspCapabilities({ toolHost, manager, config = {} }) {
         const events = Array.isArray(a.events) ? a.events : []
         if (!events.length) return fail('bad_event', 'events 不能为空')
         const gap = Math.max(0, Math.trunc(a.gapMs ?? 0))
+        const moveIntervalMs = a.moveIntervalMs ?? 0
+        if (!Number.isInteger(moveIntervalMs) || moveIntervalMs < 0 || moveIntervalMs > 100) return fail('bad_event', 'moveIntervalMs 必须是 0–100 的整数')
         const defaultSpace = a.space === 'logical' ? 'logical' : 'frame'
         const injected = []
+        const normalized = []
+        if (events.length > 64) return fail('bad_event', 'batch 最多 64 个事件')
         for (const raw of events) {
           const withSpace = (raw && raw.cmd !== 'key' && raw.cmd !== 'text' && raw.space === undefined) ? { ...raw, space: defaultSpace } : raw
           const ev = normalizeBatchEvent(withSpace, client)
-          if (ev.cmd === 'text') { for (const c of splitText(ev.text)) await client.sendEvent({ cmd: 'text', text: c }) }
-          else await client.sendEvent(ev)
+          if (ev.cmd === 'text') {
+            for (const c of splitText(ev.text)) normalized.push({ cmd: 'text', text: c })
+          } else normalized.push(ev)
           injected.push(ev.cmd + (ev.action ? ':' + ev.action : ''))
-          if (gap) await new Promise((r) => setTimeout(r, gap))
+        }
+        if (gap > 0 && moveIntervalMs > 0) return fail('bad_event', 'gapMs 与 moveIntervalMs 不能同时使用')
+        if (gap > 0) {
+          for (const ev of normalized) {
+            await client.sendEvent(ev)
+            await new Promise((r) => setTimeout(r, gap))
+          }
+          injected.splice(0, injected.length, ...normalized.map((ev) => ev.cmd + (ev.action ? ':' + ev.action : '')))
+        } else {
+          if (normalized.filter((ev) => ev.cmd === 'mouse' && ev.action === 'move').length * moveIntervalMs > 2000) return fail('bad_event', 'batch pacing duration exceeds 2000ms')
+          await client.sendBatch(normalized, { moveIntervalMs })
         }
         if (a.screenshot) {
           await client.waitFrame(Date.now(), 2000)
@@ -359,6 +393,40 @@ export function createRspCapabilities({ toolHost, manager, config = {} }) {
           return okBlocks([{ type: 'text', text: JSON.stringify({ ok: true, count: injected.length, injected }) }, ...sr.content])
         }
         return ok(JSON.stringify({ ok: true, count: injected.length, injected }))
+      } catch (e) { return errToResult(e) }
+    },
+  })
+
+  const qualityTool = defineTool({
+    name: 'rsp_quality', kind: 'control', since,
+    description: '运行时调节被控端画质（原子换档，画面不中断）。preset 选档（low/smooth/balanced/hd/uhd），或用显式 bitrateKbps/h264Fps/h264MaxWidth/jpegFps/jpegQuality/maxWidth 覆盖。auto=true 开启按操控 RTT 自动降档（持续高延迟降一档、持续健康升回、不超基线），auto=false 关闭。需被控端支持 features.quality（新版 agent）。返回生效画质快照 + 当前 RTT。',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        preset: { type: 'string', enum: ['low', 'smooth', 'balanced', 'hd', 'uhd'], description: '画质档位' },
+        bitrateKbps: { type: 'number', description: 'h264 码率 100–50000 kbps' },
+        h264Fps: { type: 'number', description: 'h264 帧率 1–120' },
+        h264MaxWidth: { type: 'number', description: 'h264 最大宽 320–7680（gpuDirect 原生分辨率下忽略）' },
+        jpegFps: { type: 'number', description: 'JPEG 帧率 1–120' },
+        jpegQuality: { type: 'number', description: 'JPEG 质量 1–31（越小越好）' },
+        maxWidth: { type: 'number', description: 'JPEG 最大宽 320–7680' },
+        auto: { type: 'boolean', description: 'true=开启自动降档，false=关闭；省略则不变' },
+      },
+      additionalProperties: false,
+    },
+    handler: async (args, ctx) => {
+      try {
+        const client = await manager.requireClient(sessionFromExec(ctx))
+        const a = args || {}
+        if (a.auto === true) client.enableAutoQuality()
+        else if (a.auto === false) client.disableAutoQuality()
+        const params = { ...(a.preset ? QUALITY_PRESETS[a.preset] : {}) }
+        for (const k of QUALITY_KNOBS) if (typeof a[k] === 'number') params[k] = a[k]
+        let quality
+        if (Object.keys(params).length) { const r = await client.setQuality(params); quality = r.quality ?? null }
+        else { const fresh = await client.fetchInfo(); quality = fresh.quality ?? null }
+        const st = client.status()
+        return ok(JSON.stringify({ ok: true, quality, autoQuality: st.autoQuality, controlRttMs: st.controlRttMs }))
       } catch (e) { return errToResult(e) }
     },
   })
@@ -376,10 +444,10 @@ export function createRspCapabilities({ toolHost, manager, config = {} }) {
       features: ['screen'], tools: [screenTool],
     }),
     defineCapability({
-      id: 'rsp.control', title: 'RSP 操控', description: '向被控端注入鼠标/键盘/文本/拖拽/批量输入（只写）。',
+      id: 'rsp.control', title: 'RSP 操控', description: '向被控端注入鼠标/键盘/文本/拖拽/批量输入（只写），并运行时调节画质。',
       tags: ['rsp', 'remote-screen', 'control'], requires: [], provides: {},
-      features: ['mouse', 'key', 'text', 'drag', 'batch'],
-      tools: [mouseTool, keyTool, textTool, dragTool, batchTool],
+      features: ['mouse', 'key', 'text', 'drag', 'batch', 'quality'],
+      tools: [mouseTool, keyTool, textTool, dragTool, batchTool, qualityTool],
     }),
   ]
 }

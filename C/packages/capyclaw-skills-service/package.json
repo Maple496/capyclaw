@@ -1,6 +1,6 @@
 {
   "name": "@capyclaw/skills-service",
-  "version": "0.2.2",
+  "version": "0.2.3",
   "description": "可选 standalone 技能 HTTP 聚合服务：按套件清单 provides.skills 声明发现技能包（不限套件），聚合 SKILL.md 内容经 HTTP 暴露（GET /healthz、/skills、/skills/:name）。技能标准路径是 skillProvider@1 进程内注册（DSH 原生 SkillRegistry）；本服务默认不启用，仅显式配置 broker skills.url 时经 ctx.skillsHttp 瘦客户端访问。",
   "type": "module",
   "main": "./server.mjs",

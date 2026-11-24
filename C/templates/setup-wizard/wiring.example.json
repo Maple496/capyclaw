@@ -1,0 +1,27 @@
+{
+  "_comment": "接线示例：把下面片段合并进你的插件 package.json，并在 cordis.patch.yml 插入 host 行。",
+  "packageJson": {
+    "exports": {
+      ".": "./index.js",
+      "./jobs": "./lib/jobs.mjs",
+      "./client": "./client/client.js"
+    },
+    "files": ["index.js", "lib/", "client/", "cordis.patch.yml", "locale/", "README.md"],
+    "dsh": {
+      "bundle": { "patch": "./cordis.patch.yml" },
+      "client": { "platform": "web", "immediately": true }
+    }
+  },
+  "cordisPatchYml": [
+    { "insert": { "id": "myplugin-setup", "name": "@myplugin/setup", "config": {} } }
+  ],
+  "hostWiringSketch": [
+    "import { createJobEngine } from './lib/jobs.mjs'",
+    "import { createWizardRoutes } from './lib/routes.mjs'",
+    "const engine = createJobEngine({ runScan, runApply, cancelInstall: (id) => ctx.pluginManager.cancelInstall(id) })",
+    "const handler = createWizardRoutes({ prefix: '/myplugin/setup/api/', engine, state: () => ({ platform: detectPlatform(), onboarded: readOnboarding().onboarded }), onConsent: () => writeOnboarding({ onboarded: true }), onDismiss: () => writeOnboarding({ onboarded: true, dismissed: true }) })",
+    "// webServer 是可选服务：桌面端在另一 Cordis 分支，需扫 ctx.root.store（见 capyclaw findWebServer）",
+    "const off = webServer.register({ kind: 'prefix', path: '/myplugin/setup/api/', handler })",
+    "// 无 webServer 的纯工具 profile：跳过路由，工具照常注册"
+  ]
+}

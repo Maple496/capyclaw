@@ -7,7 +7,11 @@
  * 只传 cwd，故 capyclaw 侧补登记：
  *  - attachSessionByCwd：createSession 成功后按 cwd 登记进匹配的已存在工作区（best-effort）；
  *  - reconcileWorkspaceMembership：对「运行中、非子代理、未被任何工作区认领」的会话补登记；
- *  - createWorkspaceReconcile：启动时一次性补登记的运行器（首次成功即停，不持续干扰用户手动移出）。
+ *  - createWorkspaceReconcile：周期补登记运行器（带 handled 集合：已处理过的会话不再重纳，
+ *    尊重用户手动移出；冷转 live 的会话会在变 live 后被捕捉）。
+ *
+ * 服务懒解析：workspaceRegistry 可传对象或零参解析函数（宿主装配可能早于服务注册，
+ * 用的时候现取，避免被一次性快照定格成缺席——2026-11-23 教训）。
  *
  * 设计口径：纯函数、服务全部注入、不 import DSH 包。只登记进【已存在】的工作区，
  * 绝不擅自新建工作区；子代理（origin==='subagent'）不参与；已被任何工作区认领的
@@ -57,16 +61,21 @@ export async function attachSessionByCwd(workspaceRegistry, sessionId, cwd, plat
 }
 
 /**
- * 一次性补登记：遍历宿主会话，把「运行中(live)、非子代理、未被任何工作区认领、
- * cwd 匹配某已存在工作区」的会话登记进去。返回 { attached, ready }；依赖缺失时
- * ready=false（调用方可稍后重试）。list() 抛错（如 registry 尚未初始化）向上传播，
- * 由运行器捕获重试。
+ * 补登记：遍历宿主会话，把「运行中(live)、非子代理、未被任何工作区认领、cwd 匹配某
+ * 已存在工作区」的会话登记进去。返回 { attached, ready }；依赖缺失时 ready=false
+ * （调用方可稍后重试）。list() 抛错（如 registry 尚未初始化）向上传播，由运行器捕获重试。
+ *
+ * handled（可选 Set）：已处理过的会话 id。已在集合里的跳过；本次「已成功登记」或
+ * 「已被某工作区认领」的会话记入集合——日后用户手动移出也不重纳（尊重摆放）。冷会话、
+ * 无匹配工作区、登记失败的不记入，留待后续拍捕捉（冷转 live / 稍后新建工作区）。
+ * workspaceRegistry 可为对象或零参解析函数。
  */
-export async function reconcileWorkspaceMembership({ listSessions, workspaceRegistry, platform = process.platform } = {}) {
-  if (typeof listSessions !== 'function' || !workspaceRegistry || typeof workspaceRegistry.list !== 'function') {
+export async function reconcileWorkspaceMembership({ listSessions, workspaceRegistry, handled, platform = process.platform } = {}) {
+  const registry = typeof workspaceRegistry === 'function' ? workspaceRegistry() : workspaceRegistry
+  if (typeof listSessions !== 'function' || !registry || typeof registry.list !== 'function') {
     return { attached: [], ready: false }
   }
-  const workspaces = workspaceRegistry.list()
+  const workspaces = registry.list()
   const accounted = new Set()
   for (const w of workspaces) {
     for (const id of (w?.sessionIds ?? [])) accounted.add(id)
@@ -78,43 +87,43 @@ export async function reconcileWorkspaceMembership({ listSessions, workspaceRegi
     const header = record?.header ?? record
     const id = header?.id ?? header?.sessionId
     if (typeof id !== 'string' || !id) continue
-    if (record?.live === false) continue          // 只补登记运行中的
+    if (handled && handled.has(id)) continue      // 已处理过 ⇒ 尊重用户摆放，不重纳
+    if (record?.live === false) continue          // 只补登记运行中的（冷转 live 后再捕捉）
     if (header?.origin === 'subagent') continue   // 子代理嵌套展示，不占工作区成员
-    if (accounted.has(id)) continue               // 已被某工作区认领 ⇒ 尊重现有摆放
+    if (accounted.has(id)) {                      // 已被某工作区认领 ⇒ 尊重现有摆放
+      if (handled) handled.add(id)
+      continue
+    }
     const cwd = header?.cwd
     if (typeof cwd !== 'string' || !cwd) continue
-    const ok = await attachSessionByCwd(workspaceRegistry, id, cwd, platform)
-    if (ok) { attached.push(id); accounted.add(id) }
+    const ok = await attachSessionByCwd(registry, id, cwd, platform)
+    if (ok) { attached.push(id); accounted.add(id); if (handled) handled.add(id) }
   }
   return { attached, ready: true }
 }
 
-/** 补登记运行器的重试间隔（与 session-watch 同口径）。 */
+/** 补登记运行器的重试间隔。 */
 export const WORKSPACE_RECONCILE_INTERVAL_MS = 5000
 
 /**
- * 启动时一次性补登记运行器：周期尝试 reconcileWorkspaceMembership，首次成功即停
- * （done=true）。失败（服务未就绪等）静默重试。与 session-watch 不同——它只做一次，
- * 不持续运行，避免与用户日后手动移出工作区的操作打架。
+ * 周期补登记运行器：每 intervalMs 跑一次 reconcileWorkspaceMembership，持续到 stop()。
+ * 带 handled 集合：已登记/已认领的会话不再重纳（尊重用户手动移出）；冷转 live、稍后
+ * 新建工作区的会话会在后续拍被捕捉。服务未就绪（ready=false）或抛错时静默重试。
+ * workspaceRegistry 可为对象或零参解析函数（懒解析，装配早于服务注册也不丢）。
  */
 export function createWorkspaceReconcile({ listSessions, workspaceRegistry, intervalMs = WORKSPACE_RECONCILE_INTERVAL_MS, platform } = {}) {
   if (typeof listSessions !== 'function') throw new Error('createWorkspaceReconcile 需要 listSessions 函数')
-  if (!workspaceRegistry || typeof workspaceRegistry.list !== 'function') throw new Error('createWorkspaceReconcile 需要 workspaceRegistry.list')
+  if (workspaceRegistry == null) throw new Error('createWorkspaceReconcile 需要 workspaceRegistry（对象或解析函数）')
   let timer = null
   let stopped = false
-  let done = false
   let busy = false
+  const handled = new Set()
 
   async function tick() {
-    if (stopped || done || busy) return null
+    if (stopped || busy) return null
     busy = true
     try {
-      const result = await reconcileWorkspaceMembership({ listSessions, workspaceRegistry, platform })
-      if (result.ready) {
-        done = true
-        if (timer) { clearInterval(timer); timer = null }
-      }
-      return result
+      return await reconcileWorkspaceMembership({ listSessions, workspaceRegistry, handled, platform })
     } catch {
       return null // 服务未就绪等 ⇒ 下一拍重试
     } finally {
@@ -123,7 +132,7 @@ export function createWorkspaceReconcile({ listSessions, workspaceRegistry, inte
   }
 
   function start() {
-    if (timer || stopped || done) return
+    if (timer || stopped) return
     void tick()
     timer = setInterval(tick, intervalMs)
     timer.unref?.()
@@ -134,5 +143,5 @@ export function createWorkspaceReconcile({ listSessions, workspaceRegistry, inte
     if (timer) { clearInterval(timer); timer = null }
   }
 
-  return { start, stop, tick, get done() { return done } }
+  return { start, stop, tick, get handledCount() { return handled.size } }
 }

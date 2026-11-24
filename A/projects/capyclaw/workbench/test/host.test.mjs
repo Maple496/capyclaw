@@ -1,7 +1,8 @@
-/* capyclaw-workbench 宿主装配集成测试（规则③/④的宿主侧落点）。
+/* capyclaw-workbench 宿主装配集成测试（规则③的宿主侧落点）。
  * 真 tool-host/service-host + fake cordis ctx（webServer/session 服务），驱动 apply()：
- * 验证 session-watch 装配、agent-pending/host-pending 两个 drain 端点、__host__、释放，
- * 以及工作区补登记（workspace-attach）接线。
+ * 验证 agent-pending drain 端点、__host__、释放，以及工作区补登记（workspace-attach）接线。
+ * （2026-11-24：规则④ session-watch/host-pending 已移除——它把每个运行中的后台/定时/
+ * 远程会话自动加成顶栏标签，违背「只经用户/AI 特定接口加标签」的规则。）
  * 弥补 workbench.test.mjs（只测 createCapyclawWorkbench 核心）未覆盖的 host.mjs 接线。 */
 import test from 'node:test'
 import assert from 'node:assert/strict'
@@ -10,7 +11,6 @@ import { createServiceHost } from '@capyclaw/service-host/src'
 import { apply } from '../lib/host.mjs'
 
 const AGENT_PATH = '/capyclaw/session-tabs/agent-pending'
-const HOST_PATH = '/capyclaw/session-tabs/host-pending'
 const PREFIX = '/capyclaw/capyclaw'
 
 /* fake webServer：register 捕获 handler，返回注销函数；同 (kind,path) 冲突抛错（与真宿主一致）。 */
@@ -68,53 +68,25 @@ function fakeWs(path, sessionIds = []) {
 
 const tick = () => new Promise((r) => setTimeout(r, 20))
 
-test('装配：前缀 + __host__ + agent-pending + host-pending 路由都注册', async () => {
+test('装配：前缀 + __host__ + agent-pending 路由注册；host-pending 不再注册', async () => {
   const { ctx, webServer } = fakeCtx()
   const dispose = apply(ctx, {})
   assert.ok(webServer.routes.has(`prefix:${PREFIX}`))
   assert.ok(webServer.routes.has(`exact:${PREFIX}/__host__`))
   assert.ok(webServer.routes.has(`exact:${AGENT_PATH}`))
-  assert.ok(webServer.routes.has(`exact:${HOST_PATH}`))
+  assert.ok(!webServer.routes.has('exact:/capyclaw/session-tabs/host-pending'), '规则④已移除：host-pending 端点不存在')
   dispose()
 })
 
-test('host-pending：首拍纳入 live 非子代理（含启动前已存在），冷/子代理排除，drain 清空', async () => {
-  const records = [
-    { header: { id: 's-live' }, live: true, persisted: true },
-    { header: { id: 's-cold' }, live: false, persisted: true },
-    { header: { id: 's-sub', origin: 'subagent' }, live: true, persisted: true },
-    { header: { id: 's-live2' }, live: true, persisted: true },
-  ]
-  const { ctx, webServer } = fakeCtx({ records })
-  const dispose = apply(ctx, {})
-  await tick() // 等 watch 首拍（async listSessions → enqueue）
-  const handler = webServer.routes.get(`exact:${HOST_PATH}`)
-  const first = call(handler)
-  assert.equal(first.status, 200)
-  assert.deepEqual(first.data.ids, ['s-live', 's-live2'])
-  const second = call(handler)
-  assert.deepEqual(second.data.ids, []) // 取走即清空
-  dispose()
-})
-
-test('host-pending：非 GET 405；GET 带 no-store', async () => {
-  const { ctx, webServer } = fakeCtx()
-  const dispose = apply(ctx, {})
-  const handler = webServer.routes.get(`exact:${HOST_PATH}`)
-  assert.equal(call(handler, 'POST').status, 405)
-  const get = call(handler)
-  assert.equal(get.headers['cache-control'], 'no-store')
-  dispose()
-})
-
-test('agent-pending：独立通道，GET 200 空队列，非 GET 405', async () => {
+test('agent-pending：GET 200 空队列，非 GET 405，带 no-store', async () => {
   const { ctx, webServer } = fakeCtx()
   const dispose = apply(ctx, {})
   await tick()
   const handler = webServer.routes.get(`exact:${AGENT_PATH}`)
   const get = call(handler)
   assert.equal(get.status, 200)
-  assert.deepEqual(get.data.ids, []) // 未经 createSession，AI 队列为空（与 host 队列互不串）
+  assert.deepEqual(get.data.ids, []) // 未经 createSession，AI 队列为空
+  assert.equal(get.headers['cache-control'], 'no-store')
   assert.equal(call(handler, 'DELETE').status, 405)
   dispose()
 })
@@ -131,32 +103,29 @@ test('__host__：available 反映宿主服务在场', async () => {
   dispose()
 })
 
-test('释放：disposer 注销全部路由（含两个 drain 端点）', async () => {
+test('释放：disposer 注销全部路由（含 drain 端点）', async () => {
   const { ctx, webServer } = fakeCtx()
   const dispose = apply(ctx, {})
-  assert.ok(webServer.routes.has(`exact:${HOST_PATH}`))
+  assert.ok(webServer.routes.has(`exact:${AGENT_PATH}`))
   dispose()
-  assert.ok(!webServer.routes.has(`exact:${HOST_PATH}`))
   assert.ok(!webServer.routes.has(`exact:${AGENT_PATH}`))
   assert.ok(!webServer.routes.has(`exact:${PREFIX}/__host__`))
   assert.ok(!webServer.routes.has(`prefix:${PREFIX}`))
   dispose() // 重复释放安全
 })
 
-test('无 sessionQuery：不启动 watch，host-pending 恒空，仍正常挂载', async () => {
+test('无 sessionQuery：仍正常挂载（优雅降级）', async () => {
   const { ctx, webServer } = fakeCtx({ withQuery: false })
   const dispose = apply(ctx, {})
   await tick()
-  assert.ok(webServer.routes.has(`exact:${HOST_PATH}`))
-  const r = call(webServer.routes.get(`exact:${HOST_PATH}`))
-  assert.deepEqual(r.data.ids, [])
+  assert.ok(webServer.routes.has(`exact:${AGENT_PATH}`))
   const host = call(webServer.routes.get(`exact:${PREFIX}/__host__`))
   assert.equal(host.data.available.sessionQuery, false)
   dispose()
 })
 
-/* 工作区登记接线：启动时一次性补登记，把运行中、未认领、cwd 匹配的远程会话
-   登记进已存在工作区（修「远程会话在工作区清单找不到」）。 */
+/* 工作区登记接线：周期补登记，把运行中、未认领、cwd 匹配的远程会话
+   登记进已存在工作区（修「远程会话在工作区清单找不到」）。只登记成员，不加顶栏标签。 */
 test('工作区补登记：启动后运行中未认领会话进 cwd 匹配的工作区', async () => {
   const records = [
     { header: { id: 's-remote', cwd: 'C:/work/dev' }, live: true, persisted: true },
@@ -192,6 +161,6 @@ test('无 workspaceRegistry：不启动补登记，仍正常挂载（优雅降�
   await tick()
   const host = call(webServer.routes.get(`exact:${PREFIX}/__host__`))
   assert.equal(host.data.available.workspaceRegistry, false)
-  assert.ok(webServer.routes.has(`exact:${HOST_PATH}`))
+  assert.ok(webServer.routes.has(`exact:${AGENT_PATH}`))
   dispose()
 })

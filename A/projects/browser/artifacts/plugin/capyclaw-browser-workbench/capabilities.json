@@ -4,7 +4,7 @@
   "capabilities": [
     {
       "id": "contract",
-      "version": "0.1.20",
+      "version": "0.1.21",
       "title": "契约探测",
       "description": "",
       "tags": [
@@ -31,7 +31,7 @@
     },
     {
       "id": "navigation",
-      "version": "0.1.20",
+      "version": "0.1.21",
       "title": "导航",
       "description": "",
       "tags": [
@@ -57,7 +57,7 @@
     },
     {
       "id": "snapshot",
-      "version": "0.1.20",
+      "version": "0.1.21",
       "title": "页面快照",
       "description": "",
       "tags": [
@@ -83,7 +83,7 @@
     },
     {
       "id": "interaction",
-      "version": "0.1.20",
+      "version": "0.1.21",
       "title": "页面交互",
       "description": "",
       "tags": [
@@ -116,7 +116,7 @@
     },
     {
       "id": "tabs",
-      "version": "0.1.20",
+      "version": "0.1.21",
       "title": "标签页管理",
       "description": "",
       "tags": [
@@ -142,7 +142,7 @@
     },
     {
       "id": "screenshot",
-      "version": "0.1.20",
+      "version": "0.1.21",
       "title": "页面截图",
       "description": "",
       "tags": [
@@ -169,7 +169,7 @@
     },
     {
       "id": "session",
-      "version": "0.1.20",
+      "version": "0.1.21",
       "title": "会话管理",
       "description": "",
       "tags": [
@@ -198,7 +198,7 @@
     },
     {
       "id": "evaluate",
-      "version": "0.1.20",
+      "version": "0.1.21",
       "title": "页面脚本",
       "description": "",
       "tags": [

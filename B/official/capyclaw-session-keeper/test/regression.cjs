@@ -21,10 +21,7 @@ const vm = require('vm')
 const SRC = path.join(__dirname, '..', 'client', 'client.js')
 const KEY = 'capyclaw.sessionKeeper.v1'
 const AGENT_PATH = '/capyclaw/session-tabs/agent-pending'
-const HOST_PATH = '/capyclaw/session-tabs/host-pending'
-/* tick 现在同时触发 agent + host 两路轮询 ⇒ 按 URL 后缀分别计数。 */
 const agentCalls = b => b.fetchCalls.filter(c => c.url.endsWith(AGENT_PATH))
-const hostCalls = b => b.fetchCalls.filter(c => c.url.endsWith(HOST_PATH))
 
 let passed = 0
 function assert(cond, msg) {
@@ -153,14 +150,14 @@ function start(b, store, opts) {
   assert(keeper.manage('x', 'auto') === false, 'manage 非法 source(auto) ⇒ 拒绝')
   assert(keeper.manage('x', 'mainView') === false, 'manage 非法 source(mainView) ⇒ 拒绝')
   assert(keeper.manage('x', '') === false, 'manage 空 source ⇒ 拒绝')
+  assert(keeper.manage('x', 'host') === false, 'manage 已移除的 host 来源 ⇒ 拒绝（2026-11-24 规则④废除）')
   assert(keeper.getState().ids.length === 0, '非法/缺失来源一律不纳入')
-  assert(b.warns.length === 4, '每次拒绝都告警（4 次）')
+  assert(b.warns.length === 5, '每次拒绝都告警（5 次）')
   assert(keeper.manage('x', 'user-open') === true, 'user-open 合法 ⇒ 纳入')
   assert(keeper.manage('y', 'user-create') === true, 'user-create 合法 ⇒ 纳入')
   assert(keeper.manage('z', 'agent') === true, 'agent 合法 ⇒ 纳入')
-  assert(keeper.manage('h', 'host') === true, 'host 合法 ⇒ 纳入（规则④宿主探测）')
-  assert(keeper.getState().ids.join(',') === 'x,y,z,h', '四合法来源各纳入一个')
-  assert(keeper.manage('x', 'user-open') === true && keeper.getState().ids.length === 4, 'manage 幂等不重复')
+  assert(keeper.getState().ids.join(',') === 'x,y,z', '三合法来源各纳入一个')
+  assert(keeper.manage('x', 'user-open') === true && keeper.getState().ids.length === 3, 'manage 幂等不重复')
   assert(keeper.manage('', 'agent') === false, '空 id 拒绝')
   assert(keeper.manage(null, 'agent') === false, 'null id 拒绝')
   assert(keeper.manage(123, 'agent') === false, '非字符串 id 拒绝')
@@ -506,19 +503,19 @@ const gateTests = (async () => {
   }
 })()
 
-/* ==== 组 8：AI 派发标签轮询（规则③宿主→客户端通道；tick 同时触发 agent+host 两路） ==== */
+/* ==== 组 8：AI 派发标签轮询（规则③宿主→客户端通道；唯一宿主轮询，host 路已废除） ==== */
 ;(async () => {
-  /* 成功：取走 ids 以 agent 纳入，固定路径 + origin；host 路同拍空 drain */
+  /* 成功：取走 ids 以 agent 纳入，固定路径 + origin；tick 只发 agent 一路 */
   {
     const b = boot()
     const store = makeStore({ ids: ['ag1'], byId: { ag1: row({ displayTitle: 'Agent', running: true }) }, phase: 'ready' })
     const { keeper } = start(b, store)
-    b.setFetch(url => Promise.resolve({ ok: true, status: 200, json: () => Promise.resolve({ ids: url.endsWith(AGENT_PATH) ? ['ag1'] : [] }) }))
+    b.setFetch(() => Promise.resolve({ ok: true, status: 200, json: () => Promise.resolve({ ids: ['ag1'] }) }))
     assert(b.fetchCalls.length === 0, 'apply 时不轮询（仅周期 tick 触发）')
-    b.intervals[0].fn()  // tick = beat + pollAgentTabs + pollHostTabs
+    b.intervals[0].fn()  // tick = beat + pollAgentTabs
     await flush()
     assert(agentCalls(b).length === 1, 'tick 触发一次 agent 轮询')
-    assert(hostCalls(b).length === 1, 'tick 同拍触发一次 host 轮询')
+    assert(b.fetchCalls.length === 1, 'tick 只发 agent 一路（host-pending 轮询已移除）')
     assert(agentCalls(b)[0].url === b.locationStub.origin + AGENT_PATH, 'agent 轮询固定端点 origin+path')
     assert(keeper.getState().ids.join(',') === 'ag1', 'AI 派发 id 以 agent 纳入')
     assert(keeper.getState().sessions.ag1.status === 'alive', '纳入的 agent 会话判活')
@@ -527,7 +524,7 @@ const gateTests = (async () => {
     b.intervals[0].fn(); await flush()
     assert(keeper.getState().ids.length === 1, '空 drain 不重复纳入')
   }
-  /* 失败冷却退避 + 恢复（agent/host 各自独立冷却，同拍同 404） */
+  /* 失败冷却退避 + 恢复 */
   {
     const b = boot()
     const store = makeStore({ ids: [], byId: {}, phase: 'ready' })
@@ -535,26 +532,22 @@ const gateTests = (async () => {
     b.setFetch(() => Promise.resolve({ ok: false, status: 404, json: () => Promise.resolve({}) }))
     b.intervals[0].fn(); await flush()
     assert(agentCalls(b).length === 1, '首次 agent 轮询（404）')
-    assert(hostCalls(b).length === 1, '首次 host 轮询（404）')
     b.intervals[0].fn(); await flush()
     assert(agentCalls(b).length === 1, 'agent 冷却期内不再轮询（退避 30s）')
-    assert(hostCalls(b).length === 1, 'host 冷却期内不再轮询（退避 30s）')
     b.advance(30001)
-    b.setFetch(url => Promise.resolve({ ok: true, status: 200, json: () => Promise.resolve({ ids: url.endsWith(AGENT_PATH) ? ['ag2'] : [] }) }))
+    b.setFetch(() => Promise.resolve({ ok: true, status: 200, json: () => Promise.resolve({ ids: ['ag2'] }) }))
     store.set({ ids: ['ag2'], byId: { ag2: row({ running: true }) }, phase: 'ready' })
     b.intervals[0].fn(); await flush()
     assert(agentCalls(b).length === 2, 'agent 冷却过后恢复轮询')
     assert(keeper.getState().ids.join(',') === 'ag2', '恢复后正常纳入')
   }
-  /* 防重入：agent pending 期间不重复 fetch（host 路即时空 drain 不受影响） */
+  /* 防重入：agent pending 期间不重复 fetch */
   {
     const b = boot()
     const store = makeStore({ ids: [], byId: {}, phase: 'ready' })
     start(b, store)
     let resolveAgent
-    b.setFetch(url => url.endsWith(AGENT_PATH)
-      ? new Promise(r => { resolveAgent = r })
-      : Promise.resolve({ ok: true, status: 200, json: () => Promise.resolve({ ids: [] }) }))
+    b.setFetch(() => new Promise(r => { resolveAgent = r }))
     b.intervals[0].fn()
     assert(agentCalls(b).length === 1, '发起一次 agent fetch（pending）')
     b.intervals[0].fn()
@@ -572,56 +565,6 @@ const gateTests = (async () => {
     start(b, store)
     b.intervals[0].fn()
     assert(true, '无 fetch 环境 tick 不崩')
-  }
-
-  /* ==== 组 9：宿主新会话探测轮询（规则④ host 来源，远程 fork/定时任务修复） ==== */
-  /* 成功：host ids 以 host 来源纳入（enroll⇒retain⇒会话记录可见） */
-  {
-    const b = boot()
-    const store = makeStore({ ids: ['fork1'], byId: { fork1: row({ displayTitle: '远程分支', running: true }) }, phase: 'ready' })
-    const { keeper, h } = start(b, store)
-    b.setFetch(url => Promise.resolve({ ok: true, status: 200, json: () => Promise.resolve({ ids: url.endsWith(HOST_PATH) ? ['fork1'] : [] }) }))
-    b.intervals[0].fn(); await flush()
-    assert(hostCalls(b).length === 1, 'host 轮询固定端点')
-    assert(hostCalls(b)[0].url === b.locationStub.origin + HOST_PATH, 'host 端点 origin+path')
-    assert(keeper.getState().ids.join(',') === 'fork1', '远程 fork id 以 host 纳入')
-    assert(h.retains.some(r => r.id === 'fork1' && r.source === 'sessionKeeper'), 'host 纳入建立保活 retain（连带进会话记录）')
-    assert(keeper.getState().sessions.fork1.status === 'alive', '纳入的 host 会话判活')
-  }
-  /* host 独立冷却：agent 正常、host 404 ⇒ 仅 host 退避，agent 不受影响 */
-  {
-    const b = boot()
-    const store = makeStore({ ids: [], byId: {}, phase: 'ready' })
-    start(b, store)
-    b.setFetch(url => Promise.resolve(url.endsWith(HOST_PATH)
-      ? { ok: false, status: 404, json: () => Promise.resolve({}) }
-      : { ok: true, status: 200, json: () => Promise.resolve({ ids: [] }) }))
-    b.intervals[0].fn(); await flush()
-    assert(hostCalls(b).length === 1 && agentCalls(b).length === 1, '首拍两路各一次')
-    b.intervals[0].fn(); await flush()
-    assert(hostCalls(b).length === 1, 'host 404 冷却期内不重试')
-    assert(agentCalls(b).length === 2, 'agent 不受 host 冷却影响照常轮询')
-    b.advance(30001)
-    b.intervals[0].fn(); await flush()
-    assert(hostCalls(b).length === 2, 'host 冷却过后恢复')
-  }
-  /* host 防重入：host pending 期间不重复 fetch */
-  {
-    const b = boot()
-    const store = makeStore({ ids: [], byId: {}, phase: 'ready' })
-    start(b, store)
-    let resolveHost
-    b.setFetch(url => url.endsWith(HOST_PATH)
-      ? new Promise(r => { resolveHost = r })
-      : Promise.resolve({ ok: true, status: 200, json: () => Promise.resolve({ ids: [] }) }))
-    b.intervals[0].fn()
-    assert(hostCalls(b).length === 1, '发起一次 host fetch（pending）')
-    b.intervals[0].fn()
-    assert(hostCalls(b).length === 1, 'host pending 期间防重入不重复 fetch')
-    resolveHost({ ok: true, status: 200, json: () => Promise.resolve({ ids: [] }) })
-    await flush()
-    b.intervals[0].fn(); await flush()
-    assert(hostCalls(b).length === 2, '完成后允许下一次 host 轮询')
   }
 
   await gateTests  // 组 7c 的新建闸断言先落定，再报总数

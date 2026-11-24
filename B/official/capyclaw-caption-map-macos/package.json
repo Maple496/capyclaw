@@ -1,7 +1,7 @@
 {
   "name": "@capyclaw/caption-map-macos",
-  "version": "0.1.3",
-  "description": "macOS 版区域映射 + 侧栏宽度锁定（可选） + 聊天窗停靠：把侧栏底部入口行与面板列表收进侧栏顶部 chrome 带的「其他」下拉，工作区树收进「工作区」下拉，会话标签条挂进预留栏位（ctx.captionExtra）；侧栏宽度可锁拖拽上限（默认关、尊重宿主默认宽）；会话面板整块搬进侧栏底部的槽并占满，没开会话时兜底搬欢迎页整块；内容顶让开按钮条不依赖宿主 logoRow 存在（实测补差兜底）。仅在 macOS 桌面（html[data-platform=darwin]）生效，纯 web / Windows 自动 no-op；与 @capyclaw/caption-map 互斥让位。纯页面改动，停用即还原。",
+  "version": "0.2.1",
+  "description": "【已弃用 · 空操作垫片】macOS 适配自 @capyclaw/caption-map 0.4.0 起已并入主包（单一真源）：主包在 darwin 自带标题栏壳，把宿主归一成 windows-titlebar 形态，区域映射/预留栏位/固定侧栏/聊天停靠两平台共用同一套代码。本包不再做任何页面改动，仅保留合法空模块供旧 profile 平滑过渡，不与主包争抢 darwin 标题栏所有权。请改装/启用 @capyclaw/caption-map（≥0.4.0），本包可停用。",
   "type": "module",
   "main": "./index.js",
   "exports": {
@@ -13,8 +13,7 @@
     "test": "node --test \"test/*.test.mjs\""
   },
   "dependencies": {
-    "@capyclaw/foundation": "^0.1.1",
-    "@capyclaw/window-kit": "^0.1.0"
+    "@capyclaw/foundation": "^0.1.1"
   },
   "dsh": {
     "bundle": {
@@ -24,16 +23,14 @@
       "platform": "web",
       "immediately": true,
       "inject": [],
-      "external": [
-        "@capyclaw/window-kit"
-      ]
+      "external": []
     },
     "category": "ui",
     "platform": "web"
   },
   "meta": {
-    "title": "macOS 顶栏映射 + 固定侧栏 + 侧栏聊天窗",
-    "description": "macOS 桌面专属：侧栏顶部 chrome 带（红绿灯/侧栏开关行下方）注入「其他」「工作区」两枚触发按钮与预留栏位（会话标签条挂载锚 ctx.captionExtra）；「其他」下拉承接底部入口行（手机/电脑远程等）+ 面板列表 + 新会话/折叠侧栏注入行；「工作区」下拉承接原生工作区树；侧栏宽度可锁拖拽上限 420px（fixedSidebarWidth 默认关、尊重宿主默认 280）；会话面板整块停靠侧栏底部并占满。仅 html[data-platform=darwin] 生效，纯 web / Windows no-op；@capyclaw/caption-map 在 darwin 整体让位由本包接管。占用方零改动，所有页面改动可撤销，停用立即还原。"
+    "title": "（已弃用）macOS 顶栏映射 → 并入 caption-map",
+    "description": "已弃用的空操作垫片。macOS 适配自 @capyclaw/caption-map 0.4.0 起并入主包（单一真源）：主包在 darwin 自带「标题栏壳」effect 把宿主归一成 windows-titlebar 形态，区域映射/预留栏位/固定侧栏/聊天停靠四条 effect 两平台共用同一套代码。本包不再做任何页面改动，仅保留合法空模块（apply 空操作）供旧 profile 平滑过渡，绝不与主包争抢 darwin 标题栏所有权。请改装/启用 @capyclaw/caption-map（≥0.4.0）获得完整 macOS 体验，本包可停用。"
   },
   "files": [
     "index.js",

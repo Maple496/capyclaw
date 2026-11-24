@@ -1,6 +1,6 @@
 {
   "name": "@capyclaw/canvas-skill-canvas",
-  "version": "0.3.3",
+  "version": "0.3.4",
   "description": "Canvas skill：Canvas 总入口：按意图路由到成稿、执行、API 手册技能。",
   "type": "module",
   "main": "./plugin.mjs",

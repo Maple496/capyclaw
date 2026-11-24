@@ -1,6 +1,6 @@
 {
   "name": "@capyclaw/publisher",
-  "version": "0.1.2",
+  "version": "0.1.6",
   "description": "npm 发布器：插件页里把打包好的插件包拖进来就能发布或更新到 npm，发布后可就地更新本机安装；同时保留 publisher_* 原生工具做批量预演与真发布",
   "type": "module",
   "main": "./plugin.mjs",

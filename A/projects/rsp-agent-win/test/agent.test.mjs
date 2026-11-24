@@ -35,10 +35,13 @@ function stubCapture() {
   let jpegTimer = null;
   const h264Timers = new Set();
   const gopHead = [nal(7), nal(8), nal(5)];
+  const qualityState = { bitrateKbps: 2000, h264Fps: 30, h264MaxWidth: 1920, jpegFps: 15, jpegQuality: 5, maxWidth: 1280 };
   return {
     available: true, encoder: 'libx264', maxWidth: 1280, jpegFps: 15, h264Fps: 30,
     jpeg: { last: frame },
     async start() { return { ffmpeg: 'stub', encoder: 'libx264' }; },
+    setQuality(q) { for (const k of Object.keys(qualityState)) if (typeof q[k] === 'number') qualityState[k] = q[k]; return { ...qualityState }; },
+    quality() { return { ...qualityState }; },
     subscribe(ch, cb, onHead) {
       if (ch === 'jpeg') {
         jpegViewers.add(cb);
@@ -107,6 +110,9 @@ test('screen.ws: hello + binary JPEG frames parse to frame size', async () => {
     const client = new RspClient({ baseUrl: url, token: TOKEN });
     await client.connect();
     try {
+      // hello arrives asynchronously after the WS opens; wait for it (and a frame).
+      const end = Date.now() + 3000;
+      while ((!client.hello || !client.lastFrame) && Date.now() < end) await sleep(15);
       assert.equal(client.hello.width, 1920);
       assert.equal(client.hello.height, 1080);
       assert.equal(client.hello.format, 'jpeg');
@@ -135,6 +141,82 @@ test('control.ws: seq/ack, events injected, via=ws', async () => {
     } finally { await client.disconnect(); }
   });
 });
+
+test('control.ws batch: ordered validation and one helper invocation', async () => {
+  await withAgent(async ({ url, input }) => {
+    let batchCalls = 0
+    input.injectBatch = async (events, options = {}) => { batchCalls++; input.batchOptions = options; input.events.push(...events); return { ok: true, batch: { processed: events.length, acceptedInputs: events.length } } }
+    const client = new RspClient({ baseUrl: url, token: TOKEN })
+    await client.connect()
+    try {
+      const r = await client.sendBatch([
+        { cmd: 'key', action: 'down', code: 'ControlLeft' },
+        { cmd: 'key', action: 'down', code: 'KeyA' },
+        { cmd: 'key', action: 'up', code: 'KeyA' },
+        { cmd: 'key', action: 'up', code: 'ControlLeft' },
+      ])
+      assert.equal(r.ok, true)
+      assert.equal(r.count, 4)
+      assert.equal(batchCalls, 1)
+      assert.deepEqual(input.batchOptions, { moveIntervalMs: 0 })
+      assert.deepEqual(input.events.map((e) => `${e.action}:${e.code}`), [
+        'down:ControlLeft', 'down:KeyA', 'up:KeyA', 'up:ControlLeft',
+      ])
+      assert.equal(r.batch.acceptedInputs, 4)
+      assert.deepEqual(r.batch, { processed: 4, acceptedInputs: 4 })
+      const before = input.events.length
+      await assert.rejects(client.sendEvent({ cmd: 'batch', moveIntervalMs: 60, events: Array(40).fill(0).map((_, i) => ({ cmd: 'mouse', action: 'move', x: i, y: i })) }), (e) => e.code === 'bad_event')
+      assert.equal(input.events.length, before, 'over-budget paced batch must be rejected before injection')
+      await assert.rejects(client.sendEvent({ cmd: 'batch', events: [
+        { cmd: 'key', action: 'down', code: 'KeyB' },
+        { cmd: 'key', action: 'sideways', code: 'KeyC' },
+      ] }), (e) => e.code === 'bad_event')
+      assert.equal(input.events.length, before, '整批校验失败不得产生部分注入')
+    } finally { await client.disconnect() }
+  })
+})
+
+test('control.ws paced batch forwards interval once and preserves event order', async () => {
+  await withAgent(async ({ url, input }) => {
+    let calls = 0
+    input.injectBatch = async (events, options) => { calls++; input.batchOptions = options; input.events.push(...events); return { ok: true, batch: { processed: events.length, acceptedInputs: events.length } } }
+    const client = new RspClient({ baseUrl: url, token: TOKEN })
+    await client.connect()
+    try {
+      const r = await client.sendBatch([
+        { cmd: 'mouse', action: 'down', x: 10, y: 20 },
+        { cmd: 'mouse', action: 'move', x: 20, y: 30, button: 'left' },
+        { cmd: 'mouse', action: 'move', x: 30, y: 40, button: 'left' },
+        { cmd: 'mouse', action: 'up', x: 30, y: 40 },
+      ], { moveIntervalMs: 12 })
+      assert.equal(r.ok, true)
+      assert.equal(calls, 1)
+      assert.deepEqual(input.batchOptions, { moveIntervalMs: 12 })
+      assert.deepEqual(input.events.map((e) => e.action), ['down', 'move', 'move', 'up'])
+      assert.deepEqual(client.status().pressedButtons, [])
+    } finally { await client.disconnect() }
+  })
+})
+
+test('control.ws reports helper partial-batch diagnostics and does not ack success', async () => {
+  await withAgent(async ({ url, input }) => {
+    let calls = 0
+    input.injectBatch = async (events) => {
+      calls++
+      input.events.push(...events.slice(0, 13))
+      return { ok: false, error: 'SendInput accepted 13/26 events (error 5)', batch: { processed: 13, acceptedInputs: 13 } }
+    }
+    const client = new RspClient({ baseUrl: url, token: TOKEN })
+    await client.connect()
+    try {
+      const events = Array.from({ length: 26 }, (_, i) => ({ cmd: 'mouse', action: 'move', x: 100 + i, y: 200 + i }))
+      await assert.rejects(client.sendBatch(events, { moveIntervalMs: 8 }), (e) => e.code === 'partial_batch' && /13\/26/.test(e.message) && e.batch?.acceptedInputs === 13)
+      assert.equal(calls, 1)
+      assert.equal(input.events.length, 13)
+      assert.deepEqual(client.status().pressedButtons, [])
+    } finally { await client.disconnect() }
+  })
+})
 
 test('bad_event keeps the control connection alive', async () => {
   await withAgent(async ({ url }) => {
@@ -314,5 +396,63 @@ test('abrupt client RST does not crash the agent; service stays up', async () =>
     const ws = rawWs(url, '/screen.ws');
     await new Promise((r, j) => { ws.once('open', r); ws.once('error', j); });
     ws.terminate();
+  });
+});
+
+// ---------- S1：运行时画质（quality 事件） ----------
+
+test('quality via control.ws: ack carries applied snapshot, capture updated, not injected as input', async () => {
+  await withAgent(async ({ url, input, capture }) => {
+    const client = new RspClient({ baseUrl: url, token: TOKEN });
+    await client.connect();
+    try {
+      assert.equal(client.info.features.quality, true);
+      const r = await client.setQuality({ bitrateKbps: 4000, h264Fps: 60 });
+      assert.equal(r.ok, true);
+      assert.equal(r.quality.bitrateKbps, 4000);
+      assert.equal(r.quality.h264Fps, 60);
+      assert.equal(capture.quality().bitrateKbps, 4000);
+      // quality is handled by the capture engine, never sent to the input injector
+      assert.ok(!input.events.some((e) => e.cmd === 'quality'));
+      assert.ok(client.status().controlRttMs.samples >= 1);
+    } finally { await client.disconnect(); }
+  });
+});
+
+test('quality via POST /control fallback returns applied snapshot', async () => {
+  await withAgent(async ({ url, capture }) => {
+    const res = await fetch(`${url}/control?token=${TOKEN}`, {
+      method: 'POST', headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ cmd: 'quality', jpegQuality: 3 }),
+    });
+    assert.equal(res.status, 200);
+    const body = await res.json();
+    assert.equal(body.ok, true);
+    assert.equal(body.quality.jpegQuality, 3);
+    assert.equal(capture.quality().jpegQuality, 3);
+  });
+});
+
+test('quality out-of-range / empty → bad_event (400), connection stays usable', async () => {
+  await withAgent(async ({ url }) => {
+    const post = (ev) => fetch(`${url}/control?token=${TOKEN}`, {
+      method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(ev),
+    });
+    assert.equal((await post({ cmd: 'quality', bitrateKbps: 999999 })).status, 400);
+    assert.equal((await post({ cmd: 'quality' })).status, 400);
+    assert.equal((await post({ cmd: 'quality', h264Fps: 'x' })).status, 400);
+    const ok = await post({ cmd: 'quality', bitrateKbps: 1500 });
+    assert.equal(ok.status, 200);
+  });
+});
+
+test('/info and /stats expose quality + delivery counters', async () => {
+  await withAgent(async ({ url }) => {
+    const info = await (await fetch(`${url}/info?token=${TOKEN}`)).json();
+    assert.equal(info.features.quality, true);
+    assert.equal(info.quality.bitrateKbps, 2000);
+    const stats = await (await fetch(`${url}/stats?token=${TOKEN}`)).json();
+    assert.ok(stats.delivery && typeof stats.delivery.screenDrops === 'number');
+    assert.ok(typeof stats.delivery.h264Terminations === 'number');
   });
 });

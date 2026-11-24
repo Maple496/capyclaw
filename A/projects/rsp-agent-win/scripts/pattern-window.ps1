@@ -35,6 +35,20 @@ public class PatternForm : Form {
       Invalidate(new Rectangle(Math.Max(0, barX - 80), 198, 200, 884));
     }; timer.Start();
     MouseClick += (s, e) => { toggle = !toggle; Invalidate(new Rectangle(1400, 600, 400, 400)); };
+    // Global Space hotkey (RegisterHotKey) toggles the square regardless of focus —
+    // immune to mouse-coordinate/DPI/virtual-display AND focus-steal issues, so
+    // closed-loop latency can be measured reliably via injected key events.
+    KeyPreview = true;
+    KeyDown += (s, e) => { if (e.KeyCode == Keys.Space) { toggle = !toggle; Invalidate(new Rectangle(1400, 600, 400, 400)); e.Handled = true; } };
+  }
+  [DllImport("user32.dll")] static extern bool RegisterHotKey(IntPtr hWnd, int id, uint fsModifiers, uint vk);
+  [DllImport("user32.dll")] static extern bool UnregisterHotKey(IntPtr hWnd, int id);
+  const int WM_HOTKEY = 0x0312;
+  protected override void OnHandleCreated(EventArgs e) { base.OnHandleCreated(e); RegisterHotKey(this.Handle, 0xB100, 0, 0x20 /*VK_SPACE*/); }
+  protected override void OnFormClosed(FormClosedEventArgs e) { UnregisterHotKey(this.Handle, 0xB100); base.OnFormClosed(e); }
+  protected override void WndProc(ref Message m) {
+    if (m.Msg == WM_HOTKEY && m.WParam.ToInt32() == 0xB100) { toggle = !toggle; Invalidate(new Rectangle(1400, 600, 400, 400)); }
+    base.WndProc(ref m);
   }
   protected override void OnPaint(PaintEventArgs e) {
     var g = e.Graphics;

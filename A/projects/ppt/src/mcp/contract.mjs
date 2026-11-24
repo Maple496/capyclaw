@@ -10,7 +10,7 @@ import { createCapabilityReport } from './shared/tool-host.mjs'
 export const CONTRACT_VERSION = '2.5.0'
 
 /** 工作台包版本。 */
-export const PACKAGE_VERSION = '2.5.70'
+export const PACKAGE_VERSION = '2.5.71'
 
 /** 生成模型可读的能力报告（`editorPath` 由 tool-host 从 editorUrl 推出：同源相对路径，不带端口）。 */
 export function capabilityReport(args, editorUrl = '', runtime = {}) {

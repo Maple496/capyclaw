@@ -3,7 +3,7 @@
   "packageVersion": "0.1.0",
   "editorUrl": "",
   "editorPath": "",
-  "toolCount": 10,
+  "toolCount": 11,
   "tools": [
     {
       "name": "rsp_capabilities",
@@ -22,7 +22,7 @@
       "kind": "control",
       "since": "0.1.0",
       "capability": "rsp.session",
-      "description": "连接被控端：传 url（http://host:port）或 host+port，以及 token。校验 rsp/1、打开画面流与操控通道并持久化目标。无参数时重连上次目标。",
+      "description": "连接被控端：传 url（http://host:port）或 host+port，以及 token；或 name 选用已记住的目标别名。校验 rsp/1、打开画面流与操控通道，并把目标记入跨会话共享的目标库（同基址再连可省略 token）。无参数时重连本会话记住的目标。每个会话独立连接，互不抢画面。",
       "inputSchema": {
         "type": "object",
         "properties": {
@@ -40,11 +40,11 @@
           },
           "token": {
             "type": "string",
-            "description": "访问令牌（bearer，必填于新目标）"
+            "description": "访问令牌（bearer；新目标必填，已记住的同基址目标可省略）"
           },
           "name": {
             "type": "string",
-            "description": "目标别名（可选）"
+            "description": "目标别名：单独传=选用已记住目标；与 url/host 同传=给新目标起名"
           },
           "persist": {
             "type": "boolean",
@@ -59,13 +59,13 @@
       "kind": "control",
       "since": "0.1.0",
       "capability": "rsp.session",
-      "description": "断开被控端连接（停止画面采集与操控）。forget=true 同时清除已保存目标。",
+      "description": "断开本会话的被控端连接（停止画面采集与操控，不影响其它会话）。forget=true 同时解除本会话与目标的记忆绑定（目标无其它引用时从库中删除）。",
       "inputSchema": {
         "type": "object",
         "properties": {
           "forget": {
             "type": "boolean",
-            "description": "是否清除保存的目标，默认 false"
+            "description": "是否清除本会话的目标记忆，默认 false"
           }
         },
         "additionalProperties": false
@@ -76,7 +76,7 @@
       "kind": "read",
       "since": "0.1.0",
       "capability": "rsp.session",
-      "description": "查看连接状态：目标、画面/操控通道状态、hello 逻辑尺寸、最近帧尺寸/时延、观众数、引擎权限诊断、当前按下的键/钮。",
+      "description": "查看本会话连接状态：目标、画面/操控通道状态、hello 逻辑尺寸、最近帧尺寸/时延、观众数、引擎权限诊断、当前按下的键/钮；并附 remembered（跨会话记住的目标库，令牌掩码）与 sessions 绑定。",
       "inputSchema": {
         "type": "object",
         "properties": {},
@@ -324,6 +324,58 @@
         ],
         "additionalProperties": false
       }
+    },
+    {
+      "name": "rsp_quality",
+      "kind": "control",
+      "since": "0.1.0",
+      "capability": "rsp.control",
+      "description": "运行时调节被控端画质（原子换档，画面不中断）。preset 选档（low/smooth/balanced/hd/uhd），或用显式 bitrateKbps/h264Fps/h264MaxWidth/jpegFps/jpegQuality/maxWidth 覆盖。auto=true 开启按操控 RTT 自动降档（持续高延迟降一档、持续健康升回、不超基线），auto=false 关闭。需被控端支持 features.quality（新版 agent）。返回生效画质快照 + 当前 RTT。",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "preset": {
+            "type": "string",
+            "enum": [
+              "low",
+              "smooth",
+              "balanced",
+              "hd",
+              "uhd"
+            ],
+            "description": "画质档位"
+          },
+          "bitrateKbps": {
+            "type": "number",
+            "description": "h264 码率 100–50000 kbps"
+          },
+          "h264Fps": {
+            "type": "number",
+            "description": "h264 帧率 1–120"
+          },
+          "h264MaxWidth": {
+            "type": "number",
+            "description": "h264 最大宽 320–7680（gpuDirect 原生分辨率下忽略）"
+          },
+          "jpegFps": {
+            "type": "number",
+            "description": "JPEG 帧率 1–120"
+          },
+          "jpegQuality": {
+            "type": "number",
+            "description": "JPEG 质量 1–31（越小越好）"
+          },
+          "maxWidth": {
+            "type": "number",
+            "description": "JPEG 最大宽 320–7680"
+          },
+          "auto": {
+            "type": "boolean",
+            "description": "true=开启自动降档，false=关闭；省略则不变"
+          }
+        },
+        "additionalProperties": false
+      }
     }
   ],
   "features": [
@@ -336,7 +388,8 @@
     "key",
     "text",
     "drag",
-    "batch"
+    "batch",
+    "quality"
   ],
   "capabilities": [
     {
@@ -371,7 +424,7 @@
     {
       "id": "rsp.control",
       "title": "RSP 操控",
-      "description": "向被控端注入鼠标/键盘/文本/拖拽/批量输入（只写）。",
+      "description": "向被控端注入鼠标/键盘/文本/拖拽/批量输入（只写），并运行时调节画质。",
       "tags": [
         "rsp",
         "remote-screen",
@@ -382,7 +435,8 @@
         "rsp_key",
         "rsp_text",
         "rsp_drag",
-        "rsp_batch"
+        "rsp_batch",
+        "rsp_quality"
       ]
     }
   ]

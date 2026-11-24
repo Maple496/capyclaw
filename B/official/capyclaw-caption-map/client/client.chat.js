@@ -48,12 +48,128 @@ window.__ModuleLoader__.load({
     var module = { exports: {} }
     var exports = module.exports
 
-    /* 底座依赖：几何探针 + 页面账本都在 @capyclaw/window-kit。它没启用时本分块缺席，
-     * 留一条明确告警，不牵连 caption-map 自己的标题栏映射。 */
-    var WINDOW_KIT = null
-    try { WINDOW_KIT = require('@capyclaw/window-kit') } catch (error) {
-      console.warn('[caption-map] 聊天窗停靠缺少 @capyclaw/window-kit，这一半缺席：请在插件列表里启用它。', error && error.message)
-    }
+    /* 底座依赖：几何探针 + 页面账本在 @capyclaw/window-kit。win32 / 纯 web 外部模块在场且
+     * 有效时直接用它（单一真源）。macOS 的 boot graph 不含 window-kit（dsh.client.external
+     * 只负责排序、不会把模块加进去），且 require 缺失模块时可能返回 undefined / 不完整对象
+     * 而非抛错——只靠 catch 兜底会漏。故先无条件构建内联最小面（与 window-kit 同判据：
+     * largestVisible / mainPanel / sidebarPanel / conversationRoot / effect），仅当外部模块
+     * 三个关键面齐全才覆盖。这正是 0.1.x mac「侧栏空白、聊天窗没搬」的根因修复。 */
+    var INLINE_KIT = (function () {
+        function largestVisible(selector, minWidth, minHeight, map) {
+          var list = []
+          try { list = document.querySelectorAll ? Array.prototype.slice.call(document.querySelectorAll(selector)) : [] } catch (error) { list = [] }
+          if (!list.length) {
+            var one = null
+            try { one = document.querySelector(selector) } catch (error) { one = null }
+            if (one) list = [one]
+          }
+          var best = null
+          for (var i = 0; i < list.length; i += 1) {
+            var node = null
+            try { node = map ? map(list[i]) : list[i] } catch (error) { node = null }
+            if (!node) continue
+            var box = null
+            try { box = node.getBoundingClientRect() } catch (error) { box = null }
+            if (!box || !isFinite(box.width) || !isFinite(box.height) || box.width < minWidth || box.height < minHeight) continue
+            var area = box.width * box.height
+            if (!best || area > best.area) best = { node: node, box: box, area: area }
+          }
+          return best
+        }
+        function mainPanel() {
+          var hit = largestVisible('[class*="_mainPanel"]', 160, 120)
+          return hit ? hit.node : null
+        }
+        /* 侧栏列（footer 的父级）。与 window-kit 同判据：折叠轨 / 底行全藏时算不在。 */
+        function sidebarPanel() {
+          var foot = null
+          try { foot = document.querySelector('[class*="_footArea"]') } catch (error) { foot = null }
+          if (!foot || typeof foot.getBoundingClientRect !== 'function') return null
+          var col = foot.parentElement
+          if (!col || typeof col.getBoundingClientRect !== 'function') return null
+          try {
+            var r = col.getBoundingClientRect()
+            var fr = foot.getBoundingClientRect()
+            if (!r || !fr || !isFinite(r.width) || !isFinite(r.height) ||
+              !isFinite(fr.width) || !isFinite(fr.height) ||
+              r.width < 120 || r.height < 160) return null
+            if (fr.width <= 0 && fr.height <= 0) return null
+            var pos = ''
+            try { pos = getComputedStyle(foot).position } catch (e) { pos = '' }
+            var inFlow = pos !== 'fixed' && pos !== 'absolute'
+            var anchorTop = inFlow ? fr.top : r.bottom
+            var anchorH = inFlow ? fr.height : 0
+            if (!isFinite(anchorTop) || anchorTop < r.top - 1 || anchorTop > r.bottom + 1) anchorTop = r.bottom
+            return {
+              el: col, foot: foot, rect: r,
+              footRect: { top: anchorTop, bottom: anchorTop + anchorH, height: anchorH,
+                width: fr.width > 0 ? fr.width : r.width, left: r.left, right: r.right },
+              footRelocated: !inFlow,
+            }
+          } catch (error) { return null }
+        }
+        function conversationRoot() {
+          var hit = largestVisible('[data-conversation-content]', 120, 80, function (body) {
+            return body.parentElement || body
+          })
+          return hit ? hit.node : null
+        }
+        /* 页面账本最小面：只提供 style（卸载摘自己那条）与 mount 收尾。 */
+        function pageEffect(ctx, label, mount) {
+          var dispose = function () {}
+          function run() {
+            var styles = []
+            var sealed = false
+            var extra = null
+            var page = {
+              alive: function () { return !sealed },
+              style: function (id, css) {
+                var el = document.getElementById(id)
+                if (!el || el.parentElement !== document.head) {
+                  el = document.createElement('style')
+                  el.id = id
+                  document.head.appendChild(el)
+                }
+                if (el.textContent !== css) el.textContent = css
+                styles.push(el)
+                return el
+              },
+            }
+            try { extra = mount(page) } catch (error) {
+              console.warn('[caption-map] 聊天窗停靠装填失败：', error && error.message)
+            }
+            return function () {
+              if (sealed) return
+              sealed = true
+              try { if (typeof extra === 'function') extra() } catch (error) { /* 忽略 */ }
+              for (var i = 0; i < styles.length; i += 1) {
+                try { if (styles[i].parentElement) styles[i].parentElement.removeChild(styles[i]) } catch (error) { /* 忽略 */ }
+              }
+              styles.length = 0
+            }
+          }
+          if (ctx && typeof ctx.effect === 'function') {
+            try { ctx.effect(run, label) } catch (error) { run() }
+          } else {
+            var teardown = run()
+            dispose = function () { teardown() }
+          }
+          return { dispose: function () { dispose() } }
+        }
+        return {
+          largestVisible: largestVisible,
+          mainPanel: mainPanel,
+          sidebarPanel: sidebarPanel,
+          conversationRoot: conversationRoot,
+          effect: pageEffect,
+        }
+      })()
+    var WINDOW_KIT = INLINE_KIT
+    try {
+      var ext = require('@capyclaw/window-kit')
+      if (ext && typeof ext.effect === 'function' && typeof ext.conversationRoot === 'function'
+        && typeof ext.sidebarPanel === 'function') WINDOW_KIT = ext
+    } catch (error) { /* 外部缺席 / 抛错 → 保留内联最小面 */ }
 
     var SLOT_ATTR = 'data-capyclaw-chat-slot'
     var PANEL_ATTR = 'data-capyclaw-chat-panel'
@@ -205,6 +321,26 @@ window.__ModuleLoader__.load({
       return best ? best.node : chat
     }
 
+    /** 欢迎页兜底根：没开会话时主区是「探索未至之境 + 选择工作区输入框」，没有
+     *  [data-conversation-content]，conversationRoot() 落空 → 整块不搬（mac 真机
+     *  首装即此态）。从输入框座位向上爬到主区容器（_mainPanel）的直接子级 = 欢迎页
+     *  整块；爬不到（主区探针漂移）就返回 null，宁可不搬不乱搬。仅 darwin 调用。 */
+    function welcomeRoot() {
+      if (!WINDOW_KIT || typeof WINDOW_KIT.largestVisible !== 'function') return null
+      var seat = null
+      try { seat = WINDOW_KIT.largestVisible('[data-composer-seat]', 120, 60) } catch (error) { seat = null }
+      if (!seat || !seat.node) return null
+      var main = null
+      try { main = WINDOW_KIT.mainPanel() } catch (error) { main = null }
+      if (!main) return null
+      var node = seat.node
+      while (node && node.parentElement && node.parentElement !== document.body) {
+        if (node.parentElement === main) return node
+        node = node.parentElement
+      }
+      return null
+    }
+
     /** 把聊天面板搬进侧栏底部的唯一实现；返回卸载函数。 */
     function mount(page) {
       page.style(STYLE_ID, CSS)
@@ -314,14 +450,27 @@ window.__ModuleLoader__.load({
       function place() {
         if (!WINDOW_KIT || typeof document === 'undefined') return
         var root = document.documentElement
+        var isDarwin = !!(root && typeof root.getAttribute === 'function' && root.getAttribute('data-platform') === 'darwin')
         /* drawer 形态：侧栏是一层临时浮层，这时候别往里搬（收起后列就没了）。 */
         if (root && typeof root.hasAttribute === 'function' && root.hasAttribute('data-sidebar-drawer')) return
+
+        /* darwin 折叠态：侧栏收成 0 宽轨，槽里留着面板会整块看不见 → 搬回原父并撤槽。
+         * win 折叠态侧栏仍有宽度，聊天留在轨里照旧（单一真源，不改 win 行为）。 */
+        if (isDarwin && document.querySelector('[data-sidebar-collapsed="true"]')) {
+          if (panel) { if (panel.__capyclawChatSwallowed) detach(panel); else returnHome(panel) }
+          if (slot && slot.parentElement) { try { slot.parentElement.removeChild(slot) } catch (error) { /* 忽略 */ } }
+          slot = null
+          prevPanel = null
+          return
+        }
 
         /* 同层守卫：列被整体卸掉（面板连槽脱离文档）→ 先搬回原父保住会话节点，
          * 再交给下面的重钉逻辑。 */
         if (panel && typeof document.contains === 'function' && !document.contains(panel)) returnHome(panel)
 
         var chat = preferLivePanel(WINDOW_KIT.conversationRoot())
+        /* darwin 首装无会话：conversationRoot 落空时兜底搬欢迎页整块（win 不做此搬）。 */
+        if (!chat && isDarwin) chat = welcomeRoot()
         /* React 换树有短暂空档：这一拍找不到就等下一拍，别动槽里的面板。 */
         if (!chat) return
 

@@ -10,13 +10,7 @@
 (function () {
   'use strict'
 
-  /* ---- 宿主主题同步 ----
-   * 本页嵌在 DSH 主区舞台（同源 iframe），宿主的主题 token（--dsw-alias-*）由
-   * ui-theme/ui-layout 写在父页 body 的内联样式上，黑白模式看 body 上的
-   * data-ds-dark-theme 属性。这里把所需 token 映射成本页调色板变量，底色即
-   * 宿主主题默认底色（皮肤把 bg-base 设为 transparent 时照搬，让宿主画布透出）；
-   * 并监听父页 body/html 属性变化，宿主切换黑白/皮肤时即时跟随。
-   * 读不到父页时不同步，CSS 自有明暗兜底调色板生效。 */
+  /* The iframe cannot inherit host CSS variables; mirror the live host palette explicitly. */
   var THEME_MAP = [
     ['--paper', '--dsw-alias-bg-base'],
     ['--card', '--dsw-alias-bg-layer-1'],
@@ -29,40 +23,37 @@
   ]
   var themeObserver = null
 
-  function hostDocument() {
-    try {
-      if (window.parent === window) return null
-      var doc = window.parent.document
-      if (!doc || !doc.body) return null
-      return doc
-    } catch (err) { return null } /* 跨域父页：按独立形态处理 */
-  }
-
   function syncTheme() {
-    var doc = hostDocument()
-    if (!doc) return
-    var root = document.documentElement
-    var cs = window.parent.getComputedStyle(doc.body)
-    root.style.colorScheme = doc.body.hasAttribute('data-ds-dark-theme') ? 'dark' : 'light'
-    for (var i = 0; i < THEME_MAP.length; i++) {
-      var value = cs.getPropertyValue(THEME_MAP[i][1]).trim()
-      if (value) root.style.setProperty(THEME_MAP[i][0], value)
-    }
-    var accent = cs.getPropertyValue('--dsw-alias-brand-primary').trim()
-    if (accent) root.style.setProperty('--accent-soft', 'color-mix(in srgb, ' + accent + ' 14%, transparent)')
-    var ink = cs.getPropertyValue('--dsw-alias-label-primary').trim()
-    if (ink) root.style.setProperty('--shadow', 'color-mix(in srgb, ' + ink + ' 12%, transparent)')
+    try {
+      if (!window.parent || window.parent === window) return
+      var doc = window.parent.document
+      if (!doc || !doc.body) return
+      var bodyStyle = window.parent.getComputedStyle(doc.body)
+      var htmlStyle = window.parent.getComputedStyle(doc.documentElement)
+      var root = document.documentElement
+      var found = false
+      for (var i = 0; i < THEME_MAP.length; i++) {
+        var value = bodyStyle.getPropertyValue(THEME_MAP[i][1]).trim()
+          || htmlStyle.getPropertyValue(THEME_MAP[i][1]).trim()
+        if (value) { root.style.setProperty(THEME_MAP[i][0], value); found = true }
+      }
+      if (found) {
+        var dark = doc.body.hasAttribute('data-ds-dark-theme') || doc.documentElement.hasAttribute('data-ds-dark-theme')
+        root.style.colorScheme = dark ? 'dark' : 'light'
+      }
+    } catch (err) { /* Independent or isolated preview keeps the CSS fallback palette. */ }
   }
 
   function watchTheme() {
-    var doc = hostDocument()
-    if (!doc || typeof MutationObserver === 'undefined') return
-    if (themeObserver) themeObserver.disconnect()
-    themeObserver = new MutationObserver(syncTheme)
-    /* token 与黑白标记都写在 body 上（内联 style / data-ds-dark-theme）；
-     * html 上还有 color-scheme 与 data-ds-theme-source，一并盯住。 */
-    themeObserver.observe(doc.body, { attributes: true, attributeFilter: ['style', 'data-ds-dark-theme', 'class'] })
-    themeObserver.observe(doc.documentElement, { attributes: true, attributeFilter: ['style', 'data-ds-theme-source', 'class'] })
+    try {
+      if (!window.parent || window.parent === window || typeof MutationObserver === 'undefined') return
+      var doc = window.parent.document
+      if (!doc || !doc.body) return
+      if (themeObserver) themeObserver.disconnect()
+      themeObserver = new MutationObserver(syncTheme)
+      themeObserver.observe(doc.body, { attributes: true, attributeFilter: ['style', 'data-ds-dark-theme', 'class'] })
+      themeObserver.observe(doc.documentElement, { attributes: true, attributeFilter: ['style', 'data-ds-dark-theme', 'class'] })
+    } catch (err) { /* Independent or isolated preview keeps the CSS fallback palette. */ }
   }
 
   syncTheme()
@@ -71,7 +62,6 @@
   window.addEventListener('pagehide', function () {
     if (themeObserver) { themeObserver.disconnect(); themeObserver = null }
   })
-
   /* 与 service-host 的会话段规则一致：/s/<sid>（sid 字母数字开头，可含 . _ ~ -）。 */
   var SESSION_RE = /\/s\/([A-Za-z0-9][A-Za-z0-9._~-]{0,127})(?=\/|$)/
   var STATE_URL = '/__portal_hud__/state'

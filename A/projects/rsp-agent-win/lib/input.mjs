@@ -16,7 +16,7 @@ import { existsSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 
 const HELPER_PATH = fileURLToPath(new URL('./input-helper.ps1', import.meta.url));
-const EXE_PATH = fileURLToPath(new URL('./RspInputHost.exe', import.meta.url));
+const EXE_PATH = fileURLToPath(new URL('./RspInputHost.paced.exe', import.meta.url));
 
 function percentile(sorted, p) {
   if (!sorted.length) return 0;
@@ -128,13 +128,27 @@ export class InputEngine {
         this._helperUs.push(msg.us);
         if (this._helperUs.length > this._maxSamples) this._helperUs.shift();
       }
-      p.resolve({ ok: msg.ok !== false, us: msg.us ?? 0, roundtripMs });
+      p.resolve({ ok: msg.ok !== false, us: msg.us ?? 0, roundtripMs, ...(msg.batch ? { batch: msg.batch } : {}), ...(msg.error ? { helperError: msg.error } : {}) });
     }
   }
 
   _pushSample(ms) {
     this._samples.push(ms);
     if (this._samples.length > this._maxSamples) this._samples.shift();
+  }
+
+  // S3: keep the machine awake while a viewer is connected. 'awake' asserts
+  // ES_SYSTEM_REQUIRED|ES_DISPLAY_REQUIRED (no sleep, no display-off); 'allow'
+  // clears back to ES_CONTINUOUS so normal power policy resumes. Fire-and-forget
+  // safe; the helper is a persistent process so the state sticks until changed.
+  setPower(mode) { return this.inject({ cmd: 'power', mode: mode === 'allow' ? 'allow' : 'awake' }); }
+
+  // S3: re-query screen geometry (the helper re-emits a hello line, which _onLine
+  // folds into this.screen). Used after sleep/resume or a remote resolution change.
+  refreshScreen() { return this.inject({ cmd: 'screen' }); }
+
+  injectBatch(events, options = {}) {
+    return this.inject({ cmd: 'batch', events, ...(options.moveIntervalMs ? { moveIntervalMs: options.moveIntervalMs } : {}) }, { wait: true });
   }
 
   // Inject one RSP event. Returns { ok, us, roundtripMs }. wait=false fires and

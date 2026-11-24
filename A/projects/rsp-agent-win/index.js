@@ -47,18 +47,20 @@ function resolveToken(config, hostDir, logger) {
 // sandbox, no Low label — so the helper runs at normal integrity and input actually lands.
 function stageInputExe(hostDir, logger) {
   const bundled = fileURLToPath(new URL('./lib/RspInputHost.exe', import.meta.url));
+  const batchBundled = fileURLToPath(new URL('./lib/RspInputHost.batch.exe', import.meta.url));
   const staged = path.join(hostDir, 'RspInputHost.exe');
   try {
-    if (!fs.existsSync(bundled)) return null; // no compiled exe; InputEngine falls back to PowerShell
+    const source = fs.existsSync(batchBundled) ? batchBundled : bundled;
+    if (!fs.existsSync(source)) return null; // no compiled exe; InputEngine falls back to PowerShell
     let needCopy = true;
     try {
-      const s = fs.statSync(bundled);
+      const s = fs.statSync(source);
       const d = fs.statSync(staged);
       needCopy = d.size !== s.size || d.mtimeMs < s.mtimeMs;
     } catch { /* staged copy missing */ }
     if (needCopy) {
       fs.mkdirSync(hostDir, { recursive: true });
-      fs.copyFileSync(bundled, staged);
+      fs.copyFileSync(source, staged);
     }
     return staged;
   } catch (e) {
@@ -81,9 +83,20 @@ export function apply(ctx, config = {}) {
     maxWidth: config.maxWidth ?? D.maxWidth,
     h264MaxWidth: config.h264?.maxWidth ?? config.h264MaxWidth ?? D.h264MaxWidth,
     jpegFps: config.jpegFps ?? D.jpegFps,
-    h264Fps: config.h264Fps ?? D.h264Fps,
+    // Pass h264Fps ONLY when the operator pinned it: CaptureEngine treats a non-null
+    // h264Fps as explicit and then refuses to lift it to gpuDirectFps (60) after
+    // gpuDirect verification. Defaulting here would silently cap gpuDirect at 30.
+    h264Fps: config.h264Fps,
+    gpuDirectFps: config.gpuDirectFps ?? D.gpuDirectFps,
     bitrateKbps: config.h264?.bitrateKbps ?? config.bitrateKbps ?? D.bitrateKbps,
     jpegQuality: config.jpegQuality ?? D.jpegQuality,
+    // Evolutionary-tuner genes (optional; undefined → pipeline defaults).
+    gopSeconds: config.gopSeconds ?? config.h264?.gopSeconds,
+    bufMult: config.bufMult ?? config.h264?.bufMult,
+    mfScenario: config.mfScenario ?? config.h264?.mfScenario,
+    mfRateControl: config.mfRateControl ?? config.h264?.mfRateControl,
+    jpegIdleFps: config.jpegIdleFps ?? D.jpegIdleFps,
+    watchdogMs: config.watchdogMs ?? D.watchdogMs,
     graceMs: config.graceMs ?? 4000,
     ffmpeg: config.ffmpeg ?? null,
     logger,
@@ -102,7 +115,22 @@ export function apply(ctx, config = {}) {
     if (disposed) { input.stop(); return; }
     if (!inputOk) logger.warn('[rsp-agent-win] input helper not ready; control may be unavailable');
 
-    capture = new CaptureEngine({ ...capOpts, screen: input.screen });
+    // S3: keep the machine awake while the agent runs so it stays reachable and the
+    // capture pipeline isn't killed by sleep/display-off. ES_CONTINUOUS state lives
+    // in the helper thread and clears automatically when the helper exits on stop().
+    if (inputOk && config.keepAwake !== false) {
+      const pr = await input.setPower('awake');
+      if (pr && pr.ok === false) logger.warn('[rsp-agent-win] keepAwake request failed: ' + (pr.error || 'helper rejected'));
+    }
+
+    capture = new CaptureEngine({
+      ...capOpts,
+      screen: input.screen,
+      resumeGapMs: config.resumeGapMs,
+      // After sleep/resume, re-query geometry and re-tune capture if the resolution
+      // changed (setScreen atomically restarts live channels only when dims differ).
+      onResume: () => { input.refreshScreen().then(() => { capture?.setScreen(input.screen); }).catch(() => {}); },
+    });
     agent = createAgent({
       token, host, port, controlEnabled, input, capture, logger,
       serviceVersion: '0.1.0',

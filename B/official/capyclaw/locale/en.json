@@ -1,0 +1,6 @@
+{
+  "meta": {
+    "title": "CapyClaw environment manager",
+    "description": "Detects Windows, macOS, or Linux. After install it scans the environment, shows a consent dialog listing what will be installed/updated/removed, then displays download and install progress. Portable DSH profile setup and migration plans can also be previewed or applied."
+  }
+}

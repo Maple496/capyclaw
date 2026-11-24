@@ -1,6 +1,6 @@
 {
   "name": "@capyclaw/ddr0-account",
-  "version": "0.1.2",
+  "version": "0.1.3",
   "description": "把「账号与余额」接到 ddr0.com：用 ddr0 账号登录，显示 points 余额，用量与充值跳 ddr0。",
   "type": "module",
   "main": "./index.js",

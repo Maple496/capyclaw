@@ -1,5 +1,5 @@
 /* workspace-attach 单测：纯函数注入 fake，验证「按 cwd 登记进已存在工作区」与
- * 「启动时一次性补登记」的行为契约（规则⑤：远程 cwd-only 创建的工作区归属）。 */
+ * 「周期补登记」的行为契约（规则⑤：远程 cwd-only 创建的工作区归属）。 */
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import {
@@ -147,7 +147,7 @@ test('createWorkspaceReconcile：缺参抛错；间隔常量 5000', () => {
   assert.throws(() => createWorkspaceReconcile({ listSessions: async () => [] }), /workspaceRegistry/)
 })
 
-test('运行器：失败重试，首次成功即 done（服务未就绪场景）', async () => {
+test('运行器：失败重试；handled 集合保证只登记一次、不重纳', async () => {
   const ws = fakeWs('C:/work')
   let listCalls = 0
   const registry = {
@@ -163,14 +163,28 @@ test('运行器：失败重试，首次成功即 done（服务未就绪场景）
     platform: 'win32',
   })
   const first = await runner.tick()
-  assert.equal(first, null, '首拍失败 ⇒ null，未 done')
-  assert.equal(runner.done, false)
+  assert.equal(first, null, '首拍失败 ⇒ null，下一拍重试')
   const second = await runner.tick()
   assert.deepEqual(second.attached, ['s-remote'])
-  assert.equal(runner.done, true, '首次成功即 done')
+  assert.equal(runner.handledCount, 1, '已登记 ⇒ 记入 handled')
   const third = await runner.tick()
-  assert.equal(third, null, 'done 后不再运行')
+  assert.deepEqual(third.attached, [], 'handled 里的会话不再重纳')
   assert.deepEqual(ws.attachCalls, ['s-remote'], '只登记一次')
+})
+
+test('运行器：懒解析 workspaceRegistry（装配早于服务注册也不丢）', async () => {
+  const ws = fakeWs('C:/work')
+  let registered = false
+  const runner = createWorkspaceReconcile({
+    listSessions: async () => [rec('s-late', { cwd: 'C:/work' })],
+    workspaceRegistry: () => (registered ? fakeRegistry(ws) : null),
+    platform: 'win32',
+  })
+  const before = await runner.tick()
+  assert.equal(before.ready, false, '服务未注册 ⇒ ready=false，不抛')
+  registered = true
+  const after = await runner.tick()
+  assert.deepEqual(after.attached, ['s-late'], '服务晚注册后下一拍即登记')
 })
 
 test('运行器：start/stop 用周期定时器，stop 后不再拍（fake timers）', async () => {
@@ -193,14 +207,14 @@ test('运行器：start/stop 用周期定时器，stop 后不再拍（fake timer
     assert.equal(scheduled[0].unrefd, true, '定时器 unref 不吊住进程')
     runner.start() // 幂等
     assert.equal(scheduled.length, 1)
-    await new Promise((r) => setTimeout(r, 0)) // 让 start 的即时首拍跑完（成功 ⇒ done + 清定时器）
-    assert.equal(runner.done, true)
-    assert.ok(scheduled[0].cleared)
+    await new Promise((r) => setTimeout(r, 0)) // 让 start 的即时首拍跑完
+    assert.deepEqual(ws.attachCalls, ['s-1'], '首拍即登记')
     const again = await scheduled[0].fn()
-    assert.equal(again, null, 'done 后周期拍不再运行')
+    assert.deepEqual(again.attached, [], 'handled 里的会话周期拍不重纳')
     runner.stop()
+    assert.ok(scheduled[0].cleared, 'stop 清定时器')
     await runner.tick()
-    assert.deepEqual(ws.attachCalls, ['s-1'], 'stop/done 后不重复登记')
+    assert.deepEqual(ws.attachCalls, ['s-1'], 'stop 后不重复登记')
   } finally {
     globalThis.setInterval = origSet
     globalThis.clearInterval = origClear

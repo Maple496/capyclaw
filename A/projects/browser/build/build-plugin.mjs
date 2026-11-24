@@ -25,9 +25,9 @@ const SUITE_PKG = resolve(ROOT, 'artifacts', 'plugin', 'capyclaw-browser-suite')
 /* skill 包：npm 发布名是 @capyclaw/browser-skill-*（与 dsh-suite.json rows 一致）。
  * 磁盘目录名 = 包名去 scope（capyclaw-browser-skill-*）。 */
 const SKILL_PACKAGES = [
-  { slug: 'browser', skill: 'browser', name: '@capyclaw/browser-skill-browser', dir: 'capyclaw-browser-skill-browser', version: '0.2.4', title: '浏览器路由', description: '浏览器操控总入口：按意图路由到实操、API 手册技能。' },
-  { slug: 'api', skill: 'browser-api', name: '@capyclaw/browser-skill-api', dir: 'capyclaw-browser-skill-api', version: '0.2.4', title: '浏览器工具手册', description: 'browser_* 工具契约、ref 快照语义、登录态与安全边界。' },
-  { slug: 'ops', skill: 'browser-ops', name: '@capyclaw/browser-skill-ops', dir: 'capyclaw-browser-skill-ops', version: '0.2.4', title: '网活实操', description: '快照→ref→动作→验证的互联网任务工作流。' },
+  { slug: 'browser', skill: 'browser', name: '@capyclaw/browser-skill-browser', dir: 'capyclaw-browser-skill-browser', version: '0.2.5', title: '浏览器路由', description: '浏览器操控总入口：按意图路由到实操、API 手册技能。' },
+  { slug: 'api', skill: 'browser-api', name: '@capyclaw/browser-skill-api', dir: 'capyclaw-browser-skill-api', version: '0.2.5', title: '浏览器工具手册', description: 'browser_* 工具契约、ref 快照语义、登录态与安全边界。' },
+  { slug: 'ops', skill: 'browser-ops', name: '@capyclaw/browser-skill-ops', dir: 'capyclaw-browser-skill-ops', version: '0.2.5', title: '网活实操', description: '快照→ref→动作→验证的互联网任务工作流。' },
 ]
 
 const COPIES = [
@@ -81,7 +81,7 @@ await runBridgeBuild({
       headlessObservation: true,
     },
     /* suite 包的版本源（bump 只改这一处；包外壳与清单都由它派生）。 */
-    suiteVersion: '0.2.38',
+    suiteVersion: '0.2.39',
     contractFile: 'browser-contract.json',
     contractTitle: 'Browser Workbench',
     contractCapabilitiesSource: 'raw',

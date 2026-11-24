@@ -1,6 +1,6 @@
 {
   "name": "@capyclaw/canvas-workbench",
-  "version": "0.2.22",
+  "version": "0.2.23",
   "description": "Canvas 文档工作台运行时：22 个 canvas_* MCP 工具（块级写作/表格/样式/页面/检查点/命令透传/审计/导出）+ 本机实时 Canvas 编辑器（编辑器权威桥）。",
   "type": "module",
   "main": "./plugin.mjs",
@@ -46,15 +46,15 @@
   "license": "MIT",
   "scripts": {},
   "dependencies": {
-    "@capyclaw/asset-service": "^0.1.5",
-    "@capyclaw/document-workbench": "^0.2.3",
-    "@capyclaw/editor-host": "^0.1.6",
-    "@capyclaw/foundation": "^0.1.10",
-    "@capyclaw/plugin-kit": "^0.2.7",
-    "@capyclaw/service-host": "^0.1.6",
-    "@capyclaw/suite-kit": "^0.2.0",
-    "@capyclaw/tool-host": "^0.3.1",
-    "@capyclaw/work-store": "^0.3.1",
+    "@capyclaw/asset-service": "^0.1.6",
+    "@capyclaw/document-workbench": "^0.2.4",
+    "@capyclaw/editor-host": "^0.1.7",
+    "@capyclaw/foundation": "^0.1.11",
+    "@capyclaw/plugin-kit": "^0.2.8",
+    "@capyclaw/service-host": "^0.1.7",
+    "@capyclaw/suite-kit": "^0.2.1",
+    "@capyclaw/tool-host": "^0.3.2",
+    "@capyclaw/work-store": "^0.3.2",
     "playwright-core": "^1.60.0"
   },
   "author": {

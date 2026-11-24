@@ -11,6 +11,60 @@
 (function () {
   'use strict'
 
+  /* iframe 不继承宿主 CSS 变量：把宿主当前主题的 --dsw-alias-* 计算值镜像到本页 :root，
+     使选择墙与 DSH 自带主题同一套肤色（暗色随暗色）。独立打开时保留 CSS 回退色。 */
+  var THEME_MAP = [
+    ['--paper', '--dsw-alias-bg-base'],
+    ['--card', '--dsw-alias-bg-layer-1'],
+    ['--ink', '--dsw-alias-label-primary'],
+    ['--muted', '--dsw-alias-label-secondary'],
+    ['--line', '--dsw-alias-border-l2'],
+    ['--accent', '--dsw-alias-brand-primary'],
+    ['--warn', '--dsw-alias-state-warn-label'],
+    ['--ok', '--dsw-alias-state-success-primary'],
+  ]
+  var themeObserver = null
+
+  function syncTheme() {
+    try {
+      if (!window.parent || window.parent === window) return
+      var doc = window.parent.document
+      if (!doc || !doc.body) return
+      var bodyStyle = window.parent.getComputedStyle(doc.body)
+      var htmlStyle = window.parent.getComputedStyle(doc.documentElement)
+      var root = document.documentElement
+      var found = false
+      for (var i = 0; i < THEME_MAP.length; i++) {
+        var value = bodyStyle.getPropertyValue(THEME_MAP[i][1]).trim()
+          || htmlStyle.getPropertyValue(THEME_MAP[i][1]).trim()
+        if (value) { root.style.setProperty(THEME_MAP[i][0], value); found = true }
+      }
+      if (found) {
+        var dark = doc.body.hasAttribute('data-ds-dark-theme') || doc.documentElement.hasAttribute('data-ds-dark-theme')
+        root.style.colorScheme = dark ? 'dark' : 'light'
+      }
+    } catch (err) { /* 独立或隔离预览保留 CSS 回退色。 */ }
+  }
+
+  function watchTheme() {
+    try {
+      if (!window.parent || window.parent === window || typeof MutationObserver === 'undefined') return
+      var doc = window.parent.document
+      if (!doc || !doc.body) return
+      if (themeObserver) themeObserver.disconnect()
+      themeObserver = new MutationObserver(syncTheme)
+      themeObserver.observe(doc.body, { attributes: true, attributeFilter: ['style', 'data-ds-dark-theme', 'class'] })
+      themeObserver.observe(doc.documentElement, { attributes: true, attributeFilter: ['style', 'data-ds-dark-theme', 'class'] })
+    } catch (err) { /* 独立或隔离预览保留 CSS 回退色。 */ }
+  }
+
+  syncTheme()
+  watchTheme()
+  window.addEventListener('load', function () { syncTheme(); watchTheme() })
+  window.addEventListener('pagehide', function () {
+    if (themeObserver) { themeObserver.disconnect(); themeObserver = null }
+  })
+
   /* 与 service-host 的会话段规则一致：/s/<sid>（sid 字母数字开头，可含 . _ ~ -）。 */
   var SESSION_RE = /\/s\/([A-Za-z0-9][A-Za-z0-9._~-]{0,127})(?=\/|$)/
 

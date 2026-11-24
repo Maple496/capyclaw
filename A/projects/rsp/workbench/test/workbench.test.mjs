@@ -94,16 +94,16 @@ test('rsp_connect：校验协议、持久化目标、错误令牌 401', async (t
   await m2.close()
 })
 
-test('rsp_capabilities / GET /api/capabilities：契约 10 工具', async (t) => {
+test('rsp_capabilities / GET /api/capabilities：契约 11 工具', async (t) => {
   const { call, textOf, jfetch, connect } = await setup(t)
   await connect()
   const r = await call('rsp_capabilities')
   const out = JSON.parse(textOf(r))
   assert.equal(out.protocol, 'rsp/1')
-  assert.equal(out.contract.toolCount, 10)
+  assert.equal(out.contract.toolCount, 11)
   assert.equal(out.status.configured, true)
   const http = await jfetch('/api/capabilities')
-  assert.equal(http.body.contract.toolCount, 10)
+  assert.equal(http.body.contract.toolCount, 11)
 })
 
 test('rsp_screen：内联 JPEG + 落盘 + 帧/逻辑尺寸与换算比例', async (t) => {
@@ -154,11 +154,11 @@ test('rsp_key：物理键位 + modifiers 成对注入', async (t) => {
   await connect()
   const down = await call('rsp_key', { action: 'down', code: 'KeyC', modifiers: ['cmd'] })
   assert.equal(down.isError, false)
-  await call('rsp_key', { action: 'up', code: 'KeyC' })
-  const keys = mock.events.filter((e) => e.cmd === 'key')
-  assert.equal(keys.length, 2)
-  assert.deepEqual(keys[0].modifiers, ['cmd'])
-  assert.equal(keys[1].action, 'up')
+  await call('rsp_key', { action: 'up', code: 'KeyC', modifiers: ['cmd'] })
+  // modifiers 现在展开为真实修饰键事件（被控端助手只认物理键码）：
+  // down=先修饰键后主键；up=先主键后修饰键（逆序）。
+  const keys = mock.events.filter((e) => e.cmd === 'key').map((e) => `${e.action}:${e.code}`)
+  assert.deepEqual(keys, ['down:MetaLeft', 'down:KeyC', 'up:KeyC', 'up:MetaLeft'])
   const bad = await call('rsp_key', { action: 'down', code: 'KeyC', modifiers: ['win'] })
   assert.equal(bad.isError, true)
 })
@@ -175,12 +175,16 @@ test('rsp_text：长文本自动分片（9000 → 4096+4096+808）', async (t) =
   assert.deepEqual(texts.map((e) => e.text.length), [4096, 4096, 808])
 })
 
-test('rsp_drag：down→插值 move→up（拖拽语义），坐标换算', async (t) => {
+test('rsp_drag：一次 paced batch 执行 down→插值 move→up，坐标换算', async (t) => {
   const { mock, call, textOf, connect } = await setup(t)
   await connect()
   const r = await call('rsp_drag', { fromX: 100, fromY: 50, toX: 300, toY: 150, steps: 4 })
   assert.equal(r.isError, false, textOf(r))
-  const seq = mock.events.filter((e) => e.cmd === 'mouse')
+  const batches = mock.events.filter((e) => e.cmd === 'batch')
+  assert.equal(batches.length, 1, 'drag should use one batch ACK')
+  assert.equal(batches[0].moveIntervalMs, 16)
+  assert.equal(batches[0].events.length, 6, 'one batch contains the complete drag')
+  const seq = batches[0].events.filter((e) => e.cmd === 'mouse')
   assert.equal(seq.length, 6) // down + 4 move + up
   assert.equal(seq[0].action, 'down')
   assert.equal(seq[0].x, 200); assert.equal(seq[0].y, 100)
@@ -209,10 +213,36 @@ test('rsp_batch：多事件顺序注入 + 末尾截图', async (t) => {
   const head = JSON.parse(r.content[0].text)
   assert.equal(head.count, 4)
   assert.deepEqual(head.injected, ['mouse:click', 'key:down', 'key:up', 'text'])
+  const batches = mock.events.filter((e) => e.cmd === 'batch')
+  assert.equal(batches.length, 1, 'gapMs=0 应只发一个 batch 请求/ack')
+  assert.equal(batches[0].events.length, 4)
+  assert.deepEqual(batches[0].events.map((e) => e.cmd), ['mouse', 'key', 'key', 'text'])
   assert.ok(r.content.some((b) => b.type === 'image'), 'screenshot=true 应回图像块')
-  assert.equal(mock.events.filter((e) => e.cmd === 'text').pop().text, '你好')
+  assert.equal(batches[0].events.filter((e) => e.cmd === 'text').pop().text, '你好')
   const empty = await call('rsp_batch', { events: [] })
   assert.equal(empty.isError, true)
+})
+
+test('rsp_batch moveIntervalMs：一条 paced batch/ack 且保序；时长超限预拒绝', async (t) => {
+  const { mock, call, textOf, connect } = await setup(t)
+  await connect()
+  const r = await call('rsp_batch', {
+    events: [
+      { action: 'down', x: 100, y: 100 },
+      { action: 'move', x: 110, y: 110, button: 'left' },
+      { action: 'move', x: 120, y: 120, button: 'left' },
+      { action: 'up', x: 120, y: 120 },
+    ],
+    moveIntervalMs: 12,
+  })
+  assert.equal(r.isError, false, textOf(r))
+  const batch = mock.events.find((e) => e.cmd === 'batch')
+  assert.equal(batch.moveIntervalMs, 12)
+  assert.deepEqual(batch.events.map((e) => e.action), ['down', 'move', 'move', 'up'])
+  assert.equal(mock.events.filter((e) => e.cmd === 'batch').length, 1)
+  const over = await call('rsp_batch', { events: Array(40).fill(0).map((_, i) => ({ action: 'move', x: i, y: i })), moveIntervalMs: 60 })
+  assert.equal(over.isError, true)
+  assert.match(textOf(over), /2000ms/)
 })
 
 test('未连接错误与断开：not_connected / no_target / disconnect', async (t) => {
@@ -274,7 +304,7 @@ test('MCP 面：initialize / tools/list / tools/call（保留图像块）', asyn
   const init = await mcp('initialize', { protocolVersion: '2024-11-05' })
   assert.equal(init.result.serverInfo.name, 'rsp-workbench')
   const list = await mcp('tools/list', {})
-  assert.equal(list.result.tools.length, 10)
+  assert.equal(list.result.tools.length, 11)
   assert.ok(list.result.tools.some((x) => x.name === 'rsp_screen'))
   const st = await mcp('tools/call', { name: 'rsp_status', arguments: {} })
   assert.equal(st.result.isError, false)
@@ -285,11 +315,11 @@ test('MCP 面：initialize / tools/list / tools/call（保留图像块）', asyn
   assert.equal(badArgs.result.isError, true)
 })
 
-test('能力描述符发布：10 个 rsp.* 通过校验', async (t) => {
+test('能力描述符发布：11 个 rsp.* 通过校验', async (t) => {
   const { toolHost } = await setup(t)
   const catalog = toolHost.capabilityCatalog().map((e) => e.descriptor)
   const rsp = catalog.filter((d) => d.name.startsWith('rsp.'))
-  assert.equal(rsp.length, 10)
+  assert.equal(rsp.length, 11)
   assert.ok(rsp.every((d) => d.controlMode === 'interface'))
   assert.ok(rsp.some((d) => d.name === 'rsp.screen.capture' && d.produces.includes('artifact:image/jpeg')))
   const surfaces = toolHost.listSurfaces()

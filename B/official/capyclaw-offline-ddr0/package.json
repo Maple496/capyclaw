@@ -1,6 +1,6 @@
 {
   "name": "@capyclaw/offline-ddr0",
-  "version": "1.9.0",
+  "version": "1.9.1",
   "description": "真离线版 ddr0 + 作品/会话统一持久化地基：接口快照与作品代码打包在插件内，断网也能打开；本地库稳定存储作品与会话，可管理/查看/继续对话；本地 work-store（SQLite）生成物按 ddr0 作品契约进画廊，PPT 用 PPTist 装饰器只读放映；ETag/304 协商缓存+列表瘦身提速 by CapyClaw",
   "type": "module",
   "main": "./plugin.mjs",

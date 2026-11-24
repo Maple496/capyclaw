@@ -1,6 +1,6 @@
 {
   "name": "@capyclaw/windows-control",
-  "version": "0.1.2",
+  "version": "0.1.3",
   "description": "Windows 桌面控制：托管 windows-mcp（UIA 树 / 截图 / 键鼠 / 应用 / PowerShell 等 21 个工具），以 Streamable HTTP 接入 DSH 工具面",
   "type": "module",
   "main": "./plugin.mjs",

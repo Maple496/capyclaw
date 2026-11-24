@@ -110,6 +110,10 @@ export class WsConn extends EventEmitter {
 
   get bufferedAmount() { return this.socket.writableLength ?? 0; }
 
+  // Cumulative frames dropped by sendBinaryDroppable (backpressure). Exposed so
+  // the agent can report delivery loss as an adaptive-quality signal (S4).
+  get dropped() { return this._dropped; }
+
   _onData(chunk) {
     this.isAlive = true;
     this._buf = this._buf.length ? Buffer.concat([this._buf, chunk]) : chunk;

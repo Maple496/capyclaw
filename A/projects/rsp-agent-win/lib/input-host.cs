@@ -33,11 +33,32 @@ public static class RspInput
     public static extern bool SetProcessDpiAwarenessContext(IntPtr value);
     [DllImport("user32.dll")]
     public static extern bool SetProcessDPIAware();
+    [StructLayout(LayoutKind.Sequential)] public struct POINT { public int X; public int Y; }
+    [DllImport("user32.dll")] public static extern bool GetCursorPos(out POINT p);
+    [DllImport("user32.dll")] public static extern IntPtr GetForegroundWindow();
+    [DllImport("user32.dll")] public static extern uint GetWindowThreadProcessId(IntPtr h, out uint pid);
+    [DllImport("user32.dll")] public static extern IntPtr GetThreadDesktop(uint tid);
+    [DllImport("kernel32.dll")] public static extern uint GetCurrentThreadId();
+    [DllImport("kernel32.dll")] public static extern uint SetThreadExecutionState(uint esFlags);
+    // Raise the system timer resolution so Thread.Sleep(interval) honours 1ms
+    // instead of the default ~15.6ms quantum; paced mouse traces otherwise get
+    // quantised to ~15.6/31/47ms steps regardless of the requested interval.
+    [DllImport("winmm.dll")] public static extern uint timeBeginPeriod(uint ms);
+    [DllImport("winmm.dll")] public static extern uint timeEndPeriod(uint ms);
+
+    // S3: prevent sleep/display-off while a remote viewer is connected.
+    // ES_CONTINUOUS=0x80000000 ES_SYSTEM_REQUIRED=0x1 ES_DISPLAY_REQUIRED=0x2
+    public static void Power(string mode)
+    {
+        if (mode == "awake") SetThreadExecutionState(0x80000000u | 0x1u | 0x2u);
+        else SetThreadExecutionState(0x80000000u);
+    }
 
     const uint MOVE = 0x0001, ABSOLUTE = 0x8000, VIRTUALDESK = 0x4000;
     const uint WHEEL = 0x0800, HWHEEL = 0x1000;
     const uint KEYUP = 0x0002, UNICODE = 0x0004, EXTENDED = 0x0001;
 
+    public static long AcceptedInputEvents;
     static int vx, vy, vw, vh, pw, ph;
     static readonly Dictionary<string, int> VK = new Dictionary<string, int>();
     static readonly HashSet<string> Ext = new HashSet<string>();
@@ -103,7 +124,10 @@ public static class RspInput
     static void Send(INPUT[] inputs)
     {
         if (inputs == null || inputs.Length == 0) return;
-        SendInput((uint)inputs.Length, inputs, Marshal.SizeOf(typeof(INPUT)));
+        uint sent = SendInput((uint)inputs.Length, inputs, Marshal.SizeOf(typeof(INPUT)));
+        AcceptedInputEvents += sent;
+        if (sent != inputs.Length)
+            throw new InvalidOperationException("SendInput accepted " + sent + "/" + inputs.Length + " events (error " + Marshal.GetLastWin32Error() + ")");
     }
 
     public static void Mouse(string action, double x, double y, string button, double dx, double dy)
@@ -164,9 +188,30 @@ public static class Program
         return Convert.ToString(v);
     }
 
-    static void Dispatch(Dictionary<string, object> ev)
+    static string Dispatch(Dictionary<string, object> ev, int moveIntervalMs = 0)
     {
         string cmd = S(ev, "cmd");
+        if (cmd == "batch") {
+            object raw;
+            if (!ev.TryGetValue("events", out raw)) throw new Exception("missing batch events");
+            var items = raw as System.Collections.IList;
+            if (items == null || items.Count < 1 || items.Count > 64) throw new Exception("bad batch size");
+            int interval = (int)D(ev, "moveIntervalMs", 0);
+            if (interval < 0 || interval > 100) throw new Exception("bad batch move interval");
+            foreach (var value in items) {
+                var item = value as Dictionary<string, object>;
+                if (item == null || S(item, "cmd") == "batch" || S(item, "cmd") == "quality") throw new Exception("bad batch item");
+            }
+            long processed = 0;
+            long acceptedBefore = RspInput.AcceptedInputEvents;
+            foreach (var value in items) {
+                var item = (Dictionary<string, object>)value;
+                Dispatch(item, interval);
+                processed++;
+                if (S(item, "cmd") == "mouse" && S(item, "action") == "move" && interval > 0) System.Threading.Thread.Sleep(interval);
+            }
+            return "{\"kind\":\"batch\",\"processed\":" + processed + ",\"acceptedInputs\":" + (RspInput.AcceptedInputEvents - acceptedBefore) + "}";
+        }
         if (cmd == "mouse")
         {
             string action = S(ev, "action");
@@ -176,23 +221,17 @@ public static class Program
         }
         else if (cmd == "key") RspInput.KeyCode(S(ev, "code"), S(ev, "action") == "down");
         else if (cmd == "text") RspInput.Text(S(ev, "text"));
-        else if (cmd == "screen") RspInput.Init();
+        else if (cmd == "screen") return RspInput.Init(); // re-emit hello so geometry refresh lands
+        else if (cmd == "power") RspInput.Power(S(ev, "mode"));
         else if (cmd == "ping") { }
-        else if (cmd == "batch")
-        {
-            object evs;
-            if (ev.TryGetValue("events", out evs))
-            {
-                var list = evs as System.Collections.IEnumerable;
-                if (list != null) foreach (var e in list) { var d = e as Dictionary<string, object>; if (d != null) Dispatch(d); }
-            }
-        }
         else throw new Exception("unknown cmd");
+        return null;
     }
 
     public static int Main()
     {
         Json.MaxJsonLength = 8 * 1024 * 1024;
+        uint timerResult = RspInput.timeBeginPeriod(1);
         var utf8 = new UTF8Encoding(false);
         var inp = new StreamReader(Console.OpenStandardInput(), utf8);
         var outp = new StreamWriter(Console.OpenStandardOutput(), utf8);
@@ -202,19 +241,24 @@ public static class Program
         while ((line = inp.ReadLine()) != null)
         {
             if (line.Length == 0) continue;
-            long id = -1; bool ok = true;
+            long id = -1; bool ok = true; string extra = null; string error = null;
             var sw = Stopwatch.StartNew();
             try
             {
                 var ev = Json.Deserialize<Dictionary<string, object>>(line);
                 object idv; if (ev.TryGetValue("id", out idv) && idv != null) id = Convert.ToInt64(idv);
-                Dispatch(ev);
+                extra = Dispatch(ev);
             }
-            catch { ok = false; }
+            catch (Exception ex) { ok = false; error = ex.Message; Console.Error.WriteLine("[dbg] dispatch err: " + ex); }
             sw.Stop();
             long us = (long)Math.Round(sw.Elapsed.TotalMilliseconds * 1000.0);
-            outp.WriteLine("{\"id\":" + (id < 0 ? "null" : id.ToString()) + ",\"ok\":" + (ok ? "true" : "false") + ",\"us\":" + us + "}");
+            if (extra != null) outp.WriteLine(extra);
+            string batch = extra != null && extra.StartsWith("{\"kind\":\"batch\"") ? extra : null;
+            string batchField = batch == null ? "" : ",\"batch\":" + batch;
+            string errorField = error == null ? "" : ",\"error\":\"" + error.Replace("\\", "\\\\").Replace("\"", "\\\"") + "\"";
+            outp.WriteLine("{\"id\":" + (id < 0 ? "null" : id.ToString()) + ",\"ok\":" + (ok ? "true" : "false") + ",\"us\":" + us + batchField + errorField + "}");
         }
+        if (timerResult == 0) RspInput.timeEndPeriod(1);
         return 0;
     }
 }

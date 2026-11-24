@@ -37,6 +37,7 @@
 |---|---|---|
 | [`@capyclaw/caption-map`](https://www.npmjs.com/package/@capyclaw/caption-map) | 0.3.1 | 区域映射 + 侧栏宽度固定 + 聊天窗停靠：把侧栏底部入口行与面板列表映射到 W |
 | [`@capyclaw/caption-map-macos`](https://www.npmjs.com/package/@capyclaw/caption-map-macos) | 0.1.3 | macOS 版区域映射 + 侧栏宽度锁定（可选） + 聊天窗停靠：把侧栏底部入口 |
+| [`@capyclaw/capyclaw`](https://www.npmjs.com/package/@capyclaw/capyclaw) | 0.2.0 | Portable DSH environment setup and profi |
 | [`@capyclaw/chat-dock`](https://www.npmjs.com/package/@capyclaw/chat-dock) | 0.2.1 | 会话副窗：把 dsh 自己的会话面板钉成输入框正上方那扇停泊窗 |
 | [`@capyclaw/ddr0-account`](https://www.npmjs.com/package/@capyclaw/ddr0-account) | 0.1.2 | 把「账号与余额」接到 ddr0.com：用 ddr0 账号登录，显示 point |
 | [`@capyclaw/ddr0-client`](https://www.npmjs.com/package/@capyclaw/ddr0-client) | 1.0.5 | ddr0.com 客户端 - 在 DSH 中直接登录和浏览 ddr0 内容 by |

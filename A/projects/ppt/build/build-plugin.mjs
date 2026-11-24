@@ -35,8 +35,8 @@ const SUITE_PKG = resolve(ROOT, 'artifacts', 'plugin', 'capyclaw-ppt-suite')
  * pptist-api（工具/稿件/检查手册）+ pptmaster-proposal（叙事+设计+证据）。操作规则已进
  * MCP instructions 与工具描述，判断型方法论才保留为按需技能。 */
 const SKILL_PACKAGES = [
-  { slug: 'api', skill: 'pptist-api', name: '@capyclaw/ppt-skill-api', dir: 'capyclaw-ppt-skill-api', version: '2.3.4', title: 'PPT 工具手册', description: 'PPTist 工具契约、稿件语法、容量、检查审计口径、错误处理。' },
-  { slug: 'proposal', skill: 'pptmaster-proposal', name: '@capyclaw/ppt-skill-proposal', dir: 'capyclaw-ppt-skill-proposal', version: '2.4.0', title: 'PPT 方案架构', description: '叙事（SCQA/金字塔/一页一观点）+ 设计基线（单一强调色/反 AI slop）+ 证据分析卡。' },
+  { slug: 'api', skill: 'pptist-api', name: '@capyclaw/ppt-skill-api', dir: 'capyclaw-ppt-skill-api', version: '2.3.5', title: 'PPT 工具手册', description: 'PPTist 工具契约、稿件语法、容量、检查审计口径、错误处理。' },
+  { slug: 'proposal', skill: 'pptmaster-proposal', name: '@capyclaw/ppt-skill-proposal', dir: 'capyclaw-ppt-skill-proposal', version: '2.4.1', title: 'PPT 方案架构', description: '叙事（SCQA/金字塔/一页一观点）+ 设计基线（单一强调色/反 AI slop）+ 证据分析卡。' },
 ]
 const ASSET = resolve(process.env.PPT_ASSET || resolve(ROOT, 'assets', 'ppt-full-app.js'))
 
@@ -53,7 +53,7 @@ const ASSET = resolve(process.env.PPT_ASSET || resolve(ROOT, 'assets', 'ppt-full
  * 结论：**不要手改**，用 bump 工具（一次改三处）；构建前再断言一次，
  * 让「漏改」在 build 阶段就炸，而不是等别人去 checkout。
  * ------------------------------------------------------------------------- */
-const SUITE_VERSION = '2.5.70'
+const SUITE_VERSION = '2.5.71'
 
 function assertVersionSingleSource() {
   const readText = (rel) => readFileSync(resolve(ROOT, rel), 'utf8')
@@ -176,7 +176,7 @@ await runBridgeBuild({
       pkgName: '@capyclaw/ppt-editor',
       /* 版本单一真源：UI 线自己的版本号。bump 用
        * `node scripts/release/bump.mjs @capyclaw/ppt-editor patch --write`。 */
-      version: '1.1.0',
+      version: '1.1.1',
       description: 'PPT 工作台浏览器界面：PPTist 运行时资产 + 编辑器客户端（可选安装；未装时工作台 headless 运行）。',
       license: 'AGPL-3.0-or-later',
       meta: {

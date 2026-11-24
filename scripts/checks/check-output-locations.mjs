@@ -16,6 +16,7 @@ import path from 'node:path'
 import { fileURLToPath } from 'node:url'
 
 import { CLASS_IDS, LEGACY_V1_DIR, classDir } from '../../C/tools/capyclaw-plugin-release/lib/classes.mjs'
+import { isResearchInputDir } from '../lib/output-locations.mjs'
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', '..')
 const DIST = path.join(ROOT, 'dist')
@@ -30,6 +31,8 @@ const SHARED_ENTRIES = new Set(['source', 'runtime', 'verification', LEGACY_V1_D
 const SKIP_DIRS = new Set([
   'node_modules', '.git', '.zcode', '.venv', 'venv', '__pycache__', '.cache', '.nyc_output', 'coverage',
 ])
+// Research inputs may contain upstream source snapshots and their original archives;
+// they are not capyclaw distribution artifacts. Keep all other archive locations gated.
 const ARCHIVE_RE = /\.(zip|tgz)$/i
 
 const errors = []
@@ -55,6 +58,7 @@ function scanOutsideDist(dir) {
   for (const entry of entries) {
     const full = path.join(dir, entry.name)
     if (dir === ROOT && entry.name === 'dist') continue          // 共享产物根，单独校验
+    if (isResearchInputDir(full, ROOT)) continue                // 第三方源码/原始压缩包研究输入，不是本仓分发物
     if (entry.isDirectory()) {
       if (SKIP_DIRS.has(entry.name)) continue
       if (isClassDir(full)) continue                              // <类>/dist：本类是允许的

@@ -11,9 +11,10 @@
  *  - 纯函数端口，服务全部注入（可在测试里用 fake 替换），不 import 任何 DSH 包。
  *  - 优雅降级：宿主没有对应服务时返回明确的 unavailable 错误，而不是静默假成功。
  *  - GUI 无会话深链（recon 结论）：这里只负责「创建/驱动/查询」会话这一控制面；
- *    「呈现哪个会话」是 UI 层的事。经 createSession 新建的会话走 agent-pending 通道；
- *    不经此端口的新建会话（远程 LiveShare fork、定时任务等）由 session-watch 差分
- *    发现后走 host-pending 通道（规则④），两条通道都供客户端 keeper 纳入顶栏。
+ *    「呈现哪个会话」是 UI 层的事。经 createSession 新建的会话走 agent-pending 通道，
+ *    供客户端 keeper 以 'agent' 来源纳入顶栏——这是宿主侧唯一的加标签通道。
+ *    （2026-11-24：曾短暂加入的 session-watch/host-pending「规则④」已移除——它把每个
+ *    运行中的后台/定时/远程会话都自动加成标签，违背「只经用户/AI 特定接口加标签」的规则。）
  *  - 工作区登记：DSH 只给传 workspaceId 的创建登记工作区成员，只传 cwd 不登记
  *    （会话落「未分组」）。createSession 成功后按 cwd 补登记进匹配的已存在工作区
  *    （workspace-attach，best-effort，不新建工作区）。
@@ -49,14 +50,6 @@ export function createSessionPort(services = {}) {
      上限防「无客户端消费」时无界增长；去重防同一会话重复入队。 */
   const AGENT_TAB_QUEUE_CAP = 200
   const pendingAgentTabs = []
-
-  /* 规则④（宿主新会话探测）宿主侧待取队列：session-watch 差分宿主会话列表，把
-     「运行中（live）的非子代理会话」（远程 LiveShare fork、定时任务等不走 createSession
-     的路径，含启动前就在跑的）记入这里，由 host.mjs 固定端点
-     /capyclaw/session-tabs/host-pending 供客户端 keeper 周期取走、以 'host' 来源纳入顶栏。
-     上限/去重口径与 AI 队列一致。 */
-  const HOST_TAB_QUEUE_CAP = 200
-  const pendingHostTabs = []
 
   return {
     get available() { return !!controller() },
@@ -100,25 +93,10 @@ export function createSessionPort(services = {}) {
       return { ids: pendingAgentTabs.splice(0, pendingAgentTabs.length) }
     },
 
-    /** 记入宿主探测到的新会话 id（session-watch 调用）。去重 + 上限防无界增长。 */
-    noteHostTabs(ids) {
-      if (!Array.isArray(ids)) return
-      for (const id of ids) {
-        if (typeof id === 'string' && id && pendingHostTabs.indexOf(id) < 0) pendingHostTabs.push(id)
-      }
-      if (pendingHostTabs.length > HOST_TAB_QUEUE_CAP) {
-        pendingHostTabs.splice(0, pendingHostTabs.length - HOST_TAB_QUEUE_CAP)
-      }
-    },
-
-    /** 取走并清空宿主新会话标签请求（规则④宿主→客户端通道的 drain 端）。返回 { ids }。 */
-    drainHostTabs() {
-      return { ids: pendingHostTabs.splice(0, pendingHostTabs.length) }
-    },
-
     /** 向会话发一条用户消息，启动一轮（mode: queue|steer）。 */
     async prompt({ sessionId, text, mode = 'queue' } = {}) {
-      if (!hasController) throw unavailable('sessionController')
+      const sessionController = controller()
+      if (!sessionController) throw unavailable('sessionController')
       if (!sessionId) { const e = new Error('prompt 需要 sessionId'); e.code = 'ARG_INVALID'; throw e }
       const content = Array.isArray(text)
         ? text
@@ -134,7 +112,9 @@ export function createSessionPort(services = {}) {
 
     /** 列出会话（最新在前）。优先 sessionQuery，退回活会话 sessions.list。 */
     async listSessions() {
-      if (hasQuery) return await sessionQuery.listSessions()
+      const sessionQuery = query()
+      if (sessionQuery) return await sessionQuery.listSessions()
+      const sessions = resolve('sessions')
       if (sessions && typeof sessions.list === 'function') return await sessions.list()
       throw unavailable('sessionQuery')
     },
@@ -142,13 +122,15 @@ export function createSessionPort(services = {}) {
     /** 读一个会话的转录/事件。 */
     async readSession(sessionId) {
       if (!sessionId) { const e = new Error('readSession 需要 sessionId'); e.code = 'ARG_INVALID'; throw e }
+      const sessionQuery = resolve('sessionQuery')
       if (sessionQuery && typeof sessionQuery.readSession === 'function') return await sessionQuery.readSession(sessionId)
       throw unavailable('sessionQuery.readSession')
     },
 
     /** 取消会话当前轮（best-effort；DSH 无显式 close，cancel 存在才调）。 */
     async cancel(sessionId) {
-      if (!hasController) throw unavailable('sessionController')
+      const sessionController = controller()
+      if (!sessionController) throw unavailable('sessionController')
       if (typeof sessionController.cancel === 'function') {
         try { await sessionController.cancel({ sessionId }) } catch { /* 空闲会话 cancel 可能报错，忽略 */ }
       }
@@ -157,13 +139,15 @@ export function createSessionPort(services = {}) {
 
     /** 读设置快照。 */
     async describeSettings(options) {
-      if (!hasSettings) throw unavailable('settings')
+      const settings = settingsSvc()
+      if (!settings) throw unavailable('settings')
       return await settings.describe(options)
     },
 
     /** 稀疏合并更新设置（ns=profile 条目 id；revision 不符抛 SETTINGS_CONFLICT）。 */
     async updateSettings({ ns, patch, expectedRevision } = {}) {
-      if (!hasSettings) throw unavailable('settings')
+      const settings = settingsSvc()
+      if (!settings) throw unavailable('settings')
       if (!ns || typeof ns !== 'string') { const e = new Error('updateSettings 需要 ns'); e.code = 'ARG_INVALID'; throw e }
       return await settings.update(ns, patch ?? {}, expectedRevision)
     },

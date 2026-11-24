@@ -1,6 +1,6 @@
 {
   "name": "@capyclaw/wall-workbench",
-  "version": "0.1.0",
+  "version": "0.1.2",
   "description": "展示墙工作台运行时：主区空态选择器（列出已注册工作台类型，点选显式认领会话模式）。零工具、零引擎、零文档模型。",
   "type": "module",
   "main": "./plugin.mjs",
@@ -40,11 +40,11 @@
   "license": "MIT",
   "scripts": {},
   "dependencies": {
-    "@capyclaw/asset-service": "^0.1.5",
-    "@capyclaw/foundation": "^0.1.10",
-    "@capyclaw/plugin-kit": "^0.2.7",
-    "@capyclaw/service-host": "^0.1.6",
-    "@capyclaw/tool-host": "^0.3.1"
+    "@capyclaw/asset-service": "^0.1.6",
+    "@capyclaw/foundation": "^0.1.11",
+    "@capyclaw/plugin-kit": "^0.2.8",
+    "@capyclaw/service-host": "^0.1.7",
+    "@capyclaw/tool-host": "^0.3.2"
   },
   "author": {
     "name": "CapyClaw",

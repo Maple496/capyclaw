@@ -1,6 +1,6 @@
 {
   "name": "@capyclaw/wall-bridge",
-  "version": "0.1.0",
+  "version": "0.1.2",
   "private": true,
   "type": "module",
   "description": "展示墙工作台中间件：主区空态选择器（列出已注册工作台类型，点选显式认领会话模式）。零工具、零引擎、零文档模型——最精简的工作台实例",

@@ -17,7 +17,7 @@ import { BOOT_GLOBAL, normalizeConfig } from './options.mjs'
 
 const plugin = createPlugin({
   name: 'caption-map-macos',
-  description: 'macOS 桌面专属：把底部入口行/面板列表/工作区树收进侧栏顶部 chrome 带的下拉，会话标签条挂进预留栏位；侧栏宽度可锁拖拽上限（默认关）',
+  description: '【已弃用 · 空操作垫片】macOS 适配已并入 @capyclaw/caption-map 0.4.0（单一真源）；本包浏览器半为空操作，仅供旧 profile 平滑过渡，请改用主包',
   implements: [
     /* 设定经 bootGlobals 注入页面（每次 index 渲染重放，改 config 刷新页面生效）。 */
     clientPanel({

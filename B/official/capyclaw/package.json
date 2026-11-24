@@ -1,0 +1,76 @@
+{
+  "name": "@capyclaw/capyclaw",
+  "version": "0.14.2",
+  "description": "Portable DSH environment setup and profile migration for Windows, macOS, and Linux.",
+  "type": "module",
+  "main": "./index.js",
+  "exports": {
+    ".": "./index.js",
+    "./runtime": "./index.js",
+    "./manifest": "./manifest.js",
+    "./environment": "./lib/environment.mjs",
+    "./jobs": "./lib/jobs.mjs",
+    "./client": "./client/client.js",
+    "./locale/*.json": "./locale/*.json",
+    "./icon": "./icon.svg",
+    "./package.json": "./package.json"
+  },
+  "dsh": {
+    "bundle": {
+      "patch": "./cordis.patch.yml"
+    },
+    "category": "tool",
+    "platform": "both",
+    "client": {
+      "platform": "web",
+      "immediately": true
+    }
+  },
+  "meta": {
+    "title": "CapyClaw environment manager",
+    "description": "Detects Windows, macOS, or Linux and previews or applies a portable DSH profile environment. Supports export, import, platform-specific packages, profile backup, and post-install verification."
+  },
+  "files": [
+    "index.js",
+    "manifest.js",
+    "lib/",
+    "client/",
+    "test/",
+    "locale/",
+    "icon.svg",
+    "cordis.patch.yml",
+    "README.md"
+  ],
+  "scripts": {
+    "test": "node --test test/*.test.mjs",
+    "check": "node --check index.js && node --check lib/environment.mjs && node --check lib/jobs.mjs && node --check client/client.js"
+  },
+  "dependencies": {
+    "@capyclaw/foundation": "^0.1.10",
+    "@capyclaw/plugin-kit": "^0.2.7"
+  },
+  "engines": {
+    "node": ">=18",
+    "dsh": "^0.2.0-rc.2"
+  },
+  "license": "MIT",
+  "keywords": [
+    "dsh",
+    "dsh-plugin",
+    "environment",
+    "migration",
+    "cross-platform"
+  ],
+  "author": {
+    "name": "CapyClaw",
+    "url": "https://github.com/capyclaw"
+  },
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/Maple496/capyclaw.git",
+    "directory": "B/official/capyclaw"
+  },
+  "publishConfig": {
+    "access": "public"
+  }
+}

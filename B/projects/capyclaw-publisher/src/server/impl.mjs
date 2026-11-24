@@ -299,15 +299,24 @@ export async function orderGate(pkg, localMap, batch, npm) {
  *  认证令牌字段的模式用拼接构造，注释里也不写整串，
  *  否则扫描器会把自己的源码当成泄漏（自噬假阳性）。） */
 const AUTH_TOKEN_RE = new RegExp('_auth' + 'Token', 'i')
+/* 凭据形态：任何文件（含随包携带的第三方依赖）里出现都拒绝——泄漏的令牌不分出处。 */
 const SECRET_PATTERNS = [
   [/sk-[A-Za-z0-9]{20,}/, 'API key 形态（sk-…）'],
   [/npm_[A-Za-z0-9]{20,}/, 'npm token 形态（npm_…）'],
   [AUTH_TOKEN_RE, 'npmrc 认证令牌字段'],
+]
+/* 本机绝对路径形态：只查包自身的代码/配置。随包实体化的公共第三方依赖
+ * （node_modules 下，本就发布在 npm 上）携带的是示例/CI 路径（如 Playwright
+ * coreBundle 里的 CI 用户家目录、@types/node JSDoc 里的示例用户目录），属良性内容，
+ * 不是发布者本机信息泄漏——对它们跳过路径形态，避免误报阻断正常发布。
+ * （本注释刻意不写整串示例路径，防扫描器自噬假阳性，见 AUTH_TOKEN_RE 处说明。） */
+const LOCAL_PATH_PATTERNS = [
   [/[A-Za-z]:\\Users\\/i, '本机绝对路径（盘符:\\Users\\）'],
   [/\/(home|Users)\/[A-Za-z0-9._-]+\//, '本机绝对路径（/home/ / /Users/）'],
 ]
 
-/** 扫描目录内全部文本文件，返回命中的密钥/本机信息描述串。 */
+/** 扫描目录内全部文本文件，返回命中的密钥/本机信息描述串。
+ *  node_modules 内的第三方文件只查凭据形态，不查本机路径形态（见 LOCAL_PATH_PATTERNS 注释）。 */
 export function scanDirForSecrets(root) {
   const hits = []
   const walk = (dir) => {
@@ -318,8 +327,11 @@ export function scanDirForSecrets(root) {
       if (entry.isDirectory()) { walk(file); continue }
       let text = null
       try { text = fs.readFileSync(file, 'utf8') } catch { continue } /* 二进制/不可读跳过 */
-      for (const [pattern, label] of SECRET_PATTERNS) {
-        if (pattern.test(text)) hits.push(`${path.relative(root, file)}: ${label}`)
+      const rel = path.relative(root, file)
+      const vendored = rel.split(path.sep).includes('node_modules')
+      const patterns = vendored ? SECRET_PATTERNS : [...SECRET_PATTERNS, ...LOCAL_PATH_PATTERNS]
+      for (const [pattern, label] of patterns) {
+        if (pattern.test(text)) hits.push(`${rel}: ${label}`)
       }
     }
   }
@@ -337,7 +349,12 @@ export async function packGateErrors(pkg, dir, npm) {
   for (const rel of Array.isArray(patch) ? patch : patch ? [patch] : []) {
     mustHave.push(String(rel).replace(/^\.\//, ''))
   }
-  if (pkg.dsh?.client) mustHave.push('client/client.js')
+  if (pkg.dsh?.client) {
+    /* client 入口以 exports['./client'] 为准（各插件布局不一：client/client.js、
+     * 根 client.js、lib/client.js 都有），不能硬编码 client/client.js。 */
+    const clientEntry = pkg.exports?.['./client']
+    mustHave.push(clientEntry ? String(clientEntry).replace(/^\.\//, '') : 'client/client.js')
+  }
   if (pkg.dsh?.suite) mustHave.push(String(pkg.dsh.suite).replace(/^\.\//, ''))
   const r = await npm.rawNpmRun(['pack', '--dry-run', '--json'], { cwd: dir })
   if (r.status !== 0) return [`npm pack --dry-run 失败: ${String(r.stderr || r.stdout || '').trim().slice(0, 200)}`]
@@ -394,21 +411,28 @@ function isRealSuite(dir, pkg) {
   }
 }
 
-/** 在 dist/suites/<bridge>/package 里找同名同版本的自包含拼装产物。 */
+/** 在自包含拼装产物里找同名同版本的 suite。
+ *  现行 assemble 输出在 A/artifacts/suites/<bridge>/package；
+ *  兼容历史位置 dist/suites/<bridge>/package。 */
 function findAssembledSuite(root, name, version) {
-  const suitesDir = path.join(root, 'dist', 'suites')
-  if (!fs.existsSync(suitesDir)) return null
-  let entries = []
-  try { entries = fs.readdirSync(suitesDir, { withFileTypes: true }) } catch { return null }
-  for (const entry of entries) {
-    if (!entry.isDirectory()) continue
-    const candidate = path.join(suitesDir, entry.name, 'package')
-    const pkgFile = path.join(candidate, 'package.json')
-    if (!fs.existsSync(pkgFile)) continue
-    try {
-      const p = JSON.parse(fs.readFileSync(pkgFile, 'utf8'))
-      if (p.name === name && p.version === version) return candidate
-    } catch { /* 坏包跳过 */ }
+  const suitesDirs = [
+    path.join(root, 'A', 'artifacts', 'suites'),
+    path.join(root, 'dist', 'suites'),
+  ]
+  for (const suitesDir of suitesDirs) {
+    if (!fs.existsSync(suitesDir)) continue
+    let entries = []
+    try { entries = fs.readdirSync(suitesDir, { withFileTypes: true }) } catch { continue }
+    for (const entry of entries) {
+      if (!entry.isDirectory()) continue
+      const candidate = path.join(suitesDir, entry.name, 'package')
+      const pkgFile = path.join(candidate, 'package.json')
+      if (!fs.existsSync(pkgFile)) continue
+      try {
+        const p = JSON.parse(fs.readFileSync(pkgFile, 'utf8'))
+        if (p.name === name && p.version === version) return candidate
+      } catch { /* 坏包跳过 */ }
+    }
   }
   return null
 }
@@ -433,7 +457,7 @@ export function preparePublishDir(dir, root, pkg) {
     const assembled = findAssembledSuite(root, pkg.name, pkg.version)
     if (!assembled) {
       return {
-        error: `找不到自包含拼装产物：${pkg.name}@${pkg.version} 不在 dist/suites/*/package 里。`
+        error: `找不到自包含拼装产物：${pkg.name}@${pkg.version} 不在 A/artifacts/suites/*/package（或 dist/suites）里。`
           + '先跑 npm run assemble，否则发出去的 suite 里没有成员，安装后要回 registry 拉取。',
       }
     }

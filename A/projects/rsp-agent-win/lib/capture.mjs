@@ -68,6 +68,19 @@ export class CaptureEngine {
     this.gpuDirectFps = opts.gpuDirectFps ?? D.gpuDirectFps ?? 60;
     this.bitrateKbps = opts.bitrateKbps ?? D.bitrateKbps;
     this.jpegQuality = opts.jpegQuality ?? D.jpegQuality;
+    // Evolutionary-tuner genes (forwarded to buildChannelArgs / encoder args).
+    this.gopSeconds = opts.gopSeconds ?? D.gopSeconds;
+    this.bufMult = opts.bufMult ?? D.bufMult;
+    this.mfScenario = opts.mfScenario ?? D.mfScenario;
+    this.mfRateControl = opts.mfRateControl ?? D.mfRateControl;
+    // Resource/stability genes (phase-3 GA): jpegIdleFps>0 → while the h264 channel
+    // has viewers (human watching the GPU path), run the expensive JPEG 4K-readback
+    // channel at this lower fps; full jpegFps returns when h264 has no viewers.
+    // watchdogMs>0 → restart a channel that produced no output for that long while
+    // viewers are attached (silent-stall self-heal).
+    this.jpegIdleFps = opts.jpegIdleFps ?? D.jpegIdleFps ?? 0;
+    this.watchdogMs = opts.watchdogMs ?? D.watchdogMs ?? 0;
+    this.watchdogRestarts = 0;
     this.graceMs = opts.graceMs ?? 4000;
     this.heartbeatMs = opts.heartbeatMs ?? 5000;
     this.preferredSource = opts.captureSource ?? D.captureSource;
@@ -82,12 +95,13 @@ export class CaptureEngine {
     this._blacklist = [];
     this.available = false;
     this._stopped = false;
+    this._started = false;
     this._startPromise = null;
 
     const mk = () => ({
-      proc: null, viewers: new Set(), buf: Buffer.alloc(0), stopTimer: null,
+      proc: null, pendingProc: null, viewers: new Set(), buf: Buffer.alloc(0), stopTimer: null,
       restartTimer: null, frames: 0, sent: 0, dup: 0, fps: 0, emaInterval: 0,
-      lastArrival: 0, lastSentAt: 0, stderr: [],
+      lastArrival: 0, lastSentAt: 0, stderr: [], runningFps: 0, respawnMs: 1000,
     });
     this.jpeg = mk();
     this.jpeg.last = null;
@@ -95,6 +109,56 @@ export class CaptureEngine {
     this.h264.gopHead = [];
     this.h264.nals = 0;
     this.h264.bytes = 0;
+    if (this.watchdogMs > 0) {
+      this._watchdog = setInterval(() => this._watchdogTick(), Math.min(1000, this.watchdogMs / 2));
+      this._watchdog.unref?.();
+    }
+    // S3: sleep/resume detection. performance.now() freezes across suspend on some
+    // platforms, so watch the WALL clock: a jump far beyond the tick interval means
+    // the machine slept (or the clock stepped). ffmpeg capture pipelines rarely
+    // survive suspend, so rebuild any live channel from scratch on resume.
+    this.resumeGapMs = opts.resumeGapMs ?? 8000;
+    this.resumeRebuilds = 0;
+    this.qualityChanges = 0;
+    this.onResume = opts.onResume ?? null; // host hook: refresh input geometry after resume
+    this._lastWall = Date.now();
+    this._resumeTimer = setInterval(() => this._resumeTick(), 2000);
+    this._resumeTimer.unref?.();
+  }
+
+  // Effective JPEG fps: drop to the idle tier while a human watches via h264.
+  _jpegEffectiveFps() {
+    if (this.jpegIdleFps > 0 && this.jpegIdleFps < this.jpegFps && this.h264.viewers.size > 0) return this.jpegIdleFps;
+    return this.jpegFps;
+  }
+
+  // Respawn the JPEG channel when its effective fps tier changes (h264 viewer
+  // join/leave). Rare transition; short respawn gap, keeps ch.last for late joiners.
+  _adaptJpeg() {
+    const ch = this.jpeg;
+    if (!ch.proc || this._stopped) return;
+    const want = this._jpegEffectiveFps();
+    if (ch.runningFps === want) return;
+    ch.respawnMs = 100; // fast restart for a deliberate tier switch
+    try { ch.proc.kill(); } catch {}
+  }
+
+  _watchdogTick() {
+    if (this._stopped) return;
+    const now = performance.now();
+    for (const name of ['jpeg', 'h264']) {
+      const ch = this[name];
+      if (ch.viewers.size === 0) continue;
+      if (ch.proc && ch.lastArrival && now - ch.lastArrival > this.watchdogMs) {
+        this.watchdogRestarts++;
+        this.logger?.warn?.(`[rsp-agent] ${name} stalled ${Math.round(now - ch.lastArrival)}ms with viewers; watchdog restart`);
+        ch.lastArrival = 0;
+        try { ch.proc.kill(); } catch {}
+      } else if (!ch.proc && !ch.pendingProc && !ch.restartTimer && !ch.stopTimer && this._started) {
+        // self-heal: viewers attached but no process and no pending (re)start
+        this._spawnChannel(name);
+      }
+    }
   }
 
   start() {
@@ -116,6 +180,7 @@ export class CaptureEngine {
         }
       }
       this.available = !!this.ffmpeg && !!this.source;
+      this._started = true;
       return { ffmpeg: this.ffmpeg, source: this.source, encoder: this.encoder, gpuScale: this.gpuScale, gpuDirect: this.gpuDirect, h264Fps: this.h264Fps };
     })();
     return this._startPromise;
@@ -128,50 +193,184 @@ export class CaptureEngine {
       maxWidth: this.maxWidth, h264MaxWidth: this.h264MaxWidth,
       jpegFps: this.jpegFps, h264Fps: this.h264Fps,
       bitrateKbps: this.bitrateKbps, jpegQuality: this.jpegQuality,
+      gopSeconds: this.gopSeconds, bufMult: this.bufMult,
+      mfScenario: this.mfScenario, mfRateControl: this.mfRateControl,
     };
   }
 
   _spawnChannel(channel) {
     const ch = this[channel];
-    if (ch.proc || this._stopped || !this.ffmpeg || !this.source) return;
+    if (ch.proc || ch.pendingProc || this._stopped || !this.ffmpeg || !this.source) return;
     if (channel === 'h264' && !this.encoder) return;
-    const args = this.pipeline.buildChannelArgs(this._channelOpts(channel));
+    const o = this._channelOpts(channel);
+    if (channel === 'jpeg') { o.jpegFps = this._jpegEffectiveFps(); ch.runningFps = o.jpegFps; }
+    const args = this.pipeline.buildChannelArgs(o);
     const proc = spawn(this.ffmpeg, args, { stdio: ['ignore', 'pipe', 'pipe'], windowsHide: true });
     ch.proc = proc;
     ch.buf = Buffer.alloc(0);
     ch.spawnedAt = performance.now();
+    ch.lastArrival = 0;
     proc.stdout.on('data', (d) => this._onData(channel, d));
     proc.stderr.on('data', (d) => { ch.stderr.push(d.toString()); if (ch.stderr.length > 10) ch.stderr.shift(); });
-    proc.on('error', (err) => { this.logger?.warn?.(`[rsp-agent] ${channel} ffmpeg error: ${err.message}`); ch.proc = null; });
+    proc.on('error', (err) => { this.logger?.warn?.(`[rsp-agent] ${channel} ffmpeg error: ${err.message}`); if (ch.proc === proc) ch.proc = null; });
     proc.on('exit', (code) => {
-      ch.proc = null;
-      if (this._stopped || ch.viewers.size === 0) return;
-      // Runtime health降级 (Sunshine-style): an encoder that dies within 3s of
-      // spawn, twice running, is unhealthy on THIS machine right now (driver
-      // contention, GPU reset). Blacklist it and re-probe the ladder without it.
-      const early = performance.now() - (ch.spawnedAt ?? 0) < 3000;
-      ch.earlyFails = early ? (ch.earlyFails ?? 0) + 1 : 0;
-      if (channel === 'h264' && ch.earlyFails >= 2 && this.encoder && this.pipeline.selectChannels) {
-        this._blacklist.push(this.encoder);
-        this.logger?.warn?.(`[rsp-agent] h264 encoder ${this.encoder} crashed early x${ch.earlyFails}; blacklisting and re-probing`);
-        ch.earlyFails = 0;
-        this._reselectEncoder().then(() => { if (ch.viewers.size > 0 && this.encoder) this._spawnChannel(channel); });
+      if (ch.proc === proc) ch.proc = null;
+      this._onChannelExit(channel, ch, proc, code);
+    });
+  }
+
+  // Shared crash/exit policy for a channel's CURRENT process (spawn + handover paths).
+  _onChannelExit(channel, ch, proc, code) {
+    if (proc.__retired) return; // replaced by an atomic handover / resume rebuild, not a crash
+    if (ch.pendingProc) return; // handover in flight: the candidate provides continuity
+    if (this._stopped || ch.viewers.size === 0) return;
+    // Runtime health降级 (Sunshine-style): an encoder that dies within 3s of
+    // spawn, twice running, is unhealthy on THIS machine right now (driver
+    // contention, GPU reset). Blacklist it and re-probe the ladder without it.
+    const early = performance.now() - (ch.spawnedAt ?? 0) < 3000;
+    ch.earlyFails = early ? (ch.earlyFails ?? 0) + 1 : 0;
+    if (channel === 'h264' && ch.earlyFails >= 2 && this.encoder && this.pipeline.selectChannels) {
+      this._blacklist.push(this.encoder);
+      this.logger?.warn?.(`[rsp-agent] h264 encoder ${this.encoder} crashed early x${ch.earlyFails}; blacklisting and re-probing`);
+      ch.earlyFails = 0;
+      this._reselectEncoder().then(() => { if (ch.viewers.size > 0 && this.encoder) this._spawnChannel(channel); });
+      return;
+    }
+    const delay = ch.respawnMs ?? 1000; ch.respawnMs = 1000;
+    this.logger?.warn?.(`[rsp-agent] ${channel} ffmpeg exited (code=${code}); restarting in ${delay}ms`);
+    ch.restartTimer = setTimeout(() => { ch.restartTimer = null; if (ch.viewers.size > 0) this._spawnChannel(channel); }, delay);
+    ch.restartTimer.unref?.();
+  }
+
+  // S1/S2: atomic quality switch. Spawn the replacement pipeline FIRST and only
+  // retire the old one once the replacement emits its first frame — viewers see a
+  // continuous stream (h264 gets a fresh SPS/PPS/IDR; JPEG keeps ch.last). If the
+  // candidate dies or stays silent, the old stream keeps running untouched.
+  _restartChannel(channel) {
+    const ch = this[channel];
+    if (this._stopped || !this.ffmpeg || !this.source) return;
+    if (channel === 'h264' && !this.encoder) return;
+    if (!ch.proc || ch.pendingProc) return; // nothing live to switch (next spawn picks up new knobs)
+    const old = ch.proc;
+    const o = this._channelOpts(channel);
+    if (channel === 'jpeg') o.jpegFps = this._jpegEffectiveFps();
+    const args = this.pipeline.buildChannelArgs(o);
+    let proc;
+    try { proc = spawn(this.ffmpeg, args, { stdio: ['ignore', 'pipe', 'pipe'], windowsHide: true }); }
+    catch (e) { this.logger?.warn?.(`[rsp-agent] ${channel} quality-switch spawn failed: ${e.message}`); return; }
+    ch.pendingProc = proc;
+    const newFps = channel === 'jpeg' ? o.jpegFps : null;
+    let handed = false;
+    const handover = () => {
+      if (handed || this._stopped) return;
+      handed = true;
+      ch.pendingProc = null;
+      old.__retired = true;
+      old.stdout.removeAllListeners('data');
+      old.stderr.removeAllListeners('data');
+      ch.proc = proc;
+      ch.buf = Buffer.alloc(0);
+      ch.lastArrival = 0;
+      ch.spawnedAt = performance.now();
+      if (newFps != null) ch.runningFps = newFps;
+      try { old.kill(); } catch {}
+    };
+    proc.stdout.on('data', (d) => { if (!handed) handover(); if (ch.proc === proc) this._onData(channel, d); });
+    proc.stderr.on('data', (d) => { ch.stderr.push(d.toString()); if (ch.stderr.length > 10) ch.stderr.shift(); });
+    proc.on('error', (err) => {
+      this.logger?.warn?.(`[rsp-agent] ${channel} quality-switch ffmpeg error: ${err.message}`);
+      if (ch.pendingProc === proc) ch.pendingProc = null;
+      if (handed && ch.proc === proc) ch.proc = null;
+    });
+    proc.on('exit', (code) => {
+      if (ch.pendingProc === proc) ch.pendingProc = null;
+      if (!handed) {
+        this.logger?.warn?.(`[rsp-agent] ${channel} quality-switch candidate exited (code=${code}) before first frame; keeping current stream`);
         return;
       }
-      this.logger?.warn?.(`[rsp-agent] ${channel} ffmpeg exited (code=${code}); restarting in 1s`);
-      ch.restartTimer = setTimeout(() => { if (ch.viewers.size > 0) this._spawnChannel(channel); }, 1000);
-      ch.restartTimer.unref?.();
+      if (ch.proc === proc) ch.proc = null;
+      this._onChannelExit(channel, ch, proc, code);
     });
+    const abort = setTimeout(() => {
+      if (!handed && ch.pendingProc === proc) {
+        ch.pendingProc = null;
+        this.logger?.warn?.(`[rsp-agent] ${channel} quality-switch candidate silent 5s; aborting, keeping current stream`);
+        try { proc.kill(); } catch {}
+      }
+    }, 5000);
+    abort.unref?.();
+  }
+
+  // S1: runtime capture re-tune. Applies bounded knobs, then atomically restarts
+  // only the channels whose knobs changed. Returns the effective quality snapshot.
+  setQuality(q = {}) {
+    const applied = {};
+    const num = (k, lo, hi) => {
+      if (typeof q[k] !== 'number' || !Number.isFinite(q[k])) return;
+      this[k] = Math.min(hi, Math.max(lo, Math.round(q[k])));
+      applied[k] = this[k];
+    };
+    num('bitrateKbps', 100, 50000);
+    num('h264Fps', 1, 120);
+    num('h264MaxWidth', 320, 7680);
+    num('jpegFps', 1, 120);
+    num('jpegQuality', 1, 31);
+    num('maxWidth', 320, 7680);
+    if (applied.h264Fps != null) this._h264FpsExplicit = true; // operator pinned; don't auto-lift to gpuDirectFps
+    if (applied.bitrateKbps != null || applied.h264Fps != null || applied.h264MaxWidth != null) this._restartChannel('h264');
+    if (applied.jpegFps != null || applied.jpegQuality != null || applied.maxWidth != null) this._restartChannel('jpeg');
+    this.qualityChanges++;
+    return this.quality();
+  }
+
+  quality() {
+    return {
+      bitrateKbps: this.bitrateKbps, h264Fps: this.h264Fps, h264MaxWidth: this.h264MaxWidth,
+      jpegFps: this.jpegFps, jpegQuality: this.jpegQuality, maxWidth: this.maxWidth,
+      h264FpsExplicit: this._h264FpsExplicit,
+    };
+  }
+
+  // S3: geometry refresh after resume / remote resolution change. Returns whether
+  // the capture dimensions changed (live channels are atomically restarted).
+  setScreen(screen) {
+    if (!screen || !screen.width || !screen.height) return false;
+    const changed = screen.width !== this.screen.width || screen.height !== this.screen.height;
+    this.screen = { ...this.screen, ...screen };
+    if (changed) for (const name of ['jpeg', 'h264']) if (this[name].proc) this._restartChannel(name);
+    return changed;
+  }
+
+  _resumeTick() {
+    if (this._stopped) return;
+    const now = Date.now();
+    const gap = now - this._lastWall;
+    this._lastWall = now;
+    if (gap <= 2000 + this.resumeGapMs) return;
+    this.resumeRebuilds++;
+    this.logger?.warn?.(`[rsp-agent] wall-clock gap ${gap}ms (sleep/resume); rebuilding live capture channels`);
+    for (const name of ['jpeg', 'h264']) {
+      const ch = this[name];
+      if (ch.pendingProc) { try { ch.pendingProc.kill(); } catch {} ch.pendingProc = null; }
+      if (ch.proc) { ch.proc.__retired = true; try { ch.proc.kill(); } catch {} ch.proc = null; }
+      ch.buf = Buffer.alloc(0);
+      ch.lastArrival = 0;
+      if (ch.viewers.size > 0) this._spawnChannel(name);
+    }
+    // Geometry may have changed across suspend (dock/undock, remote resolution
+    // change): let the host re-query the input helper and call setScreen().
+    try { this.onResume?.(); } catch {}
   }
 
   async _reselectEncoder() {
     try {
       const sel = await this.pipeline.selectChannels(this.ffmpeg, this.logger, {
         screen: this.screen, h264Fps: this.h264Fps, h264MaxWidth: this.h264MaxWidth,
-        exclude: this._blacklist, reprobe: true,
+        gpuDirectFps: this.gpuDirectFps, exclude: this._blacklist, reprobe: true,
       });
-      this.encoder = sel.encoder; this.gpuScale = !!sel.gpuScale; this.encoderInfo = sel.info ?? null;
-      this.logger?.info?.(`[rsp-agent] re-probed encoder → ${this.encoder ?? 'none'} (gpuScale=${this.gpuScale})`);
+      this.encoder = sel.encoder; this.gpuScale = !!sel.gpuScale; this.gpuDirect = !!sel.gpuDirect; this.encoderInfo = sel.info ?? null;
+      if (this.gpuDirect && !this._h264FpsExplicit) this.h264Fps = this.gpuDirectFps;
+      this.logger?.info?.(`[rsp-agent] re-probed encoder → ${this.encoder ?? 'none'} (gpuScale=${this.gpuScale}, gpuDirect=${this.gpuDirect})`);
     } catch (e) {
       this.logger?.warn?.('[rsp-agent] encoder re-probe failed: ' + e.message);
       this.encoder = null;
@@ -235,12 +434,15 @@ export class CaptureEngine {
         this._spawnChannel(channel);
       }
     }
+    // h264 viewer count drives the JPEG idle tier (resource gene).
+    if (channel === 'h264') this._adaptJpeg();
     return () => {
       ch.viewers.delete(cb);
       if (ch.viewers.size === 0 && !ch.stopTimer) {
         ch.stopTimer = setTimeout(() => this._stopChannel(channel), this.graceMs);
         ch.stopTimer.unref?.();
       }
+      if (channel === 'h264') this._adaptJpeg();
     };
   }
 
@@ -249,6 +451,7 @@ export class CaptureEngine {
     ch.stopTimer = null;
     if (ch.viewers.size > 0) return;
     if (ch.restartTimer) { clearTimeout(ch.restartTimer); ch.restartTimer = null; }
+    if (ch.pendingProc) { ch.pendingProc.__retired = true; try { ch.pendingProc.kill(); } catch {} ch.pendingProc = null; }
     if (ch.proc) { try { ch.proc.kill(); } catch {} ch.proc = null; }
     ch.buf = Buffer.alloc(0);
   }
@@ -265,17 +468,22 @@ export class CaptureEngine {
       h264Fps: this.h264Fps,
       encoderInfo: this.encoderInfo ? { hardware: this.encoderInfo.hardware, idleFps: this.encoderInfo.idleFps, msPerFrame: this.encoderInfo.msPerFrame, gpuDirect: this.encoderInfo.gpuDirect, gpuDirectFps: this.encoderInfo.gpuDirectFps, probedAt: this.encoderInfo.probedAt } : null,
       region: { width: this.screen.width, height: this.screen.height, maxWidth: this.maxWidth, h264MaxWidth: this.h264MaxWidth },
-      jpeg: { viewers: j.viewers.size, running: !!j.proc, captured: j.frames, sent: j.sent, dupSkipped: j.dup, fps: j.fps, lastFrameAgeMs: j.lastArrival ? Math.round(performance.now() - j.lastArrival) : null },
+      jpegIdleFps: this.jpegIdleFps, watchdogMs: this.watchdogMs, watchdogRestarts: this.watchdogRestarts,
+      qualityChanges: this.qualityChanges, resumeRebuilds: this.resumeRebuilds, quality: this.quality(),
+      jpeg: { viewers: j.viewers.size, running: !!j.proc, runningFps: j.runningFps, captured: j.frames, sent: j.sent, dupSkipped: j.dup, fps: j.fps, lastFrameAgeMs: j.lastArrival ? Math.round(performance.now() - j.lastArrival) : null },
       h264: { viewers: h.viewers.size, running: !!h.proc, nals: h.nals, bytes: h.bytes, fps: h.fps, gopHead: h.gopHead.length, lastFrameAgeMs: h.lastArrival ? Math.round(performance.now() - h.lastArrival) : null },
     };
   }
 
   stop() {
     this._stopped = true;
+    if (this._watchdog) clearInterval(this._watchdog);
+    if (this._resumeTimer) clearInterval(this._resumeTimer);
     for (const channel of ['jpeg', 'h264']) {
       const ch = this[channel];
       if (ch.stopTimer) clearTimeout(ch.stopTimer);
       if (ch.restartTimer) clearTimeout(ch.restartTimer);
+      if (ch.pendingProc) { ch.pendingProc.__retired = true; try { ch.pendingProc.kill(); } catch {} ch.pendingProc = null; }
       if (ch.proc) { try { ch.proc.kill(); } catch {} ch.proc = null; }
       ch.viewers.clear();
     }

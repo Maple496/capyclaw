@@ -111,6 +111,25 @@ test('bad_event：非法键位报错但连接保持', async (t) => {
   assert.deepEqual(client.status().pressedKeys, [])
 })
 
+test('modifiers 展开：cmd+KeyR → MetaLeft/KeyR 真实按键序列', async (t) => {
+  const { mock, client } = await setup(t)
+  await client.connect()
+  await client.sendEvent({ cmd: 'key', action: 'down', code: 'KeyR', modifiers: ['cmd'] })
+  await client.sendEvent({ cmd: 'key', action: 'up', code: 'KeyR', modifiers: ['cmd'] })
+  const keys = mock.events.filter((e) => e.cmd === 'key').map((e) => `${e.action}:${e.code}`)
+  assert.deepEqual(keys, ['down:MetaLeft', 'down:KeyR', 'up:KeyR', 'up:MetaLeft'])
+  assert.deepEqual(client.status().pressedKeys, [])
+})
+
+test('modifiers 多键逆序释放：ctrl+shift+KeyS', async (t) => {
+  const { mock, client } = await setup(t)
+  await client.connect()
+  await client.sendEvent({ cmd: 'key', action: 'down', code: 'KeyS', modifiers: ['ctrl', 'shift'] })
+  await client.sendEvent({ cmd: 'key', action: 'up', code: 'KeyS', modifiers: ['ctrl', 'shift'] })
+  const keys = mock.events.filter((e) => e.cmd === 'key').map((e) => `${e.action}:${e.code}`)
+  assert.deepEqual(keys, ['down:ControlLeft', 'down:ShiftLeft', 'down:KeyS', 'up:KeyS', 'up:ShiftLeft', 'up:ControlLeft'])
+})
+
 test('错误令牌：/info 401 → unauthorized', async (t) => {
   const mock = await createMockRspServer()
   t.after(() => mock.close())
@@ -215,4 +234,119 @@ test('超大事件 → too_large（客户端侧拦截）', async (t) => {
     () => client.sendEvent({ cmd: 'text', text: 'x'.repeat(70000) }),
     (e) => e.code === 'too_large',
   )
+})
+
+// ---------- S1/S4：运行时画质 + RTT + 自动降档 ----------
+
+test('sendBatch：一次 seq/ack 有序提交事件并维护按下态', async (t) => {
+  const { mock, client } = await setup(t)
+  await client.connect()
+  const r = await client.sendBatch([
+    { cmd: 'key', action: 'down', code: 'ControlLeft' },
+    { cmd: 'key', action: 'down', code: 'KeyA' },
+    { cmd: 'key', action: 'up', code: 'KeyA' },
+    { cmd: 'key', action: 'up', code: 'ControlLeft' },
+  ])
+  assert.equal(r.ok, true)
+  assert.equal(r.count, 4)
+  assert.equal(mock.events.at(-1).cmd, 'batch')
+  assert.equal(mock.events.at(-1).moveIntervalMs, undefined)
+  assert.equal(mock.events.at(-1).events.length, 4)
+  assert.deepEqual(mock.lastAck, { processed: 4, acceptedInputs: 4 })
+  assert.deepEqual([...client._pressedKeys], [])
+  assert.deepEqual(mock.events.at(-1).events.map((e) => `${e.action}:${e.code}`), [
+    'down:ControlLeft', 'down:KeyA', 'up:KeyA', 'up:ControlLeft',
+  ])
+})
+
+test('sendBatch：helper 短处理回 partial_batch 并透传计数，不重放', async (t) => {
+  const { mock, client } = await setup(t)
+  await client.connect()
+  mock.setPartialBatchAck({ processed: 13, acceptedInputs: 25 })
+  const events = [{ cmd: 'mouse', action: 'down', x: 10, y: 10 }]
+  for (let i = 1; i <= 24; i++) events.push({ cmd: 'mouse', action: 'move', x: 10 + i, y: 10 + i, button: 'left' })
+  events.push({ cmd: 'mouse', action: 'up', x: 35, y: 35 })
+  await assert.rejects(() => client.sendBatch(events, { moveIntervalMs: 8 }), (e) => {
+    assert.equal(e.code, 'partial_batch')
+    assert.deepEqual(e.batch, { processed: 13, acceptedInputs: 25 })
+    return true
+  })
+  assert.equal(mock.events.filter((e) => e.cmd === 'batch').length, 1)
+})
+
+test('sendBatch：move pacing 作为 batch 元数据，仍一条 seq/ack', async (t) => {
+  const { mock, client } = await setup(t)
+  await client.connect()
+  const r = await client.sendBatch([
+    { cmd: 'mouse', action: 'down', x: 10, y: 20 },
+    { cmd: 'mouse', action: 'move', x: 20, y: 30, button: 'left' },
+    { cmd: 'mouse', action: 'move', x: 30, y: 40, button: 'left' },
+    { cmd: 'mouse', action: 'up', x: 30, y: 40 },
+  ], { moveIntervalMs: 12 })
+  assert.equal(r.ok, true)
+  assert.equal(mock.events.at(-1).moveIntervalMs, 12)
+  assert.deepEqual(mock.events.at(-1).events.map((e) => e.action), ['down', 'move', 'move', 'up'])
+})
+
+test('sendBatch：整批预校验，空批/超长/不支持事件拒绝', async () => {
+  const client = new RspClient({ baseUrl: 'http://127.0.0.1:1', token: 'x' })
+  await assert.rejects(() => client.sendBatch([]), (e) => e.code === 'bad_event')
+  await assert.rejects(() => client.sendBatch(Array(65).fill({ cmd: 'key', action: 'down', code: 'KeyA' })), (e) => e.code === 'bad_event')
+  await assert.rejects(() => client.sendBatch([{ cmd: 'text', text: 'x'.repeat(4097) }]), (e) => e.code === 'bad_event')
+  await assert.rejects(() => client.sendBatch([{ cmd: 'mouse', action: 'move', x: 1, y: 1 }], { moveIntervalMs: 101 }), (e) => e.code === 'bad_event')
+})
+
+test('setQuality：走 control.ws，ack 回传生效快照并记 RTT', async (t) => {
+  const { mock, client } = await setup(t)
+  await client.connect()
+  const r = await client.setQuality({ bitrateKbps: 4000, h264Fps: 60 })
+  assert.equal(r.ok, true)
+  assert.equal(r.quality.bitrateKbps, 4000)
+  assert.equal(r.quality.h264Fps, 60)
+  assert.deepEqual(mock.quality, { ...mock.quality, bitrateKbps: 4000, h264Fps: 60 })
+  const ev = mock.events.find((e) => e.cmd === 'quality')
+  assert.equal(ev.bitrateKbps, 4000)
+  const st = client.status()
+  assert.ok(st.controlRttMs.samples >= 1)
+  assert.ok(st.controlRttMs.ema >= 0)
+  assert.equal(st.quality.bitrateKbps, 4000)
+})
+
+test('setQuality：非法参数客户端侧拦截；旧 agent → unsupported', async (t) => {
+  const { client } = await setup(t)
+  await client.connect()
+  await assert.rejects(() => client.setQuality({}), (e) => e.code === 'bad_event')
+  await assert.rejects(() => client.setQuality({ bitrateKbps: 'x' }), (e) => e.code === 'bad_event')
+  await client.disconnect()
+  const old = await setup(t, { quality: false })
+  await old.client.connect()
+  await assert.rejects(() => old.client.setQuality({ bitrateKbps: 1000 }), (e) => e.code === 'unsupported')
+})
+
+test('自动降档：高 RTT 持续 → 降档，恢复健康 → 升回（不超基线）', async (t) => {
+  const { client } = await setup(t)
+  await client.connect()
+  // 基线 balanced(2000)；用极短阈值驱动状态机
+  client.enableAutoQuality({ highRttMs: 50, lowRttMs: 20, degradeAfterMs: 30, recoverAfterMs: 30, tickMs: 10 })
+  client._recordRtt(300) // 高延迟
+  await waitFor(() => client.status().autoQuality.changes >= 1, 3000)
+  assert.ok(client.status().autoQuality.level < client.status().autoQuality.baselineLevel)
+  for (let i = 0; i < 25; i++) client._recordRtt(1) // 把 EMA 拉到低位（单样本不足以拉动）
+  await waitFor(() => client.status().autoQuality.level === client.status().autoQuality.baselineLevel, 3000)
+  client.disableAutoQuality()
+  assert.equal(client.status().autoQuality.enabled, false)
+})
+
+test('手动换档同步 auto 档位：smooth 后 level 跟随，手动抬高抬基线', async (t) => {
+  const { client } = await setup(t)
+  await client.connect()
+  client.enableAutoQuality({ tickMs: 1000 }) // 基线 balanced(2000) → level 2
+  assert.equal(client.status().autoQuality.level, 2)
+  await client.setQuality({ bitrateKbps: 1000 }) // smooth → level 1
+  assert.equal(client.status().autoQuality.level, 1)
+  assert.equal(client.status().autoQuality.baselineLevel, 2) // 基线不变
+  await client.setQuality({ bitrateKbps: 8000 }) // uhd → level 4，抬基线
+  assert.equal(client.status().autoQuality.level, 4)
+  assert.equal(client.status().autoQuality.baselineLevel, 4)
+  client.disableAutoQuality()
 })

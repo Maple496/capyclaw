@@ -30,6 +30,11 @@ export function createAgent(opts = {}) {
   const allWs = new Set();
   const startedAt = Date.now();
   let injectedTotal = 0;
+  // S4: delivery-loss counters (backpressure drops / safety-valve terminations).
+  // Exposed via /stats so the controller can use them as an adaptive-quality signal.
+  let screenDrops = 0;
+  let mjpegDrops = 0;
+  let h264Terminations = 0;
 
   const logical = () => ({ width: input?.screen?.width ?? 1920, height: input?.screen?.height ?? 1080 });
   const engineReady = () => !!(input?.ready && capture?.available);
@@ -46,6 +51,8 @@ export function createAgent(opts = {}) {
       screen: { width, height, format: 'jpeg', fps: jpegFps, maxWidth, codecs },
       control: { enabled: controlEnabled },
       viewers: screenViewers.size,
+      quality: capture?.quality?.() ?? null,
+      features: { quality: typeof capture?.setQuality === 'function' },
       engine: { ready: engineReady(), axTrusted: true, screenCapture: !!capture?.available, input: !!input?.ready, encoder: capture?.encoder ?? null, gpuDirect: !!capture?.gpuDirect, h264Fps: capture?.h264Fps ?? h264Fps },
     };
   }
@@ -53,6 +60,26 @@ export function createAgent(opts = {}) {
   async function injectAndAck(ev) {
     injectedTotal++;
     const r = await input.inject(ev, { wait: true });
+    return r;
+  }
+
+  async function injectBatchAndAck(events, options = {}) {
+    injectedTotal += events.length;
+    const r = typeof input.injectBatch === 'function'
+      ? await input.injectBatch(events, options)
+      : await input.inject({ cmd: 'batch', events, ...(options.moveIntervalMs ? { moveIntervalMs: options.moveIntervalMs } : {}) }, { wait: true });
+    if (r && r.ok !== false && r.batch?.processed != null && r.batch.processed !== events.length) {
+      r.ok = false;
+      r.error = `helper processed ${r.batch.processed}/${events.length} batch events`;
+    }
+    if (r && r.ok === false) {
+      r.error = r.error || r.helperError || 'batch injection failed';
+      // A batch may have failed after partial injection; best-effort release held inputs.
+      for (const ev of [...events].reverse()) {
+        if (ev.cmd === 'key' && ev.action === 'down') await input.inject({ cmd: 'key', action: 'up', code: ev.code }, { wait: true });
+        if (ev.cmd === 'mouse' && ev.action === 'down') await input.inject({ cmd: 'mouse', action: 'up', x: ev.x, y: ev.y, button: ev.button || 'left' }, { wait: true });
+      }
+    }
     return r;
   }
 
@@ -77,6 +104,7 @@ export function createAgent(opts = {}) {
         viewers: screenViewers.size,
         injectedTotal,
         controlEnabled,
+        delivery: { screenDrops, mjpegDrops, h264Terminations },
         input: input?.stats?.() ?? null,
         capture: capture?.stats?.() ?? null,
       });
@@ -86,7 +114,7 @@ export function createAgent(opts = {}) {
       if (!engineReady()) return err(res, 503, 'engine_unavailable', 'engine not ready');
       res.writeHead(200, { 'content-type': 'multipart/x-mixed-replace; boundary=rspframe', 'cache-control': 'no-store', 'connection': 'close' });
       const sendFrame = (jpg) => {
-        if (res.writableLength > 2 * 1024 * 1024) return; // drop for slow consumer
+        if (res.writableLength > 2 * 1024 * 1024) { mjpegDrops++; return; } // drop for slow consumer
         res.write(`--rspframe\r\nContent-Type: image/jpeg\r\nContent-Length: ${jpg.length}\r\n\r\n`);
         res.write(jpg);
         res.write('\r\n');
@@ -113,6 +141,16 @@ export function createAgent(opts = {}) {
         let ev; try { ev = JSON.parse(body); } catch { return err(res, 400, 'bad_event', 'bad json'); }
         const bad = validateEvent(ev);
         if (bad) return err(res, 400, bad.code, bad.message);
+        if (ev.cmd === 'quality') {
+          // S1: capture re-tune is handled by the capture engine, not the input helper.
+          const q = capture?.setQuality ? capture.setQuality(ev) : null;
+          return json(res, 200, { ok: true, quality: q });
+        }
+        if (ev.cmd === 'batch') {
+          const r = await injectBatchAndAck(ev.events, { moveIntervalMs: ev.moveIntervalMs ?? 0 });
+          if (r && r.ok === false) return json(res, 503, { ok: false, error: { code: 'engine_unavailable', message: r.error || 'batch injection failed' }, ...(r.batch ? { batch: r.batch } : {}) });
+          return json(res, 200, { ok: true, count: ev.events.length, ...(r?.batch ? { batch: r.batch } : {}) });
+        }
         const r = await injectAndAck(ev);
         if (r && r.ok === false) return err(res, 503, 'engine_unavailable', r.error || 'injection failed');
         json(res, 200, { ok: true });
@@ -175,7 +213,7 @@ export function createAgent(opts = {}) {
     const marker = { ws };
     screenViewers.add(marker);
     if (capture?.jpeg?.last) ws.sendBinary(capture.jpeg.last);
-    const off = capture.subscribe('jpeg', (jpg) => { ws.sendBinaryDroppable(jpg); });
+    const off = capture.subscribe('jpeg', (jpg) => { if (!ws.sendBinaryDroppable(jpg)) screenDrops++; });
     ws.on('message', () => { /* §4.1.7 ignore client messages */ });
     ws.on('close', () => { off(); screenViewers.delete(marker); allWs.delete(ws); });
   }
@@ -192,7 +230,7 @@ export function createAgent(opts = {}) {
     // for a genuinely dead/stalled peer (loopback viewers drain in microseconds).
     const BP_LIMIT = 64 * 1024 * 1024;
     const sendNal = (nal) => {
-      if (ws.bufferedAmount > BP_LIMIT) { ws.terminate(); return; }
+      if (ws.bufferedAmount > BP_LIMIT) { h264Terminations++; ws.terminate(); return; }
       ws.sendBinary(nal);
     };
     const off = capture.subscribe('h264', sendNal, (headNal) => { ws.sendBinary(headNal); });
@@ -210,6 +248,39 @@ export function createAgent(opts = {}) {
       let ev; try { ev = JSON.parse(text); } catch { ws.sendText(JSON.stringify({ kind: 'error', code: 'bad_event', message: 'bad json' })); return; }
       const bad = validateEvent(ev);
       if (bad) { ws.sendText(JSON.stringify({ kind: 'error', ...bad })); return; }
+      if (ev.cmd === 'quality') {
+        // S1: capture re-tune — ack carries the effective quality snapshot.
+        const q = capture?.setQuality ? capture.setQuality(ev) : null;
+        if (ev.seq != null && ws.readyState === 1) ws.sendText(JSON.stringify({ kind: 'ack', seq: ev.seq, quality: q }));
+        return;
+      }
+      if (ev.cmd === 'batch') {
+        const wasPressedKeys = new Set(pressedKeys);
+        const wasPressedButtons = new Set(pressedButtons);
+        for (const item of ev.events) {
+          if (item.cmd === 'key') item.action === 'down' ? pressedKeys.add(item.code) : pressedKeys.delete(item.code);
+          if (item.cmd === 'mouse' && (item.action === 'down' || item.action === 'up' || item.action === 'click')) {
+            const b = item.button || 'left';
+            if (item.action === 'down') pressedButtons.add(b); else pressedButtons.delete(b);
+          }
+        }
+        const r = await injectBatchAndAck(ev.events, { moveIntervalMs: ev.moveIntervalMs ?? 0 });
+        if (r?.ok === false) {
+          pressedKeys.clear(); for (const code of wasPressedKeys) pressedKeys.add(code);
+          pressedButtons.clear(); for (const button of wasPressedButtons) pressedButtons.add(button);
+          for (const item of [...ev.events].reverse()) {
+            if (item.cmd === 'key' && item.action === 'down' && !wasPressedKeys.has(item.code)) pressedKeys.delete(item.code);
+            if (item.cmd === 'key' && item.action === 'up' && wasPressedKeys.has(item.code)) pressedKeys.add(item.code);
+            if (item.cmd === 'mouse' && item.action === 'down' && !wasPressedButtons.has(item.button || 'left')) pressedButtons.delete(item.button || 'left');
+            if (item.cmd === 'mouse' && item.action === 'up' && wasPressedButtons.has(item.button || 'left')) pressedButtons.add(item.button || 'left');
+          }
+        }
+        if (ev.seq != null && ws.readyState === 1) {
+          if (r && r.ok === false) ws.sendText(JSON.stringify({ kind: 'error', code: 'engine_unavailable', message: r.error || 'batch injection failed', batch: r.batch }));
+          else ws.sendText(JSON.stringify({ kind: 'ack', seq: ev.seq, count: ev.events.length, ...(r?.batch ? { batch: r.batch } : {}) }));
+        }
+        return;
+      }
       if (ev.cmd === 'key') { ev.action === 'down' ? pressedKeys.add(ev.code) : pressedKeys.delete(ev.code); }
       if (ev.cmd === 'mouse' && (ev.action === 'down' || ev.action === 'up')) { const b = ev.button || 'left'; ev.action === 'down' ? pressedButtons.add(b) : pressedButtons.delete(b); }
       const r = await injectAndAck(ev);
@@ -256,6 +327,7 @@ export function createAgent(opts = {}) {
       injectedTotal,
       controlEnabled,
       engineReady: engineReady(),
+      delivery: { screenDrops, mjpegDrops, h264Terminations },
       input: input?.stats?.() ?? null,
       capture: capture?.stats?.() ?? null,
     };

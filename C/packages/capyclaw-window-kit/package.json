@@ -1,6 +1,6 @@
 {
   "name": "@capyclaw/window-kit",
-  "version": "0.1.0",
+  "version": "0.1.1",
   "description": "窗口几何与 dsh DOM 探针的唯一底座：fitRect 夹算式、frameLayout、mainPanel/conversationRoot 探针、Z 层序、mountOverlay 浮层样板。纯客户端模块包，@capyclaw/portal-hud 与 @capyclaw/chat-dock 都 require 它（彼此不依赖），单一真源、零重复实现。",
   "type": "module",
   "main": "./index.js",

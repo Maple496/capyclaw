@@ -1,6 +1,6 @@
 {
   "name": "@capyclaw/canvas-suite",
-  "version": "0.3.42",
+  "version": "0.3.43",
   "description": "Canvas 宿主内嵌工作台（编辑器挂 dsh 的 /capyclaw/canvas，路由与端口由基建决定）+ 4 个独立 skill 包 + 文档工作台框架 + 底层 kit + 服务中间件（broker）；公共基建（os / toolHost / serviceHost / assets / serviceBroker / editorHost）由 @capyclaw/core 统一提供，需同一 profile 启用它。",
   "type": "module",
   "main": "./lib/index.mjs",
@@ -16,19 +16,19 @@
     "access": "public"
   },
   "dependencies": {
-    "@capyclaw/asset-service": "^0.1.5",
-    "@capyclaw/canvas-skill-api": "^0.3.3",
-    "@capyclaw/canvas-skill-authoring": "^0.3.3",
-    "@capyclaw/canvas-skill-canvas": "^0.3.3",
-    "@capyclaw/canvas-skill-editing": "^0.3.3",
-    "@capyclaw/canvas-workbench": "^0.2.22",
-    "@capyclaw/document-workbench": "^0.2.3",
-    "@capyclaw/editor-host": "^0.1.6",
-    "@capyclaw/foundation": "^0.1.10",
-    "@capyclaw/plugin-kit": "^0.2.7",
-    "@capyclaw/service-broker": "^0.2.26",
-    "@capyclaw/service-host": "^0.1.6",
-    "@capyclaw/tool-host": "^0.3.1"
+    "@capyclaw/asset-service": "^0.1.6",
+    "@capyclaw/canvas-skill-api": "^0.3.4",
+    "@capyclaw/canvas-skill-authoring": "^0.3.4",
+    "@capyclaw/canvas-skill-canvas": "^0.3.4",
+    "@capyclaw/canvas-skill-editing": "^0.3.4",
+    "@capyclaw/canvas-workbench": "^0.2.23",
+    "@capyclaw/document-workbench": "^0.2.4",
+    "@capyclaw/editor-host": "^0.1.7",
+    "@capyclaw/foundation": "^0.1.11",
+    "@capyclaw/plugin-kit": "^0.2.8",
+    "@capyclaw/service-broker": "^0.2.27",
+    "@capyclaw/service-host": "^0.1.7",
+    "@capyclaw/tool-host": "^0.3.2"
   },
   "dsh": {
     "bundle": {

@@ -1,6 +1,6 @@
 {
   "name": "@capyclaw/skin-aurora",
-  "version": "0.1.3",
+  "version": "0.1.4",
   "description": "极光皮肤：给 DSH Web 界面换上深空青紫极光配色与半透明星云底色，可在设置 → 通用里随时开关或调整光晕强度。",
   "type": "module",
   "main": "./index.js",

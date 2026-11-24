@@ -1,6 +1,6 @@
 {
   "name": "@capyclaw/browser-skill-ops",
-  "version": "0.2.4",
+  "version": "0.2.5",
   "description": "Browser skill：快照→ref→动作→验证的互联网任务工作流。",
   "type": "module",
   "main": "./plugin.mjs",
