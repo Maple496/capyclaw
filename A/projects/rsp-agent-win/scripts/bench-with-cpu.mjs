@@ -32,7 +32,8 @@ fs.writeFileSync(ps1, [
   '}',
 ].join('\n'), 'utf8');
 
-const sampler = spawn('pwsh', ['-NoProfile', '-File', ps1, stopFile, jsonl], { stdio: 'ignore', windowsHide: true });
+// pwsh may not be on PATH (host shell is PS5.1); allow override to powershell.
+const sampler = spawn(process.env.RSP_PS || 'pwsh', ['-NoProfile', '-File', ps1, stopFile, jsonl], { stdio: 'ignore', windowsHide: true });
 const t0 = Date.now();
 const bench = spawn(process.execPath, [path.join(here, 'bench-loop.mjs'), ...process.argv.slice(2)], { cwd: root, stdio: 'inherit', windowsHide: true });
 const code = await new Promise((res) => bench.on('exit', (c) => res(c ?? 1)));
