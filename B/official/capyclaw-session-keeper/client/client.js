@@ -44,7 +44,10 @@ window.__ModuleLoader__.load({
         ids: [],             // 宿主权威投影（客户端不持有真源）
         activeId: null,
         sessions: {},
-        beatAt: 0
+        beatAt: 0,
+        // 宿主标签服务是否在场（null=还没问到）。只用于把「宿主未就绪」显示出来，
+        // 不参与任何集合决策——客户端依旧没有第二份真源。
+        hostReady: null
       }
 
       function sig() {
@@ -53,7 +56,7 @@ window.__ModuleLoader__.load({
           var s = state.sessions[id] || {}
           slim[id] = [s.title, s.running, s.updatedAt, s.status, s.awaiting]
         })
-        return JSON.stringify({ ids: state.ids, activeId: state.activeId, sessions: slim })
+        return JSON.stringify({ ids: state.ids, activeId: state.activeId, sessions: slim, hostReady: state.hostReady })
       }
       function publish() {
         var s = sig()
@@ -190,10 +193,14 @@ window.__ModuleLoader__.load({
           })
           .then(function (data) {
             retryAt = 0
+            state.hostReady = true
             var ids = (data && Array.isArray(data.ids)) ? data.ids.filter(function (x) { return typeof x === 'string' && x }) : []
             adopt(ids)
           })
-          .catch(function () { retryAt = Date.now() + POLL_BACKOFF_MS })
+          .catch(function () {
+            retryAt = Date.now() + POLL_BACKOFF_MS
+            if (state.hostReady !== false) { state.hostReady = false; publish() }
+          })
           .then(function () { pollBusy = false })
       }
       /* 把用户意图转交宿主的三个动作。客户端不做任何本地集合修改。 */
@@ -209,7 +216,10 @@ window.__ModuleLoader__.load({
             if (out && out.ok === false) console.warn('[session-keeper] 宿主拒绝', action, out.error)
             pullState()
           })
-          .catch(function () { /* 宿主缺席：投影保持原样，不本地兜底 */ })
+          .catch(function () {
+            /* 宿主缺席：投影保持原样，不本地兜底；只把「未就绪」显示出来。 */
+            if (state.hostReady !== false) { state.hostReady = false; publish() }
+          })
       }
 
       /* ---- 唯一接口五成员（写入全部转交宿主） ---- */

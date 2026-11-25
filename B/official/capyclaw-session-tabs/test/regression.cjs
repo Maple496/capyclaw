@@ -368,6 +368,17 @@ async function main() {
   assert(!pinOf(render()), '无当前会话 ⇒ 不显示 📌')
   setKeeper({ phase: 'ready', ids: ['s2', 's3'], activeId: 's3', beatAt: 8, sessions: { s2: { title: 'Beta', running: false, status: 'alive' }, s3: { title: 'Gamma', running: false, status: 'alive' } } })
 
+  /* ---- 宿主标签服务缺席要看得见（2026-11-25：真源在宿主，缺席时不静默空栏） ---- */
+  const warnOf = tree => findAll(tree, n => n.props.className === 'cst-warn')[0]
+  assert(!warnOf(render()), '宿主就绪 ⇒ 不显示告警')
+  setKeeper({ phase: 'ready', ids: [], activeId: null, beatAt: 9, sessions: {}, hostReady: false })
+  assert(warnOf(render()), '宿主未就绪 ⇒ 顶栏显示告警（说明为什么是空的）')
+  const emptyNode = findAll(render(), n => n.props.className === 'cst-empty')[0]
+  assert(emptyNode && /未就绪/.test((emptyNode.children || []).join('')), '空栏文案指向宿主未就绪，而非「没有打开的会话」')
+  setKeeper({ phase: 'ready', ids: ['s2'], activeId: 's2', beatAt: 10, sessions: { s2: { title: 'Beta', running: false, status: 'alive' } }, hostReady: true })
+  assert(!warnOf(render()), '宿主恢复 ⇒ 告警消失')
+  setKeeper({ phase: 'ready', ids: ['s2', 's3'], activeId: 's3', beatAt: 11, sessions: { s2: { title: 'Beta', running: false, status: 'alive' }, s3: { title: 'Gamma', running: false, status: 'alive' } } })
+
   /* 锚让位/重建：旧根 unmount、新根重挂 */
   setMount(null)
   assert(unmountCount === 1 && mountedEl === null, '锚 mount 消失 ⇒ unmount 旧根')

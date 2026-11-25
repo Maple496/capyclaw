@@ -265,6 +265,8 @@ window.__ModuleLoader__.load({
       '.cst-pin:hover{background:var(--dsw-alias-interactive-bg-hover,rgba(127,127,127,.15));color:var(--dsw-alias-label-primary,inherit);}',
       '.cst-pin:focus-visible{outline:2px solid var(--dsw-alias-state-business-primary,#3b82f6);outline-offset:-2px;}',
       '.cst-tab,.cst-close,.cst-new,.cst-pin,.cst-mask{-webkit-app-region:no-drag;}',
+      '.cst-warn{flex:0 0 auto;align-self:center;margin-left:4px;padding:0 6px;white-space:nowrap;font-size:11px;line-height:18px;border-radius:6px;',
+      '  color:var(--dsw-alias-state-error-primary,#e5484d);border:1px solid var(--dsw-alias-state-error-primary,#e5484d);opacity:.9;cursor:help;}',
       '.cst-empty{align-self:center;font-size:11px;color:var(--dsw-alias-label-tertiary,inherit);opacity:.7;padding:0 4px;white-space:nowrap;}',
       '.cst-mask{position:fixed;inset:0;z-index:1600;display:flex;align-items:center;justify-content:center;background:rgba(0,0,0,.35);pointer-events:auto;}',
       '.cst-modal{width:320px;max-width:80vw;border-radius:12px;padding:16px;box-sizing:border-box;background:var(--dsw-alias-bg-base,#fff);color:var(--dsw-alias-label-primary,#222);border:1px solid var(--dsw-alias-border-l3,rgba(127,127,127,.25));box-shadow:0 8px 32px rgba(0,0,0,.25);}',
@@ -439,10 +441,18 @@ window.__ModuleLoader__.load({
           key: '__p', className: 'cst-pin', 'aria-label': '把当前会话固定到顶栏',
           title: '把当前会话固定到顶栏', onClick: function () { bridge.pin() }
         }, '📌') : null
+        /* 宿主标签服务缺席（端点 404/网络失败）时明确说出来：真源在宿主，客户端
+           不兜底造标签，所以这种时候顶栏会是空的——必须让用户看见原因，而不是静默空栏。 */
+        var hostDown = ks.hostReady === false
+        var warnBtn = hostDown ? e('span', {
+          key: '__w', className: 'cst-warn', role: 'alert',
+          title: '宿主标签服务未就绪：顶栏真源在宿主进程，请重启 DeepSeek Harness（或确认 capyclaw 套件已拼装部署）'
+        }, '⚠ 宿主标签服务未就绪，请重启宿主') : null
+        var emptyText = hostDown ? '宿主标签服务未就绪' : (ks.phase === 'ready' ? '没有打开的会话' : '加载中…')
         var scroll = e('div', {
           className: 'cst-scroll' + (ls.dropHint && ls.dropHint.side === 'end' ? ' cst-drop-end' : ''),
           onDragOver: dragOverEnd, onDrop: dropOnEnd
-        }, (tabs.length ? tabs : [e('span', { key: '__e', className: 'cst-empty' }, ks.phase === 'ready' ? '没有打开的会话' : '加载中…')]).concat(pinBtn ? [pinBtn, newBtn] : [newBtn]))
+        }, (tabs.length ? tabs : [e('span', { key: '__e', className: 'cst-empty' }, emptyText)]).concat(warnBtn ? [warnBtn] : []).concat(pinBtn ? [pinBtn, newBtn] : [newBtn]))
         var bar = e('div', { className: 'cst-top', role: 'tablist' }, scroll)
 
         var modal = null

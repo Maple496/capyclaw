@@ -77,7 +77,15 @@ DSH Web shell 的**顶栏标签只读投影 + 会话保活 + 心跳判活**—�
 
 ## 安装 / 回滚
 - 安装：`plugin_manager install_bundle target=link:<本目录绝对路径>`（已 link 进 desktop profile；
-  客户端改动刷新 GUI 生效，**宿主 tab-store/端点改动需宿主重启**）。
+  客户端改动刷新 GUI 生效）。
+- **宿主半必须单独部署**：profile 加载的是拼装产物
+  `A/artifacts/suites/capyclaw/package/node_modules/@capyclaw/capyclaw-workbench`，
+  不是 `A/projects/capyclaw/workbench` 源码。改宿主侧后必须
+  `npm run assemble:capyclaw`（自检 `npm run check:assemble:capyclaw`）**再重启宿主**。
+  漏这一步 ⇒ `state` 端点 404 ⇒ 顶栏整个空掉、连「+」也加不进标签（2026-11-25 傍晚事故）。
+  自检：`GET http://127.0.0.1:<GUI端口>/capyclaw/session-tabs/state` 应返回 200 `{ids,rev}`。
+- 宿主缺席时 `getState().hostReady === false`，session-tabs 显示
+  「⚠ 宿主标签服务未就绪，请重启宿主」。**客户端绝不兜底造标签**（那会重新引入第二份真源）。
 - 回滚：`plugin_manager set_plugin target=@capyclaw/session-keeper enabled=false`——释放全部保活、清定时器、撤服务。
 - 消费方：`inject:['sessionKeeper']` 后 `getState()/subscribe(...)`；加标签必须 `manage(id, 合法来源)`。
 
@@ -87,9 +95,9 @@ DSH Web shell 的**顶栏标签只读投影 + 会话保活 + 心跳判活**—�
   白名单恰好三个；客户端不得出现 localStorage/storage 监听/合并/手势/startSession 包装；
   `state.ids` 只有一处赋值且在 adopt 内；tick/beat 不得纳入；无 host-pending/agent-pending/session-watch；
   session-port 必须 `admit(sessionId,'agent')`；tabs 只用两种 user 来源且必须有 📌 入口）。
-- `node test/regression.cjs`：**59 断言**（宿主真源替身 + fetch 桩 + 只记账的 localStorage 桩：
+- `node test/regression.cjs`：**67 断言**（宿主真源替身 + fetch 桩 + 只记账的 localStorage 桩：
   任何客户端写入即违规）。覆盖投影跟随/心跳零纳入/三动作转交/判活三态/liveAt 回蓝/
-  关空白归档且不包装 startSession/退避与 dispose/隐藏停表。
+  关空白归档且不包装 startSession/退避与 dispose/隐藏停表/宿主缺席置 `hostReady=false` 且不兜底。
 - 宿主侧：`A/projects/capyclaw/workbench` 的 `test/tab-store.test.mjs`（真源与白名单）、
   `host.test.mjs`（端点、持久化跨重启还原、补登记不加标签）、`session-port.test.mjs`（AI 派发直达真源）。
 - 链路集成：`@capyclaw/caption-map` 的 `test/workspaces-dropdown.test.mjs`（28 用例）。

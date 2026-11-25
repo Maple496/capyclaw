@@ -41,6 +41,24 @@
 顺手 `archiveSession`，宿主空白复用捡不到它；**有历史的会话绝不归档**。
 已去掉「包装宿主 startSession 纠正复用」那道推断闸（Ctrl+N 保持宿主原生行为，且不进顶栏）。
 
+### 部署规则（2026-11-25 事故教训，必须遵守）
+
+标签功能横跨两半，**两半的部署方式不同，改完必须分别确认**：
+
+| 半边 | 源码 | profile 实际加载 | 生效方式 |
+| --- | --- | --- | --- |
+| 客户端 | `B/official/capyclaw-session-keeper`、`capyclaw-session-tabs` | 符号链接直指向源码目录 | 刷新 GUI 即生效 |
+| 宿主 | `A/projects/capyclaw/workbench` | **拼装产物** `A/artifacts/suites/capyclaw/package/node_modules/@capyclaw/capyclaw-workbench` | 先 `npm run assemble:capyclaw`，再**重启宿主** |
+
+- 只改源码不拼装 ⇒ 宿主仍跑旧代码，客户端新请求全 404，**顶栏会整个空掉、连「+」都加不进标签**。
+  这正是 2026-11-25 傍晚那次「什么都没有」的原因（不是规则删多了）。
+- 自检命令：`npm run check:assemble:capyclaw`（漂移检查）；
+  或直接探 `GET http://127.0.0.1:<GUI端口>/capyclaw/session-tabs/state`，
+  返回 200 `{ids,rev}` 才算宿主半就位；404 = 没拼装或没重启。
+- 宿主缺席时 keeper 置 `state.hostReady=false`，session-tabs 显示
+  「⚠ 宿主标签服务未就绪，请重启宿主」。**不得为了「看起来正常」在客户端兜底造标签**——
+  那会重新引入第二份真源。缺席要看得见，不要静默。
+
 ## 变更管制（防复发条款）
 
 - 以上规则是**用户规则**，不是实现细节。任何 AI 会话**不得**以「修漏洞」「统一管理」

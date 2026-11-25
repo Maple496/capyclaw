@@ -369,6 +369,34 @@ const directory = (ids, over) => {
   assert(b.fetchCalls.length > before, '页面恢复可见 ⇒ 立即补拉投影')
 }
 
+/* ==== 组 9：宿主缺席要看得见（hostReady），但绝不本地兜底 ==== */
+{
+  const b = boot({ host: makeHost(['a']), fetch: () => Promise.reject(new Error('404')) })
+  const store = makeStore(directory(['a']))
+  const { keeper } = start(b, store)
+  await flush()
+  assert(keeper.getState().hostReady === false, '宿主端点缺席 ⇒ hostReady=false（供 UI 显示原因）')
+  assert(keeper.getState().ids.length === 0, '宿主缺席时客户端不造任何标签（无第二份真源）')
+  assert(b.lsWrites.length === 0, '宿主缺席也不落盘兜底')
+  b.setFetch(null)
+  b.advance(30001)
+  b.tick(); await flush()
+  assert(keeper.getState().hostReady === true, '宿主恢复 ⇒ hostReady=true')
+  assert(keeper.getState().ids.join(',') === 'a', '恢复后采纳宿主投影')
+}
+{
+  const b = boot({ host: makeHost(['a']) })
+  const store = makeStore(directory(['a']))
+  const { keeper } = start(b, store)
+  await flush()
+  assert(keeper.getState().hostReady === true, '正常装配 ⇒ hostReady=true')
+  b.setFetch(() => Promise.reject(new Error('host down')))
+  keeper.manage('z', 'user-open')
+  await flush()
+  assert(keeper.getState().hostReady === false, '写入动作打不通 ⇒ 立刻标记未就绪（点「+」没反应时用户能看见原因）')
+  assert(keeper.getState().ids.join(',') === 'a', '写入失败不本地补一个标签')
+}
+
 console.log('\n' + passed + ' assertions passed')
 }
 main().catch(e => { console.error(e); process.exit(1) })
