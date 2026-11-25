@@ -231,6 +231,11 @@ export function createRspCapabilities({ toolHost, manager, config = {} }) {
         const a = args || {}
         if (a.fresh) await client.waitFrame(Date.now(), a.waitMs ?? 2000)
         else if (!client.lastFrame) await client.waitFrame(Date.now(), a.waitMs ?? 2000)
+        // 黑屏自愈：仍无帧且被控端支持强制唤醒 → 唤醒后再等一帧。
+        // （新 agent 在观众接入黑屏时已自动唤醒；此处兜底连接时序/旧连接。）
+        if (!client.lastFrame && client.info?.features?.wake) {
+          try { await client.wake(); await client.waitFrame(Date.now(), a.waitMs ?? 3000) } catch { /* best effort */ }
+        }
         return await screenResult(client, manager, { save: a.save })
       } catch (e) { return errToResult(e) }
     },
@@ -431,6 +436,33 @@ export function createRspCapabilities({ toolHost, manager, config = {} }) {
     },
   })
 
+  const wakeTool = defineTool({
+    name: 'rsp_wake', kind: 'control', since,
+    description: '强制唤醒被控端显示器：点亮已息屏/睡眠的屏幕（macOS caffeinate -u / Windows 一次性 SetThreadExecutionState），随后保持防熄屏。与「防熄屏」不同——它能唤不醒已经黑屏的设备。需被控端 features.wake（新版 agent），旧 agent 报 unsupported。holdMs=点亮后保持唤醒毫秒数（0–30000，默认 2000）。抓帧前若画面黑屏可先调它；新 agent 在观众接入黑屏时也会自动唤醒。screenshot=true 唤醒后抓帧验证。返回唤醒结果快照。',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        holdMs: { type: 'integer', description: '点亮后保持唤醒的毫秒数 0–30000，默认 2000' },
+        screenshot: { type: 'boolean', description: '唤醒后抓一帧新画面验证，默认 false' },
+        waitMs: { type: 'integer', description: 'screenshot 时等待新帧的上限毫秒，默认 3000' },
+      },
+      additionalProperties: false,
+    },
+    handler: async (args, ctx) => {
+      try {
+        const client = await manager.requireClient(sessionFromExec(ctx))
+        const a = args || {}
+        const r = await client.wake({ holdMs: a.holdMs })
+        if (a.screenshot) {
+          await client.waitFrame(Date.now(), a.waitMs ?? 3000)
+          const sr = await screenResult(client, manager, { save: true })
+          return okBlocks([{ type: 'text', text: JSON.stringify({ ok: r.ok, wake: r.wake, via: r.via }) }, ...sr.content])
+        }
+        return ok(JSON.stringify({ ok: r.ok, wake: r.wake, via: r.via }))
+      } catch (e) { return errToResult(e) }
+    },
+  })
+
   return [
     defineCapability({
       id: 'rsp.session', title: 'RSP 会话', description: '连接/断开被控端、查看契约与状态。',
@@ -444,10 +476,10 @@ export function createRspCapabilities({ toolHost, manager, config = {} }) {
       features: ['screen'], tools: [screenTool],
     }),
     defineCapability({
-      id: 'rsp.control', title: 'RSP 操控', description: '向被控端注入鼠标/键盘/文本/拖拽/批量输入（只写），并运行时调节画质。',
+      id: 'rsp.control', title: 'RSP 操控', description: '向被控端注入鼠标/键盘/文本/拖拽/批量输入（只写），运行时调节画质，并强制唤醒已息屏的显示器。',
       tags: ['rsp', 'remote-screen', 'control'], requires: [], provides: {},
-      features: ['mouse', 'key', 'text', 'drag', 'batch', 'quality'],
-      tools: [mouseTool, keyTool, textTool, dragTool, batchTool, qualityTool],
+      features: ['mouse', 'key', 'text', 'drag', 'batch', 'quality', 'wake'],
+      tools: [mouseTool, keyTool, textTool, dragTool, batchTool, qualityTool, wakeTool],
     }),
   ]
 }

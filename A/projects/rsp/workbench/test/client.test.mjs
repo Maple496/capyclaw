@@ -323,6 +323,23 @@ test('setQuality：非法参数客户端侧拦截；旧 agent → unsupported', 
   await assert.rejects(() => old.client.setQuality({ bitrateKbps: 1000 }), (e) => e.code === 'unsupported')
 })
 
+test('wake：走 control.ws，ack 回传唤醒快照；非法 holdMs 拒绝；旧 agent → unsupported', async (t) => {
+  const { mock, client } = await setup(t)
+  await client.connect()
+  const r = await client.wake({ holdMs: 5000 })
+  assert.equal(r.ok, true)
+  assert.equal(r.via, 'ws')
+  assert.equal(r.wake.ok, true)
+  assert.equal(r.wake.holdMs, 5000)
+  const ev = mock.events.find((e) => e.cmd === 'wake')
+  assert.equal(ev.holdMs, 5000)
+  await assert.rejects(() => client.wake({ holdMs: 99999 }), (e) => e.code === 'bad_event')
+  await client.disconnect()
+  const old = await setup(t, { wake: false })
+  await old.client.connect()
+  await assert.rejects(() => old.client.wake(), (e) => e.code === 'unsupported')
+})
+
 test('自动降档：高 RTT 持续 → 降档，恢复健康 → 升回（不超基线）', async (t) => {
   const { client } = await setup(t)
   await client.connect()

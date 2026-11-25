@@ -182,6 +182,22 @@
       "risk": "low",
       "confirm": false,
       "surface": { "standalone": true, "embeddable": true, "embedPath": "/capyclaw/rsp", "title": "RSP 远程屏幕工作台" }
+    },
+    {
+      "name": "rsp.control.wake",
+      "capability": "control.wake",
+      "suite": "rsp",
+      "controlMode": "interface",
+      "kind": "control",
+      "since": "0.1.0",
+      "description": "强制唤醒被控端显示器：点亮已息屏/睡眠的屏幕（macOS caffeinate -u / Windows SetThreadExecutionState）并保持防熄屏。需被控端 features.wake；新 agent 观众接入黑屏时自动唤醒。",
+      "tool": "rsp_wake",
+      "consumes": [],
+      "produces": ["result:status"],
+      "auth": null,
+      "risk": "low",
+      "confirm": false,
+      "surface": { "standalone": true, "embeddable": true, "embedPath": "/capyclaw/rsp", "title": "RSP 远程屏幕工作台" }
     }
   ]
 }

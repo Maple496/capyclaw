@@ -24,6 +24,7 @@ function stubInput() {
     events,
     async start() { return true; },
     async inject(ev) { events.push(ev); return { ok: true, us: 10, roundtripMs: 1 }; },
+    async setPower(mode) { this.powerMode = mode; return { ok: true }; },
     stats() { return { ready: true, count: events.length }; },
     stop() {},
   };
@@ -455,4 +456,94 @@ test('/info and /stats expose quality + delivery counters', async () => {
     assert.ok(stats.delivery && typeof stats.delivery.screenDrops === 'number');
     assert.ok(typeof stats.delivery.h264Terminations === 'number');
   });
+});
+
+// ---------- 强制唤醒（wake 事件） ----------
+
+function stubWake() {
+  const calls = [];
+  const fn = async (opts) => { calls.push(opts); return { ok: true, platform: opts.platform, method: 'stub', holdMs: opts.holdMs }; };
+  fn.calls = calls;
+  return fn;
+}
+
+test('wake via control.ws: features.wake, OS wake + keep-awake, not injected as input', async () => {
+  const wake = stubWake();
+  await withAgent(async ({ url, input, agent }) => {
+    const client = new RspClient({ baseUrl: url, token: TOKEN });
+    await client.connect();
+    try {
+      assert.equal(client.info.features.wake, true);
+      const r = await client.wake({ holdMs: 5000 });
+      assert.equal(r.ok, true);
+      assert.equal(r.wake.ok, true);
+      assert.equal(r.wake.holdMs, 5000);
+      assert.equal(wake.calls.length, 1);
+      assert.equal(wake.calls[0].holdMs, 5000);
+      // 点亮后保持防熄屏
+      assert.equal(input.powerMode, 'awake');
+      // wake 由系统级处理，绝不作为输入事件注入
+      assert.ok(!input.events.some((e) => e.cmd === 'wake'));
+      assert.equal(agent.stats().wakeTotal, 1);
+    } finally { await client.disconnect(); }
+  }, { wake });
+});
+
+test('wake via POST /control fallback returns wake snapshot', async () => {
+  const wake = stubWake();
+  await withAgent(async ({ url }) => {
+    const res = await fetch(`${url}/control?token=${TOKEN}`, {
+      method: 'POST', headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ cmd: 'wake', holdMs: 1234 }),
+    });
+    assert.equal(res.status, 200);
+    const body = await res.json();
+    assert.equal(body.ok, true);
+    assert.equal(body.wake.holdMs, 1234);
+    assert.equal(wake.calls[0].holdMs, 1234);
+  }, { wake });
+});
+
+test('wake out-of-range holdMs / nested in batch → bad_event (400)', async () => {
+  const wake = stubWake();
+  await withAgent(async ({ url }) => {
+    const post = (ev) => fetch(`${url}/control?token=${TOKEN}`, {
+      method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(ev),
+    });
+    assert.equal((await post({ cmd: 'wake', holdMs: 99999 })).status, 400);
+    assert.equal((await post({ cmd: 'wake', holdMs: -1 })).status, 400);
+    assert.equal((await post({ cmd: 'wake', holdMs: 'x' })).status, 400);
+    assert.equal((await post({ cmd: 'batch', events: [{ cmd: 'wake' }] })).status, 400);
+    assert.equal(wake.calls.length, 0, '非法 wake 不得触发系统唤醒');
+    assert.equal((await post({ cmd: 'wake' })).status, 200); // 无 holdMs 用默认
+  }, { wake });
+});
+
+test('auto-wake: viewer connects while screen is dark → wake fires; autoWake=false disables', async () => {
+  const input = stubInput();
+  const capture = stubCapture();
+  capture.jpeg.last = null; // 黑屏：尚无 JPEG 帧
+  const wake = stubWake();
+  const agent = createAgent({ token: TOKEN, host: '127.0.0.1', port: 0, input, capture, wake });
+  const { url } = await agent.start();
+  try {
+    const client = new RspClient({ baseUrl: url, token: TOKEN });
+    await client.connect(); // 打开 screen.ws → 触发自动唤醒
+    const end = Date.now() + 2000;
+    while (wake.calls.length === 0 && Date.now() < end) await sleep(15);
+    assert.ok(wake.calls.length >= 1, '黑屏观众接入应自动唤醒');
+    await client.disconnect();
+  } finally { await agent.close(); }
+
+  const wake2 = stubWake();
+  const capture2 = stubCapture(); capture2.jpeg.last = null;
+  const agent2 = createAgent({ token: TOKEN, host: '127.0.0.1', port: 0, input: stubInput(), capture: capture2, wake: wake2, autoWake: false });
+  const { url: url2 } = await agent2.start();
+  try {
+    const client = new RspClient({ baseUrl: url2, token: TOKEN });
+    await client.connect();
+    await sleep(200);
+    assert.equal(wake2.calls.length, 0, 'autoWake=false 不得自动唤醒');
+    await client.disconnect();
+  } finally { await agent2.close(); }
 });

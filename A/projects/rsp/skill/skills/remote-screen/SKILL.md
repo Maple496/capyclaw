@@ -76,6 +76,8 @@ whenToUse: 用户要求远程操控另一台设备、远程桌面、看/操作�
 | `rsp_text` | Unicode 文本注入（IME/粘贴） | text（自动按 4096 分片） |
 | `rsp_drag` | 拖拽（down→moves→up） | fromX/fromY/toX/toY、steps、button、space |
 | `rsp_batch` | 多事件打包，减少往返 | events、gapMs、screenshot、space |
+| `rsp_quality` | 运行时调节被控端画质（需 features.quality） | preset、bitrateKbps、h264Fps、auto |
+| `rsp_wake` | 强制唤醒已息屏/睡眠的显示器（需 features.wake） | holdMs、screenshot、waitMs |
 
 ### 鼠标 `rsp_mouse`
 - `action`：`move`/`down`/`up`/`click`/`scroll`。点按用 `click`（= 同坐标原子 down+up）。
@@ -96,6 +98,13 @@ whenToUse: 用户要求远程操控另一台设备、远程桌面、看/操作�
 - 把多个事件放 `events` 数组一次提交（按序注入），减少模型往返。末尾 `screenshot:true` 自动抓帧验证。
 - 适合「点一下→等一下→输入→回车」这类固定序列。事件可省 `cmd`：有 `code`→key，有 `text`→text，否则 mouse。
 
+### 强制唤醒 `rsp_wake`
+- **息屏 ≠ 锁屏**：被控端显示器睡眠/黑屏时抓不到帧（`frameCount=0`），但操控注入可能仍成功。`rsp_wake` 主动**点亮已黑屏的屏幕**（macOS `caffeinate -u` / Windows 一次性 `SetThreadExecutionState`），随后保持防熄屏。这与「防熄屏」（只阻止睡眠、唤不醒已黑屏）不同。
+- 需被控端 `features.wake`（新版 agent）；旧 agent 报 `unsupported`，只能请用户手动点亮/解锁。
+- `holdMs`：点亮后保持唤醒的毫秒数（0–30000，默认 2000）。`screenshot:true` 唤醒后抓一帧验证（`waitMs` 默认 3000）。
+- **多数情况无需手动调**：新 agent 在观众接入且黑屏时会自动唤醒；`rsp_screen` 抓不到帧且被控端支持唤醒时也会自愈唤醒再等一帧。手动 `rsp_wake` 用于确认/强制点亮或排查。
+- 唤醒只点亮屏幕，**不解锁**：锁屏仍需用户解锁（见硬规则）。
+
 ## 硬规则
 
 - **先确认工具可用性**：`rsp_*` 在工具面 → `rsp_capabilities` 确认契约与工具，缺失/major 不一致就停止并提示升级；不在工具面 → 走 conductor 桥接（见上），不要退回 shell/UIA/AHK。
@@ -105,6 +114,7 @@ whenToUse: 用户要求远程操控另一台设备、远程桌面、看/操作�
 - **坐标用最新截图**：默认 frame 空间照像素瞄准；分辨率变了重新抓帧。
 - **每轮动作前抓帧看现状**，动作后抓帧验证；别假设状态只由你改变。
 - **锁屏时注入无效**（系统限制），但画面仍显示锁屏——看到锁屏先告知用户解锁。
+- **息屏抓不到帧**（`frameCount=0`/`no_frame`）→ 新 agent 会自动唤醒，`rsp_screen` 也会自愈；仍黑屏可手动 `rsp_wake`（需 features.wake）。唤醒只点亮不解锁，锁屏仍需用户解锁。
 - 掉线/`4001` → 重新 `rsp_connect`（必要时向用户重新要令牌）；`engine_unavailable` → 退避重试。
 - 任务结束可 `rsp_disconnect` 归还连接（保留目标以便下次重连）。
 
@@ -117,4 +127,5 @@ whenToUse: 用户要求远程操控另一台设备、远程桌面、看/操作�
 | `forbidden` / 4003 | 操控被禁用 | 只读模式，告知用户 |
 | `engine_unavailable` / 503 | 引擎未就绪 | 退避重试 |
 | `bad_event` / 400 | 事件非法（如未知 code） | 修正参数 |
-| `no_frame` / `no_dimensions` | 还没有帧/尺寸 | 先 `rsp_screen` |
+| `no_frame` / `no_dimensions` | 还没有帧/尺寸（可能息屏） | 先 `rsp_screen`；仍无帧且 features.wake → `rsp_wake` 后再抓帧 |
+| `unsupported`（wake/quality） | 旧 agent 无该能力 | 请用户升级被控端 agent；唤醒可请用户手动点亮屏幕 |

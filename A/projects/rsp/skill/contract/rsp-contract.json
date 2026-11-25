@@ -3,7 +3,7 @@
   "packageVersion": "0.1.0",
   "editorUrl": "",
   "editorPath": "",
-  "toolCount": 11,
+  "toolCount": 12,
   "tools": [
     {
       "name": "rsp_capabilities",
@@ -239,7 +239,7 @@
       "kind": "write",
       "since": "0.1.0",
       "capability": "rsp.control",
-      "description": "拖拽：从 (fromX,fromY) 按住拖到 (toX,toY) 再抬起，中间插值 move（拖拽语义）。坐标默认最近帧像素（space=frame）。steps 控制中间步数（默认 12）。",
+      "description": "拖拽：从 (fromX,fromY) 按住拖到 (toX,toY) 再抬起，中间插值 move（拖拽语义）。一次批量发送；默认 moveIntervalMs=16 提供约 60Hz 平滑轨迹。坐标默认最近帧像素（space=frame）。steps 默认 12，最大 60。",
       "inputSchema": {
         "type": "object",
         "properties": {
@@ -268,6 +268,10 @@
             ],
             "description": "默认 left"
           },
+          "moveIntervalMs": {
+            "type": "integer",
+            "description": "每个中间 move 后的被控端等待，0–100ms；默认 16ms，最长累计等待 2s"
+          },
           "space": {
             "type": "string",
             "enum": [
@@ -291,7 +295,7 @@
       "kind": "write",
       "since": "0.1.0",
       "capability": "rsp.control",
-      "description": "一次提交多个输入事件顺序注入（减少往返）。events 每项是 mouse/key/text 对象（cmd 可省略按字段推断）；mouse 坐标默认 space=frame。可选 gapMs 事件间隔、screenshot=true 末尾抓一帧新画面回模型。典型：填账号+填密码+勾选+点登录。",
+      "description": "按序提交多个输入事件，通常一次控制确认。连续鼠标轨迹可设 moveIntervalMs（0–100ms）让被控端按节奏注入；最多 64 个事件、总节奏等待不超过 2s。gapMs>0 仍可选逐事件 ACK 间隔；screenshot=true 末尾抓帧。",
       "inputSchema": {
         "type": "object",
         "properties": {
@@ -302,9 +306,13 @@
               "type": "object"
             }
           },
+          "moveIntervalMs": {
+            "type": "integer",
+            "description": "batch 内每个鼠标 move 后的等待，0–100ms；最多累计 2s。用于连续轨迹，默认 0"
+          },
           "gapMs": {
             "type": "integer",
-            "description": "事件间隔毫秒，默认 0"
+            "description": "兼容模式：逐事件发送时的间隔毫秒，默认 0"
           },
           "screenshot": {
             "type": "boolean",
@@ -376,6 +384,31 @@
         },
         "additionalProperties": false
       }
+    },
+    {
+      "name": "rsp_wake",
+      "kind": "control",
+      "since": "0.1.0",
+      "capability": "rsp.control",
+      "description": "强制唤醒被控端显示器：点亮已息屏/睡眠的屏幕（macOS caffeinate -u / Windows 一次性 SetThreadExecutionState），随后保持防熄屏。与「防熄屏」不同——它能唤不醒已经黑屏的设备。需被控端 features.wake（新版 agent），旧 agent 报 unsupported。holdMs=点亮后保持唤醒毫秒数（0–30000，默认 2000）。抓帧前若画面黑屏可先调它；新 agent 在观众接入黑屏时也会自动唤醒。screenshot=true 唤醒后抓帧验证。返回唤醒结果快照。",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "holdMs": {
+            "type": "integer",
+            "description": "点亮后保持唤醒的毫秒数 0–30000，默认 2000"
+          },
+          "screenshot": {
+            "type": "boolean",
+            "description": "唤醒后抓一帧新画面验证，默认 false"
+          },
+          "waitMs": {
+            "type": "integer",
+            "description": "screenshot 时等待新帧的上限毫秒，默认 3000"
+          }
+        },
+        "additionalProperties": false
+      }
     }
   ],
   "features": [
@@ -389,7 +422,8 @@
     "text",
     "drag",
     "batch",
-    "quality"
+    "quality",
+    "wake"
   ],
   "capabilities": [
     {
@@ -424,7 +458,7 @@
     {
       "id": "rsp.control",
       "title": "RSP 操控",
-      "description": "向被控端注入鼠标/键盘/文本/拖拽/批量输入（只写），并运行时调节画质。",
+      "description": "向被控端注入鼠标/键盘/文本/拖拽/批量输入（只写），运行时调节画质，并强制唤醒已息屏的显示器。",
       "tags": [
         "rsp",
         "remote-screen",
@@ -436,7 +470,8 @@
         "rsp_text",
         "rsp_drag",
         "rsp_batch",
-        "rsp_quality"
+        "rsp_quality",
+        "rsp_wake"
       ]
     }
   ]

@@ -3,6 +3,8 @@
 // server (default 127.0.0.1:8765) that the RSP workbench can observe and drive.
 // Zero runtime dependencies. Token persists in hostDir (same convention as the
 // rsp-workbench suite). apply() returns a cleanup that tears everything down.
+// Cross-platform single source: lib/platform.mjs routes win32 → pipeline.mjs +
+// RspInputHost.exe, darwin → pipeline-darwin.mjs + RspInputHost.darwin (CGEvent).
 
 import fs from 'node:fs';
 import path from 'node:path';
@@ -13,6 +15,7 @@ import { InputEngine } from './lib/input.mjs';
 import { CaptureEngine } from './lib/capture.mjs';
 import { createAgent } from './lib/agent.mjs';
 import { DEFAULTS as PIPELINE_DEFAULTS } from './lib/pipeline.mjs';
+import { resolvePipeline, resolveInputHelper } from './lib/platform.mjs';
 
 export const name = 'rsp-agent-win';
 export const inject = [];
@@ -109,8 +112,23 @@ export function apply(ctx, config = {}) {
   let capture = null;
 
   (async () => {
-    const stagedExe = stageInputExe(hostDir, logger);
-    input = new InputEngine({ logger, helper: config.input?.helper ?? 'auto', exePath: stagedExe ?? undefined });
+    // Platform routing (docs/MACOS-AGENT.md): win32 keeps the original pipeline and
+    // staging logic byte-for-byte; darwin swaps in avfoundation + CGEvent helper.
+    const platformPipeline = await resolvePipeline({ avfoundationScreenIndex: config.avfoundationScreenIndex });
+    if (platformPipeline) {
+      capOpts.captureSource = config.captureSource ?? platformPipeline.DEFAULTS.captureSource;
+    }
+
+    let inputOpts;
+    if (process.platform === 'darwin') {
+      const h = resolveInputHelper({ hostDir, libDir: fileURLToPath(new URL('./lib/', import.meta.url)) });
+      if (!h.supported) logger.warn('[rsp-agent] ' + h.reason + ' | build: ' + h.buildHint);
+      inputOpts = { logger, helper: 'exe', exePath: h.exePath }; // not built → start fails → screen-only, no crash
+    } else {
+      const stagedExe = stageInputExe(hostDir, logger); // Windows original logic unchanged
+      inputOpts = { logger, helper: config.input?.helper ?? 'auto', exePath: stagedExe ?? undefined };
+    }
+    input = new InputEngine(inputOpts);
     const inputOk = await input.start();
     if (disposed) { input.stop(); return; }
     if (!inputOk) logger.warn('[rsp-agent-win] input helper not ready; control may be unavailable');
@@ -125,6 +143,7 @@ export function apply(ctx, config = {}) {
 
     capture = new CaptureEngine({
       ...capOpts,
+      pipeline: platformPipeline ?? undefined,
       screen: input.screen,
       resumeGapMs: config.resumeGapMs,
       // After sleep/resume, re-query geometry and re-tune capture if the resolution

@@ -26,6 +26,10 @@ index.js (宿主插件入口)
   硬编解码优势在 VideoToolbox 编码器；gpuScale/gpuDirect 恒 false。
 - **防熄屏**：IOPMAssertionCreateWithName(PreventUserIdleDisplaySleep) 替代 SetThreadExecutionState，
   走同一 `power` 命令，keepAwake 逻辑零改动。
+- **强制唤醒**（`lib/wake.mjs`，`wake` 命令）：防熄屏只能「保持亮」，唤不醒已息屏的 Mac。
+  agent 收到 `wake` 事件（或观众接入而黑屏时自动）→ `caffeinate -u -t <sec>` 声明用户活动、
+  立即点亮显示器，随后 `power awake` 保持。系统级实现，**不依赖 Swift helper 重编**，旧 helper 也生效。
+  控制端 `rsp_wake` 工具 / `RspClient.wake()` 门控 `features.wake`；只点亮不解锁（锁屏仍需用户解锁）。
 - **几何**：NSScreen.main.frame 逻辑点，单主屏、左上原点（与 Windows agent 相同约定）。
   Retina 由 avfoundation 输出物理像素、scale 到 maxWidth 处理。多显示器虚拟桌面是后续项。
 

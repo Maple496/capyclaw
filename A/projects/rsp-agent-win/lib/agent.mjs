@@ -10,6 +10,7 @@
 import http from 'node:http';
 import { WsConn } from './ws.mjs';
 import { validateEvent, tokenOf } from './protocol.mjs';
+import { wakeDisplay, clampHoldMs } from './wake.mjs';
 
 const SERVICE = 'rsp-agent-win';
 
@@ -25,6 +26,11 @@ export function createAgent(opts = {}) {
   const jpegFps = opts.jpegFps ?? capture?.jpegFps ?? 30; // 与 lib/pipeline.mjs 默认对齐（旧兜底 15 造成默认值漂移）
   const h264Fps = opts.h264Fps ?? capture?.h264Fps ?? 30;
   let controlEnabled = opts.controlEnabled ?? true;
+  // 强制唤醒：系统级点亮已息屏的显示器（lib/wake.mjs）。opts.wake 可注入（测试用）。
+  const wakeFn = opts.wake ?? wakeDisplay;
+  const autoWake = opts.autoWake !== false;   // 观众接入而画面黑屏时自动唤醒（best-effort）
+  let lastAutoWakeAt = 0;
+  let wakeTotal = 0;
 
   const screenViewers = new Set();   // jpeg ws + mjpeg consumers
   const allWs = new Set();
@@ -52,7 +58,7 @@ export function createAgent(opts = {}) {
       control: { enabled: controlEnabled },
       viewers: screenViewers.size,
       quality: capture?.quality?.() ?? null,
-      features: { quality: typeof capture?.setQuality === 'function' },
+      features: { quality: typeof capture?.setQuality === 'function', wake: true },
       engine: { ready: engineReady(), axTrusted: true, screenCapture: !!capture?.available, input: !!input?.ready, encoder: capture?.encoder ?? null, gpuDirect: !!capture?.gpuDirect, h264Fps: capture?.h264Fps ?? h264Fps },
     };
   }
@@ -83,6 +89,31 @@ export function createAgent(opts = {}) {
     return r;
   }
 
+  // 强制唤醒：系统级点亮显示器（wake.mjs），随后保持防熄屏，避免刚点亮又立即息屏。
+  // 不依赖输入 helper 二进制（旧 helper 也生效）。返回 { ok, wake:{...} }。
+  async function doWake(ev = {}) {
+    const holdMs = clampHoldMs(ev.holdMs ?? 2000);
+    wakeTotal++;
+    let os;
+    try { os = await wakeFn({ platform: process.platform, holdMs, logger }); }
+    catch (e) { os = { ok: false, platform: process.platform, holdMs, method: null, error: String(e?.message ?? e) }; }
+    // 点亮后保持唤醒（防熄屏）；best-effort，helper 不可用也不影响唤醒结果。
+    if (input?.ready && typeof input.setPower === 'function') {
+      try { await input.setPower('awake'); } catch { /* ignore */ }
+    }
+    return { ok: !!os?.ok, wake: os };
+  }
+
+  // 观众接入而画面黑屏（尚无 JPEG 帧）时自动强制唤醒；10s 防抖，best-effort。
+  function maybeAutoWake() {
+    if (!autoWake || !engineReady()) return;
+    if (capture?.jpeg?.last) return;            // 已有帧 → 屏幕亮着，无需唤醒
+    const now = Date.now();
+    if (now - lastAutoWakeAt < 10000) return;
+    lastAutoWakeAt = now;
+    doWake({ holdMs: 2000 }).catch((e) => logger.warn?.(`[rsp-agent-win] auto-wake failed: ${e?.message ?? e}`));
+  }
+
   // ---------- HTTP ----------
   const server = http.createServer((req, res) => {
     const u = new URL(req.url, 'http://localhost');
@@ -104,6 +135,7 @@ export function createAgent(opts = {}) {
         viewers: screenViewers.size,
         injectedTotal,
         controlEnabled,
+        wakeTotal,
         delivery: { screenDrops, mjpegDrops, h264Terminations },
         input: input?.stats?.() ?? null,
         capture: capture?.stats?.() ?? null,
@@ -121,6 +153,7 @@ export function createAgent(opts = {}) {
       };
       const marker = { mjpeg: true };
       screenViewers.add(marker);
+      maybeAutoWake();
       if (capture?.jpeg?.last) sendFrame(capture.jpeg.last);
       const off = capture.subscribe('jpeg', sendFrame);
       req.on('close', () => { off(); screenViewers.delete(marker); });
@@ -145,6 +178,10 @@ export function createAgent(opts = {}) {
           // S1: capture re-tune is handled by the capture engine, not the input helper.
           const q = capture?.setQuality ? capture.setQuality(ev) : null;
           return json(res, 200, { ok: true, quality: q });
+        }
+        if (ev.cmd === 'wake') {
+          const r = await doWake(ev);
+          return json(res, 200, { ok: true, wake: r.wake });
         }
         if (ev.cmd === 'batch') {
           const r = await injectBatchAndAck(ev.events, { moveIntervalMs: ev.moveIntervalMs ?? 0 });
@@ -212,6 +249,7 @@ export function createAgent(opts = {}) {
     ws.sendText(JSON.stringify({ protocol: 'rsp/1', kind: 'hello', width, height, fps: jpegFps, format: 'jpeg' }));
     const marker = { ws };
     screenViewers.add(marker);
+    maybeAutoWake();
     if (capture?.jpeg?.last) ws.sendBinary(capture.jpeg.last);
     const off = capture.subscribe('jpeg', (jpg) => { if (!ws.sendBinaryDroppable(jpg)) screenDrops++; });
     ws.on('message', () => { /* §4.1.7 ignore client messages */ });
@@ -234,6 +272,7 @@ export function createAgent(opts = {}) {
       ws.sendBinary(nal);
     };
     const off = capture.subscribe('h264', sendNal, (headNal) => { ws.sendBinary(headNal); });
+    maybeAutoWake();
     ws.on('message', () => { /* ignore */ });
     ws.on('close', () => { off(); allWs.delete(ws); });
   }
@@ -252,6 +291,11 @@ export function createAgent(opts = {}) {
         // S1: capture re-tune — ack carries the effective quality snapshot.
         const q = capture?.setQuality ? capture.setQuality(ev) : null;
         if (ev.seq != null && ws.readyState === 1) ws.sendText(JSON.stringify({ kind: 'ack', seq: ev.seq, quality: q }));
+        return;
+      }
+      if (ev.cmd === 'wake') {
+        const r = await doWake(ev);
+        if (ev.seq != null && ws.readyState === 1) ws.sendText(JSON.stringify({ kind: 'ack', seq: ev.seq, wake: r.wake }));
         return;
       }
       if (ev.cmd === 'batch') {
@@ -327,6 +371,7 @@ export function createAgent(opts = {}) {
       injectedTotal,
       controlEnabled,
       engineReady: engineReady(),
+      wakeTotal,
       delivery: { screenDrops, mjpegDrops, h264Terminations },
       input: input?.stats?.() ?? null,
       capture: capture?.stats?.() ?? null,

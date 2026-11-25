@@ -312,7 +312,7 @@ export class RspClient extends EventEmitter {
             const rttMs = p.t0 != null ? performance.now() - p.t0 : null
             if (rttMs != null) this._recordRtt(rttMs)
             // 透传 quality 快照（cmd:'quality' 的 ack 携带），供 rsp_quality 回显。
-            p.resolve({ ok: true, seq: msg.seq, quality: msg.quality, batch: msg.batch, rttMs })
+            p.resolve({ ok: true, seq: msg.seq, quality: msg.quality, batch: msg.batch, wake: msg.wake, rttMs })
           }
         } else if (msg.kind === 'error') {
           const err = new Error(msg.message || 'bad_event'); err.code = msg.code || 'bad_event'; if (msg.batch) err.batch = msg.batch
@@ -479,7 +479,7 @@ export class RspClient extends EventEmitter {
     })
     let body = null; try { body = await res.json() } catch { /* ignore */ }
     this._recordRtt(performance.now() - t0)
-    if (res.status === 200 && body && body.ok) return { ok: true, quality: body.quality }
+    if (res.status === 200 && body && body.ok) return { ok: true, quality: body.quality, wake: body.wake }
     const code = body?.error?.code || httpCodeToError(res.status)
     const err = new Error(body?.error?.message || `POST /control 返回 ${res.status}`)
     err.code = code; throw err
@@ -534,6 +534,19 @@ export class RspClient extends EventEmitter {
       this._aq.lowSince = 0
     }
     return r
+  }
+
+  /**
+   * 强制唤醒被控端显示器（点亮已息屏/睡眠的屏幕）。需被控端 features.wake（新版 agent）。
+   * 旧 agent 不支持时抛 unsupported。holdMs=点亮后保持唤醒的毫秒数（0..30000，默认 2000）。
+   * 返回 { ok, wake:{platform,method,holdMs,ok,error?}, via }。
+   */
+  async wake(opts = {}) {
+    if (!this.info?.features?.wake) { const e = new Error('被控端不支持强制唤醒（features.wake）'); e.code = 'unsupported'; throw e }
+    const ev = { cmd: 'wake' }
+    if (typeof opts.holdMs === 'number' && Number.isFinite(opts.holdMs)) ev.holdMs = opts.holdMs
+    const r = await this.sendEvent(ev)
+    return { ok: r?.wake?.ok !== false, wake: r?.wake ?? null, via: r.via }
   }
 
   /** 阶梯中码率不超过 bitrate 的最高档索引。 */

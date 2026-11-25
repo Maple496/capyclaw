@@ -1,11 +1,16 @@
 {
   "name": "@capyclaw/rsp-suite",
-  "version": "0.1.0",
+  "version": "0.1.2",
   "description": "RSP/1 远程屏幕控制端套件：workbench（画面只读 + 操控只写，rsp_* 工具）+ remote-screen skill。接入 DSH 套件基建，AI 经接口操控被控端设备。",
   "type": "module",
-  "engines": { "node": ">=20" },
+  "engines": {
+    "node": ">=20",
+    "dsh": "^0.2.0-rc.2"
+  },
   "dsh": {
-    "bundle": { "patch": "./cordis.patch.yml" },
+    "bundle": {
+      "patch": "./cordis.patch.yml"
+    },
     "suite": "./dsh-suite.json",
     "category": "service",
     "platform": "both"
@@ -22,13 +27,11 @@
   "files": [
     "dsh-suite.json",
     "cordis.patch.yml",
-    "workbench/",
-    "skill/",
     "README.md"
   ],
   "dependencies": {
-    "@capyclaw/rsp-workbench": "file:./workbench",
-    "@capyclaw/rsp-skill-remote-screen": "file:./skill",
+    "@capyclaw/rsp-workbench": "^0.1.0",
+    "@capyclaw/rsp-skill-remote-screen": "^0.1.0",
     "@capyclaw/foundation": "^0.1.9",
     "@capyclaw/plugin-kit": "^0.2.6",
     "@capyclaw/service-host": "^0.1.5",

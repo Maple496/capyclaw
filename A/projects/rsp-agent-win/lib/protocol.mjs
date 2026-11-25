@@ -40,7 +40,7 @@ export function validateEvent(ev) {
     if (moves * (ev.moveIntervalMs ?? 0) > 2000) return { code: 'bad_event', message: 'batch pacing duration exceeds 2000ms' };
     for (let i = 0; i < ev.events.length; i++) {
       const item = ev.events[i];
-      if (!item || typeof item !== 'object' || item.cmd === 'batch' || item.cmd === 'quality') return { code: 'bad_event', message: `batch event ${i} has unsupported command` };
+      if (!item || typeof item !== 'object' || item.cmd === 'batch' || item.cmd === 'quality' || item.cmd === 'wake') return { code: 'bad_event', message: `batch event ${i} has unsupported command` };
       const bad = validateEvent(item);
       if (bad) return { code: 'bad_event', message: `batch event ${i}: ${bad.message}` };
     }
@@ -66,6 +66,14 @@ export function validateEvent(ev) {
       }
     }
     if (!any) return { code: 'bad_event', message: 'quality requires at least one knob' };
+    return null;
+  }
+  if (ev.cmd === 'wake') {
+    // 强制唤醒（force-wake）：点亮已息屏/睡眠的显示器。可选 holdMs（点亮后保持唤醒
+    // 的毫秒数），收敛到 [0,30000]。系统级处理（lib/wake.mjs），不经输入 helper。
+    if (ev.holdMs !== undefined && (typeof ev.holdMs !== 'number' || !Number.isFinite(ev.holdMs) || ev.holdMs < 0 || ev.holdMs > 30000)) {
+      return { code: 'bad_event', message: 'wake.holdMs must be a number in [0,30000]' };
+    }
     return null;
   }
   return { code: 'bad_event', message: 'unknown cmd: ' + ev.cmd };

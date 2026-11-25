@@ -58,7 +58,7 @@ export function validateEvent(ev) {
     if (moves * (ev.moveIntervalMs ?? 0) > 2000) return { code: 'bad_event', message: 'batch pacing duration exceeds 2000ms' }
     for (let i = 0; i < ev.events.length; i++) {
       const item = ev.events[i]
-      if (!item || typeof item !== 'object' || item.cmd === 'batch' || item.cmd === 'quality') return { code: 'bad_event', message: `batch event ${i} has unsupported command` }
+      if (!item || typeof item !== 'object' || item.cmd === 'batch' || item.cmd === 'quality' || item.cmd === 'wake') return { code: 'bad_event', message: `batch event ${i} has unsupported command` }
       const bad = validateEvent(item)
       if (bad) return { code: 'bad_event', message: `batch event ${i}: ${bad.message}` }
     }
@@ -85,6 +85,13 @@ export function validateEvent(ev) {
     if (!any) return { code: 'bad_event', message: 'quality requires at least one knob' }
     return null
   }
+  if (ev.cmd === 'wake') {
+    // 镜像 rsp-agent-win/lib/protocol.mjs 的 wake 校验（强制唤醒）。
+    if (ev.holdMs !== undefined && (typeof ev.holdMs !== 'number' || !Number.isFinite(ev.holdMs) || ev.holdMs < 0 || ev.holdMs > 30000)) {
+      return { code: 'bad_event', message: 'wake.holdMs must be a number in [0,30000]' }
+    }
+    return null
+  }
   return { code: 'bad_event', message: 'unknown cmd: ' + ev.cmd }
 }
 
@@ -106,6 +113,10 @@ export async function createMockRspServer(opts = {}) {
   let engineReady = opts.engineReady ?? true
   // S1: 运行时调参 mock——只记录并回快照，不做真实编码。opts.quality=false 模拟旧 agent。
   const qualitySupported = opts.quality !== false
+  // 强制唤醒 mock——只记录并回快照，不做真实点亮。opts.wake=false 模拟旧 agent。
+  const wakeSupported = opts.wake !== false
+  let wakeCount = 0
+  const lastWake = { platform: 'mock', method: 'mock', holdMs: 2000, ok: true }
   const quality = {
     bitrateKbps: opts.bitrateKbps ?? 2000, h264Fps: opts.h264Fps ?? 30, h264MaxWidth: opts.h264MaxWidth ?? 1920,
     jpegFps: fps, jpegQuality: 5, maxWidth: frame.width,
@@ -123,7 +134,7 @@ export async function createMockRspServer(opts = {}) {
     control: { enabled: controlEnabled },
     viewers: screenClients.size,
     quality: qualitySupported ? { ...quality } : null,
-    features: { quality: qualitySupported },
+    features: { quality: qualitySupported, wake: wakeSupported },
     engine: { ready: engineReady, axTrusted: true, screenCapture: true },
   })
   const json = (res, code, obj) => { res.writeHead(code, { 'content-type': 'application/json' }); res.end(JSON.stringify(obj)) }
@@ -168,6 +179,11 @@ export async function createMockRspServer(opts = {}) {
           if (!qualitySupported) return json(res, 400, { error: { code: 'bad_event', message: 'unknown cmd: quality' } })
           events.push(ev)
           return json(res, 200, { ok: true, quality: applyQuality(ev) })
+        }
+        if (ev.cmd === 'wake') {
+          if (!wakeSupported) return json(res, 400, { error: { code: 'bad_event', message: 'unknown cmd: wake' } })
+          events.push(ev); wakeCount++
+          return json(res, 200, { ok: true, wake: { ...lastWake, holdMs: ev.holdMs ?? 2000 } })
         }
         events.push(ev)
         json(res, 200, { ok: true })
@@ -217,6 +233,12 @@ export async function createMockRspServer(opts = {}) {
         events.push(ev)
         const q = applyQuality(ev)
         if (ev.seq != null) ws.send(JSON.stringify({ kind: 'ack', seq: ev.seq, quality: q }))
+        return
+      }
+      if (ev.cmd === 'wake') {
+        if (!wakeSupported) { ws.send(JSON.stringify({ kind: 'error', code: 'bad_event', message: 'unknown cmd: wake' })); return }
+        events.push(ev); wakeCount++
+        if (ev.seq != null) ws.send(JSON.stringify({ kind: 'ack', seq: ev.seq, wake: { ...lastWake, holdMs: ev.holdMs ?? 2000 } }))
         return
       }
       events.push(ev)

@@ -94,16 +94,16 @@ test('rsp_connect：校验协议、持久化目标、错误令牌 401', async (t
   await m2.close()
 })
 
-test('rsp_capabilities / GET /api/capabilities：契约 11 工具', async (t) => {
+test('rsp_capabilities / GET /api/capabilities：契约 12 工具', async (t) => {
   const { call, textOf, jfetch, connect } = await setup(t)
   await connect()
   const r = await call('rsp_capabilities')
   const out = JSON.parse(textOf(r))
   assert.equal(out.protocol, 'rsp/1')
-  assert.equal(out.contract.toolCount, 11)
+  assert.equal(out.contract.toolCount, 12)
   assert.equal(out.status.configured, true)
   const http = await jfetch('/api/capabilities')
-  assert.equal(http.body.contract.toolCount, 11)
+  assert.equal(http.body.contract.toolCount, 12)
 })
 
 test('rsp_screen：内联 JPEG + 落盘 + 帧/逻辑尺寸与换算比例', async (t) => {
@@ -304,8 +304,9 @@ test('MCP 面：initialize / tools/list / tools/call（保留图像块）', asyn
   const init = await mcp('initialize', { protocolVersion: '2024-11-05' })
   assert.equal(init.result.serverInfo.name, 'rsp-workbench')
   const list = await mcp('tools/list', {})
-  assert.equal(list.result.tools.length, 11)
+  assert.equal(list.result.tools.length, 12)
   assert.ok(list.result.tools.some((x) => x.name === 'rsp_screen'))
+  assert.ok(list.result.tools.some((x) => x.name === 'rsp_wake'))
   const st = await mcp('tools/call', { name: 'rsp_status', arguments: {} })
   assert.equal(st.result.isError, false)
   assert.equal(JSON.parse(st.result.content[0].text).configured, true)
@@ -315,13 +316,14 @@ test('MCP 面：initialize / tools/list / tools/call（保留图像块）', asyn
   assert.equal(badArgs.result.isError, true)
 })
 
-test('能力描述符发布：11 个 rsp.* 通过校验', async (t) => {
+test('能力描述符发布：12 个 rsp.* 通过校验', async (t) => {
   const { toolHost } = await setup(t)
   const catalog = toolHost.capabilityCatalog().map((e) => e.descriptor)
   const rsp = catalog.filter((d) => d.name.startsWith('rsp.'))
-  assert.equal(rsp.length, 11)
+  assert.equal(rsp.length, 12)
   assert.ok(rsp.every((d) => d.controlMode === 'interface'))
   assert.ok(rsp.some((d) => d.name === 'rsp.screen.capture' && d.produces.includes('artifact:image/jpeg')))
+  assert.ok(rsp.some((d) => d.name === 'rsp.control.wake' && d.tool === 'rsp_wake'))
   const surfaces = toolHost.listSurfaces()
   assert.ok(surfaces.some((s) => s.path === '/capyclaw/rsp/' && s.suite === 'rsp'))
 })
