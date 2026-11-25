@@ -11,6 +11,7 @@ import http from 'node:http';
 import { WsConn } from './ws.mjs';
 import { validateEvent, tokenOf } from './protocol.mjs';
 import { wakeDisplay, clampHoldMs } from './wake.mjs';
+import { DEFAULTS as PIPELINE_DEFAULTS } from './pipeline.mjs';
 
 const SERVICE = 'rsp-agent-win';
 
@@ -22,9 +23,10 @@ export function createAgent(opts = {}) {
   const input = opts.input;
   const capture = opts.capture;
   const logger = opts.logger ?? console;
-  const maxWidth = opts.maxWidth ?? capture?.maxWidth ?? 1280;
-  const jpegFps = opts.jpegFps ?? capture?.jpegFps ?? 30; // 与 lib/pipeline.mjs 默认对齐（旧兜底 15 造成默认值漂移）
-  const h264Fps = opts.h264Fps ?? capture?.h264Fps ?? 30;
+  // item9: fallbacks reference the single source of truth so they cannot drift.
+  const maxWidth = opts.maxWidth ?? capture?.maxWidth ?? PIPELINE_DEFAULTS.maxWidth;
+  const jpegFps = opts.jpegFps ?? capture?.jpegFps ?? PIPELINE_DEFAULTS.jpegFps;
+  const h264Fps = opts.h264Fps ?? capture?.h264Fps ?? PIPELINE_DEFAULTS.h264Fps;
   let controlEnabled = opts.controlEnabled ?? true;
   // 强制唤醒：系统级点亮已息屏的显示器（lib/wake.mjs）。opts.wake 可注入（测试用）。
   const wakeFn = opts.wake ?? wakeDisplay;

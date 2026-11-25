@@ -99,3 +99,27 @@ test('client._openH264 解析 hello 并缓存 SPS/PPS/IDR', async (t) => {
   assert.deepEqual(types, [7, 8, 5])
   await client.disconnect()
 })
+
+// item5 (rsp-capture-fix-plan): a channel that once streamed must reconnect after the
+// agent terminates it (backpressure safety-valve), instead of staying dead forever.
+test('item5: h264 断线后自动重连（曾 open 的通道，≤5s 恢复）', async (t) => {
+  const wss = new WebSocketServer({ port: 0 })
+  await new Promise((r) => wss.on('listening', r))
+  const port = wss.address().port
+  let conn = 0
+  wss.on('connection', (ws) => {
+    conn++
+    ws.send(JSON.stringify({ protocol: 'rsp/1', kind: 'hello', format: 'h264', width: 1920, height: 1080, fps: 30 }))
+    ws.send(SPS); ws.send(PPS); ws.send(IDR)
+    if (conn === 1) setTimeout(() => ws.close(1000), 50) // simulate agent terminate after open
+    else ws.send(P)
+  })
+  t.after(() => new Promise((r) => wss.close(r)))
+  const client = new RspClient({ baseUrl: `http://127.0.0.1:${port}`, token: 'x' })
+  t.after(() => client.disconnect())
+  client._openH264()
+  await waitFor(() => client.h264State === 'open')
+  await waitFor(() => conn >= 2 && client.h264State === 'open' && client.h264Nals >= 4, 6000)
+  assert.ok(conn >= 2, 'client must reconnect after the drop')
+  await client.disconnect()
+})

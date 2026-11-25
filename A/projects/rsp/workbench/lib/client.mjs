@@ -142,6 +142,9 @@ export class RspClient extends EventEmitter {
     this._aq = null                    // 自动降档状态（enableAutoQuality 开启）
     this._screenRetry = 0
     this._screenTimer = null
+    this._h264Retry = 0
+    this._h264Timer = null
+    this._h264EverOpen = false
     this._authFailed = false
     this.lastError = null
     // 实时 H.264 增量通道（RSP/1 §7.3/§7.6，可选；被控端不提供时自动回退 JPEG）
@@ -190,7 +193,7 @@ export class RspClient extends EventEmitter {
     try { ws = new this.WS(this._wsUrl('/screen.h264.ws')) } catch { this.h264State = 'unsupported'; return }
     ws.binaryType = 'nodebuffer'
     this.h264Ws = ws
-    ws.on('open', () => { this.h264State = 'open'; this.emit('h264-state', this.h264State) })
+    ws.on('open', () => { this.h264State = 'open'; this._h264Retry = 0; this._h264EverOpen = true; this.emit('h264-state', this.h264State) })
     ws.on('message', (data, isBinary) => {
       if (!isBinary) {
         try {
@@ -212,10 +215,27 @@ export class RspClient extends EventEmitter {
     })
     ws.on('close', (code) => {
       this.h264Ws = null
-      this.h264State = (code === 4001) ? 'closed' : (this.h264State === 'open' ? 'closed' : 'unsupported')
-      this.emit('h264-state', this.h264State)
+      if (this.closed) { this.h264State = 'closed'; this.emit('h264-state', this.h264State); return }
+      if (code === 4001) { this._authFailed = true; this.h264State = 'closed'; this.emit('h264-state', this.h264State); return }
+      // item5: a channel that once streamed must reconnect after a drop (the agent
+      // terminates viewers on backpressure); a never-opened channel stays unsupported.
+      if (this._h264EverOpen) {
+        this.h264State = 'reconnecting'
+        this.emit('h264-state', this.h264State)
+        this._scheduleH264Reconnect()
+      } else {
+        this.h264State = 'unsupported'
+        this.emit('h264-state', this.h264State)
+      }
     })
     ws.on('error', () => { /* close 会跟进 */ })
+  }
+
+  _scheduleH264Reconnect() {
+    if (this.closed || this._authFailed) return
+    const delay = Math.min(RECONNECT_MAX_MS, RECONNECT_MIN_MS * Math.pow(2, this._h264Retry))
+    this._h264Retry++
+    this._h264Timer = setTimeout(() => { this._h264Timer = null; this._openH264() }, delay)
   }
 
   async fetchInfo() {
@@ -655,6 +675,7 @@ export class RspClient extends EventEmitter {
     try { await this.releaseAll() } catch { /* best effort */ }
     this.closed = true
     if (this._screenTimer) { clearTimeout(this._screenTimer); this._screenTimer = null }
+    if (this._h264Timer) { clearTimeout(this._h264Timer); this._h264Timer = null }
     if (this._pending.size) { for (const [, p] of this._pending) { clearTimeout(p.timer); p.reject(new Error('client 关闭')) } this._pending.clear() }
     try { this.screenWs?.close(1000) } catch { /* ignore */ }
     try { this.controlWs?.close(1000) } catch { /* ignore */ }

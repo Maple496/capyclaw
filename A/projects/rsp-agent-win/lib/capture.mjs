@@ -89,6 +89,9 @@ export class CaptureEngine {
     this.ffmpegConfigured = opts.ffmpeg ?? null;
     this.source = null;
     this.encoder = null;
+    this._lastGoodEncoder = null;
+    this._reselectTimer = null;
+    this._reselectDelay = 5000;
     this.gpuScale = false;
     this.gpuDirect = false;
     this.encoderInfo = null;
@@ -100,7 +103,7 @@ export class CaptureEngine {
 
     const mk = () => ({
       proc: null, pendingProc: null, viewers: new Set(), buf: Buffer.alloc(0), stopTimer: null,
-      restartTimer: null, frames: 0, sent: 0, dup: 0, fps: 0, emaInterval: 0,
+      restartTimer: null, frames: 0, sent: 0, dup: 0, fps: 0, emaInterval: 0, frameStamps: [],
       lastArrival: 0, lastSentAt: 0, stderr: [], runningFps: 0, respawnMs: 1000,
     });
     this.jpeg = mk();
@@ -172,11 +175,13 @@ export class CaptureEngine {
         if (P.selectChannels) {
           const sel = await P.selectChannels(this.ffmpeg, this.logger, selOpts);
           this.encoder = sel.encoder; this.gpuScale = !!sel.gpuScale; this.gpuDirect = !!sel.gpuDirect; this.encoderInfo = sel.info ?? null;
+          this._lastGoodEncoder = this.encoder;
           // Pure-GPU direct encode sustains the display refresh rate; lift the
           // viewer channel to 60fps unless the operator pinned h264Fps explicitly.
           if (this.gpuDirect && !this._h264FpsExplicit) this.h264Fps = this.gpuDirectFps;
         } else {
           this.encoder = await P.selectEncoder(this.ffmpeg, this.logger);
+          this._lastGoodEncoder = this.encoder;
         }
       }
       this.available = !!this.ffmpeg && !!this.source;
@@ -200,7 +205,9 @@ export class CaptureEngine {
 
   _spawnChannel(channel) {
     const ch = this[channel];
-    if (ch.proc || ch.pendingProc || this._stopped || !this.ffmpeg || !this.source) return;
+    // Item4: never spawn without a live audience — a start()/subscribe race that
+    // resolves after the last viewer left would otherwise leave an orphan ffmpeg.
+    if (ch.proc || ch.pendingProc || this._stopped || !this.ffmpeg || !this.source || ch.viewers.size === 0) return;
     if (channel === 'h264' && !this.encoder) return;
     const o = this._channelOpts(channel);
     if (channel === 'jpeg') { o.jpegFps = this._jpegEffectiveFps(); ch.runningFps = o.jpegFps; }
@@ -227,8 +234,13 @@ export class CaptureEngine {
     // Runtime health降级 (Sunshine-style): an encoder that dies within 3s of
     // spawn, twice running, is unhealthy on THIS machine right now (driver
     // contention, GPU reset). Blacklist it and re-probe the ladder without it.
-    const early = performance.now() - (ch.spawnedAt ?? 0) < 3000;
-    ch.earlyFails = early ? (ch.earlyFails ?? 0) + 1 : 0;
+    const alive = performance.now() - (ch.spawnedAt ?? 0);
+    const early = alive < 3000;
+    // Item2: a merely-long-lived run must NOT zero the consecutive-early-fail
+    // counter (that made the blacklist unreachable for spaced early crashes);
+    // only a genuinely healthy >=30s run clears it.
+    if (early) ch.earlyFails = (ch.earlyFails ?? 0) + 1;
+    else if (alive > 30000) ch.earlyFails = 0;
     if (channel === 'h264' && ch.earlyFails >= 2 && this.encoder && this.pipeline.selectChannels) {
       this._blacklist.push(this.encoder);
       this.logger?.warn?.(`[rsp-agent] h264 encoder ${this.encoder} crashed early x${ch.earlyFails}; blacklisting and re-probing`);
@@ -236,7 +248,10 @@ export class CaptureEngine {
       this._reselectEncoder().then(() => { if (ch.viewers.size > 0 && this.encoder) this._spawnChannel(channel); });
       return;
     }
-    const delay = ch.respawnMs ?? 1000; ch.respawnMs = 1000;
+    // Item2: exponential restart backoff 1s→2s→4s→… capped 30s; reset to 1s only
+    // after a healthy >=10s run so consecutive crashes widen the gap.
+    const delay = ch.respawnMs ?? 1000;
+    ch.respawnMs = alive > 10000 ? 1000 : Math.min(30000, delay * 2);
     this.logger?.warn?.(`[rsp-agent] ${channel} ffmpeg exited (code=${code}); restarting in ${delay}ms`);
     ch.restartTimer = setTimeout(() => { ch.restartTimer = null; if (ch.viewers.size > 0) this._spawnChannel(channel); }, delay);
     ch.restartTimer.unref?.();
@@ -250,7 +265,7 @@ export class CaptureEngine {
     const ch = this[channel];
     if (this._stopped || !this.ffmpeg || !this.source) return;
     if (channel === 'h264' && !this.encoder) return;
-    if (!ch.proc || ch.pendingProc) return; // nothing live to switch (next spawn picks up new knobs)
+    if (!ch.proc || ch.pendingProc || ch.viewers.size === 0) return; // nothing live / no audience to switch
     const old = ch.proc;
     const o = this._channelOpts(channel);
     if (channel === 'jpeg') o.jpegFps = this._jpegEffectiveFps();
@@ -369,28 +384,57 @@ export class CaptureEngine {
         gpuDirectFps: this.gpuDirectFps, exclude: this._blacklist, reprobe: true,
       });
       this.encoder = sel.encoder; this.gpuScale = !!sel.gpuScale; this.gpuDirect = !!sel.gpuDirect; this.encoderInfo = sel.info ?? null;
+      this._lastGoodEncoder = this.encoder;
+      this._reselectDelay = 5000;
       if (this.gpuDirect && !this._h264FpsExplicit) this.h264Fps = this.gpuDirectFps;
       this.logger?.info?.(`[rsp-agent] re-probed encoder → ${this.encoder ?? 'none'} (gpuScale=${this.gpuScale}, gpuDirect=${this.gpuDirect})`);
     } catch (e) {
-      this.logger?.warn?.('[rsp-agent] encoder re-probe failed: ' + e.message);
-      this.encoder = null;
+      // Item3: a failed re-probe must NOT leave encoder=null forever (the h264
+      // channel would stay dead). Fall back to the last known-good encoder and
+      // schedule a bounded retry so the channel keeps producing frames.
+      this.logger?.warn?.('[rsp-agent] encoder re-probe failed: ' + e.message + '; keeping last-good + scheduled retry');
+      this.encoder = this._lastGoodEncoder ?? this.encoder;
+      this._scheduleReselect();
     }
+  }
+
+  // Item3: bounded backoff retry of a failed encoder re-probe; respawns h264 once
+  // a usable encoder is back and viewers are still attached.
+  _scheduleReselect() {
+    if (this._stopped || this._reselectTimer) return;
+    const delay = this._reselectDelay ?? 5000;
+    this._reselectDelay = Math.min(30000, delay * 2);
+    this._reselectTimer = setTimeout(() => {
+      this._reselectTimer = null;
+      this._reselectEncoder().then(() => {
+        if (!this._stopped && this.encoder && this.h264.viewers.size > 0 && !this.h264.proc) this._spawnChannel('h264');
+      });
+    }, delay);
+    this._reselectTimer.unref?.();
+  }
+
+  // Item1: fps must count PARSED frames / VCL NALs, not stdout chunks (one chunk
+  // can carry several frames ⇒ the old chunk-EMA reported a phantom 2:1 drop).
+  // A sliding 1000ms window of per-frame timestamps is exact even when frames
+  // arrive bursted inside a single chunk.
+  _tickFrame(ch, now) {
+    const stamps = ch.frameStamps;
+    stamps.push(now);
+    const cutoff = now - 1000;
+    while (stamps.length && stamps[0] < cutoff) stamps.shift();
+    ch.fps = stamps.length;
   }
 
   _onData(channel, chunk) {
     const ch = this[channel];
     const now = performance.now();
-    if (ch.lastArrival) {
-      const interval = now - ch.lastArrival;
-      ch.emaInterval = ch.emaInterval ? ch.emaInterval * 0.9 + interval * 0.1 : interval;
-      ch.fps = ch.emaInterval > 0 ? +(1000 / ch.emaInterval).toFixed(1) : 0;
-    }
     ch.lastArrival = now;
     ch.buf = ch.buf.length ? Buffer.concat([ch.buf, chunk]) : chunk;
 
     if (channel === 'jpeg') {
       for (const frame of jpegFrames(ch)) {
         ch.frames++;
+        this._tickFrame(ch, now);
         const isDup = ch.last && frame.length === ch.last.length && frame.equals(ch.last);
         ch.last = frame;
         const heartbeat = now - ch.lastSentAt >= this.heartbeatMs;
@@ -405,6 +449,9 @@ export class CaptureEngine {
         ch.nals++;
         ch.bytes += nal.length;
         const type = nalType(nal);
+        // Only VCL slices (non-IDR=1 / IDR=5) are displayable frames; SPS/PPS/SEI
+        // must not inflate the fps counter.
+        if (type === 1 || type === 5) this._tickFrame(ch, now);
         // cache GOP head (SPS=7, PPS=8, IDR=5) for late joiners
         if (type === 7 || type === 8) {
           ch.gopHead = ch.gopHead.filter((n) => nalType(n) !== type);
@@ -479,6 +526,7 @@ export class CaptureEngine {
     this._stopped = true;
     if (this._watchdog) clearInterval(this._watchdog);
     if (this._resumeTimer) clearInterval(this._resumeTimer);
+    if (this._reselectTimer) { clearTimeout(this._reselectTimer); this._reselectTimer = null; }
     for (const channel of ['jpeg', 'h264']) {
       const ch = this[channel];
       if (ch.stopTimer) clearTimeout(ch.stopTimer);

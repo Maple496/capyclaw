@@ -313,6 +313,16 @@ export async function selectHardware(opts = {}) {
     msPerFrame: chosen?.msPerFrame ?? null, idleFps: chosen?.idleFps ?? null,
     gpuScale, gpuDirect: gd.ok, gpuDirectFps: gd.fps, gpus, probes, probedAt: new Date().toISOString(),
   };
+  // item6: a re-probe triggered while DXGI duplication slots are exhausted (or that
+  // finds no working encoder) must NOT poison the good cache with a degraded/null
+  // selection; keep the previous known-good result instead.
+  const ddaExhausted = probes.some((p) => !p.ok && (/too many open duplication/i.test(p.stderr ?? '') || p.code === 16 || p.code === -16));
+  if (reprobe && (ddaExhausted || !chosen)) {
+    const prev = readCache(cacheFile);
+    logger?.warn?.(`[hwprobe] re-probe degraded (ddaExhausted=${ddaExhausted}, chosen=${chosen?.encoder ?? 'none'}); keeping cached ${prev?.encoder ?? 'none'}, not writing`);
+    if (prev && prev.key === key && prev.encoder && !exclude.includes(prev.encoder)) return prev;
+    return result;
+  }
   writeCache(cacheFile, result);
   logger?.info?.(`[hwprobe] selected ${result.encoder} hardware=${result.hardware} gpuScale=${gpuScale} gpuDirect=${gd.ok}(${gd.fps}fps) idle=${result.idleFps}fps`);
   return result;

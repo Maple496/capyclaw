@@ -74,8 +74,10 @@ function sampleResources(agentPid) {
   const script = `
 $ap = ${agentPid}
 $kids = @(Get-CimInstance Win32_Process -Filter "ParentProcessId=$ap" | Where-Object { $_.Name -eq 'ffmpeg.exe' } | ForEach-Object { $_.ProcessId })
+$cap = @(Get-CimInstance Win32_Process -Filter "ParentProcessId=$ap" | Where-Object { $_.Name -eq 'ffmpeg.exe' -and $_.CommandLine -match 'ddagrab' } | ForEach-Object { $_.ProcessId })
 $pids = @($ap) + $kids
 $cpu0 = (Get-Process -Id $pids -ErrorAction SilentlyContinue | ForEach-Object { $_.TotalProcessorTime.TotalSeconds } | Measure-Object -Sum).Sum
+$cap0 = (Get-Process -Id $cap -ErrorAction SilentlyContinue | ForEach-Object { $_.TotalProcessorTime.TotalSeconds } | Measure-Object -Sum).Sum
 $t0 = Get-Date
 $gpu = @{}
 try {
@@ -87,9 +89,10 @@ try {
 $t1 = Get-Date
 $ps = Get-Process -Id $pids -ErrorAction SilentlyContinue
 $cpu1 = ($ps | ForEach-Object { $_.TotalProcessorTime.TotalSeconds } | Measure-Object -Sum).Sum
+$cap1 = (Get-Process -Id $cap -ErrorAction SilentlyContinue | ForEach-Object { $_.TotalProcessorTime.TotalSeconds } | Measure-Object -Sum).Sum
 $ws = ($ps | ForEach-Object { $_.WorkingSet64 } | Measure-Object -Sum).Sum / 1MB
 $secs = ($t1 - $t0).TotalSeconds
-@{ cpuCores = [math]::Round(($cpu1 - $cpu0) / [math]::Max(0.5,$secs), 2); gpu = $gpu; wsMB = [math]::Round($ws) } | ConvertTo-Json -Compress -Depth 4
+@{ cpuCores = [math]::Round(($cpu1 - $cpu0) / [math]::Max(0.5,$secs), 2); captureCores = [math]::Round(($cap1 - $cap0) / [math]::Max(0.5,$secs), 2); gpu = $gpu; wsMB = [math]::Round($ws) } | ConvertTo-Json -Compress -Depth 4
 `;
   return new Promise((res) => {
     const p = spawn('powershell', ['-NoProfile', '-Command', script], { stdio: ['ignore', 'pipe', 'pipe'], windowsHide: true });
@@ -147,7 +150,7 @@ async function evaluate(g, epoch) {
       jpegFps: +jpegFps.toFixed(1), h264Fps: +h264Fps.toFixed(1),
       jpegIvalP50: pct(m.jpegIval, 50), h264IvalP50: pct(m.h264Ival, 50), h264IvalP99: pct(m.h264Ival, 99),
       jpegGaps, h264Gaps,
-      cpuCores: res?.cpuCores ?? null, wsMB: res?.wsMB ?? null,
+      cpuCores: res?.cpuCores ?? null, captureCores: res?.captureCores ?? null, wsMB: res?.wsMB ?? null,
       gpuEncode: gpu.VideoEncode ?? 0, gpu3d: gpu['3D'] ?? 0, gpuTotal: Object.values(gpu).reduce((a, b) => a + b, 0),
       watchdogRestarts: stats?.capture?.watchdogRestarts ?? 0, jpegRunningFps: stats?.capture?.jpeg?.runningFps ?? null,
     };
@@ -175,7 +178,10 @@ function fitness(m, g) {
   const gaps = (m.jpegGaps || 0) + (m.h264Gaps || 0);
   let stabScore = gaps === 0 ? 35 : Math.max(-80, 35 - gaps * 25);
   stabScore -= (m.watchdogRestarts || 0) * 10;               // stalls that needed self-heal
-  const cpuScore = m.cpuCores != null ? 60 / (m.cpuCores + 0.6) : 0;   // 2.1 cores→22 ; 0.3→67
+  // item8: penalize CAPTURE compute (ddagrab ffmpeg children) specifically, at the
+  // same magnitude as the latency terms, so the tuner evolves toward lower load.
+  const cores = m.captureCores != null ? m.captureCores : m.cpuCores;
+  const cpuScore = cores != null ? 60 / (cores + 0.6) : 0;   // 2.1 cores→22 ; 0.3→67
   const gpuScore = 20 / ((m.gpuTotal || 0) / 100 + 0.4);
   const memScore = m.wsMB != null ? 10 / (m.wsMB / 100 + 0.5) : 0;
   const qualityBonus = (g.jpegQuality <= 4 ? 4 : 0) + (g.maxWidth >= 1600 ? 3 : 0);
