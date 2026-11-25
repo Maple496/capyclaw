@@ -1,72 +1,106 @@
 # @capyclaw/session-keeper
 
-DSH Web shell 的**会话保活 + 心跳判活 + 顶栏标签纳入规则闸**——纯管理、零 UI。单一职责：对内确保受管会话保活与心跳判活，对外只暴露一个接口；顶栏标签的「谁能加入」由本插件的规则闸统一裁决。
+DSH Web shell 的**顶栏标签只读投影 + 会话保活 + 心跳判活**——纯管理、零 UI。
 
-## 规则先行（2026-11-23 重构，最高优先级）
+## 最简规则（2026-11-25 定稿，最高优先级）
 
 > **规则真源与变更管制**：用户规则全文在工作区根 `AGENTS.md`（DSH 自动载入每个会话）；
 > `test/rule-contract.cjs` 是规则契约测试（源码结构绊线，独立于行为测试）。
 > 任何改动使契约测试失败时，**禁止改测试迁就实现**——停下向用户请求授权。
-> 背景：2026-11-23 夜另一会话曾新增第四来源 host 并改写行为测试迁就之，2026-11-24 移除。
 
-**加入规则——顶栏标签只能经三种来源加入，其余一切自动添加一律禁止：**
-| 来源 | 含义 | 触发 |
+用户要求（原话）：「用最简的规则，而不是每次都加新的补丁，导致整个管理越来越乱」。
+因此规则写成**两条结构约束**，而不是散落在各处的检查点：
+
+**规则一：标签集合只有一份，只有宿主进程能写。**
+- 真源 = `A/projects/capyclaw/workbench/lib/tab-store.mjs`（宿主侧，持久化在 `work_meta` 的 `session-tabs:v1`）。
+- 客户端（本插件、session-tabs、任何窗口）只拿到**只读投影** `GET /capyclaw/session-tabs/state`。
+- 客户端**没有**任何集合存储：无 localStorage、无跨窗口合并、无 storage 事件跟随。
+  ⇒ 多窗口互相覆盖在结构上不可能发生（第三次复发的根因被消灭，而不是被拦截）。
+
+**规则二：只有三个动作能改集合，来源白名单三选一。**
+- 动作：`admit(id, source)` / `close(id)` / `move(id, toIndex)`（`POST /capyclaw/session-tabs/{admit,close,move}`）。
+- `source ∈ {user-open, user-create, agent}`，白名单在真源里校验，非法 ⇒ 400 拒绝：
+
+| 来源 | 含义 | 触发入口 |
 |---|---|---|
-| `user-open` | 人为点开 | 侧栏/标签点击/快捷键打开，主视图在用户手势中切到该会话 |
+| `user-open` | 人为点开 | 点击已有标签；标签栏「📌 固定当前会话到顶栏」 |
 | `user-create` | 人为创建 | 标签栏「+」新建会话 |
-| `agent` | AI 经特定接口派发 | `capyclaw_open_session` / `conductor_spawn_subsession`，宿主记录后经固定端点送达 |
+| `agent` | AI 经特定接口派发 | `capyclaw_open_session` / `conductor_spawn_subsession` ⇒ 宿主 `session-port.createSession` 成功后直接 `admit(id,'agent')` |
 
-- **唯一纳入闸 = `manage(id, source)`**：`source` 必须属于白名单 `{user-open, user-create, agent}`；缺失/非法 ⇒ 拒绝并 `console.warn`，返回 `false`。任何想悄悄加标签的旧路径在此被挡下。
-- **心跳本身不自动纳入任何会话**：beat 只判活。启动恢复（restoration）无用户手势 ⇒ 也不纳入。这是「莫名其妙开标签」的根治。
-- **2026-11-24：第四来源 `host`（宿主 session-watch 探测）已废除**。它曾把每个运行中的非子代理会话（后台/定时/远程/别窗）自动加成标签——正是用户最初投诉的「不经过我就冒出来」的复活，违背加入规则，故整条通道（host 来源 + host-pending 轮询 + 宿主 session-watch/端点）移除。远程/后台会话需要进顶栏时，由用户从侧栏点开（`user-open`）或经 AI 特定接口派发（`agent`）。
-- **人为点开的识别**：主视图（`retainedBy.mainView>0`）切到一个尚不是标签的新会话，且此刻存在用户手势（`navigator.userActivation.isActive`，标准浏览器 API，feature-detect）⇒ 以 `user-open` 纳入。只认「变更 + 手势」，故启动恢复（无手势）不纳入、running 后台会话（不改主视图）永远走不到这里。
+- **客户端没有任何纳入口径**：心跳只判活，不纳入；不推断用户手势；不包装宿主 `startSession`。
+  想加标签只有一条路——把显式意图 POST 给宿主。
+- 副作用：**侧栏/快捷键打开会话不再自动进顶栏**（那是宿主导航，不是标签动作）。需要它进顶栏时，
+  用户点标签栏的 📌（`user-open`）。这是有意的取舍：少一条推断路径，就少一类「莫名其妙开标签」。
 
-**关闭/留存规则：**
-- 标签**只能人为关闭**（`unmanage`）；心跳/重启/升级绝不自动收掉或丢弃标签。
-- **运行中的会话一旦是标签就常驻顶栏**（不自动消失），跨刷新/重启保留。
-- 关闭「运行中」标签的**确认提示**在消费方 `@capyclaw/session-tabs`（`requestClose`/`confirmClose`：运行中先弹确认并 `sessions.using(...).cancel()`，确认后才关）。
-- 正因「关闭只由用户、关后不再冒回」，心跳**绝不能自动纳入**——否则关掉的 running 标签下一拍又复活。加入规则与关闭规则互为因果，共同钉死「标签集合只由用户意图与 AI 特定接口决定」。
+**关闭/留存规则（用户制定，不变）：**
+- 标签**只能人为关闭**（`close`）；心跳/重启/升级绝不自动收掉标签。
+- 真源落宿主 SQLite ⇒ **重启/刷新/多窗口都不丢标签**，且所有窗口看到同一份。
+- **运行中的会话一旦是标签就常驻顶栏**；关闭运行中标签的**确认提示**在 `@capyclaw/session-tabs`
+  （`requestClose`/`confirmClose`：先弹确认并 `cancel()`，确认后才关）。
+- 投影里出现宿主已删掉的会话 ⇒ 显示 `missing`，但**不自动移除**（只有用户能关）。
 
-**会话独立性规则（2026-11-23 补充，两道闸）：**
-- **新会话不得继承旧会话的状态**（模式锁/草稿等）。根因（DB 实锤）：宿主「新建会话」（`startSession`，Ctrl+N/侧栏新建/鲸鱼按钮都走它）会把同工作区第一个**未归档的空白会话**（没有任何轮次）当作可复用占位符捡回来——昨天锁过模式的空白，今天被当「新会话」交出，旧模式锁原样跟着（实证：session-7d6bf2a7 昨日创建零消息，今日被复用并认领 canvas）。
-- **闸① 新建必真新建**：包装宿主 `uiWorkspace.startSession`（cordis 逃生口取裸实例落 own property，卸载还原）。宿主 `startSession` 返回 void，故以「调用前目录 ids 快照 + 落定主视图会话」判复用：主视图落定到一个**调用前就存在**的会话 ⇒ 判定复用 ⇒ `sessions.create({cwd:复用会话.cwd})` 铸一个真·新会话并打开（地址不变、身份全新）。带 `prompt` 的 draft 流不纠正（保宿主语义）；铸新失败/服务缺席 ⇒ fail-open 回落宿主结果，按钮永不卡死。标签栏「+」主路径本就不传 sessionId ⇒ 宿主必新建，不受影响。
-- **闸② 关空白即归档**：`unmanage` 时若会话仍 `blank` 且非 running ⇒ `uiWorkspace.archiveSession(id)`。宿主复用闸明确要求「未归档」，归档后它被拒绝复用。空白无历史，归档不丢任何东西（侧栏本就只显示当前空白，归档不可见、可筛选恢复）。
-- **有历史的会话绝不归档**（留存规则）；归档只发生在用户显式关闭，dispose/重启/prune 一律不归档。
+**会话独立性（保留一道，去掉一道）：**
+- **保留**：`unmanage` 时若会话仍 `blank` 且非 running ⇒ `uiWorkspace.archiveSession(id)`。
+  宿主「新建会话」会复用同工作区未归档的空白会话（旧模式锁跟着继承），归档后捡不到它。
+  有历史的会话绝不归档。
+- **去掉**：包装宿主 `uiWorkspace.startSession` 纠正复用的那道闸。它靠「调用前快照 + 落定主视图」
+  猜宿主语义，是典型的推断补丁；且宿主 Ctrl+N 路径本就不进顶栏，收益已不成立。
+  Ctrl+N 保持宿主原生行为。
 
 ## 唯一对外接口：`ctx.sessionKeeper`
-一个 cordis 服务，仅五个成员：
-- `manage(id, source)`：规则闸 + 纳入——校验来源白名单后加入标签序、建立保活 retain、立即心跳。非法/缺失来源拒绝。
-- `unmanage(id)`：人为关闭——移出标签序、释放 retain、退事件流订阅、立即心跳；若会话仍空白（blank 且非 running）顺手归档（会话独立性，防宿主复用继承旧状态）。唯一移除路径（另含跨刷新 prune 已消失 id）。
-- `move(id, toIndex)`（v0.8）：重排标签序——拖拽排序的**序真源**。clamp 到 `[0, len-1]`；未受管/原位返回 `false`；只 splice+落盘+publish，不碰 retain/心跳。
+一个 cordis 服务，仅五个成员（写入全部转交宿主，客户端不做本地集合修改）：
+- `manage(id, source)`：转交 `admit`。非法来源由**宿主**拒绝并回 `ok:false`（客户端 `console.warn`）。
+- `unmanage(id)`：转交 `close`；另做上面那一处「关空白即归档」。
+- `move(id, toIndex)`：转交 `move`（拖拽排序的序也由宿主持有）。
 - `subscribe(fn)`：订阅状态发布（内容签名去重）；返回退订函数。
-- `getState()`：读快照 `{phase, ids, activeId, sessions, beatAt}`（**不再有 `auto`**）。
-  - `ids`：受管会话顺序（UI 标签序即此；全部落盘）。
-  - `activeId`：当前主会话（首个 `retainedBy.mainView>0`）。
-  - `sessions[id]`：`{title, running, updatedAt, status, awaiting, lastBeat}`；`status ∈ alive | stalled | missing`；`awaiting=true` 表示挂着待用户应答的交互。
+- `getState()`：`{phase, ids, activeId, sessions, beatAt}`。
+  - `ids`：宿主权威投影（`state.ids` **只在 `adopt(ids)` 里赋值一次**，别处不得改）。
+  - `activeId`：当前主会话（首个 `retainedBy.mainView>0`），只用于判活/📌 判定，不用于纳入。
+  - `sessions[id]`：`{title, running, updatedAt, status, awaiting, lastBeat}`；`status ∈ alive|stalled|missing`。
 
-## 对内职责（保活 / 心跳判活 / 关闭只由用户）
-1. **保活**：对每个受管会话长期 `ctx.sessions.retain(id,{source:'sessionKeeper'})`——切走/关视图不释放，直到 `unmanage` 或卸载。
-2. **心跳判活**：`setInterval` 5s 轮询 `ctx.sessions.list.getSnapshot()`（另订阅列表/状态变化即时补拍）。周期心跳只在页面可见时跑（`document.hidden` 暂停，回可见补一拍）。每拍：首个 ready 拍 prune 已消失 id 并补 retain；更新 `activeId`；**手势门控的人为点开纳入**（见上）；判活 `missing`/`stalled`(running 且 max(updatedAt, 实时事件流 liveAt) 超 120s 无进展)/`alive`；`awaiting` 读 `uiSession.sessionStatus`；签名去重后广播。**心跳只判活与手势纳入，绝不自动纳入 running/主视图会话。**
-3. **关闭只由用户**：无自动收掉；唯一移除是 `unmanage` 与跨刷新 prune 已消失 id。
+## 对内职责
+1. **投影**：`pullState()` 周期拉 `state`（防重入；失败 30s 退避，未装 capyclaw 时 404 不刷屏），
+   `adopt` 后对差集释放保活、对新集建立保活。
+2. **保活**：对投影内每个会话 `ctx.sessions.retain(id,{source:'sessionKeeper'})`；移出投影即释放。
+3. **判活**：`BEAT_MS=5000` 轮询 + 列表/状态变更即时补拍；页面隐藏暂停、回可见补一拍。
+   `missing`（目录消失）/`stalled`（running 且 `max(updatedAt, 实时流 liveAt)` 超 `STALL_MS=120000` 无进展）/`alive`；
+   `awaiting` 读 `uiSession.sessionStatus`。
 
-**规则③ AI 派发通道（宿主→客户端）**：capyclaw 宿主在 AI 派发创建会话后把 `sessionId` 记入队列（`session-port.createSession`），经固定端点 `GET /capyclaw/session-tabs/agent-pending`（独立于 mountPath，`host.mjs` 注册，返回 `{ids}` 取走即清空）送达；本插件随周期心跳轮询该端点，对每个 id 调 `manage(id,'agent')`。防重入 + 失败 30s 冷却退避（未安装 capyclaw 时 404 不空转刷屏）。这是 AI 加标签的唯一合法通道。
-
-常量：`BEAT_MS=5000`、`STALL_MS=120000`、`AGENT_POLL_BACKOFF_MS=30000`。持久化键 `localStorage['capyclaw.sessionKeeper.v1']`（键名遗留），结构 `{v:4, ids}`、SCHEMA=4：**v3 原样迁移保留**（重启/升级不丢标签），仅 v1/v2 异形或坏数据丢弃；还原去重。写盘去重（内容相同跳过 `setItem`）。
+常量：`BEAT_MS=5000`、`STALL_MS=120000`、`POLL_BACKOFF_MS=30000`；
+端点 `STATE_PATH='/capyclaw/session-tabs/state'`、`ACTION_PATH='/capyclaw/session-tabs/'`。
+**本插件不持有任何持久化键**（旧 `capyclaw.sessionKeeper.v1` 已停用，宿主真源接管）。
 
 ## 边界（不做什么）
-不渲染 UI；不读 UI 状态；不取消/停止会话（停止是消费方的用户意图）；`uiWorkspace` 仅用于两处会话独立性动作——包装 `startSession` 纠正空白复用（闸①）与关闭空白会话时归档（闸②），不做导航/呈现。`inject:['sessions','uiSession','uiWorkspace']`（uiSession 缺席 awaiting 恒 false；uiWorkspace 缺席则两道闸降级、照常管理标签）。
+不渲染 UI；不持久化标签；不推断用户手势；不包装宿主方法；不取消/停止会话；
+`uiWorkspace` 仅用于「关空白即归档」。`inject:['sessions','uiSession','uiWorkspace']`
+（uiSession 缺席 awaiting 恒 false；uiWorkspace 缺席则不归档，照常投影）。
 
 ## 安装 / 回滚
-- 安装：`plugin_manager install_bundle target=link:<本目录绝对路径>`（已 link 进 desktop profile，客户端改动刷新 GUI 即生效）。
-- 回滚：`plugin_manager set_plugin target=@capyclaw/session-keeper enabled=false`——卸载释放全部保活、清定时器、撤服务。
-- 消费方：`inject:['sessionKeeper']` 后 `ctx.sessionKeeper.getState()/subscribe(...)`；加标签必须 `manage(id, 合法来源)`。
+- 安装：`plugin_manager install_bundle target=link:<本目录绝对路径>`（已 link 进 desktop profile；
+  客户端改动刷新 GUI 生效，**宿主 tab-store/端点改动需宿主重启**）。
+- 回滚：`plugin_manager set_plugin target=@capyclaw/session-keeper enabled=false`——释放全部保活、清定时器、撤服务。
+- 消费方：`inject:['sessionKeeper']` 后 `getState()/subscribe(...)`；加标签必须 `manage(id, 合法来源)`。
 
 ## 验证边界
-隔离浏览器无法通过宿主鉴权（root 401），故无运行截图；视觉/运行时确认请在已鉴权 GUI 刷新（Ctrl+R）。逻辑回归 `node test/regression.cjs`（**99 断言全过**）：vm 沙箱 + fake 定时器/`Date.now`/`navigator.userActivation`/`fetch`。覆盖：manage 白名单（缺失/auto/mainView/空/已废除的 host 拒绝+告警、三合法来源纳入、幂等、非法 id 拒绝）；**心跳无手势不纳入 mainView+running（核心修复）**；running 新子智能体有手势也不纳入；手势+主视图变更⇒纳入、恢复无手势不纳入、切回已有不重复；保活/判活三态/awaiting/发布去重；liveAt append 回蓝；**SCHEMA4 v3 迁移保留**、v1/v2 丢弃、v4 还原去重、跨刷新 prune、坏 JSON 降级；move/unmanage/dispose 幂等零副作用；**会话独立性闸②（关空白⇒归档、关有历史/running⇒不归档、blank 缺席保守不归档、uiWorkspace 缺席降级、dispose 零归档）**；**会话独立性闸①（startSession 复用旧会话⇒铸新+沿用 cwd+打开新会话、站在带锁空白上新建（主视图未变）稳定窗口后仍铸新、目录已增长不双铸、真新建不重复铸新、带 prompt 不纠正、铸新失败 fail-open、dispose 还原包装、无 uiWorkspace 降级）**；AI 轮询（成功纳入 agent、空 drain 不重复、404 冷却退避+恢复、pending 防重入、tick 只发 agent 一路、无 fetch 不崩）。宿主侧队列/端点回归见 `A/projects/capyclaw/workbench/test/session-port.test.mjs` 与 `host.test.mjs`（含 host-pending 端点不再注册断言）。链路集成见 `@capyclaw/caption-map` 的 `test/workspaces-dropdown.test.mjs`（真源同沙箱装配，28 用例，含关空白归档断言）。
+隔离浏览器无法通过宿主鉴权（root 401），故无运行截图；视觉确认请在已鉴权 GUI 刷新（Ctrl+R）。
+- `node test/rule-contract.cjs`：**47 断言**（结构约束：真源在宿主且只有 list/admit/close/move；
+  白名单恰好三个；客户端不得出现 localStorage/storage 监听/合并/手势/startSession 包装；
+  `state.ids` 只有一处赋值且在 adopt 内；tick/beat 不得纳入；无 host-pending/agent-pending/session-watch；
+  session-port 必须 `admit(sessionId,'agent')`；tabs 只用两种 user 来源且必须有 📌 入口）。
+- `node test/regression.cjs`：**59 断言**（宿主真源替身 + fetch 桩 + 只记账的 localStorage 桩：
+  任何客户端写入即违规）。覆盖投影跟随/心跳零纳入/三动作转交/判活三态/liveAt 回蓝/
+  关空白归档且不包装 startSession/退避与 dispose/隐藏停表。
+- 宿主侧：`A/projects/capyclaw/workbench` 的 `test/tab-store.test.mjs`（真源与白名单）、
+  `host.test.mjs`（端点、持久化跨重启还原、补登记不加标签）、`session-port.test.mjs`（AI 派发直达真源）。
+- 链路集成：`@capyclaw/caption-map` 的 `test/workspaces-dropdown.test.mjs`（28 用例）。
 
-## 设计来源
-- 2026-11-20：单一职责（只管理会话、对外一个接口、对内保活+心跳）；拆独立 UI 插件 / 长期 retain / 周期轮询判活 / 单一 cordis 服务。
-- 2026-11-22：标签只能用户主动关闭 ⇒ 移除 auto 归位收掉、mainView 升级 user 落盘。
-- 2026-11-23（v0.8）：标签拖拽排序 ⇒ 第五成员 `move`。
-- 2026-11-23（规则先行重构）：用户要求「标签只能人为点开/创建/AI 特定接口加入，禁止其余一切自动添加」⇒ `manage(id,source)` 白名单闸、心跳彻底移除 running/mainView 自动纳入、手势门控人为点开、SCHEMA4。补充规则「标签只能人为关闭、重启不关闭、运行中会话常驻顶栏、关运行中标签需确认」⇒ v3→v4 迁移保留（重启不丢标签）、关闭确认在 session-tabs（已有）。覆盖旧「mainView 自动升级 user」决策。
-- 2026-11-23（规则④ 宿主探测，**2026-11-24 已废除**）：曾为「远程 LiveShare 会话不在顶栏/会话记录」新增第四来源 `host`（宿主 session-watch 差分纳入）。但其 v2 判据放宽为「每个 live 非子代理会话都纳入（含启动前已在跑的）」，导致后台/定时/别窗的运行中会话全部自动变标签——用户再次投诉「不经过我也不是 AI 发起就冒出来」，与加入规则直接冲突 ⇒ 2026-11-24 整条通道移除（host 来源、host-pending 轮询、宿主 session-watch/端点/队列），恢复三来源。教训：「所有会话遵循同一套管理规则」≠「所有运行中会话都要成为标签」；远程/后台会话进顶栏必须走用户点开或 AI 特定接口。工作区成员补登记（workspace-attach）不加标签，保留。
+## 设计来源（事故与收敛）
+- 2026-11-20：单一职责拆分（管理插件 + UI 插件 + 长期 retain + 周期判活）。
+- 2026-11-23：规则先行——`manage(id,source)` 白名单、心跳不再自动纳入、手势门控人为点开。
+- 2026-11-23 夜：另一会话把「统一管理」误读成「所有运行中会话都要成为标签」，新增第四来源 `host`
+  （session-watch 每 5s 纳入每个 live 会话）⇒ 2026-11-24 用户再投诉后整条移除。
+- 2026-11-25 上午：第三次复发根因＝多窗口各持一份 ids、全量覆盖同一 localStorage 键；
+  当时的修复是「读-合并-写 + storage 跟随」——**又一个补丁**。
+- 2026-11-25（本次，架构收敛）：用户要求最简规则 ⇒ 真源搬宿主、客户端降为只读投影，
+  三方合并/baseline/storage 跟随/手势推断/startSession 包装**整段删除**。
+  三次复发的共同形状是「有第二份真源或第二个入口」，收敛后这两样在结构上都不存在。

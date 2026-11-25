@@ -1,7 +1,7 @@
 {
   "name": "@capyclaw/session-keeper",
-  "version": "0.7.0",
-  "description": "Session keep-alive, heartbeat and tab-admission rule gate for the DSH web shell: one external interface (ctx.sessionKeeper: manage/unmanage/move/subscribe/getState). Rule-first: tabs are admitted only via manage(id, source) with source in {user-open, user-create, agent}; the heartbeat never auto-enrolls running/mainView sessions (human opens are recognized by main-view change + user gesture). Session independence, two gates: (1) new-session-must-be-new — wraps uiWorkspace.startSession and, when the host hands back a pre-existing blank (its blank-reuse), mints a genuinely new session at the same cwd and opens it; (2) closing a still-blank session archives it so the host's blank-reuse cannot pick it up again; sessions with history are never archived. Internally retention keep-alive, periodic liveness beats, and drag-reorder persistence (move). Tabs close only by the user and survive restarts (v3->v4 migration).",
+  "version": "0.8.0",
+  "description": "Read-only tab projection + session keep-alive and liveness beats for the DSH web shell: one external interface (ctx.sessionKeeper: manage/unmanage/move/subscribe/getState). Two structural rules (2026-11-25): (1) the tab set has exactly one copy and only the host process may write it (capyclaw tab-store, persisted in work_meta); clients hold a read-only projection from GET /capyclaw/session-tabs/state and keep no local storage, no cross-window merge, no storage-event following; (2) only three actions may change it (admit/close/move) with source in {user-open, user-create, agent}, validated host-side. The client never enrolls anything: no heartbeat auto-enroll, no user-gesture inference, no monkey-patching of uiWorkspace.startSession; manage/unmanage/move merely forward explicit intent to the host. Retention keep-alive follows the projection; liveness reports alive/stalled/missing plus awaiting. Tabs close only by the user and survive restarts because the truth lives in the host database. Closing a still-blank session archives it so host blank-reuse cannot inherit its old state; sessions with history are never archived.",
   "type": "module",
   "main": "index.js",
   "scripts": {
@@ -23,14 +23,14 @@
     "platform": "both"
   },
   "dependencies": {
-    "@capyclaw/foundation": "^0.1.1"
+    "@capyclaw/foundation": "^0.1.14"
   },
   "engines": {
     "dsh": "^0.2.0-rc.2"
   },
   "meta": {
     "title": "会话保活心跳",
-    "description": "纯会话管理服务：对外唯一接口 ctx.sessionKeeper（manage/unmanage/move/subscribe/getState），对内做受管会话的 retain 保活与周期心跳判活（alive/stalled/missing），不含任何 UI。规则先行：标签只经 manage(id,source) 白名单闸加入（user-open/user-create/agent），心跳绝不自动纳入 running/主视图会话（人为点开靠主视图变更+用户手势识别）；标签只能人为关闭、重启不丢（v3→v4 迁移）。会话独立性两道闸：①新建必真新建——包装宿主 startSession，宿主把旧空白当新会话交出时铸一个同地址的真·新会话并打开（Ctrl+N/侧栏新建不再继承旧模式锁）；②关闭仍空白的会话顺手归档，宿主复用闸拒绝它；有历史的会话绝不归档。move(id,toIndex) 只重排标签序并落盘+publish，是拖拽排序的序真源，不碰保活。"
+    "description": "顶栏标签只读投影 + 会话保活心跳（无 UI）：对外唯一接口 ctx.sessionKeeper（manage/unmanage/move/subscribe/getState）。最简规则两条（2026-11-25）：①标签集合只有一份，只有宿主能写（capyclaw tab-store，落 work_meta），客户端只拿 GET /capyclaw/session-tabs/state 的只读投影，零 localStorage、零跨窗口合并；②只有 admit/close/move 三个动作能改它，来源白名单 user-open/user-create/agent 由宿主校验。客户端没有任何纳入口径：心跳只判活（alive/stalled/missing + awaiting），不推断用户手势、不包装宿主 startSession；manage/unmanage/move 只把显式意图转交宿主。保活跟随投影，移出即释放。标签只能人为关闭、重启不丢（真源在宿主数据库）。关闭仍空白的会话顺手归档，宿主空白复用捡不到它；有历史的会话绝不归档。"
   },
   "files": [
     "index.js",

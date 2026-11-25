@@ -98,46 +98,53 @@ test('只有 sessions.list 时 listSessions 退回活会话面', async () => {
   assert.equal(items[0].id, 'live-1')
 })
 
-/* 规则③（AI 派发标签）宿主侧待取队列：createSession 是唯一 AI 创建漏斗，
-   成功即入队，drainAgentTabs 供固定端点取走。以下是该通道的行为契约。 */
-test('规则③：createSession 成功入队，drainAgentTabs 取走即清空', async () => {
-  const port = createSessionPort(fakeDsh())
+/* 规则③（AI 派发标签）：createSession 是唯一 AI 创建漏斗，成功后直接以 'agent'
+   来源写宿主唯一真源（admitTab）。2026-11-25 收敛真源后不再有队列+drain 中转。 */
+function admitSpy() {
+  const admitted = []
+  return { admitted, admitTab: () => (id, source) => admitted.push({ id, source }) }
+}
+
+test('规则③：createSession 成功 ⇒ 直接以 agent 来源写真源', async () => {
+  const spy = admitSpy()
+  const port = createSessionPort({ ...fakeDsh(), admitTab: spy.admitTab })
   await port.createSession({ cwd: 'C:/w' })
-  assert.deepEqual(port.drainAgentTabs(), { ids: ['session-abc'] }, '创建的会话进入待取队列')
-  assert.deepEqual(port.drainAgentTabs(), { ids: [] }, '取走后清空，二次 drain 为空')
+  assert.deepEqual(spy.admitted, [{ id: 'session-abc', source: 'agent' }])
 })
 
-test('规则③：同一 sessionId 重复创建去重入队', async () => {
-  const port = createSessionPort(fakeDsh())
-  await port.createSession({ cwd: 'a' })
-  await port.createSession({ cwd: 'b' })  // fake 恒返回 session-abc
-  assert.deepEqual(port.drainAgentTabs(), { ids: ['session-abc'] }, '去重：只一条')
-})
-
-test('规则③：多个不同会话依序入队', async () => {
+test('规则③：多个会话依序写真源，来源恒为 agent', async () => {
   let n = 0
   const controller = { async create() { n += 1; return { sessionId: 's-' + n } } }
-  const port = createSessionPort({ sessionController: controller })
+  const spy = admitSpy()
+  const port = createSessionPort({ sessionController: controller, admitTab: spy.admitTab })
   await port.createSession({}); await port.createSession({}); await port.createSession({})
-  assert.deepEqual(port.drainAgentTabs(), { ids: ['s-1', 's-2', 's-3'] })
+  assert.deepEqual(spy.admitted.map(a => a.id), ['s-1', 's-2', 's-3'])
+  assert.ok(spy.admitted.every(a => a.source === 'agent'), '来源只能是 agent')
 })
 
-test('规则③：create 失败不入队', async () => {
+test('规则③：create 失败 ⇒ 不写真源', async () => {
   const controller = { async create() { throw new Error('boom') } }
-  const port = createSessionPort({ sessionController: controller })
+  const spy = admitSpy()
+  const port = createSessionPort({ sessionController: controller, admitTab: spy.admitTab })
   await assert.rejects(() => port.createSession({}))
-  assert.deepEqual(port.drainAgentTabs(), { ids: [] }, '失败 ⇒ 不入队')
+  assert.deepEqual(spy.admitted, [])
 })
 
-test('规则③：队列上限防无界增长（保留最近 200）', async () => {
-  let n = 0
-  const controller = { async create() { n += 1; return { sessionId: 's-' + n } } }
-  const port = createSessionPort({ sessionController: controller })
-  for (let i = 0; i < 205; i += 1) await port.createSession({})
-  const { ids } = port.drainAgentTabs()
-  assert.equal(ids.length, 200, '上限 200')
-  assert.equal(ids[0], 's-6', '丢弃最旧 5 条')
-  assert.equal(ids[ids.length - 1], 's-205', '保留最新')
+test('规则③：真源写入抛错不影响创建结果（best-effort）', async () => {
+  const port = createSessionPort({ ...fakeDsh(), admitTab: () => () => { throw new Error('store down') } })
+  const r = await port.createSession({ cwd: 'C:/w' })
+  assert.equal(r.sessionId, 'session-abc')
+})
+
+test('规则③：无真源（admitTab 缺席）⇒ 创建照常，不崩', async () => {
+  const port = createSessionPort(fakeDsh())
+  const r = await port.createSession({ cwd: 'C:/w' })
+  assert.equal(r.sessionId, 'session-abc')
+})
+
+test('规则③：不再暴露 drainAgentTabs 中转面', () => {
+  const port = createSessionPort(fakeDsh())
+  assert.equal(typeof port.drainAgentTabs, 'undefined', '队列中转已删除')
 })
 
 /* 工作区登记：只传 cwd 的创建 DSH 不登记工作区成员（落「未分组」），createSession

@@ -13,7 +13,7 @@
  * 分组改名/删除对账、卸载还原。
  * 另覆盖：展开态「更多」统一收拢（触发几何/宿主进浮窗/开合互斥/折叠让位还原）、
  * 预留栏位（接「更多」右缘、挂载锚 acquire/release 契约、多租约）、
- * 三插件链路集成（tabs 挂真实 mount、keeper SCHEMA=3 仅 running auto 不落盘/被查看与 manage 落盘）。
+ * 三插件链路集成（tabs 挂真实 mount；keeper 只读投影宿主真源，三动作转交，客户端零持久化）。
  */
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
@@ -911,9 +911,38 @@ function setupChain() {
   const beatFns = []
   const archives = []
   const cons = { info() {}, warn() {}, log() {} }
+  /* 宿主真源替身（2026-11-25 架构：集合只在宿主，客户端只读投影 + 三动作转交）。 */
+  const host = { ids: [], calls: [] }
+  const SOURCES = ['user-open', 'user-create', 'agent']
+  const fetchStub = (url, opts) => {
+    const path = String(url).replace('http://chain.test', '')
+    const method = (opts && opts.method) || 'GET'
+    return Promise.resolve().then(() => {
+      if (path === '/capyclaw/session-tabs/state') {
+        return { ok: true, status: 200, json: () => Promise.resolve({ ids: host.ids.slice(), rev: host.calls.length }) }
+      }
+      const action = path.replace('/capyclaw/session-tabs/', '')
+      const body = opts && opts.body ? JSON.parse(opts.body) : {}
+      host.calls.push({ action, ...body })
+      if (method !== 'POST') return { ok: false, status: 405, json: () => Promise.resolve({ ok: false }) }
+      if (action === 'admit') {
+        if (!body.id || SOURCES.indexOf(body.source) < 0) return { ok: false, status: 400, json: () => Promise.resolve({ ok: false, error: 'bad source' }) }
+        if (host.ids.indexOf(body.id) < 0) host.ids.push(body.id)
+      } else if (action === 'close') {
+        const i = host.ids.indexOf(body.id); if (i >= 0) host.ids.splice(i, 1)
+      } else if (action === 'move') {
+        const i = host.ids.indexOf(body.id)
+        if (i < 0) return { ok: false, status: 400, json: () => Promise.resolve({ ok: false }) }
+        host.ids.splice(i, 1)
+        host.ids.splice(Math.max(0, Math.min(host.ids.length, body.toIndex)), 0, body.id)
+      }
+      return { ok: true, status: 200, json: () => Promise.resolve({ ok: true, ids: host.ids.slice() }) }
+    })
+  }
   const kWin = { __ModuleLoader__: { load: m => { kWin._mod = m } } }
-  new Function('window', 'document', 'localStorage', 'setTimeout', 'clearTimeout', 'setInterval', 'clearInterval', 'console', KEEPER_SRC)(
-    kWin, doc, lsMock, setTimeout, clearTimeout, fn => { beatFns.push(fn); return beatFns.length }, () => {}, cons)
+  new Function('window', 'document', 'localStorage', 'setTimeout', 'clearTimeout', 'setInterval', 'clearInterval', 'console', 'fetch', 'location', KEEPER_SRC)(
+    kWin, doc, lsMock, setTimeout, clearTimeout, fn => { beatFns.push(fn); return beatFns.length }, () => {}, cons,
+    fetchStub, { origin: 'http://chain.test' })
   const keeperDispose = kWin._mod.factory(() => { throw new Error('keeper should not require') }).apply({
     sessions, provide: (n, sv) => { registry[n] = sv; return () => { delete registry[n] } },
     uiWorkspace: { archiveSession: id => { archives.push(id); return Promise.resolve() } },
@@ -931,8 +960,10 @@ function setupChain() {
     sessions,
     uiWorkspace: { openSession: id => opened.push(id), startSession: () => { created++ } },
   })
-  return { s, cap, registry, ls, getSnap: () => snap, setSnap: v => { snap = v }, fire, retained, released, archives, stubs, opened, getCreated: () => created, keeperDispose, tabsDispose, beatFns }
+  return { s, cap, registry, ls, host, getSnap: () => snap, setSnap: v => { snap = v }, fire, retained, released, archives, stubs, opened, getCreated: () => created, keeperDispose, tabsDispose, beatFns }
 }
+/* 让宿主交换（POST → 补拉投影 → adopt → publish → React render）跑完。 */
+const chainFlush = async () => { for (let i = 0; i < 8; i += 1) await new Promise(r => setTimeout(r, 0)) }
 const tabIdsOf = tree => {
   const out = []
   const walk = n => {
@@ -947,41 +978,48 @@ const tabIdsOf = tree => {
 }
 const MOUNT_SEL = '[data-capyclaw-extra-slot-mount]'
 
-test('链路集成：规则先行——心跳不自动纳入，标签只经 manage(合法来源) 加入并渲染', () => {
+test('链路集成：真源在宿主——心跳不纳入，标签只经三动作转交后由投影渲染', async () => {
   const c = setupChain()
+  await chainFlush()
   assert.ok(c.registry.sessionKeeper && c.registry.captionExtra, '两个服务都已 provide 进同一注册表')
   const mount = doc.getElementById('capyclaw-extra-slot-mount')
   assert.ok(mount, 'caption 编排器产出真实 mount')
   assert.equal(c.stubs.getMounted(), mount, 'tabs 的 React 根挂在 caption 给的 mount 上')
-  /* 核心修复：a 是 mainView+running、b 存在，但无手势/无显式 manage ⇒ 一律不自动纳入 */
-  assert.deepEqual(tabIdsOf(c.stubs.renderView()), [], '规则先行：running/主视图会话不再自动变标签（空标签条）')
+  /* a 是 mainView+running、b 存在，但宿主真源为空 ⇒ 客户端一律不纳入 */
+  assert.deepEqual(tabIdsOf(c.stubs.renderView()), [], '规则一/二：running/主视图会话不自动变标签（空标签条）')
   assert.equal(c.retained.length, 0, '未纳入 ⇒ 无保活引用')
-  /* 列表变更（b 变 running，模拟子智能体/后台）也不纳入 */
   const snap = c.getSnap()
   snap.byId.b.running = true
   c.fire()
+  await chainFlush()
   assert.deepEqual(tabIdsOf(c.stubs.renderView()), [], 'running 后台变更 ⇒ 仍不自动纳入')
-  /* 非法/缺失来源拒绝 */
-  assert.equal(c.registry.sessionKeeper.manage('b'), false, 'manage 缺失来源 ⇒ 拒绝')
-  assert.equal(c.registry.sessionKeeper.manage('b', 'auto'), false, 'manage 非法来源 ⇒ 拒绝')
+  /* 非法/缺失来源：宿主拒绝（客户端只转交，不本地兜底） */
+  c.registry.sessionKeeper.manage('b')
+  c.registry.sessionKeeper.manage('b', 'auto')
+  await chainFlush()
+  assert.deepEqual(c.host.ids, [], '非法来源被宿主拒绝，真源不变')
   assert.deepEqual(tabIdsOf(c.stubs.renderView()), [], '拒绝后仍无标签')
   /* 合法来源：user-open 纳入 a */
-  assert.equal(c.registry.sessionKeeper.manage('a', 'user-open'), true, 'user-open 合法纳入')
-  assert.deepEqual(tabIdsOf(c.stubs.renderView()), ['a'], '合法纳入 ⇒ 渲染标签')
-  assert.ok(c.retained.includes('a'), 'keeper 对受管会话持有 retain')
+  c.registry.sessionKeeper.manage('a', 'user-open')
+  await chainFlush()
+  assert.deepEqual(tabIdsOf(c.stubs.renderView()), ['a'], '宿主纳入 ⇒ 投影渲染标签')
+  assert.ok(c.retained.includes('a'), 'keeper 对投影内会话持有 retain')
   /* agent 来源纳入 b（AI 派发同闸） */
   c.registry.sessionKeeper.manage('b', 'agent')
+  await chainFlush()
   assert.deepEqual(tabIdsOf(c.stubs.renderView()), ['a', 'b'], 'agent 来源纳入 ⇒ 渲染')
-  /* SCHEMA=4 落盘：合法来源全部持久化 */
-  const p = JSON.parse(c.ls['capyclaw.sessionKeeper.v1'])
-  assert.equal(p.v, 4, '持久化结构 v4（规则先行）')
-  assert.ok(p.ids.includes('a') && p.ids.includes('b'), '合法来源全部落盘')
+  /* 规则一：客户端零持久化——集合只在宿主 */
+  assert.deepEqual(c.host.ids, ['a', 'b'], '真源在宿主')
+  assert.equal(Object.keys(c.ls).filter(k => k.indexOf('sessionKeeper') >= 0).length, 0, '客户端不得落盘标签集合')
   /* 会话独立性：关闭仍空白的会话 ⇒ 归档（宿主复用闸拒绝它，下次新建不继承旧状态） */
   snap.byId.b.blank = true
-  snap.byId.b.running = false  // 前面模拟过 b 变 running；running 会话不归档，这里还原为空闲空白
+  snap.byId.b.running = false
   c.registry.sessionKeeper.unmanage('b')
+  await chainFlush()
   assert.deepEqual(c.archives, ['b'], '链路：关空白会话 ⇒ keeper 归档（防复用继承）')
-  assert.deepEqual(tabIdsOf(c.stubs.renderView()), ['a'], '归档后标签条只剩 a')
+  assert.deepEqual(c.host.ids, ['a'], '关闭走宿主 close')
+  assert.deepEqual(tabIdsOf(c.stubs.renderView()), ['a'], '关闭后标签条只剩 a')
+  assert.ok(c.released.includes('b'), '移出投影 ⇒ 释放保活')
   c.tabsDispose(); c.keeperDispose(); c.cap.disposers.forEach(f => f && f())
 })
 
@@ -1029,18 +1067,21 @@ test('链路可拓展：命名租约共存、交接（tabs 释放后他消费者
   c.keeperDispose(); c.cap.disposers.forEach(f => f && f())
 })
 
-test('链路重载对称：全卸载清空注册表/释放 retain，重新装配仍工作', () => {
+test('链路重载对称：全卸载清空注册表/释放 retain，重新装配仍工作', async () => {
   const c = setupChain()
-  c.registry.sessionKeeper.manage('a', 'user-open')  // 规则先行：显式纳入才有保活引用
+  c.registry.sessionKeeper.manage('a', 'user-open')  // 显式纳入才有保活引用
+  await chainFlush()
   c.tabsDispose(); c.keeperDispose(); c.cap.disposers.forEach(f => f && f())
   assert.equal(c.registry.sessionKeeper, undefined, '卸载 ⇒ sessionKeeper unprovide')
   assert.equal(c.registry.captionExtra, undefined, '卸载 ⇒ captionExtra unprovide')
   assert.equal(extraSlot(), null)
   assert.ok(c.retained.length > 0 && c.released.length === c.retained.length, '卸载 ⇒ 保活引用全部释放')
   const fresh = setupChain()
+  await chainFlush()
   assert.ok(fresh.stubs.getMounted(), '重新装配 ⇒ 再次挂进真实 mount')
   assert.deepEqual(tabIdsOf(fresh.stubs.renderView()), [], '重载后不自动纳入（空标签条）')
   fresh.registry.sessionKeeper.manage('a', 'user-open')
+  await chainFlush()
   assert.deepEqual(tabIdsOf(fresh.stubs.renderView()), ['a'], '重载后显式纳入仍正确渲染')
   fresh.tabsDispose(); fresh.keeperDispose(); fresh.cap.disposers.forEach(f => f && f())
 })

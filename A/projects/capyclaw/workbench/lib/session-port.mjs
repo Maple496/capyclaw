@@ -11,8 +11,8 @@
  *  - 纯函数端口，服务全部注入（可在测试里用 fake 替换），不 import 任何 DSH 包。
  *  - 优雅降级：宿主没有对应服务时返回明确的 unavailable 错误，而不是静默假成功。
  *  - GUI 无会话深链（recon 结论）：这里只负责「创建/驱动/查询」会话这一控制面；
- *    「呈现哪个会话」是 UI 层的事。经 createSession 新建的会话走 agent-pending 通道，
- *    供客户端 keeper 以 'agent' 来源纳入顶栏——这是宿主侧唯一的加标签通道。
+ *    「呈现哪个会话」是 UI 层的事。经 createSession 新建的会话由宿主直接
+ *    tabStore.admit(id,'agent') 纳入顶栏（真源在宿主，无客户端中转）。
  *    （2026-11-24：曾短暂加入的 session-watch/host-pending「规则④」已移除——它把每个
  *    运行中的后台/定时/远程会话都自动加成标签，违背「只经用户/AI 特定接口加标签」的规则。）
  *  - 工作区登记：DSH 只给传 workspaceId 的创建登记工作区成员，只传 cwd 不登记
@@ -44,12 +44,10 @@ export function createSessionPort(services = {}) {
   const settingsSvc = () => { const s = resolve('settings'); return s && typeof s.describe === 'function' ? s : null }
   const registry = () => { const w = resolve('workspaceRegistry'); return w && typeof w.list === 'function' ? w : null }
 
-  /* 规则③（AI 派发标签）宿主侧待取队列：createSession 成功后记入 sessionId，
-     由 host.mjs 固定端点 /capyclaw/session-tabs/agent-pending 供客户端 keeper 周期取走，
-     以 'agent' 来源纳入顶栏。这是 AI 加标签的唯一合法通道（心跳不再自动纳入）。
-     上限防「无客户端消费」时无界增长；去重防同一会话重复入队。 */
-  const AGENT_TAB_QUEUE_CAP = 200
-  const pendingAgentTabs = []
+  /* 规则③（AI 派发标签）：createSession 成功后直接调用真源的 admit(id,'agent')。
+     真源在宿主（tab-store），所以不再需要「待取队列 + 客户端轮询 drain」这一层中转——
+     那层中转是客户端持有集合时代的产物，2026-11-25 收敛真源后删除。 */
+  const admitTab = () => { const f = resolve('admitTab'); return typeof f === 'function' ? f : null }
 
   return {
     get available() { return !!controller() },
@@ -72,11 +70,9 @@ export function createSessionPort(services = {}) {
       if (agentPreset) request.agentPreset = agentPreset
       const value = await sessionController.create(request)
       const sessionId = value.sessionId
-      if (sessionId && pendingAgentTabs.indexOf(sessionId) < 0) {
-        pendingAgentTabs.push(sessionId)
-        if (pendingAgentTabs.length > AGENT_TAB_QUEUE_CAP) {
-          pendingAgentTabs.splice(0, pendingAgentTabs.length - AGENT_TAB_QUEUE_CAP)
-        }
+      if (sessionId) {
+        const admit = admitTab()
+        if (admit) { try { admit(sessionId, 'agent') } catch { /* 真源不可用：创建结果不受影响 */ } }
       }
       // 工作区登记：只传 cwd 的创建 DSH 不登记成员 ⇒ 会话落「未分组」。这里按 cwd
       // 补登记进匹配的已存在工作区（best-effort：失败不影响创建结果；传 workspaceId
@@ -88,10 +84,7 @@ export function createSessionPort(services = {}) {
       return { sessionId, agentPreset: value.agentPreset ?? agentPreset ?? null }
     },
 
-    /** 取走并清空 AI 派发标签请求（规则③宿主→客户端通道的 drain 端）。返回 { ids }。 */
-    drainAgentTabs() {
-      return { ids: pendingAgentTabs.splice(0, pendingAgentTabs.length) }
-    },
+
 
     /** 向会话发一条用户消息，启动一轮（mode: queue|steer）。 */
     async prompt({ sessionId, text, mode = 'queue' } = {}) {

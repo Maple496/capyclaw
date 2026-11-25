@@ -13,7 +13,11 @@
  *   create⇒sessions.create({workspaceId}) 必新建（v0.5：绕开宿主 startSession 的空白复用，
  *   连点"+"像 Chrome 一样产出彼此独立的新标签；失败回退 startSession）+manage(id,'user-create')；
  *   close⇒keeper.unmanage（运行中先主题化确认并 sessions.using(...).cancel()）；
+ *   pin⇒keeper.manage(activeId,'user-open')：当前会话不在顶栏时的显式「📌 固定」按钮
+ *   （2026-11-25 规则收敛后，侧栏/快捷键打开不再被推断纳入，人为纳入只此一处补充）；
  *   关最后一个标签不再自动新建（自动添加被规则禁止）。
+ * 标签集合真源在宿主（capyclaw tab-store），keeper 只是只读投影：本插件与 keeper
+ *   都不持久化、不合并、不推断纳入。
  * 放置：经 ctx.captionExtra（@capyclaw/caption-map 预留栏位挂载锚）acquire 一枚 mount
  *   节点，用 react-dom/client createRoot 挂进去；锚缺席/让位时不渲染、不崩页。
  * 切换体验（v0.3 起无任何附加图层）：宿主 openSession 同步换选择，历史拉取/渲染在
@@ -178,10 +182,20 @@ window.__ModuleLoader__.load({
            有邻居则切到邻居；无邻居则留空标签条，主视图维持现状，由用户自行点开/新建。 */
         if (wasActive && neighbor) open(neighbor)
       }
+      /* 显式「固定到顶栏」（2026-11-25 规则收敛）：侧栏/快捷键/Ctrl+N 打开的会话
+         不再被推断纳入（客户端没有纳入口径）。用户想让当前会话常驻顶栏，就点这个
+         按钮——一次明确的用户动作，走同一条 user-open 通道，不是自动添加。 */
+      function pin() {
+        if (disposed) return
+        var id = keeper.getState().activeId
+        if (!id) return
+        keeper.manage(id, 'user-open')
+      }
       return {
         open: open,
         create: create,
-        /* v0.8 排序意图：序真源在 keeper（落盘+publish 在那侧），薄 UI 只翻译。 */
+        pin: pin,
+        /* v0.8 排序意图：序真源在宿主（keeper 转交 move，投影回来才改渲染），薄 UI 只翻译。 */
         move: function (id, toIndex) { if (!disposed && typeof keeper.move === 'function') keeper.move(id, toIndex) },
         requestClose: function (id) {
           var info = keeper.getState().sessions[id]
@@ -247,6 +261,10 @@ window.__ModuleLoader__.load({
       '  color:var(--dsw-alias-state-error-primary,#e5484d);font-size:12px;font-weight:700;line-height:1;}',
       '.cst-new{flex:0 0 auto;position:sticky;right:0;z-index:1;display:inline-flex;align-items:center;justify-content:center;width:24px;height:24px;align-self:center;margin-left:2px;border:none;border-radius:6px;background:var(--dsw-alias-bg-base,#17181a);color:var(--dsw-alias-label-secondary,inherit);cursor:pointer;font-size:14px;line-height:1;padding:0;}',
       '.cst-new:hover{background:var(--dsw-alias-interactive-bg-hover,rgba(127,127,127,.15));color:var(--dsw-alias-label-primary,inherit);}',
+      '.cst-pin{flex:0 0 auto;position:sticky;right:26px;z-index:1;display:inline-flex;align-items:center;justify-content:center;width:24px;height:24px;align-self:center;margin-left:2px;border:none;border-radius:6px;background:var(--dsw-alias-bg-base,#17181a);color:var(--dsw-alias-label-secondary,inherit);cursor:pointer;font-size:11px;line-height:1;padding:0;}',
+      '.cst-pin:hover{background:var(--dsw-alias-interactive-bg-hover,rgba(127,127,127,.15));color:var(--dsw-alias-label-primary,inherit);}',
+      '.cst-pin:focus-visible{outline:2px solid var(--dsw-alias-state-business-primary,#3b82f6);outline-offset:-2px;}',
+      '.cst-tab,.cst-close,.cst-new,.cst-pin,.cst-mask{-webkit-app-region:no-drag;}',
       '.cst-empty{align-self:center;font-size:11px;color:var(--dsw-alias-label-tertiary,inherit);opacity:.7;padding:0 4px;white-space:nowrap;}',
       '.cst-mask{position:fixed;inset:0;z-index:1600;display:flex;align-items:center;justify-content:center;background:rgba(0,0,0,.35);pointer-events:auto;}',
       '.cst-modal{width:320px;max-width:80vw;border-radius:12px;padding:16px;box-sizing:border-box;background:var(--dsw-alias-bg-base,#fff);color:var(--dsw-alias-label-primary,#222);border:1px solid var(--dsw-alias-border-l3,rgba(127,127,127,.25));box-shadow:0 8px 32px rgba(0,0,0,.25);}',
@@ -414,10 +432,17 @@ window.__ModuleLoader__.load({
         /* 「+」紧跟最后一个标签（Chrome/Edge 同款），不再钉在条尾：作为滚动行
            最后一个子节点；溢出时 position:sticky;right:0 钉住滚动口右缘保持可见。 */
         var newBtn = e('button', { key: '__n', className: 'cst-new', 'aria-label': '新建会话', title: '新建会话（必新建独立标签）', onClick: function () { bridge.create() } }, '+')
+        /* 当前主视图会话还不是标签时，给一个显式「固定到顶栏」入口（唯一的人为纳入
+           补充动作；侧栏/快捷键打开不再自动进顶栏）。已是标签则不渲染。 */
+        var pinId = ks.activeId && ks.ids.indexOf(ks.activeId) < 0 ? ks.activeId : null
+        var pinBtn = pinId ? e('button', {
+          key: '__p', className: 'cst-pin', 'aria-label': '把当前会话固定到顶栏',
+          title: '把当前会话固定到顶栏', onClick: function () { bridge.pin() }
+        }, '📌') : null
         var scroll = e('div', {
           className: 'cst-scroll' + (ls.dropHint && ls.dropHint.side === 'end' ? ' cst-drop-end' : ''),
           onDragOver: dragOverEnd, onDrop: dropOnEnd
-        }, (tabs.length ? tabs : [e('span', { key: '__e', className: 'cst-empty' }, ks.phase === 'ready' ? '没有打开的会话' : '加载中…')]).concat([newBtn]))
+        }, (tabs.length ? tabs : [e('span', { key: '__e', className: 'cst-empty' }, ks.phase === 'ready' ? '没有打开的会话' : '加载中…')]).concat(pinBtn ? [pinBtn, newBtn] : [newBtn]))
         var bar = e('div', { className: 'cst-top', role: 'tablist' }, scroll)
 
         var modal = null

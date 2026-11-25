@@ -351,7 +351,22 @@ async function main() {
   await flush()
   assert(created === 2, 'create 失败 ⇒ 回退 startSession')
   createReject = false
-  assert(lsSets === 0, '薄 UI 不持久化（标签序真源在 keeper）')
+  assert(lsSets === 0, '薄 UI 不持久化（标签集合真源在宿主，keeper 只是投影）')
+
+  /* ---- 📌 显式固定到顶栏（2026-11-25：替代已删除的手势推断纳入） ---- */
+  const pinOf = tree => findAll(tree, n => n.props.className === 'cst-pin')[0]
+  setKeeper({ phase: 'ready', ids: ['s2'], activeId: 's2', beatAt: 5, sessions: { s2: { title: 'Beta', running: false, status: 'alive' } } })
+  assert(!pinOf(render()), '当前会话已是标签 ⇒ 不显示 📌')
+  setKeeper({ phase: 'ready', ids: ['s2'], activeId: 'offbar', beatAt: 6, sessions: { s2: { title: 'Beta', running: false, status: 'alive' } } })
+  const pinBtn = pinOf(render())
+  assert(pinBtn, '当前会话不在顶栏 ⇒ 显示 📌（唯一的人为补充入口）')
+  const manageBeforePin = manageCalls.length
+  pinBtn.props.onClick()
+  assert(manageCalls.length === manageBeforePin + 1 && manageCalls[manageCalls.length - 1].id === 'offbar' && manageCalls[manageCalls.length - 1].source === 'user-open', '📌 ⇒ manage(activeId, user-open)（显式意图，非自动添加）')
+  assert(created === 2, '📌 不新建会话')
+  setKeeper({ phase: 'ready', ids: ['s2'], activeId: null, beatAt: 7, sessions: { s2: { title: 'Beta', running: false, status: 'alive' } } })
+  assert(!pinOf(render()), '无当前会话 ⇒ 不显示 📌')
+  setKeeper({ phase: 'ready', ids: ['s2', 's3'], activeId: 's3', beatAt: 8, sessions: { s2: { title: 'Beta', running: false, status: 'alive' }, s3: { title: 'Gamma', running: false, status: 'alive' } } })
 
   /* 锚让位/重建：旧根 unmount、新根重挂 */
   setMount(null)
