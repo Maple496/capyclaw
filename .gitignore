@@ -82,3 +82,15 @@ A/artifacts/
 A/projects/browser/bench/out/
 A/projects/browser/bench/tmp/
 
+# 仓库根的会话临时物：分析脚本、UI 截图、对账日志、调查草稿（不是源码，也不是产物）
+/.temp-*
+/.tmp-*
+/tmp-*
+/*.png
+/*.jpg
+/reconcile-*.ps1
+/_blank_out.txt
+/.scratch/
+/.spike-unkernel/
+/capyclaw-0149-backup/
+
