@@ -27,6 +27,29 @@ $DSH_HOME/files/                   根（DSH_FILE_CENTER_DIR 或插件 config.di
 `blobs` 是内容寻址，所以同一份字节永远只有一份；`library` 是把 sha 映射回人类名字的视图，
 所以「另一个会话去目录里找」是真的能找（`library/` 下直接看得见文件名）。
 
+## 字节来源：`blob` 与 `attachment`（不复制字节）
+
+条目多一个 `origin` 字段，表示字节在哪：
+
+| origin | 字节位置 | 谁该用 |
+|---|---|---|
+| `blob` | 中心的 `blobs/<sha256>` | 套件自产、DSH 原生没有副本的产物（PPT 导出、截图、网页下载物） |
+| `attachment` | **DSH 聊天附件仓**（`~/.dsh/attachments/v1/objects`），中心只存引用 | 用户上传的聊天附件 |
+
+为什么附件不复制：DSH 附件仓的对象名**就是内容的 sha256**（本机实测 2740 个对象全部成立），
+所以附件 id 可以直接当 `sha256` 用——去重、`@file/<id>`、HTTP 下载、物化全都照旧，
+只有「读字节」那一步由 `resolveExternal` 现场定位回附件仓。把同一份字节再拷进 `blobs/`
+只会让几百 MB 的体积翻倍，还引入两套生命周期（那边 never deleted，这边有 gc）。
+
+代价与边界：
+
+- 附件从宿主附件仓消失 ⇒ 读取报 `ATTACHMENT_NOT_FOUND`（HTTP 404），不会静默返回空。
+- `library/` 视图只收 `origin=blob`：硬链接共享 inode，把宿主的附件字节链进可写目录后，
+  一次就地编辑就会改到宿主自己的文件。
+- `file_gc` 既不统计也不删除外部引用的字节——那是 DSH 的仓库，不归中心管。
+- `stats` 里 `entryBytes` 含外部条目、`blobBytes` 只算中心实占，两者差额就是省下来的体积
+  （另有 `linked: { entries, bytes }` 显式给出只登记引用的部分）。
+
 ## 条目形状
 
 ```jsonc
@@ -36,6 +59,7 @@ $DSH_HOME/files/                   根（DSH_FILE_CENTER_DIR 或插件 config.di
   "mime": "application/vnd.openxmlformats-officedocument.presentationml.presentation",
   "size": 1834201,
   "sha256": "9f2c…",
+  "origin": "blob",
   "ref": "@file/f_m3k9x1a2b3c4d5e6",
   "url": "/capyclaw/files/f_m3k9x1a2b3c4d5e6",
   "scope": "work",
@@ -65,7 +89,7 @@ $DSH_HOME/files/                   根（DSH_FILE_CENTER_DIR 或插件 config.di
 
 | 工具 | 作用 |
 |---|---|
-| `file_put` | 入库五源：`path` / `url` / `attachment` / `base64` / `ref`。同字节同名字幂等去重。 |
+| `file_put` | 入库五源：`path` / `url` / `attachment` / `base64` / `ref`。同字节同名字幂等去重。`attachment` 只登记引用、不复制字节。 |
 | `file_list` | 按名字/标签/scope/workId/sessionId 列出条目 |
 | `file_stat` | 看元数据（不返字节） |
 | `file_path` | 物化成本机路径，给只认路径的消费者（browser_upload、office 导入、外部脚本） |
@@ -97,6 +121,7 @@ $DSH_HOME/files/                   根（DSH_FILE_CENTER_DIR 或插件 config.di
 ```js
 const files = ctx.get('fileCenter')   // 缺席时要降级，不要自己再造一份目录标准
 files.put(buffer, { name, mime, tags })
+files.link({ sha256, name, mime, meta })   // 只登记引用（例：聊天附件），不复制字节
 files.get('@file/f_xxx')
 files.materialize('@file/f_xxx', { dir })
 files.list({ tag: 'deck' })
@@ -119,6 +144,7 @@ files.list({ tag: 'deck' })
   超期软删条目（默认 7d）与 `library/` 死链。
 - 仍被任一条目引用的 blob **永不删除**——引用计数靠 `SELECT 1 FROM files WHERE sha256=? AND deleted_at IS NULL` 判定，
   不需要额外账本，也就不会出现「账本和实际引用不一致」。
+- `origin=attachment` 的条目**不产生 blob**，回收只删条目本身、不动字节；附件字节归 DSH 附件仓所有。
 
 ## 安全
 

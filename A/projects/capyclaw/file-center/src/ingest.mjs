@@ -5,8 +5,12 @@
  * 这里把五种来源收敛成同一条入库路径，产出的都是同一个具名条目形状。
  *
  *   本机文件 → putPath        远程地址 → putUrl
- *   原始字节 → putBytes       聊天附件 → putAttachment
+ *   原始字节 → putBytes       聊天附件 → putAttachment（只登记引用，不复制字节）
  *   base64   → putBase64      （data URL 也走这条）
+ *
+ * 为什么只有附件走「引用」：附件字节已经在宿主附件仓里存过一遍（对象名即内容 sha256），
+ * 再拷进中心 blobs/ 是纯重复占用，而且两边生命周期不一致。
+ * 反过来，套件自己产出的东西（PPT 导出、截图、下载物）在中心之外没有副本，才该真正落 blobs/。
  */
 import fs from 'node:fs'
 import os from 'node:os'
@@ -104,14 +108,34 @@ export function createIngest(store, { maxBytes = DEFAULT_MAX_BYTES } = {}) {
     return store.put(buffer, { ...meta, name, mime: meta.mime || mimeFromDataUrl(text) || guessMime(name) })
   }
 
+  /**
+   * 聊天附件：只登记引用，不复制字节。
+   *
+   * 附件仓的对象名就是内容 sha256（本机实测 2740 个对象全部 name===sha256），
+   * 所以把附件 id 直接当 sha256 登记即可：去重、`@file/<id>`、HTTP 下载、物化全都照旧，
+   * 只有读字节那一步由 store 的 resolveExternal 现场定位回附件仓。
+   * 这里只 stat 拿大小，不读内容——引用的意义就是「不碰字节」。
+   */
   async function putAttachment(id, meta = {}) {
-    const file = resolveAttachmentPath(id)
-    const buffer = guard(fs.readFileSync(file), file)
-    return store.put(buffer, {
+    if (typeof store.link !== 'function') {
+      throw fail('当前存储实现不支持外部引用（缺 store.link）', 'EXTERNAL_UNAVAILABLE')
+    }
+    const hex = String(id || '').trim().toLowerCase()
+    const file = resolveAttachmentPath(hex) // 非法 id → ARG_INVALID；找不到 → ATTACHMENT_NOT_FOUND
+    let size
+    try {
+      size = fs.statSync(file).size
+    } catch {
+      throw fail(`附件读不到：${id}`, 'ATTACHMENT_NOT_FOUND')
+    }
+    if (size === 0) throw fail(`内容为空：${id}`, 'ARG_INVALID')
+    if (size > maxBytes) throw fail(`文件过大（${size} > ${maxBytes} 字节）：${id}`, 'FILE_TOO_LARGE')
+    return store.link({
       ...meta,
-      name: meta.name || `attachment-${String(id).slice(0, 8)}`,
+      sha256: hex,
+      name: meta.name || `attachment-${hex.slice(0, 8)}`,
       mime: meta.mime || guessMime(file),
-      meta: { ...(meta.meta || {}), attachmentId: String(id) },
+      meta: { ...(meta.meta || {}), attachmentId: hex },
     })
   }
 

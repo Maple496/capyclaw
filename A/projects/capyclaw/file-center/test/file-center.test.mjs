@@ -3,16 +3,39 @@ import assert from 'node:assert/strict'
 import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
+import crypto from 'node:crypto'
 import { Readable, Writable } from 'node:stream'
+import { DatabaseSync } from 'node:sqlite'
 import { createFileStore, SCOPE } from '../src/store.mjs'
 import { createIngest, resolveAttachmentPath } from '../src/ingest.mjs'
 import { parseRef, guessMime, nameFromUrl } from '../src/refs.mjs'
 import { createRoutes, isDownloadRequest } from '../src/routes.mjs'
 import { createTools } from '../src/tools.mjs'
 
+function collect(stream) {
+  return new Promise((resolve, reject) => {
+    const chunks = []
+    stream.on('data', (chunk) => chunks.push(Buffer.from(chunk)))
+    stream.on('end', () => resolve(Buffer.concat(chunks)))
+    stream.on('error', reject)
+  })
+}
+
+/** 把一份字节写进临时 DSH_HOME 的附件仓，返回 { home, id, file }。 */
+function seedAttachment(payload) {
+  const home = fs.mkdtempSync(path.join(os.tmpdir(), 'dsh-home-'))
+  const id = crypto.createHash('sha256').update(payload).digest('hex')
+  const dir = path.join(home, 'attachments', 'v1', 'objects', id.slice(0, 2))
+  fs.mkdirSync(dir, { recursive: true })
+  const file = path.join(dir, id)
+  fs.writeFileSync(file, payload)
+  return { home, id, file }
+}
+
 function tempStore() {
   const root = fs.mkdtempSync(path.join(os.tmpdir(), 'capyclaw-files-'))
-  const store = createFileStore({ root })
+  /* resolveExternal 就是宿主装配时传的那个：把外部引用指回 DSH 附件仓。 */
+  const store = createFileStore({ root, resolveExternal: resolveAttachmentPath })
   const ingest = createIngest(store, { maxBytes: 1024 * 1024 })
   return { root, store, ingest }
 }
@@ -161,7 +184,7 @@ test('ingest: 聊天附件从 DSH_HOME 对象仓解析', async () => {
   const home = fs.mkdtempSync(path.join(os.tmpdir(), 'dsh-home-'))
   const previous = process.env.DSH_HOME
   try {
-    const id = 'ab' + 'cd'.repeat(15)
+    const id = crypto.createHash('sha256').update('attachment-bytes').digest('hex')
     const dir = path.join(home, 'attachments', 'v1', 'objects', id.slice(0, 2))
     fs.mkdirSync(dir, { recursive: true })
     fs.writeFileSync(path.join(dir, id), 'attachment-bytes')
@@ -293,5 +316,130 @@ test('tools: file_* 工具面走同一份 store', async () => {
   } finally {
     store.close()
     fs.rmSync(root, { recursive: true, force: true })
+  }
+})
+
+test('store: 聊天附件只登记引用，不把字节复制进 blobs/', async () => {
+  const payload = Buffer.from('attachment-bytes-only')
+  const { home, id, file } = seedAttachment(payload)
+  const previous = process.env.DSH_HOME
+  try {
+    process.env.DSH_HOME = home
+    const { root, store, ingest } = tempStore()
+    try {
+      const entry = await ingest.putAttachment(id, { name: 'chat.png', mime: 'image/png' })
+      assert.equal(entry.origin, 'attachment')
+      assert.equal(entry.sha256, id, '附件 id 即内容 sha256，可直接当 blob 键')
+      assert.equal(entry.size, payload.length)
+      assert.equal(entry.meta.attachmentId, id)
+
+      assert.deepEqual(fs.readdirSync(path.join(root, 'blobs')), [], '不得复制字节进 blobs/')
+      assert.deepEqual(fs.readdirSync(path.join(root, 'library')), [], '外部引用不建 library 硬链接视图')
+
+      assert.equal(store.open(entry.ref).buffer.toString(), 'attachment-bytes-only')
+      assert.equal((await collect(store.stream(entry.ref).stream)).toString(), 'attachment-bytes-only')
+      const materialized = store.materialize(entry.ref)
+      assert.equal(fs.readFileSync(materialized.path, 'utf8'), 'attachment-bytes-only')
+
+      const stats = store.stats()
+      assert.equal(stats.entries, 1)
+      assert.deepEqual(stats.linked, { entries: 1, bytes: payload.length })
+      assert.equal(stats.blobs, 0, '引用条目不产生 blob')
+      assert.equal(stats.blobBytes, 0)
+
+      store.gc({ tmpMaxAgeMs: 0, purgeMaxAgeMs: 0 })
+      assert.ok(fs.existsSync(file), '附件仓的字节不得被中心的 gc 删除')
+      assert.equal(store.open(entry.ref).buffer.toString(), 'attachment-bytes-only')
+
+      const again = await ingest.putAttachment(id, { name: 'chat.png' })
+      assert.equal(again.deduped, true, '同附件同名字重复登记应幂等')
+      assert.equal(again.fileId, entry.fileId)
+
+      fs.rmSync(file)
+      assert.throws(() => store.open(entry.ref), (error) => error.code === 'ATTACHMENT_NOT_FOUND', '附件消失后必须报错，不得静默返回空')
+    } finally {
+      store.close()
+      fs.rmSync(root, { recursive: true, force: true })
+    }
+  } finally {
+    if (previous === undefined) delete process.env.DSH_HOME
+    else process.env.DSH_HOME = previous
+    fs.rmSync(home, { recursive: true, force: true })
+  }
+})
+
+test('store: 未配置 resolveExternal 时拒绝登记外部引用', () => {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'capyclaw-files-'))
+  const store = createFileStore({ root })
+  try {
+    assert.throws(
+      () => store.link({ sha256: 'a'.repeat(64), name: 'x.bin' }),
+      (error) => error.code === 'EXTERNAL_UNAVAILABLE',
+      '造出读不出来的条目比直接拒绝更糟',
+    )
+  } finally {
+    store.close()
+    fs.rmSync(root, { recursive: true, force: true })
+  }
+})
+
+test('store: 旧库（无 origin 列）就地补列，老条目按 blob 解释', () => {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'capyclaw-files-'))
+  const legacy = new DatabaseSync(path.join(root, 'index.sqlite'))
+  legacy.exec(`CREATE TABLE files (
+    file_id TEXT PRIMARY KEY, name TEXT NOT NULL, mime TEXT NOT NULL, size INTEGER NOT NULL,
+    sha256 TEXT NOT NULL, scope TEXT NOT NULL DEFAULT 'work', work_id TEXT NOT NULL DEFAULT 'main',
+    session_id TEXT, producer TEXT, tags TEXT NOT NULL DEFAULT '[]', meta TEXT NOT NULL DEFAULT '{}',
+    created_at INTEGER NOT NULL, updated_at INTEGER NOT NULL, deleted_at INTEGER)`)
+  legacy.prepare('INSERT INTO files (file_id, name, mime, size, sha256, created_at, updated_at) VALUES (?,?,?,?,?,?,?)')
+    .run('f_legacy', 'old.txt', 'text/plain', 3, 'b'.repeat(64), 1, 1)
+  legacy.close()
+
+  const store = createFileStore({ root, resolveExternal: () => { throw new Error('迁移后的老条目不该走外部解析') } })
+  try {
+    const entry = store.get('f_legacy')
+    assert.equal(entry.name, 'old.txt')
+    assert.equal(entry.origin, 'blob', '0.1.0 的老行必须按 blob 解释')
+  } finally {
+    store.close()
+    fs.rmSync(root, { recursive: true, force: true })
+  }
+})
+
+test('routes: POST attachment 走引用，下载与 stats 都反映真实占用', async () => {
+  const payload = Buffer.from('chat-bytes')
+  const { home, id } = seedAttachment(payload)
+  const previous = process.env.DSH_HOME
+  try {
+    process.env.DSH_HOME = home
+    const { root, store, ingest } = tempStore()
+    const routes = createRoutes({ store, ingest })
+    try {
+      const created = await call(routes, {
+        url: '/capyclaw/files',
+        method: 'POST',
+        body: JSON.stringify({ attachment: id, name: 'chat.bin' }),
+      })
+      assert.equal(created.statusCode, 201)
+      const entry = created.json().entry
+      assert.equal(entry.origin, 'attachment')
+      assert.deepEqual(fs.readdirSync(path.join(root, 'blobs')), [])
+
+      const download = await call(routes, { url: `/capyclaw/files/${entry.fileId}` })
+      assert.equal(download.statusCode, 200)
+      assert.equal(download.body().toString(), 'chat-bytes')
+
+      const stats = await call(routes, { url: '/capyclaw/files/stats' })
+      assert.equal(stats.json().entries, 1)
+      assert.deepEqual(stats.json().linked, { entries: 1, bytes: payload.length })
+      assert.equal(stats.json().blobBytes, 0)
+    } finally {
+      store.close()
+      fs.rmSync(root, { recursive: true, force: true })
+    }
+  } finally {
+    if (previous === undefined) delete process.env.DSH_HOME
+    else process.env.DSH_HOME = previous
+    fs.rmSync(home, { recursive: true, force: true })
   }
 })

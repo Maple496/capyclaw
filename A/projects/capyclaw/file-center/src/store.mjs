@@ -8,9 +8,16 @@
  * 之所以要「具名条目」而不是直接用 sha：人会改名、会打标签、要按目录浏览；
  * 而字节必须不可变才能去重与校验。两层分工，文件名不进 blob 路径。
  *
+ * 字节来源两种（files.origin），这是「不复制字节」那条规范落地的位置：
+ *   blob        字节进了中心，落在 blobs/（只该用于套件自产、DSH 原生没有的产物）
+ *   attachment  只登记引用，字节留在 DSH 聊天附件仓（对象名 == 内容 sha256），
+ *               读取时由 resolveExternal 现场定位——同一份字节不再复制第二遍。
+ * 两种来源对上层是同一个形状（同样的 fileId / name / mime / 去重规则），
+ * 只有「字节从哪读」不同；调用方不需要知道区别。
+ *
  * 目录布局（root 缺省 $DSH_HOME/files，全机器所有会话共享）：
- *   <root>/blobs/<sha256>          字节
- *   <root>/library/<fileId>__<n>   人类可浏览的硬链接视图（会话之间「去目录里找」靠它）
+ *   <root>/blobs/<sha256>          字节（仅 origin=blob）
+ *   <root>/library/<fileId>__<n>   人类可浏览的硬链接视图（仅 origin=blob，见 syncLibrary）
  *   <root>/tmp/<fileId>__<n>       物化副本（给只认路径的能力消费，按 TTL 清理）
  *   <root>/index.sqlite            条目索引（node:sqlite，零第三方依赖）
  *
@@ -22,6 +29,10 @@ import crypto from 'node:crypto'
 import { DatabaseSync } from 'node:sqlite'
 
 export const SCOPE = Object.freeze({ WORK: 'work', SESSION: 'session', GLOBAL: 'global' })
+
+/** 字节来源：blob=字节在中心；attachment=只登记引用，字节在 DSH 附件仓。 */
+export const ORIGIN = Object.freeze({ BLOB: 'blob', ATTACHMENT: 'attachment' })
+
 const MAX_NAME = 200
 
 const SCHEMA = `
@@ -31,6 +42,7 @@ CREATE TABLE IF NOT EXISTS files (
   mime       TEXT NOT NULL,
   size       INTEGER NOT NULL,
   sha256     TEXT NOT NULL,
+  origin     TEXT NOT NULL DEFAULT 'blob',
   scope      TEXT NOT NULL DEFAULT 'work',
   work_id    TEXT NOT NULL DEFAULT 'main',
   session_id TEXT,
@@ -46,6 +58,10 @@ CREATE INDEX IF NOT EXISTS idx_files_work     ON files(work_id, created_at DESC)
 CREATE INDEX IF NOT EXISTS idx_files_session  ON files(session_id, created_at DESC);
 CREATE INDEX IF NOT EXISTS idx_files_created  ON files(created_at DESC);
 `
+
+function failure(message, code) {
+  return Object.assign(new Error(message), { code })
+}
 
 function sha256(buffer) {
   return crypto.createHash('sha256').update(buffer).digest('hex')
@@ -93,6 +109,7 @@ function rowToEntry(row) {
     mime: row.mime,
     size: row.size,
     sha256: row.sha256,
+    origin: row.origin === ORIGIN.ATTACHMENT ? ORIGIN.ATTACHMENT : ORIGIN.BLOB,
     ref: `@file/${row.file_id}`,
     scope: row.scope,
     workId: row.work_id,
@@ -107,11 +124,20 @@ function rowToEntry(row) {
   }
 }
 
+/** 旧库补列：0.1.0 的 files 表没有 origin，就地加列，老行按 blob 解释。 */
+function migrate(db) {
+  const columns = db.prepare('PRAGMA table_info(files)').all().map((row) => row.name)
+  if (!columns.includes('origin')) db.exec("ALTER TABLE files ADD COLUMN origin TEXT NOT NULL DEFAULT 'blob'")
+}
+
 /**
  * @param {object} options
  * @param {string} options.root  共享根目录（$DSH_HOME/files）
+ * @param {(sha256: string) => string} [options.resolveExternal]
+ *   外部字节定位器：给一个 sha256，返回本机绝对路径；找不到就抛（code=ATTACHMENT_NOT_FOUND）。
+ *   缺省为 undefined —— 此时只能登记 blob 来源，link() 会直接拒绝，避免造出读不出来的条目。
  */
-export function createFileStore({ root, now = () => Date.now() } = {}) {
+export function createFileStore({ root, now = () => Date.now(), resolveExternal } = {}) {
   if (!root) throw new Error('createFileStore 需要 root')
   const blobDir = path.join(root, 'blobs')
   const libraryDir = path.join(root, 'library')
@@ -122,13 +148,14 @@ export function createFileStore({ root, now = () => Date.now() } = {}) {
   db.exec('PRAGMA journal_mode = WAL')
   db.exec('PRAGMA busy_timeout = 5000')
   db.exec(SCHEMA)
+  migrate(db)
 
   const q = {
     byId: db.prepare('SELECT * FROM files WHERE file_id = ?'),
     byShaName: db.prepare('SELECT * FROM files WHERE sha256 = ? AND name = ? AND scope = ? AND work_id = ? AND deleted_at IS NULL LIMIT 1'),
     insert: db.prepare(`INSERT INTO files
-      (file_id, name, mime, size, sha256, scope, work_id, session_id, producer, tags, meta, created_at, updated_at)
-      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`),
+      (file_id, name, mime, size, sha256, origin, scope, work_id, session_id, producer, tags, meta, created_at, updated_at)
+      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`),
     touch: db.prepare('UPDATE files SET name = ?, tags = ?, meta = ?, scope = ?, updated_at = ? WHERE file_id = ?'),
     softDelete: db.prepare('UPDATE files SET deleted_at = ?, updated_at = ? WHERE file_id = ? AND deleted_at IS NULL'),
     hardDelete: db.prepare('DELETE FROM files WHERE file_id = ?'),
@@ -136,9 +163,19 @@ export function createFileStore({ root, now = () => Date.now() } = {}) {
     staleDeleted: db.prepare('SELECT file_id, sha256 FROM files WHERE deleted_at IS NOT NULL AND deleted_at < ?'),
     allLive: db.prepare('SELECT * FROM files WHERE deleted_at IS NULL ORDER BY created_at DESC LIMIT ?'),
     stats: db.prepare('SELECT COUNT(*) AS entries, COALESCE(SUM(size),0) AS bytes FROM files WHERE deleted_at IS NULL'),
+    statsLinked: db.prepare("SELECT COUNT(*) AS entries, COALESCE(SUM(size),0) AS bytes FROM files WHERE deleted_at IS NULL AND origin = 'attachment'"),
   }
 
   const blobPath = (sha) => path.join(blobDir, sha)
+
+  /** 条目字节的真实位置：中心 blob 或外部（聊天附件仓）。解析失败按调用方语义抛出。 */
+  function bytePath(entry) {
+    if (entry.origin !== ORIGIN.ATTACHMENT) return blobPath(entry.sha256)
+    if (typeof resolveExternal !== 'function') {
+      throw failure(`外部引用不可解析（未配置 resolveExternal）：${entry.ref}`, 'EXTERNAL_UNAVAILABLE')
+    }
+    return resolveExternal(entry.sha256)
+  }
 
   /** 字节落盘：内容寻址 + 临时文件原子替换；已存在且大小一致就跳过。 */
   function writeBlob(buffer, sha) {
@@ -161,8 +198,14 @@ export function createFileStore({ root, now = () => Date.now() } = {}) {
     return target
   }
 
-  /** library 只是给人看的硬链接视图：失败（跨卷/权限/已存在）一律忽略。 */
+  /**
+   * library 只是给人看的硬链接视图：失败（跨卷/权限/已存在）一律忽略。
+   *
+   * 只给 origin=blob 建视图：硬链接共享 inode，若把 DSH 附件仓的对象链进可写目录，
+   * 一次「就地编辑」就会改到宿主自己的附件字节。外部引用宁可在目录视图里缺席。
+   */
   function syncLibrary(entry) {
+    if (entry.origin !== ORIGIN.BLOB) return
     try {
       const target = path.join(libraryDir, `${entry.fileId}__${entry.name}`)
       if (fs.existsSync(target)) return
@@ -178,28 +221,21 @@ export function createFileStore({ root, now = () => Date.now() } = {}) {
     return rowToEntry(q.byId.get(id))
   }
 
-  /**
-   * 写入一个具名条目。
-   * 同一 (sha256, name, scope, workId) 重复写入是幂等的——返回已有条目，不产生重复项。
-   */
-  async function put(buffer, input = {}) {
-    const data = Buffer.isBuffer(buffer) ? buffer : Buffer.from(buffer || '')
-    const name = sanitizeName(input.name)
-    const scope = Object.values(SCOPE).includes(input.scope) ? input.scope : SCOPE.WORK
-    const workId = String(input.workId || 'main')
-    const sha = sha256(data)
-    const existing = q.byShaName.get(sha, name, scope, workId)
-    if (existing) return { ...rowToEntry(existing), deduped: true }
+  function normalizeScope(value) {
+    return Object.values(SCOPE).includes(value) ? value : SCOPE.WORK
+  }
 
-    writeBlob(data, sha)
+  /** 写入条目的公共收尾：落库 + 视图。两种来源共用，保证对外形状一致。 */
+  function insertEntry({ name, mime, size, sha, origin, scope, workId, input }) {
     const ts = now()
     const fileId = newFileId()
     const entry = {
       fileId,
       name,
-      mime: String(input.mime || 'application/octet-stream'),
-      size: data.length,
+      mime: String(mime || 'application/octet-stream'),
+      size,
       sha256: sha,
+      origin,
       ref: `@file/${fileId}`,
       scope,
       workId,
@@ -213,12 +249,74 @@ export function createFileStore({ root, now = () => Date.now() } = {}) {
       url: `/capyclaw/files/${fileId}`,
     }
     q.insert.run(
-      entry.fileId, entry.name, entry.mime, entry.size, entry.sha256, entry.scope, entry.workId,
+      entry.fileId, entry.name, entry.mime, entry.size, entry.sha256, entry.origin, entry.scope, entry.workId,
       entry.sessionId, entry.producer, JSON.stringify(entry.tags), JSON.stringify(entry.meta),
       entry.createdAt, entry.updatedAt,
     )
     syncLibrary(entry)
     return entry
+  }
+
+  /**
+   * 写入一个具名条目（字节进中心）。
+   * 同一 (sha256, name, scope, workId) 重复写入是幂等的——返回已有条目，不产生重复项。
+   */
+  async function put(buffer, input = {}) {
+    const data = Buffer.isBuffer(buffer) ? buffer : Buffer.from(buffer || '')
+    const name = sanitizeName(input.name)
+    const scope = normalizeScope(input.scope)
+    const workId = String(input.workId || 'main')
+    const sha = sha256(data)
+    const existing = q.byShaName.get(sha, name, scope, workId)
+    if (existing) return { ...rowToEntry(existing), deduped: true }
+
+    writeBlob(data, sha)
+    return insertEntry({
+      name,
+      mime: input.mime,
+      size: data.length,
+      sha,
+      origin: ORIGIN.BLOB,
+      scope,
+      workId,
+      input,
+    })
+  }
+
+  /**
+   * 登记一条「字节不在中心」的具名条目：只存引用，不复制字节。
+   *
+   * 目前唯一来源是 DSH 聊天附件仓——那里的对象名就是内容 sha256（已实测），
+   * 所以 sha256 字段可以直接填附件 id，去重、`@file/<id>` 引用、HTTP 下载全都照旧工作，
+   * 只有字节由 resolveExternal 现场定位。
+   *
+   * 为什么不复制：同一份字节已经在宿主附件仓里存过一遍（本机实测数百 MB），
+   * 再拷进 blobs/ 就是纯重复占用，而且两边生命周期不一致（那边 never deleted，这边有 gc）。
+   */
+  function link(input = {}) {
+    const sha = String(input.sha256 || '').trim().toLowerCase()
+    if (!/^[0-9a-f]{64}$/.test(sha)) throw failure(`不是合法 sha256：${input.sha256}`, 'ARG_INVALID')
+    if (typeof resolveExternal !== 'function') {
+      throw failure('本实例未配置外部字节解析（resolveExternal），不能登记外部引用', 'EXTERNAL_UNAVAILABLE')
+    }
+    const file = resolveExternal(sha) // 找不到时由解析器抛 ATTACHMENT_NOT_FOUND
+    const size = fs.statSync(file).size // 大小以磁盘为准，不接受调用方声明
+    const name = sanitizeName(input.name)
+    const scope = normalizeScope(input.scope)
+    const workId = String(input.workId || 'main')
+    const existing = q.byShaName.get(sha, name, scope, workId)
+    if (existing) return { ...rowToEntry(existing), deduped: true }
+
+    return insertEntry({
+      name,
+      mime: input.mime,
+      size,
+      sha,
+      origin: ORIGIN.ATTACHMENT,
+      scope,
+      workId,
+      input,
+    })
   }
 
   function get(ref) {
@@ -228,24 +326,24 @@ export function createFileStore({ root, now = () => Date.now() } = {}) {
 
   function open(ref) {
     const entry = get(ref)
-    if (!entry) throw Object.assign(new Error(`文件不存在：${ref}`), { code: 'FILE_NOT_FOUND' })
-    const file = blobPath(entry.sha256)
+    if (!entry) throw failure(`文件不存在：${ref}`, 'FILE_NOT_FOUND')
+    const file = bytePath(entry)
     let buffer
     try {
       buffer = fs.readFileSync(file)
     } catch {
-      throw Object.assign(new Error(`文件字节缺失（可能已被 gc）：${entry.ref}`), { code: 'FILE_BLOB_MISSING' })
+      throw failure(`文件字节缺失（可能已被 gc）：${entry.ref}`, 'FILE_BLOB_MISSING')
     }
     if (buffer.length !== entry.size) {
-      throw Object.assign(new Error(`文件字节与索引不一致（size ${buffer.length} != ${entry.size}）：${entry.ref}`), { code: 'FILE_CORRUPT' })
+      throw failure(`文件字节与索引不一致（size ${buffer.length} != ${entry.size}）：${entry.ref}`, 'FILE_CORRUPT')
     }
     return { entry, buffer }
   }
 
-  /** 裸字节读取（按 sha256），供「只有 asset 引用、没有具名条目」的场景复用。 */
+  /** 裸字节读取（按 sha256），供「只有 asset 引用、没有具名条目」的场景复用。只看中心 blobs。 */
   function readSha(sha) {
     const key = String(sha || '').toLowerCase()
-    if (!/^[0-9a-f]{64}$/.test(key)) throw Object.assign(new Error(`不是合法 sha256：${sha}`), { code: 'ARG_INVALID' })
+    if (!/^[0-9a-f]{64}$/.test(key)) throw failure(`不是合法 sha256：${sha}`, 'ARG_INVALID')
     const file = blobPath(key)
     try {
       return { buffer: fs.readFileSync(file), sha256: key }
@@ -256,23 +354,27 @@ export function createFileStore({ root, now = () => Date.now() } = {}) {
 
   function stream(ref) {
     const entry = get(ref)
-    if (!entry) throw Object.assign(new Error(`文件不存在：${ref}`), { code: 'FILE_NOT_FOUND' })
-    const file = blobPath(entry.sha256)
-    if (!fs.existsSync(file)) throw Object.assign(new Error(`文件字节缺失：${entry.ref}`), { code: 'FILE_BLOB_MISSING' })
+    if (!entry) throw failure(`文件不存在：${ref}`, 'FILE_NOT_FOUND')
+    const file = bytePath(entry)
+    if (!fs.existsSync(file)) throw failure(`文件字节缺失：${entry.ref}`, 'FILE_BLOB_MISSING')
     return { entry, stream: fs.createReadStream(file) }
   }
 
-  /** 目录里找文件：给只有本地路径可用、不会调工具/接口的消费者（browser_upload、office 等）。 */
+  /**
+   * 目录里找文件：给只有本地路径可用、不会调工具/接口的消费者（browser_upload、office 等）。
+   * 一律复制（不硬链接）：物化副本是给消费者写的，绝不能通过共享 inode 改到不可变字节。
+   */
   function materialize(ref, { dir } = {}) {
     const entry = get(ref)
-    if (!entry) throw Object.assign(new Error(`文件不存在：${ref}`), { code: 'FILE_NOT_FOUND' })
+    if (!entry) throw failure(`文件不存在：${ref}`, 'FILE_NOT_FOUND')
+    const source = bytePath(entry)
     const targetDir = dir ? path.resolve(String(dir)) : tmpDir
     fs.mkdirSync(targetDir, { recursive: true })
     const target = path.join(targetDir, `${entry.fileId}__${entry.name}`)
     try {
       if (fs.statSync(target).size === entry.size) return { entry, path: target, reused: true }
     } catch { /* 不存在，复制 */ }
-    fs.copyFileSync(blobPath(entry.sha256), target)
+    fs.copyFileSync(source, target)
     return { entry, path: target, reused: false }
   }
 
@@ -293,7 +395,7 @@ export function createFileStore({ root, now = () => Date.now() } = {}) {
 
   function update(ref, patch = {}) {
     const entry = get(ref)
-    if (!entry) throw Object.assign(new Error(`文件不存在：${ref}`), { code: 'FILE_NOT_FOUND' })
+    if (!entry) throw failure(`文件不存在：${ref}`, 'FILE_NOT_FOUND')
     const next = {
       name: patch.name === undefined ? entry.name : sanitizeName(patch.name),
       tags: patch.tags === undefined ? entry.tags : (Array.isArray(patch.tags) ? patch.tags.map(String) : entry.tags),
@@ -319,6 +421,7 @@ export function createFileStore({ root, now = () => Date.now() } = {}) {
 
   function stats() {
     const row = q.stats.get()
+    const linkedRow = q.statsLinked.get()
     let blobBytes = 0
     let blobCount = 0
     try {
@@ -327,12 +430,21 @@ export function createFileStore({ root, now = () => Date.now() } = {}) {
         try { blobBytes += fs.statSync(path.join(blobDir, name)).size; blobCount += 1 } catch { /* 跳过 */ }
       }
     } catch { /* 目录不可读 */ }
-    return { root, entries: row.entries, entryBytes: row.bytes, blobs: blobCount, blobBytes }
+    return {
+      root,
+      entries: row.entries,
+      entryBytes: row.bytes,
+      blobs: blobCount,
+      blobBytes,
+      /* 只登记引用的条目：字节不在中心，所以 entryBytes 与 blobBytes 的差额就是省下的占用。 */
+      linked: { entries: linkedRow.entries, bytes: linkedRow.bytes },
+    }
   }
 
   /**
    * 清理：过期 tmp 物化副本、无存活条目的孤儿字节、超期软删条目。
-   * 只动派生物与无引用的字节，绝不碰被条目引用的 blob。
+   * 只动派生物与无引用的字节，绝不碰被条目引用的 blob；
+   * 外部引用（origin=attachment）的字节属于宿主附件仓，这里既不统计也不删除。
    */
   function gc({ tmpMaxAgeMs = 24 * 3600 * 1000, purgeMaxAgeMs = 7 * 24 * 3600 * 1000 } = {}) {
     const ts = now()
@@ -386,7 +498,7 @@ export function createFileStore({ root, now = () => Date.now() } = {}) {
 
   return {
     root, blobDir, libraryDir, tmpDir,
-    put, get, open, stream, readSha, list, update, remove, materialize, stats, gc, close,
-    blobPath,
+    put, link, get, open, stream, readSha, list, update, remove, materialize, stats, gc, close,
+    blobPath, bytePath,
   }
 }

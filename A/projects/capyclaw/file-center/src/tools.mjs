@@ -38,7 +38,7 @@ export function createTools({ store, ingest }) {
       name: 'file_put',
       description: [
         '把文件收进文件中心，返回统一引用 @file/<id>。这是文件进入系统的唯一入口。',
-        '来源五选一：path=本机绝对路径；url=远程地址（由中心下载，套件不自己抓）；attachment=聊天附件 id；base64=内容（也接受 data URL）；ref=已在中心里的 @file/@asset。',
+        '来源五选一：path=本机绝对路径；url=远程地址（由中心下载，套件不自己抓）；attachment=聊天附件 id（只登记引用、不复制字节，字节仍留在 DSH 附件仓）；base64=内容（也接受 data URL）；ref=已在中心里的 @file/@asset。',
         '同一份字节 + 同一名字重复入库是幂等的（返回 deduped:true），不会产生重复条目。',
         '拿到 @file/<id> 之后：browser_upload 传 attachments/documents 或先用 file_path 换成本机路径；其它套件用 url 字段直接取。',
       ].join('\n'),
@@ -111,7 +111,7 @@ export function createTools({ store, ingest }) {
     },
     {
       name: 'file_stat',
-      description: '看一个文件的元数据（名字、大小、sha256、归属、标签、下载地址）。不返回字节。',
+      description: '看一个文件的元数据（名字、大小、sha256、origin、归属、标签、下载地址）。不返回字节。origin=blob 表示字节在中心 blobs/；origin=attachment 表示只登记了引用、字节仍留在 DSH 附件仓。',
       parameters: {
         type: 'object',
         properties: { ref: { type: 'string', description: '@file/<id> 或 fileId' } },
@@ -195,6 +195,7 @@ export function createTools({ store, ingest }) {
       description: [
         '清理派生物与无引用字节：过期 tmp 物化副本、没有任何存活条目引用的 blob、超期软删条目、library 死链。',
         '只动可丢弃的副本和被删条目的字节，绝不会删掉仍被条目引用的文件。',
+        '外部引用的字节（origin=attachment，来自 DSH 附件仓）不属于本中心，这里既不统计也不删除。',
       ].join('\n'),
       parameters: {
         type: 'object',

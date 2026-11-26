@@ -10,7 +10,7 @@
 import os from 'node:os'
 import path from 'node:path'
 import { createFileStore } from '../src/store.mjs'
-import { createIngest } from '../src/ingest.mjs'
+import { createIngest, resolveAttachmentPath } from '../src/ingest.mjs'
 import { BASE, createRoutes, isDownloadRequest } from '../src/routes.mjs'
 import { createTools } from '../src/tools.mjs'
 
@@ -59,7 +59,8 @@ export function apply(ctx, config = {}) {
 
   let store
   try {
-    store = createFileStore({ root: resolveRoot(config) })
+    /* resolveExternal：让「只登记引用」的条目（聊天附件）读取时回到宿主附件仓取字节，不复制字节。 */
+    store = createFileStore({ root: resolveRoot(config), resolveExternal: resolveAttachmentPath })
   } catch (error) {
     log?.warn?.(`[file-center] 存储初始化失败：${error?.message || error}（文件中心未启用）`)
     return () => {}
@@ -102,6 +103,7 @@ export function apply(ctx, config = {}) {
     store,
     ingest,
     put: (buffer, input) => store.put(buffer, input),
+    link: (input) => store.link(input),
     get: (ref) => store.get(ref),
     list: (options) => store.list(options),
     update: (ref, patch) => store.update(ref, patch),
