@@ -15,6 +15,10 @@
  *    tabStore.admit(id,'agent') 纳入顶栏（真源在宿主，无客户端中转）。
  *    （2026-11-24：曾短暂加入的 session-watch/host-pending「规则④」已移除——它把每个
  *    运行中的后台/定时/远程会话都自动加成标签，违背「只经用户/AI 特定接口加标签」的规则。）
+ *    （2026-11-25 用户新规则：正在运行的会话必进顶栏，由宿主 running-tabs.mjs reconciler
+ *    按宿主 agents 服务的 AgentStatus 判活（ctx.agents.get(id)?.status === 'running'）直写
+ *    tabStore.admit(id,'running')，宿主-only、无客户端通道——与上面被移除的「凡 live 就纳入」
+ *    的 session-watch 本质不同，见根 AGENTS.md 规则三。）
  *  - 工作区登记：DSH 只给传 workspaceId 的创建登记工作区成员，只传 cwd 不登记
  *    （会话落「未分组」）。createSession 成功后按 cwd 补登记进匹配的已存在工作区
  *    （workspace-attach，best-effort，不新建工作区）。

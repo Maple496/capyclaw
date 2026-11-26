@@ -1,5 +1,45 @@
 # 工作区规则（用户制定，AI 必须遵守）
 
+## 桌面 GUI 任务路由规则（2026-11-26 用户提出）
+
+- **GUI 级动作走 RSP**：用户说「打开我的电脑 / 某个盘 / 某个程序 / 某个窗口、双击图标、点按钮、看屏幕、
+  远程桌面」→ 直接用 `rsp_*`。先 `rsp_status` 判断是否本机自控（`target.baseUrl` 为 127.0.0.1/localhost）
+  且已连接，是就直接 `rsp_screen`，不要向用户要令牌。**不要先用 shell 起 GUI。**
+- **非 GUI 走 shell/文件工具**：读文件内容、批处理、构建、测试、查进程。
+- **禁止用「退出码 / 进程表」判断 GUI 成败**：`explorer.exe` 是单实例，已有 Explorer 在跑时新进程把请求
+  handoff 给 shell 进程后立刻退出，**退出码 1 是正常**，且沙箱进程视图看不到它；而沙箱 shell 起的独立 GUI
+  子进程（如 `notepad.exe`）在调用结束时被回收。「窗口开没开」只能用 `rsp_screen` 抓帧看。
+- 事故记录（2026-11-26）：「打开我的电脑然后再打开 c 盘」时会话未钉工作台（全领域工具面），AI 先走 pwsh，
+  因退出码 1 + `Get-Process explorer` 为空误判「窗口被清理」，绕了 14 次工具调用才转 RSP 完成。
+- 部署：改 `A/projects/rsp/skill`（技能摘要/正文）或 `A/projects/rsp/workbench`（MCP instructions）后，
+  跑 `npm run assemble:rsp` 同步到 `A/artifacts/suites/rsp/package`，**重启宿主**后新会话生效；
+  自检 `npm run check:assemble:rsp`。
+
+## 能力路由规范（2026-11-26 用户提出）
+
+用户要求原话（m00233 / m00239）：**「形成某种规范，让大家都能第一时间发现自己的工具」**、
+**「然后也能更准确选择工具」**。这是**结构约束**，不是又一层补丁：
+
+- **每个提供工具面的领域必须声明一张路由卡**（`ROUTING`），规范见
+  [docs/reference/capability-routing.md](docs/reference/capability-routing.md)。卡里写：领域管什么
+  （`whenToUse`，用人话、用用户会说的词）、用户真实说法（`triggers`）、入口工具（`entryTools`）、
+  明确不适用项（`notFor`）、先加载的技能（`skill`）、排序（`order`）。
+- **路由表只有一个来源**：`C/packages/capyclaw-tool-host/src/mode-gate.mjs` 的 `routings`，
+  与工具面同一个进程、同一个 `toolHost` 单例。未锁定会话的系统提示里渲染成「【能力路由表】」；
+  锁定后让位给锁定感知文本。**不得在客户端/套件里另建一份领域清单**（第二份真源 = 事故形状）。
+- **接线三种写法**（选其一）：共享 tool-host 的套件 `createRegistry(caps, { domain, routing })`；
+  自带 registry 的套件在 relay 里 `registry.ROUTING = tools.ROUTING`；旧桥/脚本
+  `toolHost.declareRouting(domain, card)`。
+- **不许用「再补一段工具描述」代替路由卡**：工具描述解决「这个工具怎么用」，路由卡解决
+  「该不该用这个领域」。也不许写万能领域（`whenToUse: '任何任务'`）。
+- **验证**：`npm run test:tool-host`（`test/routing.test.mjs` 是契约测试）→ 重新拼装
+  （桥式 `build:ppt|build:canvas|build:browser` + `assemble`；直拼 `assemble:rsp`，内嵌的
+  tool-host 副本必须一起刷新）→ `check:assemble` / `check:assemble:rsp` → **重启宿主**。
+- 现状：rsp / browser / ppt / canvas 四张卡已就位。不在表里的分两种：`wall` 没有工具面；
+  `capyclaw_*` 与 `file_*` 是直接 `ctx.tools.register` 的**跨领域基础设施**（环境自检、文件入库），
+  不经领域路由、也不会被模式锁过滤，不需要卡。判据：走 `tool-host` 领域（会被收纳/过滤）⇒ 必须有卡。
+  缺卡的领域运行时会 warn 一次，不阻断注册；补齐同样走上面三条路径之一。
+
 ## 顶栏会话标签规则（最高优先级，用户亲自制定）
 
 适用范围：`B/official/capyclaw-session-keeper`、`B/official/capyclaw-session-tabs`、
@@ -16,19 +56,46 @@
 - **客户端不得持有任何标签集合存储**：不得 localStorage/sessionStorage 落盘、不得跨窗口合并、
   不得 baseline/storage 事件跟随。多窗口互相覆盖因此在结构上不可能发生。
 
-### 规则二：只有三个动作能改集合，来源白名单三选一
+### 规则二：只有三个动作能改集合，来源白名单受控
 
 - 动作：`admit(id, source)` / `close(id)` / `move(id, toIndex)`
   （`POST /capyclaw/session-tabs/{admit,close,move}`，非法来源 ⇒ 400）。
-- 来源白名单恰好三个，**不得增删**：
-  1. `user-open` —— 人为点开（点击已有标签；标签栏「📌 固定当前会话到顶栏」）；
+- 来源白名单（`tab-store.mjs` 的 `TAB_SOURCES`）——前三个客户端可用，第四个宿主内部专用：
+  1. `user-open` —— 人为点开。**侧栏点击会话行（含 Enter/Space）即默认固定**
+     （2026-11-25 用户规则：点出来的话题不用再点📌）；点击已有标签也走此来源。
+     session-tabs 用 document 委托监听会话树行 `data-row-key="session:<id>"` 翻译显式手势。
   2. `user-create` —— 人为创建（标签栏「+」）；
   3. `agent` —— AI 经特定接口派发（capyclaw_open_session / conductor_spawn_subsession ⇒
      宿主 `session-port.createSession` 成功后直接 `tabStore.admit(id,'agent')`）。
+  4. `running` —— **宿主内部专用**（2026-11-25 用户规则，见规则三）。只由宿主
+     `running-tabs.mjs` reconciler 写入；HTTP admit 端点**拒绝客户端提交 running**。
+- 📌「固定当前会话」按钮**已删除**（2026-11-25 用户要求）：侧栏点开即固定，无需再点。
 - 客户端唯一写法是把显式意图转交宿主（`keeper.manage/unmanage/move` → POST）。
-  **心跳只判活，绝不纳入；不得推断用户手势；不得包装宿主 startSession。**
-- 取舍（已获用户同意）：侧栏/快捷键打开会话**不再自动进顶栏**（那是宿主导航，不是标签动作）；
-  需要它进顶栏时用户点 📌。少一条推断路径，就少一类「莫名其妙开标签」。
+  **心跳只判活，绝不纳入；不得推断用户手势（侧栏固定靠行 DOM 的显式点击，不是 activeId
+  推断）；不得包装宿主 startSession。**
+
+### 规则三：正在运行的会话一定要出现在顶栏（2026-11-25 用户新增）
+
+- 宿主 `A/projects/capyclaw/workbench/lib/running-tabs.mjs` reconciler 每 5s 扫描：
+  live、非子代理、**真实 running**（`ctx.agents.get(id)?.status === 'running'`，AgentStatus
+  只有 `idle`/`running`）的会话 ⇒ `tabStore.admit(id,'running')`（幂等）。
+  冷会话（`record.live===false`）/子代理（`origin==='subagent'`）排除。
+  **判活不得用 `getSnapshot()`**：宿主 Session 没有这个方法（那是 renderer 的投影 API），
+  2026-11-26 曾因此判活恒 false、activity 恒空，规则三静默失效一整天。
+- 这是**宿主-only** 的纳入，不是客户端自动添加：没有客户端轮询通道，HTTP 拒客户端 running。
+- 与 2026-11-24 移除的 `host`/session-watch 事故**不同**：那次是「凡 live 就纳入」且经客户端
+  队列中转；本次按真实 running 判定、宿主直写真源、且是用户当前对话明确授权的新规则。
+- 停止后不再 running ⇒ reconciler 不再纳入；标签本身只人为关（关闭运行中标签先 cancel 再 close，
+  停止后不会被重新纳入）。
+- **规则三扩展（2026-11-25 用户再授权）**：父会话【本身空闲但有运行中子代理】也按运行中管理。
+  宿主 reconciler 把运行中子代理（`origin==='subagent'` 且真实 running）沿 `header.parentSession`
+  上卷到最近非子代理祖先；祖先自身 running 或上卷子代理数>0 ⇒ `admit(祖先,'running')`。
+  子代理本身仍不占顶栏。reconciler 另产**只读 activity 投影** `{id:{running,subagents:[childIds]}}`
+  （仅活跃条目），经 `host.mjs` state 端点附加下发（`{...tabStore.list(), activity, running}`）；
+  其中 `running` 是 reconciler 自检 `{ready,agentsReady,scanned,active,at}`——`agentsReady:false`
+  表示宿主 `agents` 服务没解析出来、判活恒 false，必须让它可见，不要静默。客户端据此
+  在标签标题前画「运行中子代理数量徽标」、关闭时弹「停止并关闭」确认并先 cancel 各子代理。
+  activity / running 都是只读元数据，**不是第二份标签真源**（ids/rev 仍唯一）；纳入仍宿主-only。
 
 ### 关闭 / 留存规则（2026-11-23 用户补充，不变）
 
@@ -63,6 +130,11 @@
 
 - 以上规则是**用户规则**，不是实现细节。任何 AI 会话**不得**以「修漏洞」「统一管理」
   「体验优化」等理由新增标签来源、恢复自动纳入、放宽白名单，或在客户端另存一份标签集合。
+- **2026-11-25 用户授权变更（当前对话明确提出，非 AI 擅自）**：① 侧栏点出来的话题默认固定
+  （user-open，不用再点📌）；② 删除📌按钮；③ 正在运行的会话一定要出现在顶栏（宿主-only
+  `running` 来源，规则三）；④ 规则三扩展：父有运行中子代理也按 running 管理 + 标题前子代理数量
+  徽标 + 关闭确认（宿主上卷 + 只读 activity 投影，见规则三）。已同步更新规则、实现与契约测试。
+  `running` 宿主内部专用、客户端不可提交，不属于「放宽白名单 / 客户端自动纳入」。
 - `test/rule-contract.cjs`（session-keeper）是规则契约测试，用源码结构钉死上述不变量。
   **如果你的改动使它失败，禁止修改该测试来迁就改动——停下，向用户说明并请求明确授权。**
   只有用户在当前对话中明确要求修改规则时，才可同步更新规则、实现与契约测试。
@@ -78,3 +150,6 @@
      客户端合并/手势/包装整段删除。
   **共同形状：存在第二份真源或第二个入口。** 排查任何「标签又冒出来 / 关不掉」时，先问这两件事，
   而不是再加一层拦截。
+  注：2026-11-25 新增的 `running` 来源（规则三）是用户明确授权的新规则，与第 2 条 `host` 事故
+  本质不同（宿主-only、按真实 running 判定、无客户端通道）——不得当作「复发」移除，也不得借它
+  恢复「凡 live 就纳入」。

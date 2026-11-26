@@ -1,47 +1,43 @@
 # @capyclaw/capyclaw-workbench
 
-CapyClaw 子会话工作台运行时：让 AI 在同一宿主进程内发起、驱动、查询、关闭 DSH 子会话（俄罗斯套娃），并代用户读写 DSH 设置。挂在 dsh 的 `/capyclaw/capyclaw` 前缀下，能力经描述符注册供上层编排器发现。
+顶栏会话标签宿主（capyclaw 套件剥壳后的唯一运行时）。2026-11-25 用户授权删除了子会话控制面——7 个 `capyclaw_*` 工具、俄罗斯套娃控制台 UI、能力描述符/呈现面、`/capyclaw/capyclaw` 前缀挂载——只保留顶栏标签基础设施（根 `AGENTS.md` 三规则）。本包不再注册任何工具/描述符/portal 活动，选择墙不再出现「CapyClaw 子会话工作台」卡片。
 
-## 工具面（7 个）
+## 顶栏标签通道（宿主真源 → 客户端 keeper 只读投影）
 
-| 工具 | 作用 |
-| --- | --- |
-| `capyclaw_open_session` | 创建子会话并发出第一条指令 |
-| `capyclaw_send_message` | 向运行中/空闲子会话继续发消息 |
-| `capyclaw_list_sessions` | 列出子会话及状态 |
-| `capyclaw_session_transcript` | 读取子会话转录 |
-| `capyclaw_close_session` | 关闭子会话 |
-| `capyclaw_settings_get` | 读取 DSH 设置 |
-| `capyclaw_settings_set` | 写入 DSH 设置 |
+顶栏标签集合的**唯一真源**是 `lib/tab-store.mjs`（持久化在宿主 `work_meta` 的 `session-tabs:v1`）。客户端（keeper/tabs）只拿只读投影，写入全经三个动作端点（webServer exact 路由，与任何挂载前缀无关，`no-store`）：
 
-## 控制台
-
-`ui/` 提供同源嵌入 DSH GUI 的套娃控制台，可直接查看/操作子会话。
-
-## 承载形态
-
-宿主进程内插件（foundation ABI）：有 `ctx.webServer` 时挂宿主路由前缀，不单独占端口；工具经 `tools.registry` / `tools.descriptors` 能力注册。公共胶水收敛在 `@capyclaw/suite-kit/host` 的 `mountSuiteWorkbench`；`lib/host.mjs` 只保留 capyclaw 差异（sessionPort 装配 + agent-pending drain 端点 + 工作区补登记）。
-
-## 顶栏标签通道（宿主 → 客户端 keeper）
-
-顶栏标签由 `@capyclaw/session-keeper` 按来源白名单（`user-open`/`user-create`/`agent`）纳入。本工作台提供一条固定 drain 端点（路径独立于 mountPath，GET 返回 `{ ids }`，取走即清空，`no-store`）：
-
-| 端点 | 来源 | 喂入方 |
+| 端点 | 方法 | 作用 |
 | --- | --- | --- |
-| `/capyclaw/session-tabs/agent-pending` | `agent` | `session-port.createSession`（AI 派发创建的会话） |
+| `/capyclaw/session-tabs/state` | GET | 只读投影 `{ids,rev,activity,running}`，所有窗口轮询这一份 |
+| `/capyclaw/session-tabs/admit` | POST | 纳入，来源白名单校验（非法 ⇒ 400） |
+| `/capyclaw/session-tabs/close` | POST | 关闭（只人为） |
+| `/capyclaw/session-tabs/move` | POST | 排序 |
 
-**2026-11-24：`host-pending`/`session-watch`（曾称规则④）已移除。** 它把每个运行中的非子代理会话（后台/定时/远程/别窗，含启动前已在跑的）自动入队加成顶栏标签，违背「标签只经用户点开/创建/AI 特定接口加入」的规则（用户再次投诉「不经过我就冒出来」）。远程/后台会话需要进顶栏时，由用户从侧栏点开或经 AI 特定接口派发。工作区成员补登记（下节）不加标签，保留。
+来源白名单（`TAB_SOURCES`）：`user-open`/`user-create`/`agent`（客户端可用）+ `running`（**宿主内部专用**）。`admit` 端点**拒绝客户端提交 `running`**。
 
-## 工作区登记（规则⑤）
+**规则三（2026-11-25 用户新增）：正在运行的会话一定要出现在顶栏。** `lib/running-tabs.mjs` 的 `createRunningReconcile` 每 5s 把 live、非子代理、真实 running（`ctx.agents.get(id)?.status === 'running'`，即宿主 `agents` 服务的 `AgentStatus`）的会话 `tabStore.admit(id,'running')`（幂等）；冷会话/子代理排除。宿主-only，无客户端轮询通道。
 
-DSH 的 `session.create` 只有传 `workspaceId` 才登记工作区成员；**只传 `cwd` 创建不登记**，会话落「未分组」桶，不出现在对应目录的工作区清单里。远程客户端（工作台 GUI）新建恰恰只传 `cwd`，故本工作台经 `lib/workspace-attach.mjs` 补登记：
+state 端点另带两个**只读**附加字段（都不是第二份标签真源，ids/rev 仍唯一）：
+`activity` = `{id:{running,subagents:[childIds]}}`（仅活跃条目），供标签画子代理徽标；
+`running` = reconciler 自检 `{ready,agentsReady,scanned,active,at}`——`agentsReady:false` 说明宿主 `agents` 服务没解析出来、判活恒 false，**要让它看得见，不要静默**。
 
-- **创建时**：`session-port.createSession` 成功后按 `cwd` 把会话登记进路径匹配的**已存在**工作区（best-effort，失败不阻断创建；传 `workspaceId` 时 DSH 已登记，不重复处理）。
-- **周期补登记**：`createWorkspaceReconcile` 每 5s 把「运行中、非子代理、未被任何工作区认领」的会话按 `cwd` 补登记进匹配的已存在工作区（修复重启前已存在的远程会话，如 46d7）。带 `handled` 集合：已登记/已认领的会话不再重纳（尊重用户手动移出）；冷转 live、稍后新建工作区的会话会在后续拍被捕捉。
+> **判活不得用 `getSnapshot()`**（2026-11-26 事故）：宿主侧的 Session 没有这个方法，`getSnapshot()` 只存在于 renderer 的 `dsh-api-session-controller/src/client/sessions/session.ts`。曾经这么写导致判活恒 `false`、`activity` 恒空、规则三静默失效一整天。正确判据与 DSH 内部一致：`dsh-agent/src/archive-admission.ts:28`、`dsh-api-session-controller/src/list.ts:133`、`.../state/controller.ts:142` 用的都是 `agent.status === 'running'`。
+
+**2026-11-24：`host-pending`/`session-watch`（曾称规则④）已移除**——它「凡 live 就纳入」且经客户端队列中转，违背当时规则（用户投诉「不经过我就冒出来」）。**2026-11-25 的 `running` 来源与之本质不同**：按真实 running 判定、宿主直写真源、无客户端通道、用户当前对话明确授权（见根 `AGENTS.md` 规则三），不得当作复发移除。工作区成员补登记（下节）不加标签，保留。
+
+## 工作区登记
+
+DSH 的 `session.create` 只有传 `workspaceId` 才登记工作区成员；**只传 `cwd` 创建不登记**，会话落「未分组」桶。`lib/workspace-attach.mjs` 补登记：
+
+- **周期补登记**：`createWorkspaceReconcile` 每 5s 把「运行中、非子代理、未被任何工作区认领」的会话按 `cwd` 补登记进匹配的已存在工作区。带 `handled` 集合：已登记/已认领的会话不再重纳（尊重用户手动移出）；冷转 live、稍后新建工作区的会话会在后续拍被捕捉。
 
 口径：**只登记进已存在的工作区，绝不擅自新建**；已被任何工作区认领的会话不搬动；子代理不参与。路径匹配用字符串规范化（分隔符/尾斜杠/Windows 不区分大小写），`attachSession` 自身再按 realpath 校验兜底。
 
-**服务懒解析**：工作台装配可能早于 `sessionController`/`workspaceRegistry` 注册，故端口与补登记运行器都接受零参解析函数、用的时候现取（不被一次性快照定格成缺席）；服务晚注册也能用上，未就绪时静默重试。
+**服务懒解析**：装配可能早于 `sessionController`/`workspaceRegistry` 注册，故端口与补登记运行器都接受零参解析函数、用的时候现取（不被一次性快照定格成缺席）；服务晚注册也能用上，未就绪时静默重试。
+
+## 承载形态
+
+宿主进程内插件（foundation ABI raw@1，`inject:['webServer']`）：`lib/host.mjs` 的 `apply()` 直接装配 tabStore/sessionPort/两个 reconciler 并在共享 webServer 上注册 4 个 exact 路由；不建 service app、不挂前缀、不注册工具/描述符。公共 `safeGet` 复用 `@capyclaw/suite-kit/host`。`lib/session-port.mjs` 保留会话端口（reconciler 经 `listSessions` 拿记录、经宿主 `agents` 服务判活；`createSession` 成功即 `admit(id,'agent')` 的 AI 派发接线仍在，供原生子代理/未来接口使用）。
 
 ## 测试
 
@@ -49,7 +45,8 @@ DSH 的 `session.create` 只有传 `workspaceId` 才登记工作区成员；**�
 npm test
 ```
 
-- `test/workbench.test.mjs`：核心工具面 / HTTP / MCP / 描述符 / 呈现面。
-- `test/session-port.test.mjs`：会话端口 + AI 标签队列（入队/去重/上限/drain）+ 创建时工作区登记。
+- `test/session-port.test.mjs`：会话端口 + AI 派发成功 ⇒ 直接 `admit(id,'agent')` 写真源（无队列/drain 中转）+ 创建时工作区登记。
 - `test/workspace-attach.test.mjs`：工作区登记（路径匹配 / 幂等 / 只登记已存在 / 补登记跳过规则 / 周期运行器 + handled / 懒解析）。
-- `test/host.test.mjs`：宿主装配（agent-pending 端点 / host-pending 不再注册 / 工作区补登记接线 / __host__ / 释放）。
+- `test/tab-store.test.mjs`：标签真源（白名单四来源含宿主-only `running` / admit 幂等 / close / move / rev）。
+- `test/running-tabs.test.mjs`：规则三 reconciler（只纳真实 running+live+非子代理 / 冷会话与子代理排除 / 幂等 / 懒解析 / 周期运行器 / **回归：判活只认 `agents.status`，不认 renderer 的 `getSnapshot()`**）。
+- `test/host.test.mjs`：宿主装配（state/admit/close/move 端点 / 拒客户端提交 `running` / 无子会话前缀 / 工作区补登记与 running reconciler 接线 / 持久化 / 释放）。
