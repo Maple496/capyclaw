@@ -1,6 +1,6 @@
 {
   "name": "@capyclaw/caption-map",
-  "version": "0.4.2",
+  "version": "0.4.8",
   "description": "区域映射 + 侧栏宽度固定 + 聊天窗停靠：把侧栏底部入口行与面板列表映射到标题栏（Windows 原生 / macOS 经标题栏壳归一，单一真源按系统自适应）；侧栏宽度锁定为拖拽上限（可配置）；并把会话面板整块搬进侧栏底部的槽里（跨平台常驻）。纯页面改动，停用即还原。",
   "type": "module",
   "main": "./index.js",
@@ -10,8 +10,8 @@
     "./package.json": "./package.json"
   },
   "dependencies": {
-    "@capyclaw/foundation": "^0.1.1",
-    "@capyclaw/window-kit": "^0.1.0"
+    "@capyclaw/foundation": "^0.1.14",
+    "@capyclaw/window-kit": "^0.1.4"
   },
   "dsh": {
     "bundle": {

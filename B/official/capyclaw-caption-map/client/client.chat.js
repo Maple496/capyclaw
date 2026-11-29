@@ -213,9 +213,43 @@ window.__ModuleLoader__.load({
       'flex-direction:column !important;',
       'overflow:hidden !important;',
       '}',
-      /* 拖窗口用的标题条在这扇内嵌面板里没有意义（也没有窗口可拖）。 */
-      '[' + PANEL_ATTR + '] > header,',
-      '[' + PANEL_ATTR + '] header[data-window-drag]{display:none !important;}',
+      /* 顶部区域保留（2026-11-27 用户要求）：原来整条 header 被藏掉，理由是「拖窗口的
+       * 标题条在这扇内嵌面板里没有意义」——但这条 header 同时也是**会话标题行 + 对话/
+       * 轨迹/上下文页签**，页签是有用的导航，不能连坐。改成窄栏版：内边距收紧、页签
+       * 尺寸压缩，并显式退出窗口拖拽区（macOS 上 data-window-drag 会变成
+       * -webkit-app-region:drag，侧栏里不该有个把页签条变成拖窗口手柄的区域）。
+       * **页签塞不下时不插手**（用户规则：按原生逻辑来）：不写 flex-wrap:nowrap、
+       * 不做横向滚动，换行 / 收进「… 更多」全交给宿主的 visibleViewLimit 逻辑。
+       * 选择器只用稳定锚点：`data-conversation-tabs`（页签条标记）、`[role="tab"]`、
+       * `[class*="titleRow"]`（css modules 类名是 hash_titleRow 形式）。 */
+      '[' + PANEL_ATTR + '] > header{',
+      'display:grid !important;',
+      'flex:0 0 auto !important;',
+      'min-height:0 !important;',
+      'padding:6px 10px 0 !important;',
+      '-webkit-app-region:no-drag !important;',
+      '}',
+      '[' + PANEL_ATTR + '] > header [class*="titleRow"]{',
+      'min-height:26px !important;',
+      'padding-inline-start:0 !important;',
+      '}',
+      '[' + PANEL_ATTR + '] > header [class*="tabs"]:has([data-conversation-tabs]){',
+      'margin-top:2px !important;',
+      'margin-bottom:6px !important;',
+      'padding-left:0 !important;',
+      'gap:8px 16px !important;',
+      '}',
+      '[' + PANEL_ATTR + '] [data-conversation-tabs]{',
+      'gap:16px !important;',
+      'min-height:0 !important;',
+      '}',
+      '[' + PANEL_ATTR + '] [data-conversation-tabs] > [role="tab"]{',
+      'flex:0 0 auto !important;',
+      'min-height:26px !important;',
+      'margin:0 !important;',
+      'padding:5px 6px !important;',
+      'white-space:nowrap !important;',
+      '}',
       /* 座位（[data-composer-seat]）的定位**一个字都不改**：现版 dsh 的座位是
        * scrollBody 里的 `position:sticky; bottom:0; margin-top:auto`
        * （ConversationRoot.module.css 的 active 相规则）——滚动时钉在滚动容器底边，
@@ -578,6 +612,13 @@ window.__ModuleLoader__.load({
 
     function install(ctx) {
       if (!WINDOW_KIT || typeof WINDOW_KIT.effect !== 'function') return function () {}
+      /* 2026-11-28 A/B 开关：聊天窗停靠（mount）会把会话面板整块搬进侧栏槽，并用
+       * healComposer 抢绑 Lexical editor 的 root（client.chat.js:480），踩中了 DSH
+       * 「可编辑性只有一个写入者」的不变量 —— 表现为 placeholder 不消失、打字不进
+       * draft、发送键灰。停靠段落没有配置级开关，这里先整体停用做可复现验证；
+       * 刷新页面即生效（纯客户端包，profile 的 node_modules 直连源码）。
+       * 恢复原行为：把下面 return 那行去掉，启用 var book = ... 那一行。 */
+      /* [2026-11-29 恢复] 撤销 11-28 的 A/B 停用开关：聊天窗停靠重新启用。 */
       var book = WINDOW_KIT.effect(ctx, 'caption-map: 聊天窗停靠', mount)
       return function () {
         if (book && typeof book.dispose === 'function') book.dispose()

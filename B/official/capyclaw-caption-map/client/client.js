@@ -94,8 +94,11 @@ window.__ModuleLoader__.load({
     /** 底部区域的席位清单（顺序即顶栏排布顺序）。新增底部席位时往这里加一行。 */
     var SEATS = ['settings.launcher', 'sidebar.footer.action']
     var GAP = 6
-    /** 标题栏右侧原生 min/max/close 按钮预留宽度（win32 150；darwin 无系统按钮，仅留 12）。 */
-    var CAPTION_RIGHT_RESERVE = IS_DARWIN ? 12 : 150
+    /** 标题栏右侧预留宽度：win32 150 是原生 min/max/close 的按钮区；darwin 没有系统按钮，
+        但标签条铺满后标题栏就没有可拖窗口的空白了（红绿灯在左侧，被 MORE_LEFT 让开），
+        所以留 96px 作拖拽把手——窗口拖拽带是 frame::before 的 app-region:drag，
+        被 no-drag 的槽盒几何相减后，只剩这截空白能让鼠标按到。 */
+    var CAPTION_RIGHT_RESERVE = IS_DARWIN ? 96 : 150
     /** foot 竖排堆叠的高度上限；超过说明公共祖先取大了。 */
     var ROW_MAX_HEIGHT = 240
     /** 新会话整条按钮：CSS module 哈希前缀随版本变，后缀稳定；row/content 等不是 button，不会误中。 */
@@ -172,6 +175,19 @@ window.__ModuleLoader__.load({
       + '<path d="M5.2 2.5v9" fill="none" stroke="currentColor" stroke-width="1.2"/></svg>'
 
     var CSS = [
+      /* 根文档禁止滚动：外壳是满视口网格，所有滚动都在内部容器（聊天流/设置浮层）。
+         桌面端标题栏/工作区行会把文档撑到略高于视口，焦点在输入框时按 PageUp/PageDown
+         会沿「最近可滚动祖先」一路滚到根文档，把整幅界面（含顶栏）推出屏幕。
+         overflow:clip 让根不再是滚动容器（hidden 仍可被键盘/程序滚动），从根上掐断该路径。
+         见用户报障：输入框按 PgUp/PgDn 界面跑出屏幕。 */
+      'html,body{overflow:clip!important}',
+      /* 会话视图根节点（ConversationRoot，data-phase=active 时外壳设 overflow:hidden）
+         仍是「可键盘/程序滚动」的容器：头部/内容某子级略宽于列宽时产生横向溢出，
+         输入框聚焦后按 PageUp/PageDown（或光标 scrollIntoView）会把它横向滚走，
+         表现为整列文字左侧被裁、界面错位。纵向滚动本就在内部 scrollBody(overflow-y:auto)，
+         根节点只需裁切不需滚动，故改 clip 彻底取消其滚动容器身份。
+         选择器用语义属性（data-phase + data-composer-input），不依赖构建哈希类名。 */
+      'div[data-phase="active"]:has([data-composer-input]){overflow:clip!important}',
       /* 映射容器内部一律横排、撑满标题栏行高 */
       '[' + MARK + '] > *,',
       '[' + MARK + '] [data-slot="sidebar.footer.action"],',
@@ -232,21 +248,19 @@ window.__ModuleLoader__.load({
       /* ── 预留栏位：「其他」后的占位场（内容待定，虚线盒示意） ─────── */
       '[' + EXTRA_SLOT_MARK + ']{position:fixed!important;z-index:1080!important;box-sizing:border-box!important;',
       'display:inline-flex!important;align-items:center!important;gap:4px!important;',
-      'height:28px!important;width:auto!important;' + (IS_DARWIN ? '' : 'right:auto!important;') + 'max-width:160px!important;margin:0!important;padding:0 8px!important;' + (IS_DARWIN ? '-webkit-app-region:no-drag!important;' : ''),
+      'height:28px!important;width:auto!important;right:auto!important;max-width:160px!important;margin:0!important;padding:0 8px!important;',
       'border:1px dashed var(--dsw-alias-border-l2,rgba(0,0,0,.25))!important;border-radius:var(--dsw-radius-sm,6px)!important;',
       'background:transparent!important;color:var(--dsw-alias-label-secondary,inherit)!important;font:inherit!important;font-size:12px!important;line-height:1!important;',
       'white-space:nowrap!important}',
       '[' + EXTRA_SLOT_MARK + '] span{overflow:hidden!important;text-overflow:ellipsis!important;opacity:.75!important}',
       /* 被占用（挂载锚有消费者）：去虚线/限宽；left 由编排器钉在「其他」右侧、right 钉在
-         窗口控件预留区左缘 ⇒ width:auto 的 fixed 盒拉伸占满标题栏剩余宽度（Edge 式标签
-         条填满到末尾，不再内容自撑半截停住）；内层 mount 均分槽宽承载消费者 React 根。
-         未占用时 right:auto 回到虚线占位盒自撑。 */
-      IS_DARWIN
-        ? '[' + EXTRA_SLOT_MARK + '][data-occupied]{border:none!important;max-width:none!important;padding:0!important;gap:0!important}'
-        : '[' + EXTRA_SLOT_MARK + '][data-occupied]{border:none!important;max-width:calc(100vw - ' + CAPTION_RIGHT_RESERVE + 'px)!important;padding:0!important;gap:0!important;right:' + CAPTION_RIGHT_RESERVE + 'px!important}',
-      IS_DARWIN
-        ? '[' + EXTRA_SLOT_MOUNT_MARK + ']{display:flex!important;align-items:center!important;height:28px!important;min-width:0!important;max-width:46vw!important;overflow:hidden!important;-webkit-app-region:no-drag!important}'
-        : '[' + EXTRA_SLOT_MOUNT_MARK + ']{display:flex!important;align-items:center!important;height:28px!important;flex:1 1 0!important;min-width:0!important;max-width:100%!important;overflow:hidden!important}',
+         预留区左缘 ⇒ width:auto 的 fixed 盒拉伸占满标题栏剩余宽度（Edge 式标签条填满到
+         末尾，不再内容自撑半截停住）；内层 mount 均分槽宽承载消费者 React 根。
+         两平台共用同一套几何，只在预留宽度上分平台（darwin 96 拖拽把手 / win 150 系统
+         按钮）；槽与 mount 都不再写平台分支：槽不设 no-drag，空白尾继承宿主拖拽带，
+         标签/按钮自带 no-drag 仍可点，macOS 也留住可拖窗口的区域。 */
+      '[' + EXTRA_SLOT_MARK + '][data-occupied]{border:none!important;max-width:calc(100vw - ' + CAPTION_RIGHT_RESERVE + 'px)!important;padding:0!important;gap:0!important;right:' + CAPTION_RIGHT_RESERVE + 'px!important}',
+      '[' + EXTRA_SLOT_MOUNT_MARK + ']{display:flex!important;align-items:center!important;height:28px!important;flex:1 1 0!important;min-width:0!important;max-width:100%!important;overflow:hidden!important}',
 
       /* ── 「其他」分组：把 sidebar.panellist 收成下拉 ─────────────── */
       'nav[' + MARK + ']{position:fixed!important;z-index:1090!important;box-sizing:border-box!important;',
@@ -487,19 +501,17 @@ window.__ModuleLoader__.load({
               s.top = ((capH - 28) / 2) + 'px'
               s.left = left + 'px'
               s.zIndex = '1080'
-              s.webkitAppRegion = IS_DARWIN ? 'no-drag' : '' /* darwin 槽盒整体 no-drag（壳没有可拖标题栏）；win 空白尾继承宿主 drag，标签/按钮自带 no-drag 仍可点 */
-              /* 不挤占右侧原生 min/max/close 预留区：放不下整枚隐藏。
+              /* 槽盒不设 no-drag：空白尾继承宿主 titlebar 拖拽带（与 win 同一套行为，
+                 标签/按钮自带的 no-drag 让它们仍可点）。darwin 右侧留 CAPTION_RIGHT_RESERVE
+                 作窗口拖拽把手，铺满标签不会把标题栏变成整条不可拖。 */
+              /* 不挤占右侧预留区（win 原生 min/max/close / darwin 拖拽把手）：放不下整枚隐藏。
                  占用态靠 left+right 拉伸、宽恒等于剩余空间，只看 left 是否已越过预留区
                  左缘（若再累加 rect 宽，亚像素舍入会把拉伸盒误判成挤占而整枚隐藏）；
-                 未占用占位盒仍按内容宽判断。 */
+                 未占用占位盒自撑，仍按内容宽判断。 */
               var w = node.getBoundingClientRect().width
-              /* darwin 槽盒自撑（无 right 钉），用简单越界判定；win 占用态是拉伸盒，
-               * 有租约时 left 已钉到预留区左缘，用 left>=阈值 防亚像素抖动。 */
-              var over = IS_DARWIN
-                ? left + w > window.innerWidth - CAPTION_RIGHT_RESERVE
-                : (leases.length
-                  ? left >= window.innerWidth - CAPTION_RIGHT_RESERVE
-                  : left + w > window.innerWidth - CAPTION_RIGHT_RESERVE)
+              var over = leases.length
+                ? left >= window.innerWidth - CAPTION_RIGHT_RESERVE
+                : left + w > window.innerWidth - CAPTION_RIGHT_RESERVE
               s.display = over ? 'none' : ''
               if (dirty) notify()
               return left + w + GAP

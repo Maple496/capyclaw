@@ -27,10 +27,13 @@
   并注入 `SHELL_CSS` 藏 topStrip / 侧栏开关、logoRow 收零、frame 顶部刷标题栏底色。
   此后区域映射 `active()` 与聊天停靠 `FILL_SEL` 两平台共用同一套门控——不为 darwin
   另写一套选择器。拆卸还原属性 / 变量 / 假菜单 / owner。
-- **几何常量**：`CAPTION_RIGHT_RESERVE` win 150px（原生 min/max/close 预留）/ darwin 12px
-  （无系统按钮预留）；`MORE_LEFT` win 12px / darwin 80px（避开左上角红绿灯）。
-- **预留栏位**：win 占用态是拉伸盒（`right` 钉预留区左缘 + 限宽 + mount 均分），darwin
-  自撑（`max-width:none`、mount `max-width:46vw`），槽整体 `-webkit-app-region:no-drag`。
+- **几何常量**：`CAPTION_RIGHT_RESERVE` win 150px（原生 min/max/close 预留）/ darwin 96px
+  （无系统按钮，留作窗口拖拽把手——标签铺满后标题栏只剩这截空白能按到拖拽带）；
+  `MORE_LEFT` win 12px / darwin 80px（避开左上角红绿灯）。
+- **预留栏位**：两平台同一套拉伸盒几何——占用态 `right` 钉预留区左缘 + `max-width` 限宽 +
+  mount `flex:1 1 0` 均分槽宽，标签条因此铺满到预留区为止（不再 darwin 自撑到 46vw 半截
+  停住）；槽不设 `-webkit-app-region:no-drag`，空白尾继承宿主拖拽带，标签/按钮自带
+  no-drag 仍可点。
 - **让位**：darwin drawer / 折叠态整块让位给宿主原生前导座（侧栏是浮层或 0 宽轨）；win
   折叠态仍由本包在标题栏摆 brand+others+seats。聊天停靠 darwin 折叠态把面板搬回原父并
   撤槽（否则整块看不见）、首装无会话时兜底搬欢迎页整块；win 不做这两搬（行为不变）。
@@ -85,8 +88,15 @@ DOM 节点**——React 仍拥有这些节点；席位内未来新增注册项�
   把 occupant 内边距归零做全出血、槽改 `flex:1 1 auto; height:auto` 吃掉整列高度、
   三个空占位收零——fixed 搬走的控件不受父级 `height:0` 裁切。门控纯 CSS：
   纯 web / 折叠 / drawer 下原生内容还在流里，这套覆盖必须缺席，基础 clamp 槽高照旧；
-- 摆放只用 CSS：面板自己的 `> header` 与拖拽头藏掉、`[data-composer-dock]` 统计条
-  藏掉、输入框卡去掉 `max-width`/外边距。**座位（`[data-composer-seat]`）的定位
+- 摆放只用 CSS：`[data-composer-dock]` 统计条藏掉、输入框卡去掉 `max-width`/外边距。
+  **顶部 header 保留**（2026-11-27 用户要求，此前整条被藏掉）：它同时承载会话标题行与
+  对话/轨迹/上下文页签，页签是有用的导航；改为窄栏版——`padding:6px 10px 0`、
+  `min-height:0`、页签 `min-height:26px;margin:0;padding:5px 6px`，并 `-webkit-app-region:no-drag`
+  退出窗口拖拽区（macOS 上 `data-window-drag` 会变成拖拽手柄）。
+  **页签塞不下时不插手**（2026-11-27 用户规则：按原生逻辑来）：不写 `flex-wrap:nowrap`、
+  不做横向滚动，换行 / 收进「… 更多」都由宿主原生逻辑决定（`visibleViewLimit =
+  floor((行宽-48)/120)`），与主区窄窗时一致。锚点只用稳定属性：
+  `data-conversation-tabs`、`[role="tab"]`、`[class*="titleRow"]`。**座位（`[data-composer-seat]`）的定位
   一个字不改**：现版 dsh 座位是滚动容器里的 `position:sticky; bottom:0`
   （`ConversationRoot.module.css` active 相），滚动时钉在底边——这正是主区里
   「输入框不随消息滚」的原生机制，搬进侧栏后照旧成立。chat-dock 那套「座位回
@@ -129,7 +139,14 @@ DOM 节点**——React 仍拥有这些节点；席位内未来新增注册项�
   显示浮窗（`data-capyclaw-more-panel`，背板尺寸贴合内容）。浮窗按序收拢：
   ① 新会话、② 折叠侧栏（两枚注入行）③ 应用/编辑菜单栏 host ④ 底部入口行
   （Maple 账户 + 手机/电脑，横排、overflow 弹出菜单放行）⑤ 面板列表；
-  鲸鱼与侧栏开关本体在标题栏藏起，入口改由浮窗注入行提供。面板行标签用
+  鲸鱼与侧栏开关本体在标题栏藏起，入口改由浮窗注入行提供。
+  **背板高度 = 各行实测内容高**，⑤ 面板列表按 `scrollHeight`（内容高）计、不用
+  `offsetHeight`：`nav` 高度受祖先约束（`.scrollArea` 是 `flex:1;min-height:0`，侧栏
+  变矮或面板搬走后行数变化时会被压得比行矮），用 `offsetHeight` 会让背板比内容短、
+  最后一行（「更多」入口）被 `nav` 自己的 `overflow:hidden/max-height` 裁掉半截，
+  露出下层内容（用户报障：插件搬迁后「更多」位置遮挡）。`nav` 在浮窗里改成
+  `flex:none/height:auto` 自撑内容、超过 `min(60vh,420px)` 自己滚动。
+  面板行标签用
   `::after{content:attr(aria-label)}` 补、隐藏原生 `panelTitle`；点面板行 →
   React 的 `selectPanel` 照常切换后收起，「更多」菜单锚点 / 账户 / 设备保持开；
   点空白 / Esc 收起。此态 brand/seats/others 幂等让位。

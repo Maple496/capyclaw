@@ -142,11 +142,15 @@ class FakeNode {
     this.dataset = {}
     this._handlers = {}
     this._rect = { left: 0, top: 0, width: 64, height: 28 }
+    /* 内容高（滚动内容）：默认等于布局高，测试可单独压低布局高模拟祖先挤压 */
+    this._scrollHeight = null
     this._html = ''
     this.textContent = ''
     this.id = ''
     this.type = ''
   }
+  get offsetHeight() { return this.getBoundingClientRect().height }
+  get scrollHeight() { return this._scrollHeight == null ? this.offsetHeight : this._scrollHeight }
   /* innerHTML 只解析 <span>…</span> 载体的文字（按钮标签对账要用），svg markup 留作字符串 */
   get innerHTML() { return this._html }
   set innerHTML(v) {
@@ -732,6 +736,15 @@ test('「更多」展开态收拢：触发几何、宿主进浮窗、默认收�
   assert.equal(panel.style.zIndex, '1088')
   assert.equal(panel.style.width, '312px', '背板宽随入口行自适应（假 DOM 入口行宽 300 + 2*MORE_PAD）')
   assert.equal(doc.querySelectorAll('[' + MORE_ROW_MARK + ']').length, 2, '注入行两枚：新会话/折叠侧栏')
+})
+
+test('「更多」背板按内容高：面板列表量内容高而不是被压矮的布局高', () => {
+  const s = scene()
+  s.nav._rect = { left: 0, top: 100, width: 224, height: 40 }
+  s.nav._scrollHeight = 132
+  load()
+  const panel = doc.querySelector('[' + MORE_PANEL_MARK + ']')
+  assert.equal(panel.style.height, '204px', '背板高按 nav 实际盒高累加')
 })
 
 test('「更多」开合：点开、注入行点收、空白收、Esc 收、菜单栏点击保持开', () => {

@@ -2,13 +2,14 @@
  * 跨平台合并（macOS 适配）的最小 DOM 单测。
  *
  * 验证把 caption-map-macos 0.2.0 同构版并入本包后新增的接线：
- *   - IS_DARWIN 提升到工厂作用域，几何常量按平台分流（预留区 12 / 更多左偏移 80）；
+ *   - IS_DARWIN 提升到工厂作用域，几何常量按平台分流（预留区 96 / 更多左偏移 80）；
  *   - 「标题栏壳」effect 仅 darwin 生效：设 data-windows-titlebar + 40px 高度变量 +
  *     注入零宽假菜单栏（data-capyclaw-macos-fake-menu），让区域映射 active() 与
  *     聊天停靠 FILL_SEL 两平台共用同一套门控；
- *   - 预留栏位占用态 CSS：darwin 自撑（max-width:none + no-drag），win 拉伸盒（right 钉 150）；
+ *   - 预留栏位占用态 CSS：两平台同一套拉伸盒（right 钉预留区左缘 + mount 均分），
+ *     darwin 只在预留宽度上不同（96 拖拽把手 vs win 150 系统按钮）；
  *   - 拆卸还原属性 / 变量 / 假菜单 / owner / 样式表；
- *   - win32 控制组：壳早退、CSS 走 win 分支（行为与合并前一致）。
+ *   - win32 控制组：壳早退，CSS 与 darwin 共用同一套几何、只有预留宽度不同。
  *
  * 假 DOM 与选择器引擎复用 workspaces-dropdown.test.mjs 那套（region map 效应要用
  * :has / class*= / 后代组合选择器与 closest/matches），不依赖真实浏览器。
@@ -270,12 +271,14 @@ test('darwin：标题栏壳设属性/高度变量/假菜单/owner，区域映射
   disposeAll(ctx)
 })
 
-test('darwin：预留栏位占用态自撑（max-width:none + no-drag），不钉 right:150', () => {
+test('darwin：预留栏位与 win 同构（拉伸盒 + mount 均分，右侧留 96 拖拽把手）', () => {
   const { doc, ctx } = load('darwin')
   const css = regionCss(doc)
-  assert.ok(css.includes('[' + EXTRA + '][data-occupied]{border:none!important;max-width:none!important'), 'darwin 占用态自撑')
-  assert.ok(!css.includes('right:150px'), 'darwin 无系统按钮预留区')
-  assert.ok(css.includes('-webkit-app-region:no-drag'), 'darwin 槽整体 no-drag')
+  assert.ok(css.includes('[' + EXTRA + '][data-occupied]{border:none!important;max-width:calc(100vw - 96px)!important'), 'darwin 占用态限宽 = 窗口 - 拖拽把手')
+  assert.ok(css.includes('right:96px!important'), 'right 钉在拖拽把手左缘（拉伸盒，与 win 同一份规则）')
+  assert.ok(css.includes('[' + EXTRA + '-mount]{display:flex!important;align-items:center!important;height:28px!important;flex:1 1 0!important'), 'mount 均分槽宽（与 win 同一份规则）')
+  assert.ok(!css.includes('46vw'), '不再 darwin 自撑 half-bar')
+  assert.ok(!css.includes('padding:0 8px!important;-webkit-app-region:no-drag'), '槽盒不再整体 no-drag（空白尾继承拖拽带）')
   disposeAll(ctx)
 })
 
