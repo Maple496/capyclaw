@@ -244,7 +244,7 @@
     {
       "id": "capyclaw-workbench",
       "name": "@capyclaw/capyclaw-workbench",
-      "version": "0.1.10",
+      "version": "0.1.11",
       "title": "CapyClaw 顶栏会话标签宿主",
       "description": "顶栏标签唯一真源（tab-store）+ 只读投影/三动作端点 + 工作区补登记 + 运行中会话纳入（规则三）。不再提供子会话工具与工作台呈现面。",
       "category": "service",
@@ -663,6 +663,6 @@
     "discord": "https://discord.gg/capyclaw",
     "email": "support@capyclaw.dev"
   },
-  "generatedAt": "2026-12-02T22:55:52.186Z",
+  "generatedAt": "2026-12-02T23:29:03.214Z",
   "generatedBy": "scripts/release/gen-registry.mjs"
 }

@@ -12,11 +12,11 @@
  *
  * 判活依据（2026-11-26 修正，重要）：宿主侧会话对象【没有 getSnapshot()】——
  * getSnapshot 是 renderer 的 Session 投影（dsh-api-session-controller/src/client/
- * sessions/session.ts:615），宿主里的 ctx.sessions.get(id) 只返回活 Session 本体。
+ * sessions/session.ts:615），宿主里的 sessions 服务 get(id) 只返回活 Session 本体。
  * 原实现用 sess.get(id).getSnapshot().running 判活 ⇒ 宿主恒 null ⇒ activity 恒空 ⇒
  * 规则三完全失效（用户 2026-11-26 报「活跃会话不进顶栏」的直接原因）。
  * 正确判据是 DSH 自己在三处用的同一句：
- *   ctx.agents.get(id)?.status === 'running'          // AgentStatus = 'idle'|'running'
+ *   agents 服务 get(id)?.status === 'running'          // AgentStatus = 'idle'|'running'
  * （dsh-agent/src/archive-admission.ts:28、dsh-api-session-controller/src/list.ts:133、
  *   同包 state/controller.ts:142）。子代理判活同理走 agents.get(childId).status。
  *

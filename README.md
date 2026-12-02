@@ -266,7 +266,7 @@ dsh profile 里链接的包，也就是本仓目录，没有 `root` 参数）。
 | [`@capyclaw/caption-map`](https://www.npmjs.com/package/@capyclaw/caption-map) | 0.4.9 | 区域映射 + 侧栏宽度固定：把侧栏底部入口行与面板列表映射到标题栏（Window |
 | [`@capyclaw/capyclaw-file-center`](https://www.npmjs.com/package/@capyclaw/capyclaw-file-center) | 0.1.1 | CapyClaw 文件中心：唯一真源的共享文件目录（内容寻址字节 + 具名条目索 |
 | [`@capyclaw/capyclaw-suite`](https://www.npmjs.com/package/@capyclaw/capyclaw-suite) | 0.1.8 | CapyClaw 顶栏会话标签宿主套件：tab-store 唯一真源 + 只读投 |
-| [`@capyclaw/capyclaw-workbench`](https://www.npmjs.com/package/@capyclaw/capyclaw-workbench) | 0.1.10 | CapyClaw 顶栏会话标签宿主：tab-store 唯一真源 + /capy |
+| [`@capyclaw/capyclaw-workbench`](https://www.npmjs.com/package/@capyclaw/capyclaw-workbench) | 0.1.11 | CapyClaw 顶栏会话标签宿主（标准接口版）：tab-store 唯一真源  |
 | [`@capyclaw/chat-slot`](https://www.npmjs.com/package/@capyclaw/chat-slot) | 0.1.0 | 聊天窗停靠：把会话面板（标题 + 页签 + 正文 + 输入框）整块投影到侧栏列的 |
 | [`@capyclaw/delegation-channel`](https://www.npmjs.com/package/@capyclaw/delegation-channel) | 0.1.1 | Subagent delegation channel for capyclaw |
 | [`@capyclaw/editor-host`](https://www.npmjs.com/package/@capyclaw/editor-host) | 0.1.12 | DSH 公共编辑器宿主插件：静态托管、租约仲裁、心跳与连接状态，向插件提供 ct |

@@ -258,7 +258,7 @@ import 装配库（`@capyclaw/suite-kit/workbench-faces` 仅保留兼容导出�
 ### 4.12 `raw@1`（逃生舱）
 
 `{ apply: function }`。只能单独使用，且必须在 `meta/foundation.allowlist.json` 的
-`raw` 段登记，带 `reason` 与 `until`。当前仓库有 2 个 raw 插件：
+`raw` 段登记，带 `reason` 与 `until`。2026-12-03 起仓库里 **0 个 raw 插件**（capyclaw-workbench 与 capyclaw-file-center 已迁标准接口组合）：
 1 个套件宿主 workbench（`capyclaw`，自管标签真源 + 4 条 session-tabs exact 路由）
 与 `@capyclaw/capyclaw-file-center`（共享 store + HTTP + 工具面 + 服务）。browser/ppt/canvas/wall
 四个桥套件工作台已于 2026-12-02 迁到 `workbench@1`；同日 `mail`、`rsp`、`unkernel` 三个直连套件

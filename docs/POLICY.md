@@ -143,17 +143,17 @@ mirror/official 是 layers 的逐字节镜像，由 `npm run d:check` 校验，�
 
 | 分类 | 数量 | 成员 |
 |---|---:|---|
-| 标准接口 | 25 | 11 个套件 skill 包（`createPlugin`+`skillProvider`）+ 已迁 ABI 的独立插件 + 四个桥套件工作台（browser/ppt/canvas/wall，`workbench@1`）+ 三个直连套件宿主（mail/rsp/unkernel，`workbench@1`）+ 网关（gateway，`own-server@1` 多前缀 + `tool-provider@1`，2026-12-02 迁出 raw；明细以 `npm run check:foundation` 为准） |
-| raw 逃生舱 | 2 | 1 个直连套件宿主 workbench（capyclaw，待自管标签真源/4 条 exact 路由单独设计）+ capyclaw-file-center（publisher 已归档移出；gateway 已于 2026-12-02 迁出——`own-server@1` 多前缀 + `tool-provider@1`；browser/ppt/canvas/wall 与直连 mail/rsp/unkernel 均已迁 `workbench@1`） |
+| 标准接口 | 27 | 11 个套件 skill 包（`createPlugin`+`skillProvider`）+ 已迁 ABI 的独立插件 + 四个桥套件工作台（browser/ppt/canvas/wall，`workbench@1`）+ 三个直连套件宿主（mail/rsp/unkernel，`workbench@1`）+ 网关（gateway，`own-server@1` 多前缀 + `tool-provider@1`）+ 文件中心（file-center，`own-server@1`+`service-provider@1`+`native-tools@1`）+ 顶栏标签宿主（capyclaw-workbench，`own-server@1`+`os.sessions`）（明细以 `npm run check:foundation` 为准） |
+| raw 逃生舱 | 0 | 2026-12-03 已清空：capyclaw-file-center 迁 `own-server@1` 多前缀 + `service-provider@1` + `native-tools@1`；capyclaw-workbench 迁 `own-server@1` 前缀 + `os.sessions` 状态端口（publisher 已归档移出；gateway 已于 2026-12-02 迁出；browser/ppt/canvas/wall 与直连 mail/rsp/unkernel 均已迁 `workbench@1`） |
 | driver 驱动层 | 5 | asset-service、editor-host、service-broker、service-host、tool-host |
 | 登记豁免 | 9 | 见 allowlist 的 grandfathered 段（均带 until + reason） |
 
 要点：
 
-- **只剩 1 个直连套件宿主用 raw@1**（capyclaw）：一次 apply 同时装配共享 webServer 的 4 条 session-tabs exact 路由 +
-  workStore 标签真源 + workspace/running reconciler，多面共享同一标签状态；`own-server@1` 多前缀只覆盖
-  「多条互不嵌套的 HTTP 前缀」，表达不了「同一份标签状态被 HTTP 与后台 reconciler 共享」，
-  需等组合接口或状态端口成熟后单独设计（详见 allowlist raw 段 reason）。
+- **raw@1 已清零**（2026-12-03）：capyclaw-workbench 迁 `own-server@1` 前缀 + `os.sessions` 状态端口
+  （4 条 session-tabs 路由 + workStore 标签真源 + workspace/running reconciler 由同一模块级 host 共享，
+  宿主服务经状态端口归一化）；capyclaw-file-center 迁 `own-server@1` 多前缀 + `service-provider@1` + `native-tools@1`。
+  组合规则见 `docs/plugin-composition-standard.md`。
   browser/ppt/canvas/wall 四个桥套件工作台已于 2026-12-02 迁 `workbench@1`（多面装配由内核适配器完成）；
   同日 mail/rsp/unkernel 三个直连套件也按同一模式迁出（`setup` + suite-kit 宿主包模式，
   描述符面经 `publishDescriptors` 保持原形状，rsp/unkernel 的「工具面就位后」动作走 `afterFaces()`）；
@@ -164,8 +164,7 @@ mirror/official 是 layers 的逐字节镜像，由 `npm run d:check` 校验，�
   `runtime-driver@1` 当前生产零使用。
 - **grandfathered 是登记豁免，不是模糊放行**：每条带 `until`+`reason`，阶段推进到 `until`
   自动变红，目标 P5 前清空；当前允许如实登记（不再要求「必须为空」）。
-- raw 逃生舱保留登记/reason/until 规则；`own-server@1` 已支持多 mount（2026-12-02 gateway 迁出并
-  由内核适配器测试覆盖），下一步重评 capyclaw 套件宿主的退役（publisher 已于 2026-11-30 归档）。
+- raw 逃生舱规则保留（登记/reason/until）；当前 raw 段为空（0 条），`check:foundation` 不再有 raw 豁免。
   `own-server` / `runtime-driver` 的历史样板件（`llm-tempkey` 用 `own-server`，`scrapling` 用
   `service-provider + runtime-driver + client-panel`）也已归档，示例保留在 `archive/official/`；
   suite 的 `services.json` 生产路径不变。

@@ -4,7 +4,7 @@
 
 ## 顶栏标签通道（宿主真源 → 客户端 keeper 只读投影）
 
-顶栏标签集合的**唯一真源**是 `lib/tab-store.mjs`（持久化在宿主 `work_meta` 的 `session-tabs:v1`）。客户端（keeper/tabs）只拿只读投影，写入全经三个动作端点（webServer exact 路由，与任何挂载前缀无关，`no-store`）：
+顶栏标签集合的**唯一真源**是 `lib/tab-store.mjs`（持久化在宿主 `work_meta` 的 `session-tabs:v1`）。客户端（keeper/tabs）只拿只读投影，写入全经三个动作端点（`own-server@1` 前缀 `/capyclaw/session-tabs` 下的路由，`no-store`）：
 
 | 端点 | 方法 | 作用 |
 | --- | --- | --- |
@@ -37,7 +37,7 @@ DSH 的 `session.create` 只有传 `workspaceId` 才登记工作区成员；**�
 
 ## 承载形态
 
-宿主进程内插件（foundation ABI raw@1，`inject:['webServer']`）：`lib/host.mjs` 的 `apply()` 直接装配 tabStore/sessionPort/两个 reconciler 并在共享 webServer 上注册 4 个 exact 路由；不建 service app、不挂前缀、不注册工具/描述符。公共 `safeGet` 复用 `@capyclaw/suite-kit/host`。`lib/session-port.mjs` 保留会话端口（reconciler 经 `listSessions` 拿记录、经宿主 `agents` 服务判活；`createSession` 成功即 `admit(id,'agent')` 的 AI 派发接线仍在，供原生子代理/未来接口使用）。
+宿主进程内插件（foundation 标准接口组合，2026-12-03 起）：`plugin.mjs` = `createPlugin` 声明 `own-server@1` 前缀 `/capyclaw/session-tabs` + `requires:['os.web@^1','os.sessions@^1']`；`lib/host.mjs` 的 `createWorkbenchHost({config,log,sessions})` 装配 tabStore + 两个 reconciler + 路由分派（state/admit/close/move），不再 `inject:['webServer']`、不再直接访问宿主服务。会话/工作区/判活全部经 `os.sessions` 状态端口（`listSessions`/`agentStatus`/`listWorkspaces`/`attachSession`），宿主服务名只出现在 foundation 的 dsh 适配器里。`lib/session-port.mjs` 已删除（迁移后无消费者）。
 
 ## 测试
 
@@ -45,8 +45,8 @@ DSH 的 `session.create` 只有传 `workspaceId` 才登记工作区成员；**�
 npm test
 ```
 
-- `test/session-port.test.mjs`：会话端口 + AI 派发成功 ⇒ 直接 `admit(id,'agent')` 写真源（无队列/drain 中转）+ 创建时工作区登记。
 - `test/workspace-attach.test.mjs`：工作区登记（路径匹配 / 幂等 / 只登记已存在 / 补登记跳过规则 / 周期运行器 + handled / 懒解析）。
 - `test/tab-store.test.mjs`：标签真源（白名单四来源含宿主-only `running` / admit 幂等 / close / move / rev）。
+- `test/host.test.mjs`：插件入口 spec 声明（own-server@1 + os.sessions/os.web、无 raw）+ state/admit/close/move 端点语义 + 持久化/释放/降级 + 工作区补登记 + 规则三（含自检与扩展上卷）。
 - `test/running-tabs.test.mjs`：规则三 reconciler（只纳真实 running+live+非子代理 / 冷会话与子代理排除 / 幂等 / 懒解析 / 周期运行器 / **回归：判活只认 `agents.status`，不认 renderer 的 `getSnapshot()`**）。
 - `test/host.test.mjs`：宿主装配（state/admit/close/move 端点 / 拒客户端提交 `running` / 无子会话前缀 / 工作区补登记与 running reconciler 接线 / 持久化 / 释放）。

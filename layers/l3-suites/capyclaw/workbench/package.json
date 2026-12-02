@@ -1,7 +1,7 @@
 {
   "name": "@capyclaw/capyclaw-workbench",
-  "version": "0.1.10",
-  "description": "CapyClaw 顶栏会话标签宿主：tab-store 唯一真源 + /capyclaw/session-tabs/{state,admit,close,move} 端点 + 工作区补登记 + running reconciler。子会话控制面（capyclaw_* 工具/套娃 UI/描述符）已于 2026-11-25 经用户授权删除。",
+  "version": "0.1.11",
+  "description": "CapyClaw 顶栏会话标签宿主（标准接口版）：tab-store 唯一真源 + /capyclaw/session-tabs/{state,admit,close,move} + 工作区补登记 + running reconciler；宿主能力经 os.web 前缀路由与 os.sessions 状态端口访问。",
   "type": "module",
   "main": "./plugin.mjs",
   "exports": {
@@ -21,8 +21,8 @@
     "platform": "both",
     "requires": {
       "capabilities": {
-        "tools.registry": "^1.0.0",
-        "tools.descriptors": "^1.1.0"
+        "os.web": "^1.0.0",
+        "os.sessions": "^1.0.0"
       }
     }
   },
@@ -40,11 +40,8 @@
     "test": "node --test --test-isolation=none test/*.test.mjs"
   },
   "dependencies": {
-    "@capyclaw/foundation": "^0.1.14",
-    "@capyclaw/plugin-kit": "^0.2.12",
-    "@capyclaw/service-host": "^0.1.11",
-    "@capyclaw/suite-kit": "^0.2.5",
-    "@capyclaw/tool-host": "^0.3.5"
+    "@capyclaw/foundation": "^0.1.29",
+    "@capyclaw/plugin-kit": "^0.2.12"
   },
   "author": {
     "name": "CapyClaw",

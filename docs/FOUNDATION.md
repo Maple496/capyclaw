@@ -19,13 +19,13 @@
 `npm run check:foundation` 的稳定输出：
 
 ```text
-基石层准入通过：43 个插件，标准迁移 25，raw 2，driver 6，豁免 9（阶段 P0），跳过 suite 10
+基石层准入通过：43 个插件，标准迁移 27，raw 0，driver 6，豁免 9（阶段 P0），跳过 suite 10
 ```
 
 | 分类 | 数量 | 说明 |
 |---|---:|---|
 | 标准接口 | 25 | 已迁 ABI 的独立插件与服务驱动（明细以 `npm run check:foundation` 输出为准） |
-| raw 逃生舱 | 2 | 1 个套件宿主 workbench（capyclaw，待自管标签真源/4 条 exact 路由单独设计）+ capyclaw-file-center，见 allowlist 的 reason；browser/ppt/canvas/wall 已于 2026-12-02 迁 `workbench@1`，同日 mail/rsp/unkernel 三个直连套件也迁出；gateway 同日迁出（两条顶层前缀走 `own-server@1` 多前缀、工具面走 `tool-provider@1`）；publisher 已于 2026-11-30 归档移出 |
+| raw 逃生舱 | 0 | 2026-12-03 已清空：capyclaw-file-center 迁 `own-server@1` 多前缀 + `service-provider@1` + `native-tools@1`；capyclaw-workbench 迁 `own-server@1` 前缀 + `os.sessions` 状态端口。此前 browser/ppt/canvas/wall 与 mail/rsp/unkernel 已于 2026-12-02 迁 `workbench@1`，gateway 迁 `own-server@1` 多前缀 + `tool-provider@1`；publisher 已于 2026-11-30 归档移出 |
 | driver 驱动层 | 5 | asset-service、editor-host、service-broker、service-host、tool-host |
 | 模糊豁免 | 9 | 均带 until + reason，见 allowlist 的 grandfathered 段 |
 
