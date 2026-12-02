@@ -1,0 +1,65 @@
+{
+  "name": "@capyclaw/gateway",
+  "version": "0.1.8",
+  "description": "统一入口网关：把本会话产出的静态产物与工作台，挂到 DSH 自带 Web 服务的 /s/<会话id>/ 命名空间下，端口从此不出现在地址里",
+  "type": "module",
+  "main": "./plugin.mjs",
+  "exports": {
+    ".": "./plugin.mjs",
+    "./lib": "./lib/index.mjs",
+    "./package.json": "./package.json"
+  },
+  "dsh": {
+    "bundle": {
+      "patch": "./cordis.patch.yml"
+    },
+    "category": "service",
+    "platform": "both",
+    "requires": {
+      "capabilities": {
+        "os.web": "^1.0.0",
+        "os.tools": "^1.0.0"
+      }
+    }
+  },
+  "meta": {
+    "title": "统一入口网关",
+    "description": "给每个会话一个 127.0.0.1:10170/s/<会话id>/ 的入口：静态产物直接出链，工作台按会话别名跳转，端口隐身。"
+  },
+  "files": [
+    "plugin.mjs",
+    "lib/",
+    "cordis.patch.yml",
+    "README.md"
+  ],
+  "scripts": {
+    "test": "node --test \"test/*.test.mjs\""
+  },
+  "dependencies": {
+    "@capyclaw/foundation": "^0.1.24",
+    "@capyclaw/plugin-kit": "^0.2.12"
+  },
+  "engines": {
+    "node": ">=18",
+    "dsh": "^0.2.0-rc.2"
+  },
+  "publishConfig": {
+    "access": "public"
+  },
+  "license": "MIT",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/Maple496/capyclaw.git",
+    "directory": "layers/l1-drivers/capyclaw-gateway"
+  },
+  "keywords": [
+    "dsh",
+    "dsh-plugin",
+    "gateway",
+    "portal"
+  ],
+  "bugs": {
+    "url": "https://github.com/Maple496/capyclaw/issues"
+  },
+  "homepage": "https://github.com/Maple496/capyclaw/tree/main/layers/l1-drivers/capyclaw-gateway#readme"
+}

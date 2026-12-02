@@ -14,11 +14,11 @@
  *   4. 断言 tarball 里没有「列了但没实体」的悬空项。
  *
  * 覆盖两种输入：
- *   - `A/artifacts/suites/<bridge>/package`（拼装产物，套件类，直接校验）
- *   - `A|B|C/dist/*.zip`（已打好的 zip，解压后校验）——--zips
+ *   - `artifacts/suites/<bridge>/package`（拼装产物，套件类，直接校验）
+ *   - `A|B|artifacts/publish-c/*.zip`（已打好的 zip，解压后校验）——--zips
  *
  * 用法：
- *   node scripts/checks/check-self-contained.mjs            # 校验 A/artifacts/suites + 各类 dist 最新版
+ *   node scripts/checks/check-self-contained.mjs            # 校验 artifacts/suites + 各类 dist 最新版
  *   node scripts/checks/check-self-contained.mjs --suites   # 只校验 suite 拼装产物
  *   node scripts/checks/check-self-contained.mjs --zips     # 只校验 zip
  *   node scripts/checks/check-self-contained.mjs --json
@@ -31,7 +31,7 @@ import { fileURLToPath } from 'node:url'
 
 import { computeDependencyClosure, createWorkspaceResolver } from '@capyclaw/plugin-kit/packaging/self-contained'
 
-import { CLASS_IDS, classDir, suitesRoot } from '../../C/tools/capyclaw-plugin-release/lib/classes.mjs'
+import { CLASS_IDS, classDir, suitesRoot } from '../../tooling/tools/capyclaw-plugin-release/lib/classes.mjs'
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', '..')
 const NPM_CLI = path.join(path.dirname(process.execPath), 'node_modules', 'npm', 'bin', 'npm-cli.js')
@@ -143,7 +143,7 @@ export function selfContainedTarballErrors(dir, { root = ROOT } = {}) {
   }
 }
 
-/** 列出 A/artifacts/suites 下各 bridge 的 package 目录。 */
+/** 列出 artifacts/suites 下各 bridge 的 package 目录。 */
 function suiteDirs() {
   const base = suitesRoot(ROOT)
   if (!fs.existsSync(base)) return []
@@ -166,7 +166,7 @@ function unzip(zipFile, dest) {
   if (r.status !== 0) throw new Error(`解压失败: ${r.stderr || r.stdout}`)
 }
 
-/** 每个包名只取最新版本（扫 A/dist、B/dist、C/dist）。 */
+/** 每个包名只取最新版本（扫 artifacts/dist、artifacts/publish、artifacts/publish-c）。 */
 function latestZips() {
   const all = []
   for (const cls of CLASS_IDS) {

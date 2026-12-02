@@ -1,0 +1,56 @@
+{
+  "$schema": "../../../../../l2-libraries/capyclaw-suite-kit/suite.schema.json",
+  "title": "展示墙工作台套件",
+  "description": "主区空态选择器（挂在 dsh 的 /capyclaw/wall，路由与端口由基建决定）：会话未绑定模式时列出已注册的工作台类型，点选即显式认领会话模式；零工具零技能。公共基建（os / toolHost / serviceHost / assets / serviceBroker）由 @capyclaw/core 统一提供，需同一 profile 启用它。",
+  "base": [
+    "@capyclaw/service-host",
+    "@capyclaw/tool-host",
+    "@capyclaw/asset-service",
+    "@capyclaw/service-broker"
+  ],
+  "packages": {
+    "@capyclaw/wall-workbench": {
+      "role": "runtime",
+      "version": "^0.1.7",
+      "path": "../capyclaw-wall-workbench",
+      "requires": {
+        "capabilities": {
+          "host.http": "^1.0.0",
+          "tools.registry": "^1.0.0",
+          "assets.store": "^1.0.0"
+        }
+      },
+      "provides": {
+        "tools": [
+          "wall_*"
+        ],
+        "capabilities": {
+          "editor.bridge": "1.0.0",
+          "wall.runtime": "1.0.0",
+          "wall.tools": "1.0.0",
+          "wall.surfaceLifecycle": "1.0.0"
+        }
+      },
+      "surfaceLifecycle": {
+        "hooks": [
+          "onVisibility",
+          "suspendRender",
+          "resumeRender",
+          "rehydrate"
+        ],
+        "headlessObservation": true
+      }
+    }
+  },
+  "rows": [
+    {
+      "id": "wall-workbench",
+      "name": "@capyclaw/wall-workbench",
+      "config": {
+        "mountPath": "/capyclaw/wall",
+        "idleDefault": true
+      }
+    }
+  ],
+  "checks": []
+}

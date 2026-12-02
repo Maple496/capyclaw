@@ -1,0 +1,30 @@
+{
+  "suite": "browser-suite",
+  "suiteVersion": "0.2.51",
+  "packages": {
+    "@capyclaw/browser-skill-api": {
+      "version": "0.2.10",
+      "apiVersion": null,
+      "path": "../capyclaw-browser-skill-api",
+      "sha256": "1253de300b80191acc0f25a3afa5c2b85309070acd26836daf71ec4bb61fe2c3"
+    },
+    "@capyclaw/browser-skill-browser": {
+      "version": "0.2.10",
+      "apiVersion": null,
+      "path": "../capyclaw-browser-skill-browser",
+      "sha256": "0ef0e6083e035a8df1814c82fe3d4fef141d0d320c7e681db7e5e46cca47bef4"
+    },
+    "@capyclaw/browser-skill-ops": {
+      "version": "0.2.10",
+      "apiVersion": null,
+      "path": "../capyclaw-browser-skill-ops",
+      "sha256": "7db7328356b7699877397f512eb38868b15ed53dc7d481b3e291a676c735be45"
+    },
+    "@capyclaw/browser-workbench": {
+      "version": "0.1.28",
+      "apiVersion": null,
+      "path": "../capyclaw-browser-workbench",
+      "sha256": "d65d21825f47a5591b01260d75f456857944ba0b3d282172125eda51f883d855"
+    }
+  }
+}

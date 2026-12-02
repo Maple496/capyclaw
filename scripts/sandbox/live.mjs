@@ -9,7 +9,7 @@ import { fileURLToPath } from 'node:url'
 
 import { ROOT, randomPort, startService, waitFor, getJson, mcpCaller, mcpText, tempDir } from '../e2e/harness.mjs'
 
-const require2 = createRequire(path.join(ROOT, 'A/projects', 'canvas', 'package.json'))
+const require2 = createRequire(path.join(ROOT, 'layers/l3-suites', 'canvas', 'package.json'))
 
 /** 通用断言记录。 */
 function tally(rec) {

@@ -1,0 +1,150 @@
+{
+  "$schema": "../../../../../l2-libraries/capyclaw-suite-kit/suite.schema.json",
+  "title": "Canvas 文档工作台套件",
+  "description": "Canvas 宿主内嵌工作台（编辑器挂 dsh 的 /capyclaw/canvas，路由与端口由基建决定）+ 4 个独立 skill 包 + 文档工作台框架 + 底层 kit + 服务中间件（broker）；公共基建（os / toolHost / serviceHost / assets / serviceBroker / editorHost）由 @capyclaw/core 统一提供，需同一 profile 启用它。",
+  "base": [
+    "@capyclaw/service-host",
+    "@capyclaw/tool-host",
+    "@capyclaw/asset-service",
+    "@capyclaw/editor-host",
+    "@capyclaw/service-broker"
+  ],
+  "packages": {
+    "@capyclaw/canvas-skill-api": {
+      "role": "skills",
+      "version": "^0.3.9",
+      "path": "../capyclaw-canvas-skill-api",
+      "requires": {
+        "@capyclaw/canvas-workbench": "^0.2.30",
+        "capabilities": {
+          "canvas.runtime": "^1.0.0"
+        }
+      },
+      "provides": {
+        "skills": [
+          "canvasist-api"
+        ],
+        "capabilities": {
+          "canvas.workflows": "1.0.0"
+        }
+      }
+    },
+    "@capyclaw/canvas-skill-authoring": {
+      "role": "skills",
+      "version": "^0.3.9",
+      "path": "../capyclaw-canvas-skill-authoring",
+      "requires": {
+        "@capyclaw/canvas-workbench": "^0.2.30",
+        "capabilities": {
+          "canvas.runtime": "^1.0.0"
+        }
+      },
+      "provides": {
+        "skills": [
+          "canvasist-authoring"
+        ],
+        "capabilities": {
+          "canvas.workflows": "1.0.0"
+        }
+      }
+    },
+    "@capyclaw/canvas-skill-canvas": {
+      "role": "skills",
+      "version": "^0.3.9",
+      "path": "../capyclaw-canvas-skill-canvas",
+      "requires": {
+        "@capyclaw/canvas-workbench": "^0.2.30",
+        "capabilities": {
+          "canvas.runtime": "^1.0.0"
+        }
+      },
+      "provides": {
+        "skills": [
+          "canvas"
+        ],
+        "capabilities": {
+          "canvas.workflows": "1.0.0"
+        }
+      }
+    },
+    "@capyclaw/canvas-skill-editing": {
+      "role": "skills",
+      "version": "^0.3.9",
+      "path": "../capyclaw-canvas-skill-editing",
+      "requires": {
+        "@capyclaw/canvas-workbench": "^0.2.30",
+        "capabilities": {
+          "canvas.runtime": "^1.0.0"
+        }
+      },
+      "provides": {
+        "skills": [
+          "canvasist-editing"
+        ],
+        "capabilities": {
+          "canvas.workflows": "1.0.0"
+        }
+      }
+    },
+    "@capyclaw/canvas-workbench": {
+      "role": "runtime",
+      "version": "^0.2.30",
+      "path": "../capyclaw-canvas-workbench",
+      "requires": {
+        "capabilities": {
+          "host.http": "^1.0.0",
+          "tools.registry": "^1.0.0",
+          "assets.store": "^1.0.0",
+          "editor.host": "^1.0.0"
+        }
+      },
+      "provides": {
+        "tools": [
+          "canvas_*"
+        ],
+        "capabilities": {
+          "editor.bridge": "1.0.0",
+          "doc.model": "1.0.0",
+          "canvas.runtime": "1.0.0",
+          "canvas.tools": "1.0.0",
+          "canvas.surfaceLifecycle": "1.0.0"
+        }
+      },
+      "surfaceLifecycle": {
+        "hooks": [
+          "onVisibility",
+          "suspendRender",
+          "resumeRender",
+          "rehydrate"
+        ],
+        "headlessObservation": true
+      }
+    }
+  },
+  "rows": [
+    {
+      "id": "canvas-workbench",
+      "name": "@capyclaw/canvas-workbench",
+      "config": {
+        "mountPath": "/capyclaw/canvas"
+      }
+    },
+    {
+      "id": "canvas-skill-canvas",
+      "name": "@capyclaw/canvas-skill-canvas"
+    },
+    {
+      "id": "canvas-skill-api",
+      "name": "@capyclaw/canvas-skill-api"
+    },
+    {
+      "id": "canvas-skill-authoring",
+      "name": "@capyclaw/canvas-skill-authoring"
+    },
+    {
+      "id": "canvas-skill-editing",
+      "name": "@capyclaw/canvas-skill-editing"
+    }
+  ],
+  "checks": []
+}

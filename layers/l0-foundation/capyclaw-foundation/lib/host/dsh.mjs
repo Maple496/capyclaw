@@ -1,0 +1,143 @@
+/**
+ * dsh 宿主适配器：把 Cordis ctx 翻译成内核认识的 Host 接口。
+ *
+ * 这是整个 foundation 里**唯一**知道 dsh 服务名的地方。换一个 agent 运行时，
+ * 只需要照着 Host 接口写一个新的适配器（lib/host/<runtime>.mjs），
+ * 内核、ABI 与应用插件都不改。
+ *
+ * Host 接口（v1）：
+ *   kind           宿主标识
+ *   capabilities() 返回 { 'os.xxx': '1.0.0' }，用于 mount 前的能力校验
+ *   log()          返回 { debug/info/warn/error } 或 undefined
+ *   skills()       { registerProvider(factory) => dispose }
+ *   tools()        { registerWithDsh(ctx, registry, { namespace }) => dispose }
+ *   http()         { createApp({id}), createSharedHost({id}) }
+ *   web()          { register({kind, path, handler}) => dispose, port } | undefined
+ *   proc()         { start(serviceSpec) => Promise<{errors?}>, stop(id) }
+ *   ui()           { createEditorHost({ id, dir, basePath, index }) }
+ *   assets()       { put, get, ... } | undefined —— 资产字节仓（asset-service）
+ *
+ * `web()` 是宿主网页端口本身（dsh 即 ctx.webServer）。拿到它时，内核一律把 HTTP
+ * 挂到该端口的路径前缀下，不再另起端口；拿不到才退回 os.net 的独立监听。
+ */
+import { getService } from '../ctx-service.mjs'
+import { detectDshCapabilities } from './caps.mjs'
+
+export const HOST_VERSION = '1.0.0'
+
+export function createDshHost(ctx) {
+  return {
+    kind: 'dsh',
+    version: HOST_VERSION,
+    capabilities: () => detectDshCapabilities(ctx),
+    log: () => getService(ctx, 'logger'),
+    skills: () => getService(ctx, 'skills'),
+    tools: () => {
+      const toolHost = getService(ctx, 'toolHost')
+      if (!toolHost?.registerWithDsh) return null
+      return {
+        // tool-host reads ctx.tools directly. Pass only the resolved native tool
+        // service, not the foundation fiber's non-injected Cordis proxy.
+        register: (registry, options) => toolHost.registerWithDsh({ tools: getService(ctx, 'tools') }, registry, options),
+      }
+    },
+    http: () => getService(ctx, 'serviceHost'),
+    web: () => getService(ctx, 'webServer'),
+    proc: () => getService(ctx, 'serviceBroker'),
+    ui: () => getService(ctx, 'editorHost'),
+    plugins: () => getService(ctx, 'pluginManager'),
+    /* 会话/工作区状态端口（os.sessions）：顶栏标签真源这类宿主形态插件需要读「哪些会话在跑、
+     * 归属哪个工作区」，并补登记工作区成员。三个宿主服务（sessionQuery/sessions/agents/
+     * workspaceRegistry）都可缺省：缺哪个方法就按声明的降级语义处理，不把 DSH 的
+     * sessionController/settings/record 结构泄漏给应用插件（归一化在这里完成）。 */
+    sessions: () => {
+      const listSource = () => {
+        const query = getService(ctx, 'sessionQuery')
+        if (query && typeof query.listSessions === 'function') return query
+        const sessions = getService(ctx, 'sessions')
+        if (sessions && typeof sessions.list === 'function') return sessions
+        return null
+      }
+      const agentOf = (id) => {
+        const agents = getService(ctx, 'agents')
+        if (!agents || typeof agents.get !== 'function' || typeof id !== 'string' || !id) return undefined
+        try {
+          const agent = agents.get(id)
+          return agent && typeof agent.status === 'string' ? agent.status : undefined
+        } catch { return undefined }
+      }
+      const workspaces = () => {
+        const registry = getService(ctx, 'workspaceRegistry')
+        if (!registry || typeof registry.list !== 'function') return null
+        try {
+          const list = registry.list()
+          return Array.isArray(list) ? list : []
+        } catch { return null }
+      }
+      return {
+        async listSessions() {
+          const source = listSource()
+          if (!source) {
+            const error = new Error('当前宿主没有 sessionQuery/sessions 服务，无法列出会话')
+            error.code = 'SESSION_SERVICE_UNAVAILABLE'
+            throw error
+          }
+          const records = await (typeof source.listSessions === 'function' ? source.listSessions() : source.list())
+          const items = Array.isArray(records) ? records : []
+          const normalized = []
+          for (const record of items) {
+            const header = record?.header ?? record
+            const id = header?.id ?? header?.sessionId
+            if (typeof id !== 'string' || !id) continue
+            normalized.push({
+              id,
+              live: record?.live !== false,
+              origin: header?.origin,
+              cwd: header?.cwd,
+              parentSession: header?.parentSession,
+            })
+          }
+          return normalized
+        },
+        agentStatus: (id) => agentOf(id),
+        listWorkspaces() {
+          const list = workspaces()
+          if (!list) return []
+          return list.map((workspace) => ({
+            path: typeof workspace?.path === 'string' ? workspace.path : '',
+            sessionIds: Array.isArray(workspace?.sessionIds) ? [...workspace.sessionIds] : [],
+          }))
+        },
+        async attachSession(workspacePath, sessionId) {
+          if (typeof workspacePath !== 'string' || !workspacePath) return false
+          if (typeof sessionId !== 'string' || !sessionId) return false
+          const list = workspaces()
+          if (!list) return false
+          const workspace = list.find((item) => item && item.path === workspacePath)
+          if (!workspace || typeof workspace.attachSession !== 'function') return false
+          try {
+            await workspace.attachSession(sessionId)
+            return true
+          } catch { return false }
+        },
+      }
+    },
+    assets: () => getService(ctx, 'assets'),
+    // 共享文件通道（file-center）：跨插件交接产物的唯一总线，一律以 @file/<id> 引用。
+    // 缺席返回 null（消费者降级为只接受本机路径，不得自建目录标准）。
+    files: () => getService(ctx, 'fileCenter'),
+    // 工作台「面」装配端口所需的服务集合（ctx.os.workbench 用）。缺席项为 undefined，
+    // 端口侧的 resolve 会把它当成「宿主没有这个面」优雅降级。
+    workbench: () => ({
+      toolHost: getService(ctx, 'toolHost'),
+      webServer: getService(ctx, 'webServer'),
+      tools: getService(ctx, 'tools'),
+      systemPrompt: getService(ctx, 'systemPrompt'),
+      /* 工作台业务启动可能用到的可选服务（缺省由业务侧降级）：
+       * 编辑器宿主（文档系）、作品库 scoped client、旧会话底座 workStore。 */
+      editorHost: getService(ctx, 'editorHost'),
+      workspace: getService(ctx, 'workspace'),
+      workStore: getService(ctx, 'workStore'),
+    }),
+  }
+}

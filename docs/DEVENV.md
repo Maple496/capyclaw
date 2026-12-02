@@ -33,8 +33,8 @@ npm run bootstrap -- --full
 ## 日常命令速查
 
 ```bash
-npm run build            # 构建全部项目产物（ppt + canvas + browser → A/projects/<id>/artifacts/plugin/）
-npm run check            # 构建漂移 + exports/patches/foundation + 产物位置与新鲜度 + publisher 等价性 + npm 清单
+npm run build            # 构建全部项目产物（ppt + canvas + browser → layers/l3-suites/<id>/artifacts/plugin/）
+npm run check            # 构建漂移 + exports/patches/foundation + 产物位置与新鲜度 + registry 一致性 + npm 清单
 npm run validate-all     # 全部插件结构校验
 npm run test:e2e         # 七层验证（静态/单元/服务/broker/发布/真浏览器/宿主接线）
 npm run verify:install   # 沙箱安装形态验证（见下）
@@ -42,8 +42,8 @@ npm run release          # zip + index + 整源包 + 源校验 + registry/npm �
 npm run clean            # dist 回收计划（dry-run）；clean:apply 执行
 ```
 
-> npm 发布不在本仓：由 dsh 内的 `@capyclaw/publisher` 插件执行（`publisher_preview`
-> / `publisher_execute`），见 [PUBLISHING.md](PUBLISHING.md)。
+> npm 发布不在本仓：由 dsh 内的 `@capyclaw/version-sync` 插件执行（`versionsync_scan`
+> / `versionsync_publish`），见 [PUBLISHING.md](PUBLISHING.md)。
 
 > 单元层取舍：L2 只跑 canvas 的 `node --test`（55 项）；ppt/browser 的
 > `src/mcp`、`src/core` 无独立单测层，由 L3 服务冒烟（真实拉起 relay、走
@@ -67,7 +67,7 @@ npm run verify:install -- --skip-browser
 - 沙箱目录名**故意含空格**（`dsh plugin sandbox-*`）——Windows 用户路径的经典翻车点，全程无 shell 拼接
 - 断言：依赖树 0 UNMET、28 插件 cordis 加载、canvas 22 工具真浏览器链路、ppt 27 工具冒烟
 
-### 发布闸（dsh 内 @capyclaw/publisher 插件，preview 即生效）
+### 发布闸（dsh 内 @capyclaw/version-sync 插件，scan 即生效）
 
 - **同版本漂移闸**：本地 `npm pack` sha1 与 registry `dist.shasum` 不一致 → 拒发并要求 bump（npm 禁止同版本重发）
 - **发布顺序闸**：待发包的 `@capyclaw/*` 依赖闭包必须「registry 已可解析」或「同批发布」，否则拒发——拦截「发了 suite 但 document-workbench 还没发」导致用户安装 404/ETARGET 的顺序手滑
@@ -84,8 +84,8 @@ npm run verify:install -- --skip-browser
 ## 发布（在 dsh 内执行，本仓无发布脚本）
 
 - 前置：dsh 宿主机 `npm whoami` 已登录 capyclaw 发布账号，或设 `NODE_AUTH_TOKEN`
-- 工具：`publisher_whoami` → `publisher_preview({ root })` → `publisher_execute({ root, confirm: true })`
-  （`root` = 本仓 checkout 路径，或设 `DSH_PUBLISHER_ROOT`）
+- 工具：`versionsync_scan` → `versionsync_publish({ confirm: true })`
+  （工具读当前 dsh profile 里链接的包，不传仓库路径）
 - 顺序纪律由插件的顺序闸自动把守（支撑库先于插件）；同版本号内容变化必须 bump
   （npm 禁止同版本重发），用 `scripts/release/bump.mjs`（默认 dry-run，`--write` 落盘；
   `--sync-refs` 收口 suite 引用），详见 PUBLISHING.md
@@ -111,7 +111,7 @@ dsh plugin --profile <name> add @capyclaw/canvas-suite
 
 ```bash
 # 1. 未发布包先 pack（等价发布后形态）
-npm pack --pack-destination /tmp/tb A/projects/browser/artifacts/plugin/capyclaw-browser-skill-api
+npm pack --pack-destination /tmp/tb layers/l3-suites/browser/artifacts/plugin/capyclaw-browser-skill-api
 
 # 2. 建隔离 profile
 cp -r ~/.dsh/profiles/web ~/.dsh/profiles/realtest

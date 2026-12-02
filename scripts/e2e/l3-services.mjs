@@ -2,7 +2,6 @@
  * L3 服务/MCP 冒烟层（双 bridge 对称）：
  *   - 双 relay：/healthz（pid/contractsOk）+ /mcp 握手（initialize/tools/list/能力探测）
  *     + 编辑器页 + /assets 上传回读，干净关停
- *   - skills-service：/healthz（providers 数 = ppt skill 包数）+ /skills + SKILL 正文
  *   - scrapling 爬虫工作台：独立服务 + /healthz/metrics + 离线自爬 + 二次提取 + 单测
  *   - workbench host.mjs 模板产物：mock ctx 调 apply() 真实拉起 relay 再 dispose
  *   - 各 skill 包：mock ctx 注册 provider，list/get 与契约 note 豁免规则
@@ -16,19 +15,19 @@ import { ROOT, Recorder, randomPort, run, startService, tempDir, waitFor, getJso
 const RELAYS = [
   {
     ns: 'browser',
-    dir: path.join(ROOT, 'A/projects/browser/artifacts/plugin/capyclaw-browser-workbench'),
+    dir: path.join(ROOT, 'layers/l3-suites/browser/artifacts/plugin/capyclaw-browser-workbench'),
     capTool: 'browser_capabilities',
     editorFiles: ['/index.html', '/app.js', '/style.css', '/demo/form.html'],
   },
   {
     ns: 'ppt',
-    dir: path.join(ROOT, 'A/projects/ppt/artifacts/plugin/capyclaw-ppt-workbench'),
+    dir: path.join(ROOT, 'layers/l3-suites/ppt/artifacts/plugin/capyclaw-ppt-workbench'),
     capTool: 'ppt_capabilities',
     editorFiles: ['/index.html', '/app.js', '/ppt-full-app.js'],
   },
   {
     ns: 'canvas',
-    dir: path.join(ROOT, 'A/projects/canvas/artifacts/plugin/capyclaw-canvas-workbench'),
+    dir: path.join(ROOT, 'layers/l3-suites/canvas/artifacts/plugin/capyclaw-canvas-workbench'),
     capTool: 'canvas_capabilities',
     editorFiles: ['/index.html', '/app.js', '/canvas-full-app.js'],
   },
@@ -103,7 +102,7 @@ async function relaySmoke(rec, { ns, dir, capTool, editorFiles }) {
  * 无头模式跑（不打扰桌面）；本机没有可用浏览器时跳过不失败（诚实边界）。 */
 async function browserRealSmoke(rec) {
   const port = randomPort()
-  const dir = path.join(ROOT, 'A/projects/browser/artifacts/plugin/capyclaw-browser-workbench')
+  const dir = path.join(ROOT, 'layers/l3-suites/browser/artifacts/plugin/capyclaw-browser-workbench')
   const state = tempDir('l3-browser-real')
   const svc = await startService(process.execPath, [path.join(dir, 'server/relay.mjs'), '--port', String(port), '--dir', state], {
     logFile: path.join(state, 'relay.log'),
@@ -171,43 +170,10 @@ async function browserRealSmoke(rec) {
   }
 }
 
-async function skillsServiceSmoke(rec) {
-  const port = randomPort()
-  const dir = path.join(ROOT, 'C/packages/capyclaw-skills-service')
-  const state = tempDir('l3-skills')
-  const svc = await startService(process.execPath, ['server.mjs', '--port', String(port)], {
-    cwd: dir,
-    logFile: path.join(state, 'skills.log'),
-    readyFn: async () => {
-      const h = await getJson(`http://127.0.0.1:${port}/healthz`, 3000).catch(() => null)
-      return h?.ok ? h : null
-    },
-  })
-  try {
-    /* providers/技能数的单一真源 = ppt skill 产物包目录（skills-service 只聚合
-     * capyclaw-ppt-skill-*；2026-11 技能合并 8→2 后不再硬编码个数）。 */
-    const expected = fs.readdirSync(path.join(ROOT, 'A/projects/ppt/artifacts/plugin'), { withFileTypes: true })
-      .filter((e) => e.isDirectory() && e.name.startsWith('capyclaw-ppt-skill-')).length
-    const h = await getJson(`http://127.0.0.1:${port}/healthz`)
-    rec.check(`skills-service /healthz（service=dsh-skills, providers=${expected}）`,
-      h.service === 'dsh-skills' && h.providers === expected, JSON.stringify({ service: h.service, providers: h.providers }))
-    const skills = await getJson(`http://127.0.0.1:${port}/skills`)
-    const list = skills.skills || []
-    rec.check(`skills-service /skills = ${expected} 个技能`, list.length === expected, `实际 ${list.length}`)
-    const one = list.find((s) => s.name === 'ppt') || list[0]
-    const detail = await getJson(`http://127.0.0.1:${port}/skills/${encodeURIComponent(one.name)}`)
-    rec.check(`skills-service /skills/${one.name} 返回正文`,
-      typeof detail.content === 'string' && detail.content.length > 100, `content ${String(detail.content || '').length} 字`)
-  } finally {
-    await svc.stop()
-    fs.rmSync(state, { recursive: true, force: true })
-  }
-}
-
 /* scrapling 爬虫工作台：独立服务真实拉起 + 离线自爬演示页全链路。 */
 async function scraplingWorkbenchSmoke(rec) {
   const port = randomPort()
-  const dir = path.join(ROOT, 'B/official/capyclaw-scrapling')
+  const dir = path.join(ROOT, 'archive/official/capyclaw-scrapling')
   const state = tempDir('l3-scrapling')
   const svc = await startService(process.execPath, ['server/server.mjs', '--port', String(port)], {
     cwd: dir,
@@ -287,43 +253,43 @@ async function scraplingWorkbenchSmoke(rec) {
 }
 
 async function hostTemplateSmoke(rec, { ns, dir }) {
-  const port = randomPort()
+  /* 2026-12-02 起工作台是 workbench@1 标准插件：入口只能由内核挂载，
+   * 不再有独立端口分支。真实 HTTP 挂载/工具面/__host__ 由 L7 覆盖，
+   * 这里只守结构契约与「无内核时必须明确失败」。 */
   const state = tempDir(`l3-host-${ns}`)
-  const mockCtx = { get: () => null }
-  const hostUrl = pathToFileURL(path.join(dir, 'lib/host.mjs')).href
-  const host = await import(hostUrl)
-  let dispose = null
+  const entryPath = path.join(dir, 'plugin.mjs')
+  const entry = await import(pathToFileURL(entryPath).href)
+  const entrySource = fs.readFileSync(entryPath, 'utf8')
   try {
-    dispose = await host.apply(mockCtx, { port, hostDir: state })
-    const h = await waitFor(async () => getJson(`http://127.0.0.1:${port}/healthz`, 3000).catch(() => null), {
-      timeoutMs: 25000, label: `${ns} host.apply() relay`,
-    })
-    rec.check(`${ns} host.mjs 模板 apply() 拉起 relay（兼容入口真实可跑）`, h.ok === true && typeof h.pid === 'number',
-      JSON.stringify({ ok: h.ok, pid: h.pid }))
-  } catch (error) {
-    rec.check(`${ns} host.mjs 模板 apply()`, false, error.message)
+    rec.check(`${ns} host.mjs 模板转出 workbench@1 标准插件`,
+      entry.name === `${ns}-workbench-host` && (entry.inject || []).includes('os')
+        && typeof entry.apply === 'function' && /workbench\(\s*\{/.test(entrySource),
+      JSON.stringify({ name: entry.name, inject: entry.inject, workbench: /workbench\(\s*\{/.test(entrySource) }))
+    let missing = null
+    try { await entry.apply({ get: () => null }, { hostDir: state }) } catch (error) { missing = error }
+    rec.check(`${ns} 无内核时 apply 明确拒绝（不再走独立端口）`,
+      Boolean(missing) && /ctx\.os 不可用/.test(String(missing?.message || missing)),
+      String(missing?.message || missing).slice(0, 160))
   } finally {
-    try { if (dispose) await dispose() } catch { /* 尽力回收 */ }
-    await new Promise((r) => setTimeout(r, 500))
     fs.rmSync(state, { recursive: true, force: true })
   }
 }
 
 async function skillProviderSmoke(rec) {
   const pkgs = [
-    ...fs.readdirSync(path.join(ROOT, 'A/projects/ppt/artifacts/plugin'), { withFileTypes: true })
+    ...fs.readdirSync(path.join(ROOT, 'layers/l3-suites/ppt/artifacts/plugin'), { withFileTypes: true })
       .filter((e) => e.isDirectory() && e.name.startsWith('capyclaw-ppt-skill-'))
-      .map((e) => ['ppt', path.join(ROOT, 'A/projects/ppt/artifacts/plugin', e.name)]),
-    ...fs.readdirSync(path.join(ROOT, 'A/projects/canvas/artifacts/plugin'), { withFileTypes: true })
+      .map((e) => ['ppt', path.join(ROOT, 'layers/l3-suites/ppt/artifacts/plugin', e.name)]),
+    ...fs.readdirSync(path.join(ROOT, 'layers/l3-suites/canvas/artifacts/plugin'), { withFileTypes: true })
       .filter((e) => e.isDirectory() && e.name.startsWith('capyclaw-canvas-skill-'))
-      .map((e) => ['canvas', path.join(ROOT, 'A/projects/canvas/artifacts/plugin', e.name)]),
-    ...fs.readdirSync(path.join(ROOT, 'A/projects/browser/artifacts/plugin'), { withFileTypes: true })
+      .map((e) => ['canvas', path.join(ROOT, 'layers/l3-suites/canvas/artifacts/plugin', e.name)]),
+    ...fs.readdirSync(path.join(ROOT, 'layers/l3-suites/browser/artifacts/plugin'), { withFileTypes: true })
       .filter((e) => e.isDirectory() && e.name.startsWith('capyclaw-browser-skill-'))
-      .map((e) => ['browser', path.join(ROOT, 'A/projects/browser/artifacts/plugin', e.name)]),
+      .map((e) => ['browser', path.join(ROOT, 'layers/l3-suites/browser/artifacts/plugin', e.name)]),
   ]
   let okCount = 0
   const failures = []
-  const { createKernel } = await import(pathToFileURL(path.join(ROOT, 'C/packages/capyclaw-foundation/lib/kernel.mjs')).href)
+  const { createKernel } = await import(pathToFileURL(path.join(ROOT, 'layers/l0-foundation/capyclaw-foundation/lib/kernel.mjs')).href)
   for (const [ns, dir] of pkgs) {
     let kernel = null
     let dispose = null
@@ -363,15 +329,12 @@ export async function runLayer() {
   rec.section('三 relay（统一 start:workbench 形态）')
   for (const relay of RELAYS) await relaySmoke(rec, relay)
 
-  rec.section('skills-service')
-  await skillsServiceSmoke(rec)
-
   rec.section('scrapling 爬虫工作台（离线全链路）')
   await scraplingWorkbenchSmoke(rec)
 
   rec.section('browser 真浏览器全链路（离线演示页，无浏览器则跳过）')
   await browserRealSmoke(rec)
-  const browserUnit = run('npm', ['--prefix', 'A/projects/browser', 'test'], { cwd: ROOT })
+  const browserUnit = run('npm', ['--prefix', 'layers/l3-suites/browser', 'test'], { cwd: ROOT })
   rec.check('browser-bridge 单测全绿（engine/contract/relay/host 22 项）', browserUnit.status === 0, browserUnit.stderr.slice(0, 300))
 
   rec.section('host.mjs 统一模板（进程内兼容入口）')

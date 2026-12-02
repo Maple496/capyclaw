@@ -1,0 +1,5 @@
+# Portable profile environment manager.
+- insert:
+    - id: capyclaw
+      name: "capyclaw"
+      config: {}

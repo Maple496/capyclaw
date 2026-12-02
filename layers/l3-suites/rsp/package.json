@@ -1,0 +1,45 @@
+{
+  "name": "@capyclaw/rsp-suite",
+  "version": "0.1.8",
+  "description": "RSP/1 远程屏幕控制端套件：workbench（画面只读 + 操控只写，rsp_* 工具）+ remote-screen skill。接入 DSH 套件基建，AI 经接口操控被控端设备。",
+  "type": "module",
+  "engines": {
+    "node": ">=20",
+    "dsh": "^0.2.0-rc.2"
+  },
+  "dsh": {
+    "bundle": {
+      "patch": "./cordis.patch.yml"
+    },
+    "suite": "./dsh-suite.json",
+    "category": "service",
+    "platform": "both"
+  },
+  "meta": {
+    "title": "RSP 远程屏幕控制端套件",
+    "description": "RSP/1 控制端：连接被控端 → 观察屏幕帧 → 注入鼠标/键盘/文本 → 抓帧验证。"
+  },
+  "scripts": {
+    "suite:validate": "node ../../../layers/l2-libraries/capyclaw-suite-kit/bin/dsh-suite.mjs validate .",
+    "suite:compose": "node ../../../layers/l2-libraries/capyclaw-suite-kit/bin/dsh-suite.mjs compose . --out .",
+    "test": "npm --prefix workbench test"
+  },
+  "files": [
+    "dsh-suite.json",
+    "cordis.patch.yml",
+    "README.md"
+  ],
+  "dependencies": {
+    "@capyclaw/rsp-workbench": "^0.1.0",
+    "@capyclaw/rsp-skill-remote-screen": "^0.1.0",
+    "@capyclaw/foundation": "^0.1.14",
+    "@capyclaw/plugin-kit": "^0.2.12",
+    "@capyclaw/service-host": "^0.1.11",
+    "@capyclaw/suite-kit": "^0.2.5",
+    "@capyclaw/tool-host": "^0.3.5"
+  },
+  "license": "MIT",
+  "publishConfig": {
+    "access": "public"
+  }
+}

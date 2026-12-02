@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-/** Serve an ISOLATED dsh web GUI with @capyclaw/capyclaw installed, for visual
+/** Serve an ISOLATED dsh web GUI with the capyclaw manager installed, for visual
  * verification of the setup wizard. No probe (the real web host provides webServer
  * natively), no user-profile mutation, no publishing. Everything lives under a fresh
  * DSH_HOME in dist/verification. Boots `dsh --profile X web` on loopback, writes the
@@ -55,9 +55,9 @@ async function main() {
     if (!fs.existsSync(NPM_CLI)) throw new Error(`npm CLI not found: ${NPM_CLI}`)
 
     const packageDirs = [
-      path.join(ROOT, 'C/packages/capyclaw-plugin-kit'),
-      path.join(ROOT, 'C/packages/capyclaw-foundation'),
-      path.join(ROOT, 'B/official/capyclaw'),
+      path.join(ROOT, 'layers/l0-foundation/capyclaw-plugin-kit'),
+      path.join(ROOT, 'layers/l0-foundation/capyclaw-foundation'),
+      path.join(ROOT, 'artifacts/suites/capyclaw/package'), // capyclaw suite（先 npm run assemble:capyclaw）
     ]
     const tarballs = []
     for (const [i, dir] of packageDirs.entries()) {
@@ -66,7 +66,7 @@ async function main() {
       tarballs.push(path.join(tarballsDir, packed.filename))
     }
     // No probe: the real web host supplies webServer. Base rows mirror the QA profile.
-    fs.writeFileSync(path.join(profile, 'package.json'), JSON.stringify({ name: `dsh-profile-${profileName}`, private: true, dsh: { profile: { bundles: ['@capyclaw/capyclaw'] } }, dependencies: {} }, null, 2))
+    fs.writeFileSync(path.join(profile, 'package.json'), JSON.stringify({ name: `dsh-profile-${profileName}`, private: true, dsh: { profile: { bundles: ['capyclaw'] } }, dependencies: {} }, null, 2))
     fs.writeFileSync(path.join(profile, 'cordis.patch.yml'), JSON.stringify([{ insert: [
       { id: 'system-prompt', name: '@deepseek-ai/dsh-system-prompt', config: { includeRuntimeContext: false } },
       { id: 'tools', name: '@deepseek-ai/dsh-tools' },

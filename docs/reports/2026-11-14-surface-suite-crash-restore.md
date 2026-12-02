@@ -18,7 +18,7 @@ web boot: 1 entry did not activate
 
 ## 2. 根因
 
-`@capyclaw/surface-suite` 的**浏览器半**（`B/official/capyclaw-surface-suite/client/client.js`）在 `apply` 里直接调用 `ctx.slots.register(...)` 往 `shell.overlay` 挂载。该插件是第三方客户端条目，`apply` 跑在声明方 `@deepseek-ai/dsh-client-ui-layout` 把 `shell.overlay` 写进 root 的 children 表之前，此时插槽尚未声明，注册同步抛错：
+`@capyclaw/surface-suite` 的**浏览器半**（`layers/l4-shell/capyclaw-surface-suite/client/client.js`）在 `apply` 里直接调用 `ctx.slots.register(...)` 往 `shell.overlay` 挂载。该插件是第三方客户端条目，`apply` 跑在声明方 `@deepseek-ai/dsh-client-ui-layout` 把 `shell.overlay` 写进 root 的 children 表之前，此时插槽尚未声明，注册同步抛错：
 
 ```
 slot "shell.overlay" is not declared (a parent entry's children table must declare it)
@@ -34,7 +34,7 @@ slot "shell.overlay" is not declared (a parent entry's children table must decla
 
 ## 3. 修复
 
-`B/official/capyclaw-surface-suite/client/client.js:464`：两条注册改成先 `ctx.slots.inject(SLOT, ...)` 等声明出现，登记随声明塌陷一起回收；外层 `try/catch` 兜底，插槽不可用时只让这块浮层缺席。
+`layers/l4-shell/capyclaw-surface-suite/client/client.js:464`：两条注册改成先 `ctx.slots.inject(SLOT, ...)` 等声明出现，登记随声明塌陷一起回收；外层 `try/catch` 兜底，插槽不可用时只让这块浮层缺席。
 
 ## 4. 复原崩溃前的 profile
 

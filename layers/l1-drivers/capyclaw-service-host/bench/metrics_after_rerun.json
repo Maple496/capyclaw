@@ -1,0 +1,163 @@
+{
+  "package": "@capyclaw/service-host",
+  "label": "after_rerun",
+  "node": "v25.2.1",
+  "platform": "win32-x64",
+  "date": "2026-11-25T13:27:17.007Z",
+  "harness": "bench/bench.mjs",
+  "metrics": {
+    "dispatch_plain": {
+      "n": 2000,
+      "medianMs": 0.0012,
+      "p95Ms": 0.0029,
+      "minMs": 0.0009,
+      "maxMs": 0.4888,
+      "medianUs": 1.2,
+      "p95Us": 2.9
+    },
+    "dispatch_prefix": {
+      "n": 2000,
+      "medianMs": 0.0018,
+      "p95Ms": 0.0035,
+      "minMs": 0.0015,
+      "maxMs": 0.118,
+      "medianUs": 1.8,
+      "p95Us": 3.5
+    },
+    "dispatch_session": {
+      "n": 2000,
+      "medianMs": 0.0022,
+      "p95Ms": 0.0034,
+      "minMs": 0.0019,
+      "maxMs": 0.1796,
+      "medianUs": 2.2,
+      "p95Us": 3.4
+    },
+    "dispatch_session_root": {
+      "n": 2000,
+      "medianMs": 0.0023,
+      "p95Ms": 0.0029,
+      "minMs": 0.0021,
+      "maxMs": 0.1701,
+      "medianUs": 2.3,
+      "p95Us": 2.9
+    },
+    "dispatch_301": {
+      "n": 2000,
+      "medianMs": 0.0021,
+      "p95Ms": 0.004,
+      "minMs": 0.0017,
+      "maxMs": 0.2799,
+      "medianUs": 2.1,
+      "p95Us": 4
+    },
+    "dispatch_404": {
+      "n": 2000,
+      "medianMs": 0.0019,
+      "p95Ms": 0.0029,
+      "minMs": 0.0017,
+      "maxMs": 0.1406,
+      "medianUs": 1.9,
+      "p95Us": 2.9
+    },
+    "dispatch_post_origin": {
+      "n": 2000,
+      "medianMs": 0.0012,
+      "p95Ms": 0.0024,
+      "minMs": 0.0009,
+      "maxMs": 0.1361,
+      "medianUs": 1.2,
+      "p95Us": 2.4
+    },
+    "dispatch_shared_plain": {
+      "n": 2000,
+      "medianMs": 0.003,
+      "p95Ms": 0.0067,
+      "minMs": 0.0019,
+      "maxMs": 0.3711,
+      "medianUs": 3,
+      "p95Us": 6.7
+    },
+    "dispatch_shared_session": {
+      "n": 2000,
+      "medianMs": 0.0027,
+      "p95Ms": 0.0048,
+      "minMs": 0.0024,
+      "maxMs": 0.2812,
+      "medianUs": 2.7,
+      "p95Us": 4.8
+    },
+    "http_ping": {
+      "n": 300,
+      "medianMs": 0.1725,
+      "p95Ms": 0.3408,
+      "minMs": 0.1007,
+      "maxMs": 0.5291,
+      "medianUs": 172.5,
+      "p95Us": 340.8
+    },
+    "http_healthz": {
+      "n": 300,
+      "medianMs": 0.117,
+      "p95Ms": 0.2939,
+      "minMs": 0.0927,
+      "maxMs": 0.6223,
+      "medianUs": 117,
+      "p95Us": 293.9
+    },
+    "http_metrics": {
+      "n": 300,
+      "medianMs": 0.0974,
+      "p95Ms": 0.2032,
+      "minMs": 0.0753,
+      "maxMs": 0.7313,
+      "medianUs": 97.4,
+      "p95Us": 203.2
+    },
+    "http_static_small": {
+      "n": 300,
+      "medianMs": 0.1603,
+      "p95Ms": 0.2431,
+      "minMs": 0.1333,
+      "maxMs": 0.52,
+      "medianUs": 160.3,
+      "p95Us": 243.1
+    },
+    "http_static_large": {
+      "n": 300,
+      "medianMs": 0.8712,
+      "p95Ms": 1.9479,
+      "minMs": 0.6345,
+      "maxMs": 5.7727,
+      "medianUs": 871.2,
+      "p95Us": 1947.9
+    },
+    "http_404": {
+      "n": 300,
+      "medianMs": 0.2089,
+      "p95Ms": 0.3284,
+      "minMs": 0.1814,
+      "maxMs": 0.6919,
+      "medianUs": 208.9,
+      "p95Us": 328.4
+    },
+    "http_session": {
+      "n": 300,
+      "medianMs": 0.0927,
+      "p95Ms": 0.1524,
+      "minMs": 0.0875,
+      "maxMs": 0.3101,
+      "medianUs": 92.7,
+      "p95Us": 152.4
+    },
+    "http_shared_session": {
+      "n": 300,
+      "medianMs": 0.1331,
+      "p95Ms": 0.2696,
+      "minMs": 0.1044,
+      "maxMs": 1.1421,
+      "medianUs": 133.1,
+      "p95Us": 269.6
+    }
+  }
+}

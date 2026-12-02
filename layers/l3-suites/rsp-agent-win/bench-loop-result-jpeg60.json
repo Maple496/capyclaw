@@ -1,0 +1,141 @@
+{
+  "at": "2026-11-23T01:04:30.533Z",
+  "source": "ddagrab",
+  "encoder": "h264_mf_hw",
+  "encoderInfo": {
+    "hardware": true,
+    "idleFps": 29.7,
+    "msPerFrame": 20.82,
+    "gpuDirect": true,
+    "gpuDirectFps": 51.3,
+    "probedAt": "2026-11-22T16:23:07.010Z"
+  },
+  "gpuScale": false,
+  "gpuDirect": true,
+  "h264Fps": 60,
+  "h264Size": {
+    "w": 3840,
+    "h": 2160
+  },
+  "jpegFpsTarget": 26.4,
+  "latency": {
+    "jpeg": {
+      "n": 305,
+      "p50": 25,
+      "p90": 38,
+      "p99": 49,
+      "max": 53,
+      "avg": 22.55
+    },
+    "jpegInvalid": 0,
+    "h264": {
+      "n": 580,
+      "p50": 11,
+      "p90": 30,
+      "p99": 70,
+      "max": 84,
+      "avg": 14.2
+    },
+    "h264Invalid": 0,
+    "jpegIval": {
+      "n": 349,
+      "p50": 38,
+      "p90": 52,
+      "p99": 64,
+      "max": 79,
+      "avg": 37.2
+    },
+    "h264Ival": {
+      "n": 701,
+      "p50": 16,
+      "p90": 36,
+      "p99": 61,
+      "max": 89,
+      "avg": 18.2
+    },
+    "h264VclPerSec": 54
+  },
+  "closedLoop": {
+    "jpeg": {
+      "n": 16,
+      "p50": 126,
+      "p90": 164,
+      "p99": 282,
+      "max": 282,
+      "avg": 134
+    }
+  },
+  "stability": {
+    "seconds": 20,
+    "jpegIval": {
+      "n": 509,
+      "p50": 39,
+      "p90": 48,
+      "p99": 56,
+      "max": 62,
+      "avg": 39.21
+    },
+    "h264Ival": {
+      "n": 1107,
+      "p50": 16,
+      "p90": 34,
+      "p99": 54,
+      "max": 74,
+      "avg": 18.07
+    },
+    "jpegGapsOver200ms": 0,
+    "h264GapsOver200ms": 0,
+    "fpsBuckets": [
+      {
+        "t": 29,
+        "jpegFps": 25.6,
+        "h264Fps": 55.4
+      },
+      {
+        "t": 34,
+        "jpegFps": 26,
+        "h264Fps": 56
+      },
+      {
+        "t": 39,
+        "jpegFps": 25.4,
+        "h264Fps": 55.8
+      }
+    ]
+  },
+  "server": {
+    "inputRoundtripMs": {
+      "p50": 2.54,
+      "p90": 5.54,
+      "p99": 161.86,
+      "max": 161.86,
+      "avg": 8.18,
+      "samples": 32
+    },
+    "helperExecUs": {
+      "avg": 7373,
+      "p90": 4730,
+      "samples": 32
+    },
+    "jpeg": {
+      "viewers": 1,
+      "running": true,
+      "captured": 1111,
+      "sent": 1111,
+      "dupSkipped": 0,
+      "fps": 26.4,
+      "lastFrameAgeMs": 8
+    },
+    "h264": {
+      "viewers": 1,
+      "running": true,
+      "nals": 4803,
+      "bytes": 19627850,
+      "fps": 61.5,
+      "gopHead": 3,
+      "lastFrameAgeMs": 23
+    }
+  },
+  "decErr": "",
+  "h264DecErr": "te=3979390.6kbits/s speed=0.855x elapsed=0:00:40.40    \rframe= 2098 fps= 51 q=-0.0 size=16985700KiB time=00:00:34.96 bitrate=3979414.3kbits/s speed=0.855x elapsed=0:00:40.91    \rframe= 2123 fps= 51 q=-0.0 size=17188200KiB time=00:00:35.38 bitrate=3979436.7kbits/s speed=0.854x elapsed=0:00:41.43    \r"
+}

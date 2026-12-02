@@ -5,14 +5,19 @@
 - **GUI 级动作走 RSP**：用户说「打开我的电脑 / 某个盘 / 某个程序 / 某个窗口、双击图标、点按钮、看屏幕、
   远程桌面」→ 直接用 `rsp_*`。先 `rsp_status` 判断是否本机自控（`target.baseUrl` 为 127.0.0.1/localhost）
   且已连接，是就直接 `rsp_screen`，不要向用户要令牌。**不要先用 shell 起 GUI。**
+- **打开网站 ≠ 桌面 GUI**：用户说「打开我的 bilibili / 某个网站 / 网页 / 在线服务」→ 那是 browser 领域
+  （`browser_status` → `browser_navigate` → `browser_snapshot`），不是 RSP。`rsp_status` 显示
+  `connected:true` 只说明常驻连接连上了本机——**自控是「进入 RSP 之后默认连哪台」，不是「什么时候该进
+  RSP」**。事故记录（2026-11-27）：session-633bdda9「帮我打开我的 bilibili」被判成 GUI 动作、走了 RSP
+  抓屏，用户手动中断；根因之一是 browser 的路由卡没声明（已修，见 `layers/l3-suites/browser/test/routing.test.mjs`）。
 - **非 GUI 走 shell/文件工具**：读文件内容、批处理、构建、测试、查进程。
 - **禁止用「退出码 / 进程表」判断 GUI 成败**：`explorer.exe` 是单实例，已有 Explorer 在跑时新进程把请求
   handoff 给 shell 进程后立刻退出，**退出码 1 是正常**，且沙箱进程视图看不到它；而沙箱 shell 起的独立 GUI
   子进程（如 `notepad.exe`）在调用结束时被回收。「窗口开没开」只能用 `rsp_screen` 抓帧看。
 - 事故记录（2026-11-26）：「打开我的电脑然后再打开 c 盘」时会话未钉工作台（全领域工具面），AI 先走 pwsh，
   因退出码 1 + `Get-Process explorer` 为空误判「窗口被清理」，绕了 14 次工具调用才转 RSP 完成。
-- 部署：改 `A/projects/rsp/skill`（技能摘要/正文）或 `A/projects/rsp/workbench`（MCP instructions）后，
-  跑 `npm run assemble:rsp` 同步到 `A/artifacts/suites/rsp/package`，**重启宿主**后新会话生效；
+- 部署：改 `layers/l3-suites/rsp/skill`（技能摘要/正文）或 `layers/l3-suites/rsp/workbench`（MCP instructions）后，
+  跑 `npm run assemble:rsp` 同步到 `artifacts/suites/rsp/package`，**重启宿主**后新会话生效；
   自检 `npm run check:assemble:rsp`。
 
 ## 能力路由规范（2026-11-26 用户提出）
@@ -24,7 +29,7 @@
   [docs/reference/capability-routing.md](docs/reference/capability-routing.md)。卡里写：领域管什么
   （`whenToUse`，用人话、用用户会说的词）、用户真实说法（`triggers`）、入口工具（`entryTools`）、
   明确不适用项（`notFor`）、先加载的技能（`skill`）、排序（`order`）。
-- **路由表只有一个来源**：`C/packages/capyclaw-tool-host/src/mode-gate.mjs` 的 `routings`，
+- **路由表只有一个来源**：`layers/l1-drivers/capyclaw-tool-host/src/mode-gate.mjs` 的 `routings`，
   与工具面同一个进程、同一个 `toolHost` 单例。未锁定会话的系统提示里渲染成「【能力路由表】」；
   锁定后让位给锁定感知文本。**不得在客户端/套件里另建一份领域清单**（第二份真源 = 事故形状）。
 - **接线三种写法**（选其一）：共享 tool-host 的套件 `createRegistry(caps, { domain, routing })`；
@@ -35,6 +40,11 @@
 - **验证**：`npm run test:tool-host`（`test/routing.test.mjs` 是契约测试）→ 重新拼装
   （桥式 `build:ppt|build:canvas|build:browser` + `assemble`；直拼 `assemble:rsp`，内嵌的
   tool-host 副本必须一起刷新）→ `check:assemble` / `check:assemble:rsp` → **重启宿主**。
+- **手写 embedded-host 的套件要显式声明卡**：`ppt` / `canvas` / `wall` 走 `build:plugin` 生成的模板
+  （内部调 `toolHost.registerWithDsh(..., { domain })`，卡自动声明）；`browser` 是手写 embedded-host，
+  必须在注册工具面时自己调 `modeGate.declareRouting('browser', registry.ROUTING)`。漏了这步的表现是
+  **整行静默消失**（不报错、不 warn），模型只能靠工具描述猜领域——2026-11-27 那次误路由就是这么来的。
+  契约测试：`layers/l3-suites/browser/test/routing.test.mjs`；rsp 卡的排除项：`layers/l3-suites/rsp/workbench/test/routing.test.mjs`。
 - 现状：rsp / browser / ppt / canvas 四张卡已就位。不在表里的分两种：`wall` 没有工具面；
   `capyclaw_*` 与 `file_*` 是直接 `ctx.tools.register` 的**跨领域基础设施**（环境自检、文件入库），
   不经领域路由、也不会被模式锁过滤，不需要卡。判据：走 `tool-host` 领域（会被收纳/过滤）⇒ 必须有卡。
@@ -42,16 +52,16 @@
 
 ## 顶栏会话标签规则（最高优先级，用户亲自制定）
 
-适用范围：`B/official/capyclaw-session-keeper`、`B/official/capyclaw-session-tabs`、
-`A/projects/capyclaw/workbench`（宿主标签真源）及任何会向顶栏添加标签的代码。
+适用范围：`layers/l4-shell/capyclaw-session-keeper`、`layers/l4-shell/capyclaw-session-tabs`、
+`layers/l3-suites/capyclaw/workbench`（宿主标签真源）及任何会向顶栏添加标签的代码。
 
 用户要求（2026-11-25 原话）：**「用最简的规则，而不是每次都加新的补丁，导致整个管理越来越乱」**。
 所以规则是**两条结构约束**，不是散落的检查点：
 
 ### 规则一：标签集合只有一份，只有宿主进程能写
 
-- 真源 = `A/projects/capyclaw/workbench/lib/tab-store.mjs`，持久化在宿主 `work_meta`
-  的 `session-tabs:v1`（`@capyclaw/work-store` 的 `ctx.workStore`）。
+- 真源 = `layers/l3-suites/capyclaw/workbench/lib/tab-store.mjs`，持久化在宿主 `work_meta`
+  的 `session-tabs:v1`（`@capyclaw/plugin-kit/store/session-state` 的共享会话状态文件）。
 - 客户端（keeper / tabs / 任何窗口）只拿只读投影 `GET /capyclaw/session-tabs/state`。
 - **客户端不得持有任何标签集合存储**：不得 localStorage/sessionStorage 落盘、不得跨窗口合并、
   不得 baseline/storage 事件跟随。多窗口互相覆盖因此在结构上不可能发生。
@@ -76,7 +86,7 @@
 
 ### 规则三：正在运行的会话一定要出现在顶栏（2026-11-25 用户新增）
 
-- 宿主 `A/projects/capyclaw/workbench/lib/running-tabs.mjs` reconciler 每 5s 扫描：
+- 宿主 `layers/l3-suites/capyclaw/workbench/lib/running-tabs.mjs` reconciler 每 5s 扫描：
   live、非子代理、**真实 running**（`ctx.agents.get(id)?.status === 'running'`，AgentStatus
   只有 `idle`/`running`）的会话 ⇒ `tabStore.admit(id,'running')`（幂等）。
   冷会话（`record.live===false`）/子代理（`origin==='subagent'`）排除。
@@ -114,8 +124,8 @@
 
 | 半边 | 源码 | profile 实际加载 | 生效方式 |
 | --- | --- | --- | --- |
-| 客户端 | `B/official/capyclaw-session-keeper`、`capyclaw-session-tabs` | 符号链接直指向源码目录 | 刷新 GUI 即生效 |
-| 宿主 | `A/projects/capyclaw/workbench` | **拼装产物** `A/artifacts/suites/capyclaw/package/node_modules/@capyclaw/capyclaw-workbench` | 先 `npm run assemble:capyclaw`，再**重启宿主** |
+| 客户端 | `layers/l4-shell/capyclaw-session-keeper`、`capyclaw-session-tabs` | 符号链接直指向源码目录 | 刷新 GUI 即生效 |
+| 宿主 | `layers/l3-suites/capyclaw/workbench` | **拼装产物** `artifacts/suites/capyclaw/package/node_modules/@capyclaw/capyclaw-workbench` | 先 `npm run assemble:capyclaw`，再**重启宿主** |
 
 - 只改源码不拼装 ⇒ 宿主仍跑旧代码，客户端新请求全 404，**顶栏会整个空掉、连「+」都加不进标签**。
   这正是 2026-11-25 傍晚那次「什么都没有」的原因（不是规则删多了）。
@@ -138,7 +148,7 @@
 - `test/rule-contract.cjs`（session-keeper）是规则契约测试，用源码结构钉死上述不变量。
   **如果你的改动使它失败，禁止修改该测试来迁就改动——停下，向用户说明并请求明确授权。**
   只有用户在当前对话中明确要求修改规则时，才可同步更新规则、实现与契约测试。
-- 修改标签相关代码前，先读 `B/official/capyclaw-session-keeper/README.md` 的规则节。
+- 修改标签相关代码前，先读 `layers/l4-shell/capyclaw-session-keeper/README.md` 的规则节。
 - 工作区成员补登记（workspace-attach）只整理侧栏归属、**不加标签**，与本规则无关，保留。
 - **事故记录（三次复发，同一个形状）**：
   1. 心跳自动纳入 running/mainView 会话 ⇒ 2026-11-23 规则先行重构移除；

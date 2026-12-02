@@ -32,7 +32,7 @@ test('闸不误报挂前缀的写法', () => {
 
 test('每条豁免都带理由，且理由够具体', () => {
   for (const [key, reason] of allowedEntries()) {
-    assert.match(key, /^[ABC]\//, `${key} 应该是相对仓库根的路径`)
+    assert.match(key, /^(?:layers|mirror|tooling)\//, `${key} 应该是相对仓库根的路径`)
     assert.ok(typeof reason === 'string' && reason.length >= 12, `${key} 的理由太短，等于没写`)
     assert.doesNotMatch(reason, /^(todo|fixme|暂时|以后)/i, `${key} 的理由不能是待办`)
   }

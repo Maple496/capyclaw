@@ -1,0 +1,18 @@
+# @capyclaw/delegation-channel bundle patch：把「子代理委派通道」挂进 Harness 模块图。
+#
+# 这个包没有路由、没有浏览器半、没有 UI。它只做三件事：
+#   1) 系统提示段 capyclaw:delegation-channel（order 910，独立于 mode-gate 的
+#      capyclaw:session-mode-lock）：锁定会话 → 出口政策；子代理会话 → 子代理契约。
+#   2) 全局 toolGuard：子代理调用「父会话锁定领域」的工具 → 硬拒。
+#      （锁领域 = 父会话的主区工作台，内容随会话绑定，子代理写了父会话看不到。）
+#   3) 两道闸都随插件卸载完全退出，停用本插件即恢复原行为。
+#
+# 依赖的既有服务，全部 optional，缺席则对应能力自动降级、不阻断激活：
+#   ctx.toolHost.modeGate.domainOf   工具 → 领域（路由卡单一真源，不另建清单）
+#   ctx.workStore.getSessionMode     会话 → 锁（mode-gate 的存储真源）
+#   ctx.tools.guard / ctx.systemPrompt.section   两道闸的挂点
+#
+# 没有注册任何领域工具，故按 docs/reference/capability-routing.md 的判据不需要 ROUTING 路由卡。
+- insert:
+    - id: delegation-channel
+      name: "@capyclaw/delegation-channel"

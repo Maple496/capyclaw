@@ -1,0 +1,49 @@
+{
+  "name": "@capyclaw/canvas-skill-api",
+  "version": "0.3.9",
+  "description": "Canvas skill：canvas_* 工具契约、参数、命令白名单、撤销与页面命令。",
+  "type": "module",
+  "main": "./plugin.mjs",
+  "exports": {
+    ".": "./plugin.mjs",
+    "./package.json": "./package.json"
+  },
+  "engines": {
+    "node": ">=18",
+    "dsh": "^0.2.0-rc.2"
+  },
+  "publishConfig": {
+    "access": "public"
+  },
+  "dsh": {
+    "bundle": {
+      "patch": "./cordis.patch.yml"
+    },
+    "category": "skills",
+    "platform": "both"
+  },
+  "meta": {
+    "title": "Canvas Skill · Canvas 工具手册",
+    "description": "canvas_* 工具契约、参数、命令白名单、撤销与页面命令。"
+  },
+  "files": [
+    "plugin.mjs",
+    "skills/",
+    "contract/",
+    "cordis.patch.yml",
+    "README.md"
+  ],
+  "license": "MIT",
+  "dependencies": {
+    "@capyclaw/foundation": "^0.1.28"
+  },
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/Maple496/capyclaw.git",
+    "directory": "layers/l3-suites/canvas/artifacts/plugin/capyclaw-canvas-skill-api"
+  },
+  "bugs": {
+    "url": "https://github.com/Maple496/capyclaw/issues"
+  },
+  "homepage": "https://github.com/Maple496/capyclaw/tree/main/layers/l3-suites/canvas/artifacts/plugin/capyclaw-canvas-skill-api#readme"
+}

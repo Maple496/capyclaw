@@ -11,14 +11,14 @@
 │   │   └── browser/                     #   src/ + build/ → artifacts/plugin/ 下 5 个生成包
 │   └── build/                           #   A 类流水线（三项目共用，唯一实现）
 │       ├── bridge-build.mjs             #     构建：runBridgeBuild（含包外壳生成）
-│       ├── assemble-suite.mjs           #     拼装：成员+依赖入包
+│       ├── assemble-app.mjs             #     拼装：成员+依赖入包（唯一入口）
 │       ├── bridges.mjs                  #     项目清单
 │       └── supply.manifest.json         #     基建供应表
 │
 ├── B/                                   # 独立类（解压即装）
 │   ├── official/                        #   官方维护插件（独立可发布包）
-│   │   ├── capyclaw-launchpad/
-│   │   ├── capyclaw-plugin-sync/
+│   │   ├── capyclaw-plugin-drop/
+│   │   ├── capyclaw-session-keeper/
 │   │   └── ...
 │   └── suites/                          #   私有组合入口（不发 npm）
 │
@@ -36,24 +36,28 @@
 └── scripts/                             # 仓库运维入口（validate-all / registry / release / e2e）
 ```
 
-**产物零手写**：`A/projects/<id>/artifacts/plugin/` 下的 package.json / plugin.mjs /
-cordis.patch.yml / dsh-suite.json / services.json 全部由 `A/build/bridge-build.mjs`
+**产物零手写**：`layers/l3-suites/<id>/artifacts/plugin/` 下的 package.json / plugin.mjs /
+cordis.patch.yml / dsh-suite.json / services.json 全部由 `tooling/build/bridge-build.mjs`
 的 `render*` 函数生成，版本源是 `src/mcp/contract.mjs`（workbench）与 `build-plugin.mjs`
 的 `suiteVersion`（suite）。构建末尾的白名单闸会拦下任何「构建不产出」的文件。
 
-**框架由 B 提供**：`A/build/framework/workbench-framework.mjs` 在构建时拷进每个包的
-`server/workbench-framework.mjs`，负责 HTTP/MCP/锁/发现/独立入口；A 段的
+**框架由 B 提供**：实现只有一份，在 `@capyclaw/suite-kit/src/workbench.mjs`（子路径
+`@capyclaw/suite-kit/workbench`），负责 HTTP/MCP/锁/发现/独立入口。构建时
+`tooling/build/bridge-build.mjs` 只生成一个薄壳 `server/workbench-framework.mjs`——它用
+`import.meta.url` 算出自己所在包根并注入 `packageDir`，其余全部转出。A 段的
 `src/server/relay.mjs` 只剩 `createWorkbench({...})` 的业务钩子。
 
+> 2026-11-30 之前是把 339 行实现原样拷进每个包（8 份副本）。
+
 **测试夹具不在 artifacts**：能力发掘快照（如 canvas 的 `test/fixtures/canvas-api.json`）
-属于测试夹具，由 `A/projects/canvas/build/discover-api.mjs` 手工刷新（`npm run discover`），
+属于测试夹具，由 `layers/l3-suites/canvas/build/discover-api.mjs` 手工刷新（`npm run discover`），
 不进 `artifacts/`。
 
 **三段流水线**：构建（`src/` 业务代码 → `artifacts/plugin/` 包源）→ 拼装
-（`A/artifacts/suites/<bridge>/package/`：成员与依赖入包）→ 打包（`A|B|C/dist/*.zip`，每个包解压可独立运行）。
+（`artifacts/suites/<bridge>/package/`：成员与依赖入包）→ 打包（`artifacts/{dist,publish,publish-c}/*.zip`，每个包解压可独立运行）。
 
 **命名约定（统一）**：发布包名 `@capyclaw/<base>`，目录名 = 包名去 scope（`capyclaw-<base>`）；
-私有构建工场（`A/projects/`、`plugin-release`）用 `ppt`、`canvas`、`browser` 等短目录名，
+私有构建工场（`layers/l3-suites/`、`plugin-release`）用 `ppt`、`canvas`、`browser` 等短目录名，
 其 npm 包名仍是 `@capyclaw/ppt-bridge` / `@capyclaw/canvas-bridge`。已发布包的包名不改（保 npm 连续性）。
 
 ---
@@ -133,7 +137,7 @@ my-plugin/
 
 ## ⚙️ 验证规则（程序强制）
 
-### 自动验证检查项（C/tools/capyclaw-plugin-validator）
+### 自动验证检查项（tooling/tools/capyclaw-plugin-validator）
 
 1. **目录结构**：必需文件 package.json / README.md / lib
 2. **package.json**：必需字段、`@capyclaw/plugin-kit` 依赖、
@@ -141,7 +145,7 @@ my-plugin/
 3. **代码质量**：ESM 模块格式；可加载（import 不报错），
    导出符合约定（apply / name）
 
-**测试是可选的但被鼓励**：有 `scripts.test` 的包在发布（dsh 内 `publisher_execute`）时必跑测试
+**测试是可选的但被鼓励**：有 `scripts.test` 的包在发布（dsh 内 `versionsync_publish`）时必跑测试
 （canvas-bridge 的 55 项测试是现役范例）。验证器不强制 test/ 目录。
 
 ### 验证时机
@@ -159,5 +163,5 @@ npm run create-plugin                    # 脚手架生成插件骨架
 npm run validate-plugin <path>           # 验证单个插件
 npm run validate-all                     # 验证全部插件
 npm run release                          # 一键生产流水线（构建→打包→registry）
-# 发布：dsh 内 @capyclaw/publisher 插件（publisher_preview / publisher_execute）
+# 发布：dsh 内 @capyclaw/version-sync 插件（versionsync_scan / versionsync_publish）
 ```

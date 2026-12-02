@@ -17,25 +17,25 @@
 
 **遵循目录职责，不跨层放置代码**（完整说明见 [ARCHITECTURE.md](ARCHITECTURE.md)）：
 
-- `A/projects/` - 产品项目本体（`ppt/` `canvas/` `browser/`），每项目固定
-  `src/`（唯一手写处）· `A/build/`（本项目构建声明）· `artifacts/`（纯生成物）· `assets/`
-- `A/build/` - 构建期基建（三项目共用的唯一流水线 `bridge-build.mjs`）
-- `C/packages/` - 运行时基建（plugin-kit / suite-kit / foundation 与公共插件）
-- `B/official/` - 独立插件本体（含 publisher 发布器）
-- `C/tools/` - 插件工具链（脚手架 / 校验 / 打包）
+- `layers/l3-suites/` - 产品项目本体（`ppt/` `canvas/` `browser/`），每项目固定
+  `src/`（唯一手写处）· `tooling/build/`（本项目构建声明）· `artifacts/`（纯生成物）· `assets/`
+- `tooling/build/` - 构建期基建（三项目共用的唯一流水线 `bridge-build.mjs`）
+- `layers/` - 运行时基建（plugin-kit / suite-kit / foundation 与公共插件）
+- `layers/l4-shell/` - 独立插件本体（在册插件 + `archive/` 归档区；已退役件源码保留在归档区）
+- `tooling/tools/` - 插件工具链（脚手架 / 校验 / 打包）
 - `scripts/` - 仓库运维入口（build-all、assemble、verify、发布闸）
 - `docs/` - 工程文档（guides / reference / spec / reports）
 
 ### 生成物不要手改
 
-`A/projects/*/artifacts/**` 是 **B 段构建产物**，全部由 `A/build/bridge-build.mjs`
+`layers/l3-suites/*/artifacts/**` 是 **B 段构建产物**，全部由 `tooling/build/bridge-build.mjs`
 的 `render*` 生成；`meta/capyclaw-registry.json` 与 `meta/npm-table.md` 由 `gen-registry` /
 `gen-npm-table` 生成。它们都已在 `.gitattributes` 标记为 `linguist-generated`。
 
-- 要改包外壳 / 清单，改 **生成它的模板**（`A/build/` 或 `A/projects/<id>/build/`），
+- 要改包外壳 / 清单，改 **生成它的模板**（`tooling/build/` 或 `layers/l3-suites/<id>/build/`），
   不要改产物；否则下一次构建会覆盖，且 `npm run check` 会报漂移。
 - 产物目录里出现构建不产出的文件，构建会直接失败（白名单闸）。
-- **review PR 时请优先看 `A/projects/<id>/src/` 与 `A/build/`**：artifacts 的 diff
+- **review PR 时请优先看 `layers/l3-suites/<id>/src/` 与 `tooling/build/`**：artifacts 的 diff
   只是生成结果，随源码改动一起被机械重写。
 
 ### 新增目录
@@ -55,7 +55,7 @@
 import { stagePlugin } from '@capyclaw/plugin-kit/packaging/pack'
 
 // ❌ 错误：直接引用内部路径
-import { stagePlugin } from '../../C/packages/capyclaw-plugin-kit/src/pack.mjs'
+import { stagePlugin } from '../../layers/l0-foundation/capyclaw-plugin-kit/src/pack.mjs'
 ```
 
 ---
@@ -76,7 +76,7 @@ git checkout -b fix/bug-description
 # 构建漂移 + 导出面 + 基石层准入（所有插件的统一闸）
 npm run check
 
-# 渲染层 golden 测试 + 双启动路径一致性测试（改 A/build/ 模板后必跑）
+# 渲染层 golden 测试 + 双启动路径一致性测试（改 tooling/build/ 模板后必跑）
 npm run test:build
 
 # 内核单测（ABI / loader / 适配器）
@@ -218,14 +218,14 @@ npm run validate-plugin -- path/to/plugin
 ### 保持依赖方向
 
 ```
-B/ → C/packages/ → 第三方
-C/tools/      → C/packages/ + B/
-scripts/    → C/packages/ + C/tools/
+B/ → layers/ → 第三方
+tooling/tools/      → layers/ + B/
+scripts/    → layers/ + tooling/tools/
 ```
 
 **不允许**：
-- `C/packages/` 依赖 `B/`
-- 工具链之外的代码模仿 `C/tools/` 的深层相对路径引用
+- `layers/` 依赖 `B/`
+- 工具链之外的代码模仿 `tooling/tools/` 的深层相对路径引用
 
 ### 实验代码
 

@@ -1,0 +1,34 @@
+{
+  "name": "@capyclaw/canvas-bridge",
+  "version": "0.2.30",
+  "private": true,
+  "type": "module",
+  "description": "Canvas 文档工作台中间件：桥契约、块级写作核心、MCP 工具服务、插件包构建与 skill 源",
+  "scripts": {
+    "discover": "node build/discover-api.mjs --out artifacts/contract/canvas-api.json",
+    "build:plugin": "node build/build-plugin.mjs",
+    "check:plugin": "node build/build-plugin.mjs --check",
+    "lint:skills": "node build/lint-skills.mjs",
+    "suite:validate": "node ../../../layers/l2-libraries/capyclaw-suite-kit/bin/dsh-suite.mjs validate artifacts/plugin/capyclaw-canvas-suite",
+    "suite:compose": "node ../../../layers/l2-libraries/capyclaw-suite-kit/bin/dsh-suite.mjs compose artifacts/plugin/capyclaw-canvas-suite --out ../../../artifacts/suites/canvas",
+    "start:workbench": "node artifacts/plugin/capyclaw-canvas-workbench/server/relay.mjs",
+    "test": "node --test test/*.test.mjs",
+    "test:e2e": "node build/e2e-verify.mjs"
+  },
+  "devDependencies": {
+    "esbuild": "^0.21.5"
+  },
+  "dependencies": {
+    "playwright": "^1.40.0"
+  },
+  "license": "MIT",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/Maple496/capyclaw.git",
+    "directory": "layers/l3-suites/canvas"
+  },
+  "bugs": {
+    "url": "https://github.com/Maple496/capyclaw/issues"
+  },
+  "homepage": "https://github.com/Maple496/capyclaw/tree/main/layers/l3-suites/canvas#readme"
+}

@@ -1,0 +1,511 @@
+{
+  "contractVersion": "0.1.0",
+  "packageVersion": "0.1.0",
+  "editorUrl": "",
+  "editorPath": "",
+  "toolCount": 12,
+  "tools": [
+    {
+      "name": "rsp_capabilities",
+      "kind": "read",
+      "since": "0.1.0",
+      "capability": "rsp.session",
+      "description": "返回 RSP 控制端契约（协议 rsp/1、工具清单、能力）与当前连接状态。动作前先调用它确认工具可用、被控端已连接。",
+      "inputSchema": {
+        "type": "object",
+        "properties": {},
+        "additionalProperties": false
+      }
+    },
+    {
+      "name": "rsp_connect",
+      "kind": "control",
+      "since": "0.1.0",
+      "capability": "rsp.session",
+      "description": "连接被控端：传 url（http://host:port）或 host+port，以及 token；或 name 选用已记住的目标别名。校验 rsp/1、打开画面流与操控通道，并把目标记入跨会话共享的目标库（同基址再连可省略 token）。无参数时重连本会话记住的目标。每个会话独立连接，互不抢画面。",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "url": {
+            "type": "string",
+            "description": "被控端基址，如 http://192.168.1.5:8765"
+          },
+          "host": {
+            "type": "string",
+            "description": "主机名/IP（与 url 二选一）"
+          },
+          "port": {
+            "type": "integer",
+            "description": "端口，默认 8765"
+          },
+          "token": {
+            "type": "string",
+            "description": "访问令牌（bearer；新目标必填，已记住的同基址目标可省略）"
+          },
+          "name": {
+            "type": "string",
+            "description": "目标别名：单独传=选用已记住目标；与 url/host 同传=给新目标起名"
+          },
+          "persist": {
+            "type": "boolean",
+            "description": "是否持久化目标，默认 true"
+          }
+        },
+        "additionalProperties": false
+      }
+    },
+    {
+      "name": "rsp_disconnect",
+      "kind": "control",
+      "since": "0.1.0",
+      "capability": "rsp.session",
+      "description": "断开本会话的被控端连接（停止画面采集与操控，不影响其它会话）。forget=true 同时解除本会话与目标的记忆绑定（目标无其它引用时从库中删除）。",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "forget": {
+            "type": "boolean",
+            "description": "是否清除本会话的目标记忆，默认 false"
+          }
+        },
+        "additionalProperties": false
+      }
+    },
+    {
+      "name": "rsp_status",
+      "kind": "read",
+      "since": "0.1.0",
+      "capability": "rsp.session",
+      "description": "查看本会话连接状态：目标、画面/操控通道状态、hello 逻辑尺寸、最近帧尺寸/时延、观众数、引擎权限诊断、当前按下的键/钮；并附 remembered（跨会话记住的目标库，令牌掩码）与 sessions 绑定。【桌面 GUI 任务先看这里】target.baseUrl 为 127.0.0.1/localhost 即本机自控；已 connected 就直接 rsp_screen，不要向用户要令牌，也不要用 shell 去启动 GUI（explorer 单实例 handoff 会以退出码 1 结束，进程表也看不到，不代表失败）。",
+      "inputSchema": {
+        "type": "object",
+        "properties": {},
+        "additionalProperties": false
+      }
+    },
+    {
+      "name": "rsp_screen",
+      "kind": "read",
+      "since": "0.1.0",
+      "capability": "rsp.screen",
+      "description": "获取被控端当前屏幕帧（JPEG 内联回模型 + 落盘路径 + 帧/逻辑尺寸）。【打开我的电脑/某个盘/某个程序/某个窗口、点图标、看屏幕现状】这类桌面 GUI 动作先用它（本机自控同样可用），不要用 shell 启动 GUI。动作之后调用会自动等一帧晚于该动作的新帧（元信息 capturedAfterAction 标明）；返回 unchanged:true 表示与上次交付的帧完全相同，不要重复查看，确实要重看传 redeliver:true。返回的帧像素坐标可直接用于 rsp_mouse/rsp_drag（默认 space=frame）。",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "fresh": {
+            "type": "boolean",
+            "description": "等待比调用时刻更新的一帧，默认 false（有最近的注入操作时也会自动等操作之后的帧）"
+          },
+          "waitMs": {
+            "type": "integer",
+            "description": "等新帧的上限毫秒，默认 2000"
+          },
+          "save": {
+            "type": "boolean",
+            "description": "是否落盘 JPEG，默认 true"
+          },
+          "redeliver": {
+            "type": "boolean",
+            "description": "即使与上次交付的帧相同也重新内联图片，默认 false"
+          }
+        },
+        "additionalProperties": false
+      }
+    },
+    {
+      "name": "rsp_mouse",
+      "kind": "write",
+      "since": "0.1.0",
+      "capability": "rsp.control",
+      "description": "注入单个鼠标事件。action=move/down/up/click/scroll。x/y 默认按最近帧像素坐标（space=frame），自动换算逻辑点；space=logical 直传。click=原子按下+抬起（clicks=2 双击）；scroll 用 dx/dy（dy>0 向上滚）。拖拽请用 rsp_drag 或 down→move→up。screenshot=true 时动作后自动等一帧新画面一并返回（推荐：动作+观察一步完成）。",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "action": {
+            "type": "string",
+            "enum": [
+              "move",
+              "down",
+              "up",
+              "click",
+              "scroll"
+            ],
+            "description": "鼠标动作"
+          },
+          "x": {
+            "type": "number",
+            "description": "横坐标（move/down/up/click 必填）"
+          },
+          "y": {
+            "type": "number",
+            "description": "纵坐标（move/down/up/click 必填）"
+          },
+          "button": {
+            "type": "string",
+            "enum": [
+              "left",
+              "right",
+              "middle"
+            ],
+            "description": "按键，默认 left"
+          },
+          "clicks": {
+            "type": "integer",
+            "description": "点击计数 1…3，默认 1（双击=2）"
+          },
+          "dx": {
+            "type": "integer",
+            "description": "scroll 横向增量（>0 向右）"
+          },
+          "dy": {
+            "type": "integer",
+            "description": "scroll 纵向增量（>0 向上）"
+          },
+          "space": {
+            "type": "string",
+            "enum": [
+              "frame",
+              "logical"
+            ],
+            "description": "坐标空间，默认 frame（最近帧像素）"
+          },
+          "screenshot": {
+            "type": "boolean",
+            "description": "注入后等一帧晚于本次动作的新画面一并返回（动作+观察一次完成），默认 false"
+          },
+          "waitMs": {
+            "type": "integer",
+            "description": "screenshot 等新帧的上限毫秒，默认 1500"
+          },
+          "redeliver": {
+            "type": "boolean",
+            "description": "screenshot 时即使与上次交付的帧相同也重新内联图片，默认 false"
+          }
+        },
+        "required": [
+          "action"
+        ],
+        "additionalProperties": false
+      }
+    },
+    {
+      "name": "rsp_key",
+      "kind": "write",
+      "since": "0.1.0",
+      "capability": "rsp.control",
+      "description": "注入物理键事件（DOM KeyboardEvent.code）。action=down/up，必须成对。快捷键用 modifiers（cmd/ctrl/alt/shift），如 Cmd+C：down KeyA modifiers=[\"cmd\"] 再 up。IME/粘贴文本请用 rsp_text。screenshot=true 时动作后自动等一帧新画面一并返回（推荐：动作+观察一步完成）。",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "action": {
+            "type": "string",
+            "enum": [
+              "down",
+              "up"
+            ],
+            "description": "按下/抬起"
+          },
+          "code": {
+            "type": "string",
+            "description": "物理键位，如 KeyA/Enter/ArrowLeft/MetaLeft/F5"
+          },
+          "modifiers": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "enum": [
+                "cmd",
+                "ctrl",
+                "alt",
+                "shift"
+              ]
+            },
+            "description": "同时按住的修饰键"
+          },
+          "screenshot": {
+            "type": "boolean",
+            "description": "注入后等一帧晚于本次动作的新画面一并返回（动作+观察一次完成），默认 false"
+          },
+          "waitMs": {
+            "type": "integer",
+            "description": "screenshot 等新帧的上限毫秒，默认 1500"
+          },
+          "redeliver": {
+            "type": "boolean",
+            "description": "screenshot 时即使与上次交付的帧相同也重新内联图片，默认 false"
+          }
+        },
+        "required": [
+          "action",
+          "code"
+        ],
+        "additionalProperties": false
+      }
+    },
+    {
+      "name": "rsp_text",
+      "kind": "write",
+      "since": "0.1.0",
+      "capability": "rsp.control",
+      "description": "以 Unicode 注入通道输入文本（绕过键位布局与输入法），适合 IME 合成结果/粘贴/软键盘。超过 4096 UTF-16 码元自动分片。物理按键/快捷键请用 rsp_key。screenshot=true 时输入后自动等一帧新画面一并返回（推荐：输入+观察一步完成）。",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "text": {
+            "type": "string",
+            "description": "要输入的文本"
+          },
+          "screenshot": {
+            "type": "boolean",
+            "description": "注入后等一帧晚于本次动作的新画面一并返回（动作+观察一次完成），默认 false"
+          },
+          "waitMs": {
+            "type": "integer",
+            "description": "screenshot 等新帧的上限毫秒，默认 1500"
+          },
+          "redeliver": {
+            "type": "boolean",
+            "description": "screenshot 时即使与上次交付的帧相同也重新内联图片，默认 false"
+          }
+        },
+        "required": [
+          "text"
+        ],
+        "additionalProperties": false
+      }
+    },
+    {
+      "name": "rsp_drag",
+      "kind": "write",
+      "since": "0.1.0",
+      "capability": "rsp.control",
+      "description": "拖拽：从 (fromX,fromY) 按住拖到 (toX,toY) 再抬起，中间插值 move（拖拽语义）。一次批量发送；默认 moveIntervalMs=16 提供约 60Hz 平滑轨迹。坐标默认最近帧像素（space=frame）。steps 默认 12，最大 60。screenshot=true 时动作后自动等一帧新画面一并返回（推荐：拖拽+观察一步完成）。",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "fromX": {
+            "type": "number"
+          },
+          "fromY": {
+            "type": "number"
+          },
+          "toX": {
+            "type": "number"
+          },
+          "toY": {
+            "type": "number"
+          },
+          "steps": {
+            "type": "integer",
+            "description": "中间 move 步数 2…60，默认 12"
+          },
+          "button": {
+            "type": "string",
+            "enum": [
+              "left",
+              "right",
+              "middle"
+            ],
+            "description": "默认 left"
+          },
+          "moveIntervalMs": {
+            "type": "integer",
+            "description": "每个中间 move 后的被控端等待，0–100ms；默认 16ms，最长累计等待 2s"
+          },
+          "space": {
+            "type": "string",
+            "enum": [
+              "frame",
+              "logical"
+            ],
+            "description": "默认 frame"
+          },
+          "screenshot": {
+            "type": "boolean",
+            "description": "注入后等一帧晚于本次动作的新画面一并返回（动作+观察一次完成），默认 false"
+          },
+          "waitMs": {
+            "type": "integer",
+            "description": "screenshot 等新帧的上限毫秒，默认 1500"
+          },
+          "redeliver": {
+            "type": "boolean",
+            "description": "screenshot 时即使与上次交付的帧相同也重新内联图片，默认 false"
+          }
+        },
+        "required": [
+          "fromX",
+          "fromY",
+          "toX",
+          "toY"
+        ],
+        "additionalProperties": false
+      }
+    },
+    {
+      "name": "rsp_batch",
+      "kind": "write",
+      "since": "0.1.0",
+      "capability": "rsp.control",
+      "description": "按序提交多个输入事件，通常一次控制确认。连续鼠标轨迹可设 moveIntervalMs（0–100ms）让被控端按节奏注入；最多 64 个事件、总节奏等待不超过 2s。gapMs>0 仍可选逐事件 ACK 间隔；screenshot=true 时动作后自动等一帧新画面一并返回（动作+观察一步完成）。",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "events": {
+            "type": "array",
+            "description": "事件数组（mouse/key/text）",
+            "items": {
+              "type": "object"
+            }
+          },
+          "moveIntervalMs": {
+            "type": "integer",
+            "description": "batch 内每个鼠标 move 后的等待，0–100ms；最多累计 2s。用于连续轨迹，默认 0"
+          },
+          "gapMs": {
+            "type": "integer",
+            "description": "兼容模式：逐事件发送时的间隔毫秒，默认 0"
+          },
+          "screenshot": {
+            "type": "boolean",
+            "description": "注入后等一帧晚于本次动作的新画面一并返回（动作+观察一次完成），默认 false"
+          },
+          "waitMs": {
+            "type": "integer",
+            "description": "screenshot 等新帧的上限毫秒，默认 1500"
+          },
+          "redeliver": {
+            "type": "boolean",
+            "description": "screenshot 时即使与上次交付的帧相同也重新内联图片，默认 false"
+          },
+          "space": {
+            "type": "string",
+            "enum": [
+              "frame",
+              "logical"
+            ],
+            "description": "mouse 坐标空间默认值，默认 frame"
+          }
+        },
+        "required": [
+          "events"
+        ],
+        "additionalProperties": false
+      }
+    },
+    {
+      "name": "rsp_quality",
+      "kind": "control",
+      "since": "0.1.0",
+      "capability": "rsp.control",
+      "description": "调节被控端给 AI 观察用的 JPEG 抓帧（帧率/质量/宽度，原子换档、画面不中断）。只为「AI 看得清 + 少花 CPU」服务：jpegFps 高→动作后新帧来得快，jpegQuality 小→字节大、看得清，maxWidth 大→分辨率高。h264 实时画面只给人眼看，与 AI 观察无关，这里不提供。需被控端支持 features.quality（新版 agent）。",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "jpegFps": {
+            "type": "number",
+            "description": "JPEG 帧率 1–120（动作后等新帧的延迟上限 ≈ 1000/fps ms）"
+          },
+          "jpegQuality": {
+            "type": "number",
+            "description": "JPEG 质量 1–31（越小越清晰、字节越大）"
+          },
+          "maxWidth": {
+            "type": "number",
+            "description": "JPEG 最大宽 320–7680（越小越快、细节越少）"
+          }
+        },
+        "additionalProperties": false
+      }
+    },
+    {
+      "name": "rsp_wake",
+      "kind": "control",
+      "since": "0.1.0",
+      "capability": "rsp.control",
+      "description": "强制唤醒被控端显示器：点亮已息屏/睡眠的屏幕（macOS caffeinate -u / Windows 一次性 SetThreadExecutionState），随后保持防熄屏。与「防熄屏」不同——它能唤不醒已经黑屏的设备。需被控端 features.wake（新版 agent），旧 agent 报 unsupported。holdMs=点亮后保持唤醒毫秒数（0–30000，默认 2000）。抓帧前若画面黑屏可先调它；新 agent 在观众接入黑屏时也会自动唤醒。screenshot=true 唤醒后抓帧验证。返回唤醒结果快照。",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "holdMs": {
+            "type": "integer",
+            "description": "点亮后保持唤醒的毫秒数 0–30000，默认 2000"
+          },
+          "screenshot": {
+            "type": "boolean",
+            "description": "唤醒后抓一帧新画面验证，默认 false"
+          },
+          "waitMs": {
+            "type": "integer",
+            "description": "screenshot 时等待新帧的上限毫秒，默认 3000"
+          }
+        },
+        "additionalProperties": false
+      }
+    }
+  ],
+  "features": [
+    "connect",
+    "disconnect",
+    "status",
+    "capabilities",
+    "screen",
+    "mouse",
+    "key",
+    "text",
+    "drag",
+    "batch",
+    "quality",
+    "wake"
+  ],
+  "capabilities": [
+    {
+      "id": "rsp.session",
+      "title": "RSP 会话",
+      "description": "连接/断开被控端、查看契约与状态。",
+      "tags": [
+        "rsp",
+        "remote-screen",
+        "session"
+      ],
+      "tools": [
+        "rsp_capabilities",
+        "rsp_connect",
+        "rsp_disconnect",
+        "rsp_status"
+      ]
+    },
+    {
+      "id": "rsp.screen",
+      "title": "RSP 画面",
+      "description": "读取被控端实时屏幕帧（只读）。",
+      "tags": [
+        "rsp",
+        "remote-screen",
+        "screen"
+      ],
+      "tools": [
+        "rsp_screen"
+      ]
+    },
+    {
+      "id": "rsp.control",
+      "title": "RSP 操控",
+      "description": "向被控端注入鼠标/键盘/文本/拖拽/批量输入（只写），运行时调节画质，并强制唤醒已息屏的显示器。",
+      "tags": [
+        "rsp",
+        "remote-screen",
+        "control"
+      ],
+      "tools": [
+        "rsp_mouse",
+        "rsp_key",
+        "rsp_text",
+        "rsp_drag",
+        "rsp_batch",
+        "rsp_quality",
+        "rsp_wake"
+      ]
+    }
+  ]
+}

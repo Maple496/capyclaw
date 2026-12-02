@@ -1,0 +1,61 @@
+{
+  "name": "@capyclaw/windows-control",
+  "version": "0.1.8",
+  "description": "Windows 桌面控制：托管 windows-mcp（UIA 树 / 截图 / 键鼠 / 应用 / PowerShell 等 21 个工具），以 Streamable HTTP 接入 DSH 工具面",
+  "type": "module",
+  "main": "./plugin.mjs",
+  "exports": {
+    ".": "./plugin.mjs",
+    "./package.json": "./package.json"
+  },
+  "dependencies": {
+    "@capyclaw/foundation": "^0.1.14",
+    "@capyclaw/service-broker": "^0.2.30"
+  },
+  "dsh": {
+    "bundle": {
+      "patch": "./cordis.patch.yml"
+    },
+    "category": "tool",
+    "platform": "desktop"
+  },
+  "meta": {
+    "title": "Windows 桌面控制",
+    "description": "把 windows-mcp 的 21 个桌面工具（Snapshot/Screenshot/Click/Type/App/PowerShell/Registry/FileSystem/Process 等）接入 DSH。插件负责拉起并守护 Python 侧服务、补 /healthz 与 windows_capabilities；工具默认全量暴露，可用 tools / excludeTools 裁剪。仅支持 Windows，且授予模型整机操作能力。"
+  },
+  "files": [
+    "plugin.mjs",
+    "lib/",
+    "server/",
+    "cordis.patch.yml",
+    "README.md",
+    "THIRD_PARTY_NOTICES.md",
+    "LICENSE"
+  ],
+  "scripts": {
+    "test": "node --test \"test/*.test.mjs\"",
+    "test:e2e": "node --test test/e2e.test.mjs"
+  },
+  "engines": {
+    "dsh": "^0.2.0-rc.2",
+    "node": ">=18"
+  },
+  "author": {
+    "name": "CapyClaw",
+    "url": "https://github.com/capyclaw",
+    "email": "support@capyclaw.dev"
+  },
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/Maple496/capyclaw.git",
+    "directory": "B/official/capyclaw-windows-control"
+  },
+  "bugs": {
+    "url": "https://github.com/Maple496/capyclaw/issues"
+  },
+  "homepage": "https://github.com/capyclaw/dsh-plugins",
+  "license": "MIT",
+  "publishConfig": {
+    "access": "public"
+  }
+}

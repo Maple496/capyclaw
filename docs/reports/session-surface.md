@@ -10,13 +10,13 @@
 | 不再各自实现重复模块 | `@capyclaw/plugin-kit/util/http` 成为 MIME 表 / HTML 转义 / 回环判定 / 定长比较的唯一实现，16 个包改成 import | `npm run check:duplicates`（570 文件，0 违规，1 处登记豁免）+ L8 的函数身份断言 |
 | 不再端口混乱 | `os.web@1` + own-server 内嵌，插件把自己的面挂到宿主端口前缀；新增 `check:ports` | `npm run check:ports`（477 文件，0 违规，14 处登记豁免）+ L8 的监听句柄基线断言 |
 | 组件之间真的协同 | foundation 内核 / service-host / own-server / tool-provider / gateway 同端口跑通 | `node scripts/e2e-all.mjs --layer l8`（24 项） |
-| 每个会话一个界面 | `/s/<会话id>/` 页面：地址、label、工作区、最近更新、会话状态、产物、应用 | `C/packages/capyclaw-gateway/test/routes.test.mjs`（18 项）+ L8 |
+| 每个会话一个界面 | `/s/<会话id>/` 页面：地址、label、工作区、最近更新、会话状态、产物、应用 | `layers/l1-drivers/capyclaw-gateway/test/routes.test.mjs`（18 项）+ L8 |
 | 地址与会话 id 绑定 | 地址只由 sid 决定，链接与页面里都不出现端口（`http://<host>:<port>` 只在页面正文里作为「当前地址」提示一次） | L8「地址里没有端口」「会话 id ↔ 地址是绑定关系」 |
 | 关掉再打开能接着走 | 会话状态写进 `$DSH_HOME/gateway.json` 的会话条目；换进程重新读盘仍然在 | L8「换一个进程重新打开」两项 + 单测里的跨进程用例 |
 
 ## 一、去重：一份实现，多处复用
 
-新增 `C/packages/capyclaw-plugin-kit/src/util/http.mjs`，只依赖 node 内置：
+新增 `layers/l0-foundation/capyclaw-plugin-kit/src/util/http.mjs`，只依赖 node 内置：
 
 - `MIME_TYPES` / `DEFAULT_MIME` / `mimeFor(file)` / `isHtmlMime(mime)`
 - `escapeHtml(value)`
@@ -27,7 +27,7 @@
 
 改用的包（16 处）：gateway（paths / http / index / upstream）、service-host、editor-host、service-broker、launch-engine、plugin-sync、launchpad、my-works、scrapling、guizang-design、ddr0-account、ppt（包内收口到 `core/text.js`）、plugin-kit 自己的 workspace/manager。
 
-守卫 `scripts/checks/check-duplicate-helpers.mjs` 认四类「重新发明」：MIME 表字面量、`escapeHtml` 定义、从 `node:crypto` 直接拿 `timingSafeEqual`、`function isLoopback*` 定义。别名（`const isLoopback = isLoopbackRequest`）不算违规——它正是复用的形态。豁免只有 `A/projects/ppt/src/core/text.js`：ppt 是独立发包（依赖只有 pptxgenjs），不能反向依赖 capyclaw 基建。
+守卫 `scripts/checks/check-duplicate-helpers.mjs` 认四类「重新发明」：MIME 表字面量、`escapeHtml` 定义、从 `node:crypto` 直接拿 `timingSafeEqual`、`function isLoopback*` 定义。别名（`const isLoopback = isLoopbackRequest`）不算违规——它正是复用的形态。豁免只有 `layers/l3-suites/ppt/src/core/text.js`：ppt 是独立发包（依赖只有 pptxgenjs），不能反向依赖 capyclaw 基建。
 
 ## 二、单端口：谁都不许自己 listen
 
@@ -75,7 +75,7 @@ L7 仍然管「一个套件挂到宿主前缀」；L8 管「几套基建同时�
 
 ## 五、地址只有一种写法
 
-需求和落地对得上，但说明文字里还留着端口——`A/projects/browser/src/skills/browser/SKILL.md`、`A/projects/canvas/dsh/AGENTS.md`、`A/projects/ppt/src/skills/pptist-api/SKILL.md` 三处直接把带端口的回环地址写给模型看。模型照着抄给用户，用户拿到的就是一个换端口、换机器、重启后就打不开的链接。
+需求和落地对得上，但说明文字里还留着端口——`layers/l3-suites/browser/src/skills/browser/SKILL.md`、`layers/l3-suites/canvas/dsh/AGENTS.md`、`layers/l3-suites/ppt/src/skills/pptist-api/SKILL.md` 三处直接把带端口的回环地址写给模型看。模型照着抄给用户，用户拿到的就是一个换端口、换机器、重启后就打不开的链接。
 
 统一后的模型只有一条 origin 和两种相对路径：
 
@@ -84,7 +84,7 @@ L7 仍然管「一个套件挂到宿主前缀」；L8 管「几套基建同时�
 | 作品 | `/s/<会话id>/f|app/<名字>` | `gateway_publish` 的 `url`（相对、落盘、稳定）；`open` 仅供当前这次运行点开 |
 | 工作台 / 编辑器 | `/capyclaw/<名字>/` | 宿主前缀路由；能力报告给 `editorPath` |
 
-- `C/packages/capyclaw-tool-host/src/index.mjs` 的 `createCapabilityReport` 新增 `editorPath: sameOriginPath(editorUrl)`：套件的能力报告从此自带同源相对路径，技能里引用 `editorPath` 而不是 `editorUrl`。
+- `layers/l1-drivers/capyclaw-tool-host/src/index.mjs` 的 `createCapabilityReport` 新增 `editorPath: sameOriginPath(editorUrl)`：套件的能力报告从此自带同源相对路径，技能里引用 `editorPath` 而不是 `editorUrl`。
 - 三处说明改成相对路径；`docs/guides/plugin-ux-standard.md` 新增「原则 0·B：地址只有一种写法」，把这条写进插件体验标准。
 - 守卫 `npm run check:address`（`scripts/checks/check-no-port-address.mjs`）：扫全仓说明文字（`.md` + MCP `instructions*.mjs`，跳过 `docs/history/` 归档），认三类写法——带端口的回环地址、端口占位符、「端口 + 数字」这类说法。
 - 没有豁免：这个仓的说明只给 agent 读，地址里一次端口都不该出现；本地怎么直连由命令自己打印绑定地址，不写进文档。
@@ -104,7 +104,7 @@ L7 仍然管「一个套件挂到宿主前缀」；L8 管「几套基建同时�
 - 响应里不出现主机名或端口（`routes.test.mjs` 断言 `/127\.0\.0\.1|localhost|:\d{2,5}/` 不命中）。
 - 客户端文案同步改成「界面」：浮标是「这个工作区现在有哪些页面」，面板按会话分组（组头「<短会话号> · 当前」，首行是「这一页」），末尾是「工作台」组；行副标题只显示相对路径或「短会话号 · 名字」。
 - 探不通的候选直接丢掉——这就是「重启换了号就显示不出来」的正解：宁可不显示，也不给一条点开是 404 的行。
-- 回归：`npm --prefix B/official/capyclaw-portal-hud test`（33 项）；真机口径用 `globalThis.__DSH_PORTAL_HUD__` 直接看 `sessions()` / `surfaces()`。
+- 回归：`npm --prefix layers/l4-shell/capyclaw-portal-hud test`（33 项）；真机口径用 `globalThis.__DSH_PORTAL_HUD__` 直接看 `sessions()` / `surfaces()`。
 
 ## 回归命令
 
@@ -117,7 +117,7 @@ npm run check:duplicates   # 重复实现闸
 npm run check:address      # 地址闸（说明文字里不许出现端口）
 npm run test:scripts       # 三个闸的自测
 node scripts/e2e-all.mjs --layer l8    # 单端口会话层（24 项）
-npm --prefix C/packages/capyclaw-gateway test
+npm --prefix layers/l1-drivers/capyclaw-gateway test
 ```
 
 最后一次全量结果：`check` exit 0；`test:all` 407 项 0 失败；`e2e-all` 八层 177 项 0 失败（L8 24 项）。

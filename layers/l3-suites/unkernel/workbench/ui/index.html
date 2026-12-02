@@ -1,0 +1,26 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Linux 沙箱 · unkernel</title>
+    <script>
+      // 页面被挂在 /capyclaw/linux 时，少了结尾斜杠会让 style.css / app.js 解析到上一级目录，
+      // 结果就是「白底 + 露出隐藏按钮 + 未连接」的坏页面。在样式表加载前先补斜杠。
+      (function () {
+        const path = location.pathname
+        if (path.endsWith('/') || /\.html?$/i.test(path)) return
+        location.replace(path + '/' + location.search + location.hash)
+      })()
+    </script>
+    <link rel="stylesheet" href="style.css" />
+  </head>
+  <body class="term-only">
+    <div id="term" class="term" tabindex="0" aria-label="Linux 沙箱"><pre id="term-screen" class="term-screen"></pre></div>
+    <span id="term-state" class="sr-only">未连接</span>
+    <button id="btn-term-open" type="button" class="sr-only">打开终端</button>
+    <button id="btn-term-close" type="button" class="sr-only">关闭终端</button>
+
+    <script src="app.js"></script>
+  </body>
+</html>

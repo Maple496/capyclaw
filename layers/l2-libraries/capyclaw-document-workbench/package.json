@@ -1,0 +1,47 @@
+{
+  "name": "@capyclaw/document-workbench",
+  "version": "0.2.9",
+  "description": "通用文档工作台框架：版本化文档会话、命令注册、桥路由、浏览器编辑器客户端与截图协议。",
+  "type": "module",
+  "main": "./src/index.mjs",
+  "exports": {
+    ".": "./src/index.mjs",
+    "./session": "./src/session/index.mjs",
+    "./session-context": "./src/session/context.mjs",
+    "./session-mode": "./src/session/mode.mjs",
+    "./model": "./src/model/index.mjs",
+    "./ops": "./src/ops/index.mjs",
+    "./bridge": "./src/bridge/index.mjs",
+    "./client": "./src/client/index.mjs",
+    "./client/visibility": "./src/client/visibility.mjs",
+    "./screenshot": "./src/client/screenshot.mjs",
+    "./testing": "./src/testing/index.mjs",
+    "./package.json": "./package.json",
+    "./store/file-backend": "./src/store/file-backend.mjs",
+    "./store/projection": "./src/store/projection.mjs"
+  },
+  "publishConfig": {
+    "access": "public"
+  },
+  "dependencies": {
+    "@capyclaw/plugin-kit": "^0.2.12",
+    "@capyclaw/foundation": "^0.1.14"
+  },
+  "files": [
+    "src/",
+    "README.md"
+  ],
+  "license": "MIT",
+  "scripts": {
+    "test": "node --test test/*.test.mjs"
+  },
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/Maple496/capyclaw.git",
+    "directory": "layers/l2-libraries/capyclaw-document-workbench"
+  },
+  "bugs": {
+    "url": "https://github.com/Maple496/capyclaw/issues"
+  },
+  "homepage": "https://github.com/Maple496/capyclaw/tree/main/layers/l2-libraries/capyclaw-document-workbench#readme"
+}

@@ -1,0 +1,73 @@
+{
+  "$comment": "构建期供应表的唯一来源。新增基建 = 在这里加一行，不再分别改 sync-shared.mjs 与 bridge-build.mjs。",
+  "publicShared": [
+    [
+      "service-host",
+      "capyclaw-service-host"
+    ],
+    [
+      "tool-host",
+      "capyclaw-tool-host"
+    ],
+    [
+      "asset-service",
+      "capyclaw-asset-service"
+    ],
+    [
+      "editor-host",
+      "capyclaw-editor-host"
+    ]
+  ],
+  "sharedKitFiles": [
+    "tuning.mjs",
+    "service/api.mjs",
+    "service/http.mjs",
+    "service/mcp-http.mjs",
+    "tools/validate.mjs",
+    "editor/lease.mjs",
+    "util/fs-lock.mjs",
+    "store/session-state.mjs"
+  ],
+  "publicPkgRootFiles": [
+    [
+      "capyclaw-service-host",
+      "tuning.mjs"
+    ]
+  ],
+  "infraKitFiles": {
+    "http": {
+      "src": "service/http.mjs",
+      "dst": "server/infra/http.mjs",
+      "shim": "@capyclaw/plugin-kit/service/http"
+    },
+    "tuning": {
+      "src": "tuning.mjs",
+      "dst": "server/infra/tuning.mjs",
+      "shim": "@capyclaw/plugin-kit/tuning"
+    },
+    "fsLock": {
+      "src": "util/fs-lock.mjs",
+      "dst": "server/infra/util/fs-lock.mjs",
+      "shim": "@capyclaw/plugin-kit/util/fs-lock"
+    },
+    "blobStore": {
+      "src": "store/blob-store.mjs",
+      "dst": "server/infra/store/blob-store.mjs",
+      "shim": "@capyclaw/plugin-kit/store/blob-store"
+    },
+    "workspace": {
+      "src": "workspace/manager.mjs",
+      "dst": "server/infra/workspace/manager.mjs",
+      "shim": "@capyclaw/plugin-kit/workspace/manager"
+    },
+    "runtimeContext": {
+      "src": "runtime/context.mjs",
+      "dst": "server/infra/runtime/context.mjs",
+      "shim": "@capyclaw/plugin-kit/runtime/context"
+    },
+    "heartbeatWorker": {
+      "src": "editor/heartbeat-worker.js",
+      "dst": "editor/heartbeat-worker.js"
+    }
+  }
+}

@@ -124,7 +124,7 @@ expectedPlugins(registry)
 const packDirs = [...new Set([
   ...registry.plugins.map((plugin) => path.join(ROOT, plugin.directory)),
   ...SUPPORT_LIBS.map((rel) => path.join(ROOT, rel)),
-  path.join(ROOT, 'C/tools', 'capyclaw-plugin-validator'),
+  path.join(ROOT, 'tooling/tools', 'capyclaw-plugin-validator'),
 ])]
 rec.section(`当前源码 tarball 模式（registry ${registry.plugins.length} 包 + 支撑包）`)
 

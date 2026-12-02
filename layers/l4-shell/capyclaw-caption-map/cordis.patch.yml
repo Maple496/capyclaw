@@ -1,0 +1,15 @@
+# CapyClaw 底栏→标题栏区域映射 bundle patch：一行插件本体。
+#
+# 页面逻辑全在浏览器半 client/client.js：底部入口行几何映射到标题栏行、
+# 侧栏宽度固定。宿主半把 config 收敛注入成 __DSH_CAPTION_MAP__。
+# 非 Windows 标题栏环境（纯 web / macOS）映射自动 no-op，底部保持原样。
+# 聊天窗停靠已拆到独立包 @capyclaw/chat-slot（2026-11-30）。
+#
+# config 设定：
+#   fixedSidebarWidth: true  侧栏宽度固定为外壳拖拽上限 420px、藏掉拖拽手柄
+#                            （false = 交还外壳自由拖拽）。改后刷新页面生效。
+- insert:
+    - id: capyclaw-caption-map
+      name: "@capyclaw/caption-map"
+      config:
+        fixedSidebarWidth: true

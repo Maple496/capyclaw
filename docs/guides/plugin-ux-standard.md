@@ -203,8 +203,8 @@ module.exports = {
 - 只碰自己的东西：`global` 只回滚自己那份（被别人覆盖过就不动），`style` 只摘自己那条（同名但已被
   新实例换过的就不摘）。
 
-验收底座：`C/packages/capyclaw-window-kit/test/page-ledger.test.mjs`（自带最小 DOM，任何消费者可照抄）；
-消费者侧回归示例：`B/official/capyclaw-chat-dock/test/teardown.test.mjs`。
+验收底座：`layers/l2-libraries/capyclaw-window-kit/test/page-ledger.test.mjs`（自带最小 DOM，任何消费者可照抄）；
+消费者侧回归示例：`archive/official/capyclaw-chat-dock/test/teardown.test.mjs`。
 
 ---
 

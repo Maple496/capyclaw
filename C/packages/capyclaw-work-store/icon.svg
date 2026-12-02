@@ -1,7 +1,0 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" width="64" height="64" role="img" aria-label="作品持久化底座">
-  <rect x="4" y="4" width="56" height="56" rx="16" fill="#0f766e"/>
-  <ellipse cx="32" cy="20" rx="16" ry="6" fill="none" stroke="#ffffff" stroke-width="3"/>
-  <path d="M16 20v12c0 3.3 7.2 6 16 6s16-2.7 16-6V20" fill="none" stroke="#ffffff" stroke-width="3"/>
-  <path d="M16 32v12c0 3.3 7.2 6 16 6s16-2.7 16-6V32" fill="none" stroke="#ffffff" stroke-width="3"/>
-  <path d="M16 26c0 3.3 7.2 6 16 6s16-2.7 16-6" fill="none" stroke="#ffffff" stroke-width="3"/>
-</svg>

@@ -63,7 +63,7 @@
 校验：
 
 ```bash
-node C/packages/capyclaw-suite-kit/bin/dsh-suite.mjs validate <suite-dir>
+node layers/l2-libraries/capyclaw-suite-kit/bin/dsh-suite.mjs validate <suite-dir>
 ```
 
 工具会以 `mcp__github__<tool>` 出现在模型工具列表。
@@ -78,7 +78,7 @@ node C/packages/capyclaw-suite-kit/bin/dsh-suite.mjs validate <suite-dir>
 
 ```bash
 # 在仓库根目录执行
-node C/tools/capyclaw-plugin-generator/bin/create-plugin.mjs \
+node tooling/tools/capyclaw-plugin-generator/bin/create-plugin.mjs \
   --name dsh-my-service \
   --type service \
   --title "My Service" \
@@ -140,7 +140,7 @@ npm run validate-plugin -- .
 ### 5. 安装
 
 ```bash
-node C/packages/capyclaw-suite-kit/bin/dsh-suite.mjs install \
+node layers/l2-libraries/capyclaw-suite-kit/bin/dsh-suite.mjs install \
   ./my-plugins/my-service/plugin/dsh-my-service-suite --profile web
 ```
 
@@ -149,7 +149,7 @@ node C/packages/capyclaw-suite-kit/bin/dsh-suite.mjs install \
 ## 方案 C：带 UI 的插件
 
 ```bash
-node C/tools/capyclaw-plugin-generator/bin/create-plugin.mjs \
+node tooling/tools/capyclaw-plugin-generator/bin/create-plugin.mjs \
   --name dsh-my-ui --type ui --port 39501 \
   --out ./my-plugins --domain my-ui --yes
 ```

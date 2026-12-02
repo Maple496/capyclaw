@@ -8,7 +8,7 @@
  * manifest 匹配查不出这种「声明满足、活实例缺方法」的漂移。
  *
  * 本闸在仓库层面堵两类漂移：
- *   1) 拼装产物 vendored 版本 ≠ C/packages 源版本 —— 拼装拉到了旧/错拷贝（或拼装落后）。
+ *   1) 拼装产物 vendored 版本 ≠ layers 源版本 —— 拼装拉到了旧/错拷贝（或拼装落后）。
  *   2) 源声明的依赖范围无法被当前源版本满足 —— 例如 tool-host 源 0.2.0 却声明 ^0.1.0，
  *      解析时必然落到一份旧拷贝。
  *
@@ -18,7 +18,7 @@
 import fs from 'node:fs'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
-import { satisfies } from '../../C/packages/capyclaw-foundation/abi/version.mjs'
+import { satisfies } from '../../layers/l0-foundation/capyclaw-foundation/abi/version.mjs'
 
 const REPO_ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', '..')
 
@@ -26,15 +26,19 @@ function readJson(file) {
   try { return JSON.parse(fs.readFileSync(file, 'utf8').replace(/^﻿/, '')) } catch { return null }
 }
 
-/** C/packages 里所有单一真源公共组件：name → { version, dir }。 */
+/** layers 里所有单一真源公共组件：name → { version, dir }。 */
 function sourceComponents() {
   const map = new Map()
-  const base = path.join(REPO_ROOT, 'C/packages')
+  const base = path.join(REPO_ROOT, 'layers')
   if (!fs.existsSync(base)) return map
-  for (const entry of fs.readdirSync(base)) {
-    const pkg = readJson(path.join(base, entry, 'package.json'))
-    if (pkg?.name?.startsWith('@capyclaw/') && pkg.version) {
-      map.set(pkg.name, { version: pkg.version, dir: path.join(base, entry) })
+  for (const layer of fs.readdirSync(base)) {
+    const layerDir = path.join(base, layer)
+    if (!fs.statSync(layerDir).isDirectory()) continue
+    for (const entry of fs.readdirSync(layerDir)) {
+      const pkg = readJson(path.join(layerDir, entry, 'package.json'))
+      if (pkg?.name?.startsWith('@capyclaw/') && pkg.version) {
+        map.set(pkg.name, { version: pkg.version, dir: path.join(layerDir, entry) })
+      }
     }
   }
   return map
@@ -43,7 +47,7 @@ function sourceComponents() {
 /** 校验 1：每个拼装产物里 vendored 的公共组件版本必须等于源版本。 */
 function checkVendored(sources) {
   const problems = []
-  const suitesRoot = path.join(REPO_ROOT, 'A/artifacts/suites')
+  const suitesRoot = path.join(REPO_ROOT, 'artifacts/suites')
   if (!fs.existsSync(suitesRoot)) return problems
   for (const suite of fs.readdirSync(suitesRoot)) {
     const nm = path.join(suitesRoot, suite, 'package/node_modules/@capyclaw')
@@ -51,7 +55,7 @@ function checkVendored(sources) {
     for (const entry of fs.readdirSync(nm)) {
       const name = `@capyclaw/${entry}`
       const source = sources.get(name)
-      if (!source) continue // 套件成员（ppt-workbench 等）不在 C/packages，独立版本，跳过
+      if (!source) continue // 套件成员（ppt-workbench 等）不在 layers，独立版本，跳过
       const vendored = readJson(path.join(nm, entry, 'package.json'))
       if (!vendored?.version) continue
       if (vendored.version !== source.version) {
@@ -71,7 +75,7 @@ function declarationFiles() {
     for (const entry of fs.readdirSync(root)) push(path.join(root, entry, sub))
   }
   // B 段成员/套件外壳产物
-  const projects = path.join(REPO_ROOT, 'A/projects')
+  const projects = path.join(REPO_ROOT, 'layers/l3-suites')
   if (fs.existsSync(projects)) {
     for (const proj of fs.readdirSync(projects)) {
       const pluginRoot = path.join(projects, proj, 'artifacts/plugin')
@@ -80,13 +84,15 @@ function declarationFiles() {
       }
     }
   }
-  globDirs(path.join(REPO_ROOT, 'B/official'), 'package.json')
-  // B/projects/*/src/package.json（发布源）
-  const bProjects = path.join(REPO_ROOT, 'B/projects')
+  globDirs(path.join(REPO_ROOT, 'layers/l4-shell'), 'package.json')
+  // archive/legacy-projects/*/src/package.json（发布源）
+  const bProjects = path.join(REPO_ROOT, 'archive/legacy-projects')
   if (fs.existsSync(bProjects)) {
     for (const proj of fs.readdirSync(bProjects)) push(path.join(bProjects, proj, 'src/package.json'))
   }
-  globDirs(path.join(REPO_ROOT, 'C/packages'), 'package.json')
+  for (const layer of ['l0-foundation', 'l1-drivers', 'l2-libraries']) {
+    globDirs(path.join(REPO_ROOT, 'layers', layer), 'package.json')
+  }
   return files
 }
 

@@ -1,0 +1,30 @@
+{
+  "suite": "ppt-suite",
+  "suiteVersion": "2.5.82",
+  "packages": {
+    "@capyclaw/ppt-editor": {
+      "version": "1.1.6",
+      "apiVersion": null,
+      "path": "../capyclaw-ppt-editor",
+      "sha256": "4d3961d9886674fecc635421649142708dbf00c2c2521c6b5b2e83d914678ab4"
+    },
+    "@capyclaw/ppt-skill-api": {
+      "version": "2.3.10",
+      "apiVersion": null,
+      "path": "../capyclaw-ppt-skill-api",
+      "sha256": "5f3027e5b7b0e801ecfd37ebb0036349a315f5a547381258e0893c27a5a14922"
+    },
+    "@capyclaw/ppt-skill-proposal": {
+      "version": "2.4.6",
+      "apiVersion": null,
+      "path": "../capyclaw-ppt-skill-proposal",
+      "sha256": "cbe3587d9fc8306aa156a4baf5f0ae4e563a9abef240bb1cf944b9813ded39a1"
+    },
+    "@capyclaw/ppt-workbench": {
+      "version": "2.5.82",
+      "apiVersion": null,
+      "path": "../capyclaw-ppt-workbench",
+      "sha256": "252e97f3630e37152f9869a9ab4100d20a27a6eadf4bee81e8e58a26ad126e65"
+    }
+  }
+}

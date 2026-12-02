@@ -1,0 +1,9 @@
+# @capyclaw/ink-capture
+# 墨板：页面挂在 DSH 自带网页端口的 /plugins/ink-capture-board 前缀下，工具直接注册进 DSH 工具表。
+# 不再配 @deepseek-ai/dsh-mcp-client 的 loopback row —— 那个地址在挂前缀后就不成立了。
+- insert:
+    - id: ink-capture
+      name: '@capyclaw/ink-capture'
+      config:
+        # 兜底端口：只在宿主没有网页端口（os.web 不可用）时，退回独立 origin 才用。
+        port: 39317

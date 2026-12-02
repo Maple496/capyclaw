@@ -15,7 +15,7 @@
  */
 import fs from 'node:fs'
 import path from 'node:path'
-import { BRIDGES } from '../../A/build/bridges.mjs'
+import { BRIDGES } from '../../tooling/build/bridges.mjs'
 import { ROOT, Recorder, run } from '../e2e/harness.mjs'
 
 /** 每个 bridge 的 UI 线回归测试（相对项目目录）。数据表，不是特例接口。 */
@@ -34,13 +34,13 @@ const rec = new Recorder('gate:ui')
 
 rec.section('桥协议/模型一致性（check-bridge-conformance --offline）')
 {
-  const r = run('node', ['A/build/check-bridge-conformance.mjs', '--offline'], { capture: true })
+  const r = run('node', ['tooling/build/check-bridge-conformance.mjs', '--offline'], { capture: true })
   rec.check('check-bridge-conformance 通过', r.status === 0, tail(r))
 }
 
 rec.section('共享 UI 协议层：document-workbench（lease/epoch/session/state journal/写路径）')
 {
-  const r = run('npm', ['--prefix', 'C/packages/capyclaw-document-workbench', 'test'], { capture: true })
+  const r = run('npm', ['--prefix', 'layers/l2-libraries/capyclaw-document-workbench', 'test'], { capture: true })
   rec.check('document-workbench 单测通过', r.status === 0, tail(r))
 }
 
@@ -48,7 +48,7 @@ rec.section('各 bridge UI 回归（渲染保真 / 编辑器离线快速失败�
 for (const bridge of BRIDGES) {
   const files = UI_TESTS[bridge.id] || []
   if (!files.length) { rec.skip(`${bridge.id} UI 回归`, '未声明 UI 回归测试'); continue }
-  const projectDir = path.join(ROOT, 'A/projects', bridge.dir)
+  const projectDir = path.join(ROOT, 'layers/l3-suites', bridge.dir)
   const existing = files.filter((f) => fs.existsSync(path.join(projectDir, f)))
   if (!existing.length) { rec.skip(`${bridge.id} UI 回归`, '声明的测试文件不存在'); continue }
   const r = run('node', ['--test', ...existing], { cwd: projectDir, capture: true })

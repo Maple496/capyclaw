@@ -10,7 +10,7 @@
  */
 import fs from 'node:fs'
 import path from 'node:path'
-import { BRIDGES } from '../../A/build/bridges.mjs'
+import { BRIDGES } from '../../tooling/build/bridges.mjs'
 import { ROOT } from '../e2e/harness.mjs'
 import { contractSurface } from './contract-surface.mjs'
 
@@ -19,7 +19,7 @@ fs.mkdirSync(outDir, { recursive: true })
 let updated = 0
 for (const bridge of BRIDGES) {
   const id = bridge.id
-  const file = path.join(ROOT, 'A', 'artifacts', 'suites', id, 'package', 'node_modules', '@capyclaw', `${id}-workbench`, 'contract', `${id}-contract.json`)
+  const file = path.join(ROOT, 'artifacts', 'suites', id, 'package', 'node_modules', '@capyclaw', `${id}-workbench`, 'contract', `${id}-contract.json`)
   if (!fs.existsSync(file)) {
     console.error(`· 跳过 ${id}：缺拼装契约快照（先 npm run assemble）`)
     continue

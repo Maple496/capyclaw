@@ -1,0 +1,49 @@
+{
+  "name": "@capyclaw/ink-capture",
+  "version": "0.2.0",
+  "private": true,
+  "type": "module",
+  "description": "墨板：人手笔迹画板；HTTP 面挂在 DSH 自带网页端口的 /plugins/ink-capture-board 前缀下（不自起端口），工具面直接注册进 DSH 工具表，取纯白底、无网格噪点的画面 PNG（只读）。",
+  "main": "./plugin.mjs",
+  "exports": {
+    ".": "./plugin.mjs",
+    "./server": "./lib/server.mjs",
+    "./editor/*": "./editor/*",
+    "./package.json": "./package.json"
+  },
+  "dependencies": {
+    "@capyclaw/foundation": "^0.1.1"
+  },
+  "dsh": {
+    "bundle": {
+      "patch": "./cordis.patch.yml"
+    },
+    "category": "service",
+    "platform": "both",
+    "requires": {
+      "capabilities": {
+        "os.net": "^1.0.0",
+        "os.tools": "^1.0.0"
+      }
+    }
+  },
+  "meta": {
+    "title": "墨板取图",
+    "description": "笔迹画板挂在 DSH 自带网页端口的 /plugins/ink-capture-board 前缀下；工具 ink_screenshot 直接注册进 DSH（PNG 存盘 + 图片内容）。"
+  },
+  "files": [
+    "plugin.mjs",
+    "lib/",
+    "editor/",
+    "assets/",
+    "cordis.patch.yml",
+    "README.md"
+  ],
+  "engines": {
+    "node": ">=18"
+  },
+  "scripts": {
+    "start": "node lib/server.mjs",
+    "test": "node --test test/*.test.mjs"
+  }
+}

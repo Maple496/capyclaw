@@ -5,17 +5,17 @@
 ```bash
 # 在仓库根目录执行
 # service + suite + domain
-node C/tools/capyclaw-plugin-generator/bin/create-plugin.mjs \
+node tooling/tools/capyclaw-plugin-generator/bin/create-plugin.mjs \
   --name dsh-my-service --type service --port 39500 \
   --out ./my-plugins --domain my-service --yes
 
 # 带 UI
-node C/tools/capyclaw-plugin-generator/bin/create-plugin.mjs \
+node tooling/tools/capyclaw-plugin-generator/bin/create-plugin.mjs \
   --name dsh-my-ui --type ui --port 39501 \
   --out ./my-plugins --domain my-ui --yes
 
 # 只有生命周期
-node C/tools/capyclaw-plugin-generator/bin/create-plugin.mjs \
+node tooling/tools/capyclaw-plugin-generator/bin/create-plugin.mjs \
   --name dsh-mini --type minimal --out ./my-plugins --yes
 ```
 
@@ -138,32 +138,32 @@ export const callTool = (name, args) => registry.TOOL_IMPL[name]?.(args)
 cd my-plugins/my-service/plugin/my-service && npm run validate-plugin -- .
 
 # 同步公共插件到 server/shared
-node A/build/sync-shared.mjs \
+node tooling/build/sync-shared.mjs \
   --out my-plugins/my-service/plugin/my-service/server/shared --force
 
 # 校验 suite / domain
-node C/packages/capyclaw-suite-kit/bin/dsh-suite.mjs validate my-plugins/my-service/plugin/my-service-suite
-node C/packages/capyclaw-suite-kit/bin/dsh-domain.mjs validate my-plugins/my-service/domains/my-service
+node layers/l2-libraries/capyclaw-suite-kit/bin/dsh-suite.mjs validate my-plugins/my-service/plugin/my-service-suite
+node layers/l2-libraries/capyclaw-suite-kit/bin/dsh-domain.mjs validate my-plugins/my-service/domains/my-service
 
 # 安装
 dsh plugin --profile web add /abs/path/to/plugin
-node C/packages/capyclaw-suite-kit/bin/dsh-suite.mjs install /abs/path/to/suite --profile web
+node layers/l2-libraries/capyclaw-suite-kit/bin/dsh-suite.mjs install /abs/path/to/suite --profile web
 
-# 打包（与 dsh-release 同一实现，产物落仓根 A|B|C/dist/）
-node C/tools/capyclaw-plugin-generator/bin/pack-plugin.mjs my-plugins/my-service/plugin/my-service
+# 打包（与 dsh-release 同一实现，产物落仓根 artifacts/{dist,publish,publish-c}/）
+node tooling/tools/capyclaw-plugin-generator/bin/pack-plugin.mjs my-plugins/my-service/plugin/my-service
 
 # 一键发布（build→lint→校验→拼装→zip→index→整源包→独立运行闸→registry）
 npm run release
 
 # 本仓三项目：A→B→C→D 四段
 npm run build          # B：产物零手写（白名单闸）
-npm run assemble       # C：suite 成员与依赖入包 → A/artifacts/suites/<bridge>/package/
+npm run assemble       # C：suite 成员与依赖入包 → artifacts/suites/<bridge>/package/
 npm run verify:standalone   # D：逐个 zip 解压 校验/加载/起服务
 ```
 
 > **发布 suite 必须走拼装产物**：源码目录里的 `dsh-suite.json` 用仓库相对路径引用兄弟包，
 > 直接打 zip 会得到一个「解压即断」的包。`npm run release-all` 会自动改用
-> `A/artifacts/suites/<bridge>/package/`，`npm run verify:standalone` 会拦住任何漏网的坏包。
+> `artifacts/suites/<bridge>/package/`，`npm run verify:standalone` 会拦住任何漏网的坏包。
 
 ## 调试
 

@@ -1,0 +1,45 @@
+{
+  "name": "@capyclaw/mail-suite",
+  "version": "0.1.1",
+  "description": "邮件工作台套件：workbench（本机 Himalaya 引擎 + 三栏页面 + mail_* 工具）+ mail skill。套件不落库、不保存凭据。",
+  "type": "module",
+  "engines": {
+    "node": ">=20",
+    "dsh": "^0.2.0-rc.2"
+  },
+  "dsh": {
+    "bundle": {
+      "patch": "./cordis.patch.yml"
+    },
+    "suite": "./dsh-suite.json",
+    "category": "service",
+    "platform": "both"
+  },
+  "meta": {
+    "title": "邮件工作台套件",
+    "description": "Himalaya 驱动的邮件工作台：读/搜/写/回/转/整理用户自己的 IMAP/SMTP 邮箱。"
+  },
+  "scripts": {
+    "suite:validate": "node ../../../layers/l2-libraries/capyclaw-suite-kit/bin/dsh-suite.mjs validate .",
+    "suite:compose": "node ../../../layers/l2-libraries/capyclaw-suite-kit/bin/dsh-suite.mjs compose . --out .",
+    "test": "npm --prefix workbench test"
+  },
+  "files": [
+    "dsh-suite.json",
+    "cordis.patch.yml",
+    "README.md"
+  ],
+  "dependencies": {
+    "@capyclaw/mail-workbench": "^0.1.0",
+    "@capyclaw/mail-skill-mail": "^0.1.0",
+    "@capyclaw/foundation": "^0.1.14",
+    "@capyclaw/plugin-kit": "^0.2.12",
+    "@capyclaw/service-host": "^0.1.12",
+    "@capyclaw/suite-kit": "^0.2.6",
+    "@capyclaw/tool-host": "^0.3.7"
+  },
+  "license": "MIT",
+  "publishConfig": {
+    "access": "public"
+  }
+}

@@ -5,7 +5,7 @@
 - 参考场景：`帮我做一个关于 xxx 的 PPT，然后发布到 bilibili 社区` —— 从一句话到上线，全程一条会话。
 - 三个子标准：**A 操控区分**、**B 数据交流**、**C 衔接编排**；**D 参考分镜**把三者串起来。
 
-> **2026-11-25 退休注记（用户授权）**：`conductor-suite` 已彻底删除（源码 `A/projects/conductor`、产物 `A/artifacts/suites/conductor`、profile 登记、starter 清单与 `scripts/verify/verify-conductor-loop.mjs`）；`capyclaw-suite` 就地剥壳为**顶栏会话标签宿主**（tab-store 真源 + session-tabs 端点，0 工具 / 0 描述符 / 0 呈现面，选择墙不再有其卡片）。下文涉及 conductor 与 capyclaw 工具面的 v0.3 落地记录为**历史存档**；描述符发现、闸/Mandate、attachSurface、作品化等机制仍留在公共层，未来任何编排器仍可按本标准实现。
+> **2026-11-25 退休注记（用户授权）**：`conductor-suite` 已彻底删除（源码 `layers/l3-suites/conductor`、产物 `artifacts/suites/conductor`、profile 登记、starter 清单与 `scripts/verify/verify-conductor-loop.mjs`）；`capyclaw-suite` 就地剥壳为**顶栏会话标签宿主**（tab-store 真源 + session-tabs 端点，0 工具 / 0 描述符 / 0 呈现面，选择墙不再有其卡片）。下文涉及 conductor 与 capyclaw 工具面的 v0.3 落地记录为**历史存档**；描述符发现、闸/Mandate、attachSurface、作品化等机制仍留在公共层，未来任何编排器仍可按本标准实现。
 
 > 一句话：**套件是"手"，契约是"接口"，资产仓库是"传送带"，编排器是"唯一知道全链路的人"——而编排器自己也只是一件平级的作品。**
 
@@ -16,7 +16,7 @@
 这是所有子标准的前提，违反它的设计一律不采纳。
 
 1. **套件之间零直接依赖。** 不 import 对方代码、不点对点 RPC、不共享内部模型。`ppt` 不知道 `browser` 存在，`browser` 也不知道 `ppt` 存在。
-2. **唯一耦合面 = 公共契约。** 只有三样东西是共享的，且都住在公共层（`@capyclaw/core` / `asset-service` / `work-store` / `suite-kit` / `tool-host` / `service-broker`），不属于任何套件：
+2. **唯一耦合面 = 公共契约。** 只有三样东西是共享的，且都住在公共层（`@capyclaw/core` / `asset-service` / `suite-kit` / `tool-host` / `service-broker`），不属于任何套件：
    - **能力描述符**（capability descriptor）：我能做什么、输入输出是什么。
    - **产物信封**（artifact envelope）：我产出/消费的东西是什么类型、谁产的。
    - **资产引用**（asset ref，规范形 `@asset/<sha256>`）：东西本体在哪。
@@ -108,7 +108,7 @@
 
 编排器按 `consumes/produces` 的类型做链式匹配，**不关心也不应关心**某能力属于哪个套件、走哪种模式。
 
-**实现（已落地）**：`@capyclaw/suite-kit/capability`（`C/packages/capyclaw-suite-kit/src/capability.mjs`）：
+**实现（已落地）**：`@capyclaw/suite-kit/capability`（`layers/l2-libraries/capyclaw-suite-kit/src/capability.mjs`）：
 - 词表常量 `CONTROL_MODES / KINDS / RISK_LEVELS / TYPE_VOCAB / ENVELOPE_TYPE_MAP`；
 - `validateCapabilityDescriptor` / `validateCapabilityCatalog`（name 唯一；`risk:high` 强制 `confirm:true`；`surface.embeddable:true` 必须给以 `/` 开头的 `embedPath`）；
 - `fromContractTool(tool, {suite, controlMode, …})` 把现有契约工具零改造映射成描述符；
@@ -120,7 +120,7 @@
 - `discoverCapabilities({name, suite, controlMode, kind, produces, consumes})`：按类型匹配（结尾 `/*` 通配）返回 `{descriptor, suite, baseUrl}` 列表。
 - `unregisterCapabilityDescriptor(name)` / `capabilityCatalog()`。
 - `listSurfaces()`（v0.3.1）：把注册表投影成表面行 `{id:'<suite>-workbench', title, path, suite, lastAt:''}`——取描述符 `surface.embedPath`（须以 `/` 开头），`embeddable:false && standalone:false` 不投影，按 path 去重。**这是墙/portal-hud 的唯一成员来源**。
-- 各套件启动时把自己的 `contract/capabilities.json`（描述符真源）注册进来，卸载时反注册——**装卸即发现即生效**。历史上 capyclaw-suite（7 描述符）与 conductor-suite（6 描述符）曾按此接线（两者 2026-11-25 退休/剥壳，见顶部注记）；ppt/canvas 由宿主模板 `renderWorkbenchHost`（A/build/bridge-build.mjs）统一注入注册块，browser 手写宿主同块接线（`controlMode:'browser'`）——**既有套件零回归**（无描述符面的老宿主优雅降级）。
+- 各套件启动时把自己的 `contract/capabilities.json`（描述符真源）注册进来，卸载时反注册——**装卸即发现即生效**。历史上 capyclaw-suite（7 描述符）与 conductor-suite（6 描述符）曾按此接线（两者 2026-11-25 退休/剥壳，见顶部注记）；ppt/canvas 由宿主模板 `renderWorkbenchHost`（tooling/build/bridge-build.mjs）统一注入注册块，browser 手写宿主同块接线（`controlMode:'browser'`）——**既有套件零回归**（无描述符面的老宿主优雅降级）。
 - **portal-hud 单一真源（v0.3.1）**：`surfaceRows()` 在 `toolHost.listSurfaces` 在场时**只认注册表投影**（卸载即下墙，台账不兜底成员）；toolHost 缺席才回退 manifest `readRegistration()`。验证：portal-hud 测试全绿 + `scripts/verify/verify-activation-smoke.mjs`（真实宿主 apply；2026-11-25 剥壳后断言 capyclaw 0 工具 / 0 表面 / 4 条 session-tabs 端点，HUD 不再出现 capyclaw/conductor 卡片）。
 
 ---
@@ -130,7 +130,7 @@
 ### B.1 原则：引用交接，不传字节、不传路径
 
 跨套件的一切数据，以**资产引用**经共享 `asset-service` 交接。
-- 规范引用形：`@asset/<sha256>`（沿用 work-store `refs.mjs` 既有约定，`@media/<sha>` 为兼容别名）；HTTP 展开形 `<base>/assets/<sha256>` 由 `resolveRefs`/`resolveArtifact` 纯函数生成，**引用本身永远保持规范形**。
+- 规范引用形：`@asset/<sha256>`（沿用既有 `@asset/<sha256>` 约定，`@media/<sha>` 为兼容别名）；HTTP 展开形 `<base>/assets/<sha256>` 由 `resolveRefs`/`resolveArtifact` 纯函数生成，**引用本身永远保持规范形**。
 - 生产者：`ctx.assets.put(buffer, contentType)` → 得 `{id, url:'/assets/<sha256>'}`，把引用写进产物信封，**放下就走**。
 - 消费者：凭引用 `ctx.assets.get(id)` 或 GET `/assets/<id>` 自取，**不问生产者是谁**。
 - 两者不直接握手 → 天然解耦（呼应总原则 5）。
@@ -141,16 +141,26 @@
 |---|---|---|
 | 是什么 | 不可变字节（一个 .pptx、一张 PNG） | 有身份、可演进的东西（"那份 deck"） |
 | 标识 | `sha256`（内容寻址） | `artifactId`（信封 id）+ 谱系链（跨版本稳定的是链根） |
-| 存哪 | `asset-service`（已有） | 原生模型在套件内；信封在 `work-store` artifacts 表 |
+| 存哪 | `asset-service`（已有） | 原生模型在套件内（各套件的会话目录）；没有独立的信封表（B.3 已移除） |
 | 可变性 | 不可变、去重、可长缓存 | 可编辑；每次导出=一个 raw 快照=一条新信封 |
 
 **关键**：交给 browser 去上传的，是**导出后的 raw asset（.pptx 文件）**，不是活着的 deck 模型。
 所以标准链路是：`逻辑文档 → 导出 → raw asset → 引用交接`。
 
-### B.3 产物信封（Artifact Envelope）——raw asset 之上的标准层（已实现）
+### B.3 产物信封（Artifact Envelope）——raw asset 之上的标准层（**已移除，2026-12-01**）
 
-`asset-service` 只是"字节仓库"（sha256→bytes+contentType），没有类型/来源/逻辑身份。
-信封层落在 **`work-store`**（schema 3 新增 `artifacts` 表；API `workStore` 1.2.0 新增 `workStore.artifacts` 能力组），字节仍在 `asset-service`：
+> **现状**：信封层连同 `work-store` 的作品目录/版本/journal/checkpoint 一起删除了。
+> 原因是它从来没有消费者：生产库 `artifacts` 表恒为 0 行，`work_versions` 只有 11 行且无调用方，
+> 桥的导出工具（`ppt_export_pptx` / `canvas_export` / 两个 `*_screenshot`）在宿主边界的登记包装
+> 也从未产出过一条信封。跨套件交接的实际形态是**直接传本机文件路径或 `@asset/<sha256>`**，
+> 不需要中间层。
+>
+> 保留的设计结论（仍然成立）：交给 browser 上传的是**导出后的 raw asset**，不是活着的文档模型；
+> 链路是 `逻辑文档 → 导出 → raw asset → 引用交接`，逻辑身份用 `assetRef` 或文件路径表达即可。
+>
+> 下面这段是移除前的设计记录，仅供追溯，**不要照着实现**。
+
+原设计：`asset-service` 只是"字节仓库"（sha256→bytes+contentType），没有类型/来源/逻辑身份。
 
 ```jsonc
 {
@@ -179,21 +189,17 @@
   - `materializeArtifact(store, getAsset, artifactId, {dir, name})`：凭信封取字节物化成本机文件（供 `browser_upload` 这类只认文件路径的能力消费），返回 `{path, envelope}`。
 - **HTTP 查询面**：`GET /works/artifacts`（work/session/type/producer/suite/q/sort/limit/offset/deleted 筛选）、`GET /works/artifacts/<id>[/chain]`（`?base=` 展开 URL）。
 
-### B.4 正向交接：ppt 的产出物如何让 browser 拿到（已跑通）
+### B.4 正向交接：ppt 的产出物如何让 browser 拿到（现行做法）
 
 ```
 ppt_export_pptx(interface)
-  → 导出 .pptx 字节（或本机文件路径）
-  → registerBytesArtifact / registerFileArtifact(store, ctx.assets.put, …)
-      → ctx.assets.put(bytes, mime) → @asset/<sha256>
-      → 写 envelope {type:'pptx', assetRef, producer:'ppt_export_pptx', …}
-  → 编排器把 artifactId 作为 bilibili.publish 的输入
+  → 导出 .pptx 到本机文件路径（工具返回 { ok, path, title }）
+  → 编排器把该路径作为 bilibili.publish 的输入
 bilibili.publish(browser)
-  → materializeArtifact(store, ctx.assets.get, artifactId) → 本机临时文件
   → browser_upload({selector:'input[type=file]', files:[path]}) 驱动浏览器上传
 ```
-ppt 与 browser **全程不见面**，只通过 `artifactId/assetRef` + 类型契约衔接。
-**验证**：`scripts/verify/verify-interop-loop.mjs` 用真实 ppt 渲染管线产出 45187B 的 .pptx → 信封 → 物化 → 真 Chromium 上传，页面端校验文件名与字节数一致（CLOSED-LOOP PASS）。
+ppt 与 browser **全程不见面**，只通过「本机文件路径」衔接；不再经过信封或 `artifactId`。
+（旧的信封链路 `registerFileArtifact → materializeArtifact` 已随本节记录一起删除，见 B.3 说明。）
 
 ### B.5 反向供给：ppt 能否拿到其他环节处理的素材？——能
 
@@ -239,8 +245,8 @@ B.1–B.8 解决的是「套件之间怎么交接字节」；B.9 解决的是前
 
 | 层 | 承载 | 负责 | 不负责 |
 |---|---|---|---|
-| 具名文件 | **file-center**（`A/projects/capyclaw/file-center`，本机共享目录 + SQLite 索引） | 入库、命名、标签、目录视图、物化、作用域、GC | 不懂格式（不知道 pptx 里面是什么） |
-| 逻辑产物 | work-store `artifacts`（信封） | 身份、版本谱系、生产者/消费者元数据 | 不存字节 |
+| 具名文件 | **file-center**（`layers/l3-suites/capyclaw/file-center`，本机共享目录 + SQLite 索引） | 入库、命名、标签、目录视图、物化、作用域、GC | 不懂格式（不知道 pptx 里面是什么） |
+| 逻辑产物 | ~~work-store `artifacts`（信封）~~ 已删除；逻辑身份用 `assetRef`/文件路径表达 | — | — |
 | 原始字节 | asset-service / 宿主附件仓 / file-center 的 `blobs/`（仅自产） | 不可变、去重、内容寻址 | 不知道名字 |
 
 **统一布局（全机器一份，所有会话/套件/agent 共享）**
@@ -278,7 +284,7 @@ $DSH_HOME/files/                    ← 根目录（可用 DSH_FILE_CENTER_DIR �
 |---|---|
 | `@file/<fileId>` | 具名条目（**推荐**；跨会话传递用这个） |
 | `@asset/<sha256>` | 裸字节（B.1 既有约定；无名，适合一次性素材） |
-| `@artifact/<artifactId>` | 逻辑产物信封（B.3，带版本谱系） |
+| ~~`@artifact/<artifactId>`~~ | 已移除（B.3）；逻辑身份用 `@asset/<sha256>` 或本机文件路径 |
 | `attachment:<hex>` | 聊天附件（GUI 里粘的图/文件）——入库时**只登记引用**，不复制字节 |
 | `https://…` / 绝对路径 | 只作**入库来源**，不作交接手段 |
 
@@ -404,7 +410,7 @@ $DSH_HOME/files/                    ← 根目录（可用 DSH_FILE_CENTER_DIR �
 2. **呈现面有嵌入契约。** 子窗口是**同源本地地址**（workbench 是宿主进程内成员包，挂 `/capyclaw/<ns>`），iframe 自有套件不受 X-Frame-Options 限制（那只挡外站）。
 3. **能力描述符声明可嵌入性**：`surface: {embeddable: true, embedPath: '/capyclaw/ppt'}`（校验器强制 embedPath 以 `/` 开头）。
 
-**握手协议**（`suite-kit/embed`，`EMBED_PROTOCOL_VERSION = 1`，postMessage）：
+**握手协议**（`@capyclaw/foundation/workbench/embed`，`EMBED_PROTOCOL_VERSION = 1`，postMessage）：
 
 | 消息 | 方向 | 内容 |
 |---|---|---|
@@ -414,11 +420,11 @@ $DSH_HOME/files/                    ← 根目录（可用 DSH_FILE_CENTER_DIR �
 
 - 安全：`isLocalOrigin` 只信 `http://127.0.0.1[:port]` / `http://localhost[:port]`；接收方必须核对 `event.origin`；`validateEmbedMessage(msg, {direction})` 校验方向与版本（init 只 to-child，ready/event 只 to-parent）。
 - 确认闸事件经 bridge 转发到父窗会话视图 → **嵌入模式下用户依然看得见、依然要确认**，信任机制不因嵌入而削弱。
-- **接线助手（v0.3 已落地）**：`@capyclaw/suite-kit/surface` 的 `attachSurface(app, {suite, embedPath, standalone})` 一行挂好 `GET /embed.js`（浏览器侧握手客户端真源 `suite-kit/client/embed.js`，`window.CapyclawEmbed`）与 `GET /api/surface`（呈现声明）。历史上 capyclaw / conductor 两个套件曾接线（2026-11-25 退休/剥壳）；ppt/canvas/browser 按同一助手跟进即可。
+- **接线助手（v0.3 已落地；2026-12-02 下沉内核）**：`attachSurface(app, {suite, embedPath, standalone})` 现在由内核提供（`@capyclaw/foundation/workbench/surface`，工作台经 `ctx.os.workbench.attachSurfaceFace` 使用；旧 `@capyclaw/suite-kit/surface` 兼容 re-export 已于 2026-12-02 删除），一行挂好 `GET /embed.js`（浏览器侧握手客户端真源 `@capyclaw/foundation/client/embed.js`，`window.CapyclawEmbed`；suite-kit 已不再保留副本）与 `GET /api/surface`（呈现声明）。历史上 capyclaw / conductor 两个套件曾接线（2026-11-25 退休/剥壳）；ppt/canvas/browser 按同一助手跟进即可。
 
 ### C.8 编排器自身也受本标准约束（v0.2 新增，v0.3 已作品化）
 编排器作为平级作品（总原则 7）：它的能力（计划/分派/汇总）同样用描述符声明；它发起的高风险动作同样过 C.3 闸；它被嵌入时同样走 C.7 握手。**标准没有为编排器开任何后门。**
-**作品化落地（v0.3）**：conductor 的每个计划即一件作品——有 `ctx.workStore` 时 `ensureWork(suite:'conductor', kind:'plan')` + `writeState` 镜像 + 事件进 journal（可回溯、可归档）；无 workStore 时纯内存编排不阻塞。编排器自己也可被更上层编排器当作一个能力发现与调度。
+**作品化落地（v0.3，历史存档；`ctx.workStore` 已于 2026-12-01 删除）**：conductor 的每个计划即一件作品——当年有 `ctx.workStore` 时 `ensureWork(suite:'conductor', kind:'plan')` + `writeState` 镜像 + 事件进 journal（可回溯、可归档）；无 workStore 时纯内存编排不阻塞。编排器自己也可被更上层编排器当作一个能力发现与调度。
 
 ### C.9 子代理对话：同宿主套娃（v0.3 新增，capyclaw-suite 已实现）
 
@@ -450,7 +456,7 @@ $DSH_HOME/files/                    ← 根目录（可用 DSH_FILE_CENTER_DIR �
 
 **出错分支**：帧 4 未登录→会话内登录后续跑；帧 5 上传失败→重试/暂停问用户；帧 6 用户取消→停在"已生成未发布"，产物保留。
 
-**v0.3 执行者**：帧 1–7 由 conductor 套件驱动（`conductor_plan` 建计划 → `conductor_run` 逐步执行 → 闸停 → `conductor_gate` 授权续跑），计划本身是一件 work-store 作品；帧 2 的 PPT 子窗口即 C.7 嵌入模式。若任务需要并行支线（如「同时调研竞品」），conductor 经 `conductor_spawn_subsession` 借 capyclaw-suite 在同宿主开子会话（C.9），子会话里的 agent 同样面向描述符工作。
+**v0.3 执行者**：帧 1–7 由 conductor 套件驱动（`conductor_plan` 建计划 → `conductor_run` 逐步执行 → 闸停 → `conductor_gate` 授权续跑），计划本身当年是一件 work-store 作品（该底座已删除）；帧 2 的 PPT 子窗口即 C.7 嵌入模式。若任务需要并行支线（如「同时调研竞品」），conductor 经 `conductor_spawn_subsession` 借 capyclaw-suite 在同宿主开子会话（C.9），子会话里的 agent 同样面向描述符工作。
 
 ---
 
@@ -459,13 +465,13 @@ $DSH_HOME/files/                    ← 根目录（可用 DSH_FILE_CENTER_DIR �
 | 标准件 | 承载 | 状态（v0.3） |
 |---|---|---|
 | 原始资产仓库 | `asset-service`（`ctx.assets.put/get`，sha256） | ✅ 已有，未动 |
-| 产物信封/清单 | `work-store` artifacts 表（schema 3，API 1.2.0）+ `envelope.mjs`/`interop.mjs` | ✅ 已实现，57 测试全绿（含 v2→v3 迁移） |
+| 产物信封/清单 | ~~`work-store` artifacts 表 + `envelope.mjs`/`interop.mjs`~~ | 🗑 2026-12-01 随 work-store 一并删除（生产从未产出过信封） |
 | 文件上传手 | `browser_upload`（engine.upload → Playwright `setInputFiles` / `filechooser`；契约 1.3.0，三源 files/documents/attachments） | ✅ 已实现，含真浏览器冒烟；三源单测 5 例 |
 | **文件中心（具名层 + 唯一入口）** | **`@capyclaw/capyclaw-file-center`**（`$DSH_HOME/files`：`blobs/<sha256>` + `index.sqlite` + `library/` + `tmp/`；HTTP `/capyclaw/files/*`；工具 `file_put/list/stat/path/update/delete/gc`；provide `files`） | ✅ 已实现，9 测试全绿（store/refs/ingest/routes/tools） |
-| 最小闭环 | `scripts/verify/verify-interop-loop.mjs`（真实 pptx→信封→物化→上传） | ✅ CLOSED-LOOP PASS |
+| 最小闭环 | ~~`scripts/verify/verify-interop-loop.mjs`~~ | 🗑 2026-12-01 随信封层删除；等价链路现在是「导出到本机文件 → 直接传路径给 browser」 |
 | 统一能力描述符 | `suite-kit/capability`（校验/映射/类型匹配） | ✅ 已实现，51 真实能力验证 PASS |
 | 编排闸/Mandate/事件/步骤 | `suite-kit/orchestration`（evaluateGate/createMandate/mandateCovers/createEvent/createStep） | ✅ 已实现，27 测试全绿（含 embed） |
-| 双模嵌入握手 | `suite-kit/embed` + `suite-kit/surface`（attachSurface）+ `client/embed.js` | ✅ 协议/校验/接线助手已实现（历史上 capyclaw/conductor 曾接线，2026-11-25 退休/剥壳） |
+| 双模嵌入握手 | 内核 `workbench/embed`（协议原语）+ 内核 `workbench/surface`（attachSurface，经 `ctx.os.workbench`）+ `@capyclaw/foundation/client/embed.js`（唯一客户端真源） | ✅ 协议/校验/接线助手已实现（历史上 capyclaw/conductor 曾接线，2026-11-25 退休/剥壳） |
 | 能力注册/发现 | `tool-host` API 1.1.0（`tools.descriptors`：register/discover/unregister/catalog/listSurfaces） | ✅ 已实现，13 测试全绿；两新套件装卸即发现 |
 | 表面单一真源 | portal-hud `surfaceRows` 以 `toolHost.listSurfaces()` 为唯一成员来源（manifest 仅 toolHost 缺席兜底） | ✅ 已实现，100 测试全绿（含卸载下掉/缺席回退） |
 | 既有套件表面接线 | ppt/canvas 宿主模板 + browser 手写宿主：逐工具注册描述符（带 surface），老宿主优雅降级 | ✅ 已接线并重生成产物，browser 205 测试全绿 |
@@ -499,7 +505,7 @@ $DSH_HOME/files/                    ← 根目录（可用 DSH_FILE_CENTER_DIR �
 - **防自我递归**（v0.3）：编排器自己也声明委托产出 `session:subsession`，spawn 发现提供方时排除自身套件——否则编排器会调度自己无限套娃。
 - **运行时注册表为唯一真源**（v0.3.1，用户拍板）：墙/编排器/AI 同读 `toolHost` 描述符注册表（能力面 + `listSurfaces` 表面投影）；manifest 台账只做 toolHost 缺席兜底与 lastAt/title 富化——杜绝「能力加了、表上没有」的两本账漂移。
 - **provides-only provider 条目**（v0.3.1）：新套件清单声明 `@capyclaw/tool-host`/`service-host` 的 provides 能力但**不写 path**——组合校验通过，运行时服务由 core 统一提供，不重复实体化、不产生重复服务行。
-- **core 改链到工作区构建**（v0.3.1）：desktop profile 的 core 从旧 drop 改指 `D/official/capyclaw-core`（0.1.17，tool-host ^0.2.0），组件沿目录向上解析到工作区根 node_modules——live profile 与开发代码单一来源。
+- **core 改链到工作区构建**（v0.3.1）：desktop profile 的 core 从旧 drop 改指 `mirror/official/capyclaw-core`（0.1.17，tool-host ^0.2.0），组件沿目录向上解析到工作区根 node_modules——live profile 与开发代码单一来源。
 - **不造浏览器引擎**：驱动真实 Chromium，创新全在 agent/契约层。
 
 ---

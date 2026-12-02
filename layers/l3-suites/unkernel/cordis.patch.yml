@@ -1,0 +1,6 @@
+- insert:
+    - id: unkernel-workbench
+      name: "@capyclaw/unkernel-workbench"
+      config: {"mountPath": "/capyclaw/linux"}
+    - id: unkernel-skill-linux
+      name: "@capyclaw/unkernel-skill-linux"

@@ -1,0 +1,17 @@
+﻿[
+    {
+        "file":  "bench/node_run1.json",
+        "wallMs":  184,
+        "exit":  0
+    },
+    {
+        "file":  "bench/node_run2.json",
+        "wallMs":  184,
+        "exit":  0
+    },
+    {
+        "file":  "bench/node_run3.json",
+        "wallMs":  183,
+        "exit":  0
+    }
+]

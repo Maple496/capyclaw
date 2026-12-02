@@ -1,9 +1,9 @@
 # 发布到 npm
 
 **本仓库不发布任何东西。** 仓库职责到 `dist/` 产物为止；npm 发布由 dsh 内的
-**`@capyclaw/publisher` 插件**执行（`B/official/capyclaw-publisher/`，
-源在本仓、以 npm 包分发）。发布逻辑（发现集、发布闸、顺序闸、同版本漂移、
-发布后 shasum 复核）逐条移植自本仓原 `scripts/publish-to-npm.mjs`，该脚本已删除。
+**`@capyclaw/version-sync` 插件**执行（`versionsync_*` 工具面，源在独立仓
+`capyclaw-plugins/capyclaw-version-sync`）。旧的 `@capyclaw/publisher` 已于 2026-11-30 退役，
+源码归档在 `archive/official/capyclaw-publisher/`，不再作为发布路径。
 
 ## 前置条件
 
@@ -15,58 +15,56 @@ npm whoami        # 未登录则 npm adduser（或设 NODE_AUTH_TOKEN）
 # https://www.npmjs.com/org/create
 ```
 
-## 一次性引导（仅首次需要）
-
-publisher 依赖 `@capyclaw/plugin-validator`（校验闸），两者当前都不在 npm 上，
-需按依赖顺序手动各发一次——这是本仓**最后两次**裸 `npm publish`：
-
-```bash
-# ① 先发校验器（publisher 的依赖）
-cd C/tools/capyclaw-plugin-validator && npm publish --access public
-
-# ② 再发 publisher 自己
-cd B/official/capyclaw-publisher && npm publish --access public
-```
-
-之后（包括 publisher 自身的版本更新）一律走插件发布。
-
 ## 发布流程（dsh 内）
 
+本机 profile 已装（桌面 profile 的 `bundles` 里有 `version-sync`，符号链接指向独立仓
+`capyclaw-plugins/capyclaw-version-sync`）；换机器时先装：
+
 ```bash
-# 安装（每个 profile 一次）
-dsh plugin add @capyclaw/publisher
+dsh plugin add @capyclaw/version-sync
 ```
 
-在 dsh 里对 AI 说「预演发布 / 执行发布」，对应工具调用：
+在 dsh 里对 AI 说「扫描一下哪些包该发布 / 同步发布」，对应工具调用：
 
-1. `publisher_whoami` — npm 凭据预检
-2. `publisher_preview({ root })` — 全量 dry-run：支撑库 + `discoverPlugins()` 插件，
-   先库后插件；发布闸 / pack 闸 / 同版本漂移 / 依赖顺序闸，逐包结果 + 汇总
-3. `publisher_execute({ root, confirm: true })` — 真发布（不可撤销，必须显式 confirm）；
-   可选 `only`（单包）、`tag`（dist-tag，默认 latest）、`skipTests`
+> 工具读的是**当前 dsh profile 里安装的包**（本仓各目录以符号链接接进 profile），
+> 没有 `root` 参数。suite 的链接指向 `artifacts/suites/<id>/package`，所以先
+> `npm run assemble` 再发布；否则发出去的还是上一次的拼装产物。
 
-`root` = 本仓 checkout 路径（或环境变量 `DSH_PUBLISHER_ROOT`）。
-支撑库清单可用 `DSH_PUBLISHER_LIBS` 覆盖（默认 4 项：plugin-kit /
-document-workbench / host-shell / skills-service，与 `scripts/lib/publish-set.mjs` 对齐）。
+1. `versionsync_scan` — 只读：逐包比对本地版本与 npm，给出
+   ahead（可发）/ in-sync / behind / diverged / unpublished / unreadable。
+   `checkRegistry:false` 可离线只列本地版本。
+2. `versionsync_publish({ confirm: true })` — 真发布；不带 `confirm` 时只做
+   `npm publish --dry-run` 预演。依赖按拓扑排序，被依赖者先发；`only` 限定单包，
+   `tag` 指定 dist-tag（默认 latest），`maxPackages` 限制单次数量。
+3. `runningsnapshot_scan` / `build` / `publish` — 把当前正在运行的插件清单打成
+   一份可安装快照包（`@capyclaw/capyclaw-snapshot`），用于复刻环境；`confirm` 前同样只预演。
 
-## 发布内容是「自包含产物」，不是源码树
+支撑库（`scripts/lib/publish-set.mjs` 的 `SUPPORT_LIBS`，共 5 项）：
+plugin-kit / suite-kit / document-workbench / host-shell / portal。它们先于功能包发布。
 
-发布器不会直接把源码目录推上 npm，因为 `npm publish` 会剥离 `node_modules`：
-源码树里没有 `node_modules`、也没有 `bundledDependencies`，发出去必然是瘦包，
-用户 `dsh plugin add` 之后还得回 registry 逐个解析依赖。
+## 发布内容：suite 发已拼装产物，其它包按 `files` 原样发
 
-实际发布的内容按包类型分流（见 `preparePublishDir`）：
+`npm publish` 会剥离 `node_modules`，所以「发出去的东西必须自带依赖」是第一条约束：
 
-| 包类型 | 发布目录 | 说明 |
+| 包类型 | 从哪里发 | 依赖从哪来 |
 |---|---|---|
-| 真 suite（`dsh-suite.json` 含成员） | `A/artifacts/suites/<bridge>/package` | 已拼装：成员在包内、路径已改写、`bundledDependencies` 已写 |
-| 其它包（workbench / skill / 公共插件 / 支撑库） | 临时 staging | 按 `files` 白名单 staging → 实体化依赖闭包 → 写 `bundledDependencies` |
+| 真 suite（`dsh-suite.json` 含成员） | profile 链接的 `artifacts/suites/<bridge>/package` | `npm run assemble` 已把成员与依赖闭包内联、路径改写、写好 `bundledDependencies` |
+| 其它包（workbench / skill / 公共插件 / 支撑库） | profile 链接的源码目录（如 `layers/l0-foundation/capyclaw-plugin-kit`、`layers/l4-shell/capyclaw-plugin-drop`） | 装机时由 `dsh plugin add` 按 `package.json` 从 registry 解析（依赖本身已在 npm 上） |
 
-因此发布前**必须先跑 `npm run assemble`**，否则 suite 找不到拼装产物会直接报错
-（`pack-incomplete`，提示先拼装）——不会静默发一个装不上的包。
+version-sync 的发布动作（`lib/publish.mjs:303-386`）：把待发包**复制到临时 staging**、按本次要发的
+本地版本改写 manifest 里的依赖版本，再跑 `npm pack --dry-run` 与内容闸（package.json 必在包内、
+UTF-8 合法、无密钥/绝对路径泄漏、依赖不得残留 `file:`/本地 spec），通过后 `npm publish`
+（始终 `ignoreScripts`）。它**不做**依赖内联——那是 assemble 的事。
 
-发布后校验：`npm run check:selfcontained` 用真实 `npm pack --dry-run` 断言每个分发件的
-直接依赖与传递闭包都在 tarball 内。`npm run release` 已内置这一步。
+因此：
+
+- 发 suite 前**必须先跑 `npm run assemble`**，否则 profile 里链接的还是上一次的拼装产物；
+- 支撑库（plugin-kit / suite-kit / document-workbench / host-shell / portal）必须先于功能包发，
+  version-sync 按拓扑排序，被依赖者先发。
+
+仓内 zip 分发件（`artifacts/dist`）另有一道自包含闸：`node scripts/checks/check-self-contained.mjs`
+用真实 `npm pack --dry-run` 断言直接依赖与传递闭包都在 tarball 内（`npm run release` 的第 4 步
+就是它；`npm run check` 不含这一步）。
 
 ## 版本管理
 
@@ -90,10 +88,11 @@ node scripts/release/bump.mjs --sync-refs --write    # 把各 dsh-suite.json 的
 
 ## 常见问题
 
-- **发布被闸挡下**：看 `publisher_preview` 逐包输出的具体原因（缺 `publishConfig.access`、
-  有 `link:`/`file:` 依赖、缺 `engines.dsh`、pack 闸缺文件等）。
-- **可安装性**：preview 自带 pack 闸（`npm pack --dry-run` 断言 package.json / main /
-  patch 必在包内）；沙箱级全量安装验证走本仓 `npm run verify:install`。
+- **扫描结果不对**：`versionsync_scan` 的 ahead/behind/diverged 按 npm 已发布版本比对；
+  `unpublished` 表示本地包还没上过 npm。先确认没有本地手工改版本导致 diverged。
+- **可安装性**：dry-run 自带 pack 闸（`npm pack --dry-run`，断言 package.json 必在包内）；
+  main/patch 的可达性由仓内 `npm run check:exports` / `npm run check:patches` 保证。
+  沙箱级全量安装验证走本仓 `npm run verify:install`。
 - **zip 分发**：`npm run release-all` 的产物在 `dist/`（gitignored），
   整源包用 `npm run release-source`，标准校验用 `npm run verify-source`。
 
@@ -107,6 +106,5 @@ node scripts/release/bump.mjs --sync-refs --write    # 把各 dsh-suite.json 的
   查看/批准需 npm ≥ 11.15 的 `npm stage list|approve`（批准要 2FA），
   或到 npmjs.com 的 Staged Packages 页操作；无法操作时**升 patch 版本重发**最省事：
   `node scripts/release/bump.mjs <pkg> patch --write && npm run build`
-  （`ppt-skill-research` 2.2.3 即按此跳到 2.2.4，并连带 suite 2.4.6 更新组合锁）。
-- 发布后 `npm view <pkg> version` 可能短暂滞后（registry 副本），以
-  `publisher_execute` 的逐包结果（含发布后 shasum 复核）为准，稍后复核。
+- 发布后 `npm view <pkg> version` 可能短暂滞后（registry 副本），以 `versionsync_publish`
+  的逐包结果为准，稍后复核。

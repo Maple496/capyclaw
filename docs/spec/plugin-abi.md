@@ -1,7 +1,7 @@
 # 插件 ABI 规范（v1）
 
 本文是 `@capyclaw/foundation/abi` 的**规范性**文档：定义「插件是什么」、加载器如何装配、
-版本如何演进。实现位于 `C/packages/capyclaw-foundation/abi/`，方向性说明见
+版本如何演进。实现位于 `layers/l0-foundation/capyclaw-foundation/abi/`，方向性说明见
 [docs/FOUNDATION.md](../FOUNDATION.md)。
 
 > 一句话：**应用插件只声明实现了哪些接口；装配、生命周期、注册、健康检查由内核完成。**
@@ -16,7 +16,7 @@
 | 2 | **加载期失败** | schema、版本、能力、唯一性都在 mount 前检查，不留半个插件 |
 | 3 | **接口可版本化** | 主版本写在 kind 后缀（`skill-provider@1`），破坏性变更走新 kind |
 | 4 | **内核只认接口** | 内核代码里不出现任何业务名词；业务只存在于描述符参数 |
-| 5 | **逃生舱显式** | 确实无法归类的插件用 `raw@1`，且必须登记豁免 |
+| 5 | **逃生舱显式** | 多面工作台用 `workbench@1`（标准复合接口）；确实无法归类的插件才用 `raw@1`，且必须登记豁免 |
 
 ---
 
@@ -45,7 +45,12 @@ export const { name, inject, apply } = createPlugin({
 - 默认 `inject` 是 `['os']`；只有 `raw@1` 插件可以声明额外宿主服务
   （`inject: ['serviceBroker']`），普通描述符会被 `E_PLUGIN_SHAPE` 拒绝。
 - `apply(ctx, config)` 只做两件事：把描述符交给 `ctx.os.mount`，把返回的
-  dispose 交给 dsh。失败在 `apply` 内同步抛出。
+  dispose 交给 dsh。形状错误（schema / 能力 / 唯一性）在 `apply` 内同步抛出。
+- **能力就绪等待（2026-12-02）**：`requires` 里的能力由宿主服务现查，而 dsh 的服务
+  （如 `webServer`）可能晚于插件行就绪。`createPlugin` 在 mount 前对缺失能力做有界
+  等待（250ms 粒度，最多 8s），超时才交给 loader 抛标准 `E_CAP_MISSING`；等待期间
+  `apply` 返回 `Promise<disposer>`（dsh 的 Cordis 支持异步 apply）。因此声明了
+  `requires` 的插件不要求在「被激活的那一瞬」能力已存在。
 - 第二个参数 `import.meta.url` 是相对路径的解析基准；缺失时报 `E_BASE_URL_MISSING`。
 - 应用插件只允许 import `@capyclaw/foundation/abi` 与 `@capyclaw/foundation/kit`；
   `@capyclaw/foundation/runtime` 是宿主入口（`createKernel`），应用插件不得使用。
@@ -101,7 +106,7 @@ export const { name, inject, apply } = createPlugin({
 
 | 字段 | 类型 | 必填 | 说明 |
 |---|---|---|---|
-| `namespace` | kebab-case | ✓ | 工具命名空间 |
+| `namespace` | kebab-case | | 工具命名空间；`prefixNamespace:false` 时可省略（工具名已自带前缀，注册时不再套命名空间） |
 | `prefixNamespace` | boolean | | 默认 `true`；工具名已自带前缀时设为 `false` |
 | `provide` | function | ✓ | `() => ({ TOOLS, TOOL_IMPL })`，由入口静态 import 工具模块 |
 | `instructions` | string | | 注入模型的工具说明 |
@@ -178,29 +183,86 @@ loopback origin（凭据中转等必须独立 origin 的场景）：
 | 字段 | 类型 | 必填 | 说明 |
 |---|---|---|---|
 | `id` | kebab | ✓ | 全局唯一 |
-| `handler` | function | ✓ | `(req, res, {spec, config, log, os, url})` |
-| `mount` | `/...` | | 前缀，默认 `/plugins/<id>`；仅在挂到网页端口时生效 |
+| `handler` | function | 二选一 | 单挂载：`(req, res, {spec, config, log, os, url, mount, embedded})` |
+| `mounts` | `{path, handler}[]` | 二选一 | 多前缀：每条前缀一条 handler，**只支持嵌入宿主网页端口**（不新起 origin）；`handler(req, res, {...})` 收到完整 `req.url` |
+| `mount` | `/...` | | 单挂载前缀，默认 `/plugins/<id>`；仅在挂到网页端口时生效 |
 | `port` | number/string/function | | 独立 origin 才有意义：固定端口、`"auto"` 或 `({config}) => number`；内嵌时被忽略 |
 | `host` | string | | 默认 127.0.0.1，仅独立 origin 有效 |
-| `start` / `stop` | function | | 挂载后/关闭前钩子，可异步 |
+| `start` / `stop` | function | | 挂载后/关闭前钩子，可异步；多前缀时拿 `{mounts, webServer, embedded:true}` |
 
+`handler` 与 `mounts` 恰好给一个（两个都给或多前缀 `path` 重复都是 `E_SCHEMA`）。
 监听、端口锁、健康检查、关闭全部归 service-host；应用不自己 listen。
-钩子拿到的 `info` 带 `mode: 'embedded' | 'standalone'`，内嵌时 `url` 是
-`http://127.0.0.1:<宿主端口><mount>`。
+钩子拿到的单挂载 `info` 带 `mode: 'embedded' | 'standalone'`，内嵌时 `url` 是
+`http://127.0.0.1:<宿主端口><mount>`；多前缀时 `info.mode` 为 `embedded-multi`，
+卸载顺序是「先 stop、再按注册逆序逐个注销前缀」。样板：`@capyclaw/gateway`
+（2026-12-02 从 raw@1 迁出：`/s` 只读面 + `/__gateway__` 控制面 + `tool-provider@1` 工具面）。
 
-### 4.11 `raw@1`（逃生舱）
+### 4.11 `workbench@1`（工作台复合接口）
+
+一个工作台插件通常要同时装配「工具面 + 能力描述符 + 自检 + 表面握手 + 活动台账」。
+`workbench@1` 让应用只声明工作台身份与一段业务启动代码，多面装配由内核适配器完成
+（实现：`layers/l0-foundation/capyclaw-foundation/lib/adapters/workbench.mjs`；面装配唯一实现在
+`lib/workbench/faces.mjs`，经 `ctx.os.workbench` 暴露）：
+
+| 字段 | 类型 | 必填 | 说明 |
+|---|---|---|---|
+| `id` | kebab | ✓ | 全局唯一（`uniqueBy: 'id'`） |
+| `mountPath` | `/...` | ✓ | 工作台 HTTP 面前缀，必须在宿主网页端口下（嵌入式是唯一生产形态） |
+| `domain` | kebab | ✓ | 工具路由域；适配器用它调用 `toolHost.registerWithDsh(..., { domain })` |
+| `title` | string | | 默认展示名 |
+| `suite` | string | | 能力描述符的套件名，默认取 `domain` |
+| `controlMode` | string | | 能力描述符的 controlMode，默认取 `suite` |
+| `setup` | function | ✓ | `({ config, host, os, log }) => Promise<workbench>`；**拿不到原生 ctx** |
+
+`setup` 的返回值（workbench 对象）至少包含 `registry`（工具注册表），可选
+`url/editorUrl/mountPath/domain/suite/controlMode/title/semanticsFor/selfCheck/activity/dispose`：
+
+- 适配器用 `registry` 调 `ctx.os.workbench.attachToolFace` 装配工具面，
+  用 `semanticsFor` + `url` 装配能力描述符；
+- `selfCheck()` 的返回值会合并进 `GET <mountPath>/__host__` 的自检快照；
+- 适配器在 `<mountPath>/__host__` 挂自检、在 `<mountPath>/embed.js` 与
+  `<mountPath>/api/surface` 挂表面协议（来自 `lib/workbench/surface.mjs`）；
+- 适配器用 `activity` 或 `{ id, url, title }` 记活动台账；
+- `dispose()` 在工作台卸载时调用，适配器保证「先释放面、再调 dispose」且幂等。
+- **宿主 webServer 就绪等待（2026-12-02）**：适配器在 `start()` 开头对注入的
+  `getService(ctx, 'webServer')` 做有界轮询（250ms 粒度，最多 8s），再读窄宿主服务包。
+  原因：dsh 的 `webServer` 是 Cordis `Service`，晚于 bundle 行就绪；旧 raw 入口靠
+  `inject: ['webServer']` 被 Cordis 延迟，标准 `workbench@1` 不再暴露宿主服务名，
+  于是把「等网页端口就绪」收回内核适配器。超时仍缺失才报 `E_CAP_MISSING`。
+  2026-12-04 前桌面宿主因此出现「工作台全部 404、主区面板空白」，见
+  `docs/PLUGIN-BOUNDARIES.md` 第 13 条。
+
+约束：`workbench@1` 与 `raw@1` 互斥（`exclusive` 语义同 raw 的独占）；应用不得再
+import 装配库（`@capyclaw/suite-kit/workbench-faces` 仅保留兼容导出），只依赖
+`ctx.os.workbench` 端口。样板：`layers/l3-suites/browser`（2026-12-02 迁移）；同日 ppt/canvas/wall
+三个生成模板也按同一开关迁到 `workbench@1`，四个套件工作台现在都是标准插件。
+首个**直连套件**样板是 `layers/l3-suites/mail/workbench`（同日）：`lib/host.mjs` 只导出 `setup`，
+内部用 suite-kit 宿主包模式拉起 Himalaya 运行时，描述符面通过 setup 返回的
+`publishDescriptors({ baseUrl })` 保持 `contract/capabilities.json` 原形状。rsp 同日接续迁出；
+它的「会话模式守卫 + 常驻连接启动」必须在工具面注册之后执行，因此 setup 返回值新增可选
+`afterFaces()`：适配器在工具面/描述符面就位之后、自检与表面握手之前调用（旧 `mountSuiteWorkbench`
+的 afterTools 语义）。unkernel 同日也按同一模式迁出（数据目录解析读窄宿主包的 `profileContext`，
+沙箱 pool 释放挂在 `afterFaces()` 上）；capyclaw 待其自管标签真源与 4 条 session-tabs exact 路由
+单独设计后再迁。
+
+### 4.12 `raw@1`（逃生舱）
 
 `{ apply: function }`。只能单独使用，且必须在 `meta/foundation.allowlist.json` 的
 `raw` 段登记，带 `reason` 与 `until`。当前仓库有 2 个 raw 插件：
-`@capyclaw/publisher`（拖拽发布必须挂同源 `ctx.webServer`，且 raw 不能与 `tool-provider@1` 混用）
-与 `@capyclaw/gateway`（同一入口要同时提供读面、控制面与三个工具）。
+1 个套件宿主 workbench（`capyclaw`，自管标签真源 + 4 条 session-tabs exact 路由）
+与 `@capyclaw/capyclaw-file-center`（共享 store + HTTP + 工具面 + 服务）。browser/ppt/canvas/wall
+四个桥套件工作台已于 2026-12-02 迁到 `workbench@1`；同日 `mail`、`rsp`、`unkernel` 三个直连套件
+也按 `workbench@1` 迁出（描述符面经 `publishDescriptors` 保持原形状；rsp/unkernel 另用
+`afterFaces()` 承载工具面就位后的守卫/常驻启动与 pool 释放），四个桥 + 三个直连套件都不再是 raw；
+`@capyclaw/gateway` 同日迁出（两条顶层前缀走 `own-server@1` 的 `mounts`、`gateway_*` 工具面
+走 `tool-provider@1`），只剩 capyclaw 套件宿主与 file-center 两条。
 
 - `apply({ ctx, spec, config, log, baseUrl, os })` 拿到插件自己的 Cordis ctx 与内核门面；
 - 返回值可以是 disposer、`{ start, dispose }` 或 Promise（Promise 结果按同规则归一）；
 - raw 插件可以声明额外 `inject`（例如 `['serviceBroker']`），这是保留原宿主依赖的唯一方式；
 - raw 不计入接口覆盖率，但计入“已归类插件”；不得直接 import `@deepseek-ai/*`。
 
-### 4.12 `defineDriver`（驱动层入口）
+### 4.13 `defineDriver`（驱动层入口）
 
 基建插件不使用 `createPlugin`，而是 `defineDriver({ name, service, inject?, apply })`。
 它返回普通 Cordis 形状 `{ name, inject, apply, driver }`，**不 inject `os`**，
@@ -278,11 +340,15 @@ dispose 幂等；纯同步 disposer 的副作用立即执行；异步回收必�
 | `os.skills` | `ctx.skills.registerProvider` | dsh skills 服务 |
 | `os.net` | `ctx.serviceHost.createSharedHost` + `createApp` | service-host |
 | `os.web` | `ctx.webServer.register` | 宿主网页端口（dsh web），有它就别再起端口 |
+| `os.web.origin()` | 恒有（内核 `lib/kernel.mjs` 现查 `host.web().getOrigin`；拿不到就返回空串） | 内核自身（只读展示用，注册路由仍走 own-server/http-router） |
 | `os.tools` | `ctx.toolHost.registerWithDsh` | tool-host |
 | `os.proc` | `ctx.serviceBroker.start/stop` | service-broker |
+| `os.exec` | 恒有（内核自带 `lib/subsystems/exec.mjs`，不依赖宿主服务） | 内核自身 |
+| `os.workbench` | 恒有（内核自带 `lib/workbench/faces.mjs`；宿主服务经 `host.workbench()` 现查，缺席时该面静默降级） | 内核自身 |
 | `os.ui` | `ctx.editorHost.createEditorHost` | editor-host |
 | `os.plugins` | `ctx.pluginManager.listBundles/listPlugins/setBundleEnabled/setPluginEnabled` | dsh 原生 pluginManager |
 | `os.assets` | `ctx.assets.put/get` | asset-service |
+| `os.sessions` | `ctx.sessionQuery.listSessions` 或 `ctx.sessions.list`（至少能列出会话；agentStatus/listWorkspaces/attachSession 按服务存在性降级为 undefined/空数组/false） | dsh 会话服务（可选；只暴露归一化纯数据，不泄漏 sessionController/settings） |
 
 `os.state` / `os.fs` / `os.config` 在适配器落地前不会出现在能力表里。
 

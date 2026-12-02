@@ -12,18 +12,18 @@
  * 约定（流程约束，非机械闸）：契约 major 变更必须附显式迁移说明（见 README.suite.md）。
  * 本闸只断言「无漂移」；major 升级的迁移说明由发版流程把关。
  *
- * 机制通用：遍历 A/build/bridges.mjs 的 BRIDGES；每个 bridge 的深流程是声明式数据表
+ * 机制通用：遍历 tooling/build/bridges.mjs 的 BRIDGES；每个 bridge 的深流程是声明式数据表
  * （FLOWS），不为任何单一 bridge 单开接口。新增 bridge 只需在 FLOWS 里加一条声明。
  * 当前只有 ppt 声明了 editor 拆包，故 headless 双场景目前只对 ppt 生效——但判定靠
  * 「拼装产物里有没有 @capyclaw/<id>-editor」，不写死 ppt。
  *
- * 运行对象是拼装产物 A/artifacts/suites/<id>/package（真实可安装形态，bundled deps 齐全）。
+ * 运行对象是拼装产物 artifacts/suites/<id>/package（真实可安装形态，bundled deps 齐全）。
  * 缺拼装产物时先 `npm run assemble`。headless 场景用「临时移走 editor 兄弟包」模拟未安装，
  * finally 还原；DSH_HOME 指空临时目录，避免 profile 扫描泄漏本机真实安装。
  */
 import fs from 'node:fs'
 import path from 'node:path'
-import { BRIDGES } from '../../A/build/bridges.mjs'
+import { BRIDGES } from '../../tooling/build/bridges.mjs'
 import { ROOT, Recorder, randomPort, run, startService, tempDir, getJson, mcpCaller, mcpText } from '../e2e/harness.mjs'
 import { contractSurface, diffSurface } from './contract-surface.mjs'
 
@@ -57,7 +57,7 @@ const FLOWS = {
   browser: { capTool: 'browser_capabilities', toolCount: 18, editorFiles: ['/index.html', '/app.js', '/style.css'] },
 }
 
-const suitePackageDir = (id) => path.join(ROOT, 'A/artifacts/suites', id, 'package')
+const suitePackageDir = (id) => path.join(ROOT, 'artifacts/suites', id, 'package')
 const workbenchDir = (id) => path.join(suitePackageDir(id), 'node_modules/@capyclaw', `${id}-workbench`)
 const editorDir = (id) => path.join(suitePackageDir(id), 'node_modules/@capyclaw', `${id}-editor`)
 const major = (v) => String(v || '').split('.')[0]
@@ -219,7 +219,7 @@ for (const bridge of BRIDGES) {
 /* 工具语义单测（MCP 线的契约/版本/语义回归）：各 bridge 项目测试。 */
 rec.section('工具语义单测（各项目 npm test）')
 for (const bridge of BRIDGES) {
-  const r = run('npm', ['--prefix', `A/projects/${bridge.dir}`, 'test'], { capture: true })
+  const r = run('npm', ['--prefix', `layers/l3-suites/${bridge.dir}`, 'test'], { capture: true })
   rec.check(`${bridge.id} 项目单测通过`, r.status === 0, (r.stderr || r.stdout).split('\n').slice(-3).join(' '))
 }
 

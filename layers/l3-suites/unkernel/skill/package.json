@@ -1,0 +1,36 @@
+{
+  "name": "@capyclaw/unkernel-skill-linux",
+  "version": "0.1.0",
+  "description": "Linux 沙箱技能：让 AI 用 linux_* 工具在宿主进程内的 unkernel 沙箱（真 Linux / aarch64 Alpine）里跑命令、传文件、装包。",
+  "type": "module",
+  "main": "plugin.mjs",
+  "exports": {
+    ".": "./plugin.mjs",
+    "./package.json": "./package.json"
+  },
+  "engines": {
+    "node": ">=20"
+  },
+  "dsh": {
+    "bundle": {
+      "patch": "./cordis.patch.yml"
+    },
+    "category": "skills",
+    "platform": "both"
+  },
+  "meta": {
+    "title": "Linux 沙箱技能",
+    "description": "linux-sandbox：先 linux_status 自检，再 linux_exec / linux_put / linux_get；默认无网、只用 /work。"
+  },
+  "files": [
+    "plugin.mjs",
+    "skills/",
+    "cordis.patch.yml",
+    "README.md"
+  ],
+  "dependencies": {
+    "@capyclaw/foundation": "^0.1.14"
+  },
+  "license": "MIT",
+  "private": true
+}

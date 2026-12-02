@@ -9,7 +9,7 @@
 > 本文第 2 节之后凡是提到「胶囊上有 收起 / 最大化」「flags 还原 folded/max」「48px 标题条」
 > 「nativeMaxRect / maxRect」的段落，都是当时的实现记录，**现在这些都不存在了**：
 > 胶囊只剩 `⠿ 拖动 / ⇄ 互换 / ✕`，`place()` 只带 `layer`。判据以
-> [B/official/capyclaw-portal-hud/README.md](../../B/official/capyclaw-portal-hud/README.md)
+> [layers/l4-shell/capyclaw-portal-hud/README.md](../../layers/l4-shell/capyclaw-portal-hud/README.md)
 > 的「⇄ 互换」一节和「窗口的单一真源」一节为准。
 >
 > 第二次后记：用户又发现**「主窗 ppt-workbench」那块中间态画布**还会冒出来（m02838
@@ -75,9 +75,9 @@
 ## 4. 验收
 
 ```bash
-node --test --test-isolation=none B/official/capyclaw-portal-hud/test/client.render.test.mjs    # 50
-node --test --test-isolation=none B/official/capyclaw-surface-suite/test/client.render.test.mjs # 22
-node --test --test-isolation=none B/official/capyclaw-surface-suite/test/swap-contract.test.mjs # 3
+node --test --test-isolation=none layers/l4-shell/capyclaw-portal-hud/test/client.render.test.mjs    # 50
+node --test --test-isolation=none layers/l4-shell/capyclaw-surface-suite/test/client.render.test.mjs # 22
+node --test --test-isolation=none layers/l4-shell/capyclaw-surface-suite/test/swap-contract.test.mjs # 3
 ```
 
 - `swap-contract.test.mjs` 在同一个假宿主里装两份客户端，真的按两次（三个来回），断言：
@@ -113,6 +113,6 @@ node --test --test-isolation=none B/official/capyclaw-surface-suite/test/swap-co
 
 ## 6. 备注
 
-`B/official/capyclaw-portal-hud` 在 `profiles/desktop/node_modules/@capyclaw/portal-hud`
+`layers/l4-shell/capyclaw-portal-hud` 在 `profiles/desktop/node_modules/@capyclaw/portal-hud`
 是指回本仓库的 junction；两份都是客户端半，刷新页面就能生效（刷新会重新取客户端脚本，
 宿主半没动就不用重启）。

@@ -95,7 +95,7 @@ token 取 `DSH_BROKER_TOKEN`，没设时从 `$DSH_HOME/broker-token` 读（不�
 
 工作台已改为**宿主进程内插件**：编辑器路由挂 `ctx.webServer` 前缀，工具直接 `ctx.tools.register`，
 没有 sidecar 进程，也就没有「端口被占 / 重启换端口 / 客户端指着旧端口」这一问题域。
-历史上的 `A/build/mcp-stdio-bridge.mjs`（MCP stdio 代理 + 冷启动拉起服务）已随该重构删除，
+历史上的 `tooling/build/mcp-stdio-bridge.mjs`（MCP stdio 代理 + 冷启动拉起服务）已随该重构删除，
 `cordis.patch.yml` 里的 `mcp-*` 行也不再生成。
 
 ## domain runtime 的落地方式（2026-11-03）
@@ -113,7 +113,7 @@ token 取 `DSH_BROKER_TOKEN`，没设时从 `$DSH_HOME/broker-token` 读（不�
 5. `stopRuntime` 先停 broker（防 keepAlive 复活），再按 discovery PID 补杀 detached 服务。
 
 `portFrom` / `dirFrom` 只是物化期的提示字段，物化后会被 `@capyclaw/suite-kit` 剥掉
-（`C/packages/capyclaw-suite-kit/src/activation-registry.mjs:57` 的 `delete next.portFrom`），
+（`layers/l2-libraries/capyclaw-suite-kit/src/activation-registry.mjs:57` 的 `delete next.portFrom`），
 所以查产物里的 `services.json` 看不到它们——想看真实取值就读物化后的 `service-manifest.json`。
 
 当前三个套件的 `services.json` 里已经没有 `portFrom`：工作台改为宿主进程内插件后不再经 broker 拉起，
@@ -121,8 +121,8 @@ token 取 `DSH_BROKER_TOKEN`，没设时从 `$DSH_HOME/broker-token` 读（不�
 
 ## 参考实现
 
-- 中间件：`C/packages/capyclaw-service-broker`（README 有全部端点与 spec 说明）
-- 服务标准件：`C/packages/capyclaw-service-host`（`createServiceApp`：路由/静态/
+- 中间件：`layers/l1-drivers/capyclaw-service-broker`（README 有全部端点与 spec 说明）
+- 服务标准件：`layers/l1-drivers/capyclaw-service-host`（`createServiceApp`：路由/静态/
   healthz/metrics/单实例锁/优雅关闭）
-- 合规样板：`B/official/capyclaw-port-sidebar`（只注入 URL，不拉服务）
-- 已迁移服务：`A/projects/ppt/artifacts/plugin/capyclaw-ppt-workbench`（relay standalone）
+- 合规样板：`archive/official/capyclaw-port-sidebar`（只注入 URL，不拉服务）
+- 已迁移服务：`layers/l3-suites/ppt/artifacts/plugin/capyclaw-ppt-workbench`（relay standalone）

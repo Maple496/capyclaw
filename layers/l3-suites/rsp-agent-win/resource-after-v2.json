@@ -1,0 +1,71 @@
+{
+  "at": "2026-11-23T02:20:54.256Z",
+  "label": "after-v2",
+  "port": 8797,
+  "agentPid": 37228,
+  "seconds": 8,
+  "resources": {
+    "cpuCores": 0.97,
+    "ffmpegPids": [
+      11376,
+      24756
+    ],
+    "gpu": {
+      "legacyoverlay": 0,
+      "ofa_0": 0,
+      "videoencode": 0.1,
+      "videodecode": 0,
+      "graphics_1": 0,
+      "security": 0,
+      "cuda": 0,
+      "compute_0": 0,
+      "3d": 0,
+      "vr": 0,
+      "compute_1": 0,
+      "copy": 0
+    },
+    "ffmpegWsMB": 392,
+    "wsMB": 1865,
+    "perPid": [
+      {
+        "pid": 37228,
+        "name": "DeepSeek Harness",
+        "wsMB": 1473
+      },
+      {
+        "pid": 11376,
+        "name": "ffmpeg",
+        "wsMB": 99
+      },
+      {
+        "pid": 24756,
+        "name": "ffmpeg",
+        "wsMB": 293
+      }
+    ]
+  },
+  "channels": {
+    "jpeg": {
+      "fps": 21.3,
+      "sent": 325,
+      "runningFps": 10,
+      "lastFrameAgeMs": 26
+    },
+    "h264": {
+      "fps": 62.6,
+      "nals": 7161,
+      "bytes": 44648715,
+      "lastFrameAgeMs": 10
+    }
+  },
+  "delta": {
+    "jpegFrames": 0,
+    "h264Nals": 1458,
+    "dtSec": 12.1
+  },
+  "watchdogRestarts": 0,
+  "viewers": 3,
+  "encoder": "h264_mf_hw",
+  "gpuDirect": true,
+  "source": "ddagrab"
+}

@@ -2,14 +2,16 @@
 /**
  * 基石层准入闸：所有 dsh 插件必须归入准入类之一。
  *
- * 扫描范围：C/packages、B/official、A/projects、B/suites。套件侧的宿主/技能/编辑器
- * 成员包（dsh.member）与独立 bundle/client 插件一样纳入准入——此前只扫 C/packages 与
- * B/official，套件宿主长期游离在闸外（审查 H1），现已扩面。D/official 是 C/packages 的
+ * 扫描范围：layers、layers/l4-shell、layers/l3-suites、archive/b-suites。套件侧的宿主/技能/编辑器
+ * 成员包（dsh.member）与独立 bundle/client 插件一样纳入准入——此前只扫 layers 与
+ * layers/l4-shell，套件宿主长期游离在闸外（审查 H1），现已扩面。mirror/official 是 layers 的
  * 逐字节镜像，由 `npm run d:check` 校验，不在此重复统计。
  *
  * 判定：
  * - 标准应用插件（main 与 lib/ 下的源码）必须 import `@capyclaw/foundation/abi`，
- *   且不得直接访问 ctx；
+ *   且不得直接访问 ctx；也不得静态 import 工作台装配实现
+ *   （`suite-kit/workbench-faces|surface`、`foundation/workbench`）——装配唯一入口是
+ *   `workbench@1` 适配器 / 内核端口 `ctx.os.workbench`，应用静态 import 等于重开第二条装配路径；
  * - raw@1 逃生舱必须 import foundation/abi + 使用 rawPlugin，并在 allowlist 的
  *   `raw` 段登记；允许访问 ctx；
  * - driver 层（6 个基建插件）必须 import foundation/abi 并使用 `defineDriver`，
@@ -39,6 +41,10 @@ const FOUNDATION_IMPORT = /@capyclaw\/foundation\/abi/
 const RAW_PLUGIN = /\brawPlugin\s*\(/
 const DRIVER_DEFINE = /\bdefineDriver\s*\(/
 const FORBIDDEN_INTERNAL = /@capyclaw\/foundation\/(?:lib|src|runtime|abi\/internal)/
+/* 工作台面装配的唯一入口是 workbench@1 适配器（内部走 ctx.os.workbench）。
+ * 标准插件静态 import 这些实现 = 在应用层重开一条装配路径；动态 import 仅允许
+ * 生成模板在「内核缺席」时回退（bridge-build 的 resolveWorkbenchFaces），不在此拦。 */
+const FORBIDDEN_ASSEMBLY = /(?:\bfrom\s+['"]|\brequire\(\s*['"])@capyclaw\/(?:suite-kit\/(?:workbench-faces|surface)|foundation\/workbench(?:\/surface)?)['"]/
 /* 内置 foundation 副本的识别标记：命中 2 个以上即判定为 vendoring。
  * 单文件重名可能是巧合，成套出现只能是拷贝。 */
 const VENDOR_MARKERS = [
@@ -90,7 +96,7 @@ function collectPlugins() {
       visit(child, depth + 1)
     }
   }
-  for (const base of ['C/packages', 'B/official', 'A/projects', 'B/suites']) {
+  for (const base of ['layers', 'archive/b-suites']) {
     const dir = path.join(ROOT, base)
     if (fs.existsSync(dir)) visit(dir)
   }
@@ -207,6 +213,14 @@ function main() {
     }
 
     if (usesFoundation) {
+      /* 兼容 shim 例外：suite-kit 自己的 src/{surface,workbench-faces}.mjs 就是
+       * 「re-export 到内核实现」的过渡壳，它不是应用重开装配路径。 */
+      if (pkg.name !== '@capyclaw/suite-kit') {
+        const assemblyImports = sources.filter((file) => FORBIDDEN_ASSEMBLY.test(sourceText.get(file)))
+        if (assemblyImports.length) {
+          errors.push(`${pkg.name}: 标准插件不得静态 import 工作台装配实现（${assemblyImports.map((f) => path.relative(ROOT, f)).join(', ')}）——面装配唯一入口是 workbench@1 适配器 / ctx.os.workbench`)
+        }
+      }
       /* 只看宿主侧源码：`client.js` / `client/` 是浏览器 bundle，那里的 `ctx` 是
        * 前端模块装载器给的 UI 上下文，跟"绕过适配器直接抓宿主服务"是两件事。 */
       const ctxAccess = sources.filter((file) => !/^client(\.|-|\/|$)/.test(path.basename(file))

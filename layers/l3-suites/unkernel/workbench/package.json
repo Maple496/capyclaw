@@ -1,0 +1,46 @@
+{
+  "name": "@capyclaw/unkernel-workbench",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "Linux 沙箱工作台（引擎 unkernel：真 Linux 内核编译成 WebAssembly）",
+  "main": "plugin.mjs",
+  "exports": {
+    ".": "./plugin.mjs",
+    "./package.json": "./package.json"
+  },
+  "engines": {
+    "node": ">=20"
+  },
+  "dsh": {
+    "member": true,
+    "category": "service",
+    "platform": "both",
+    "capabilities": {
+      "manifest": "contract/capabilities.json"
+    },
+    "requires": {
+      "capabilities": {
+        "os.workbench": "^1.0.0"
+      }
+    }
+  },
+  "scripts": {
+    "test": "node --test --test-isolation=none test/*.test.mjs"
+  },
+  "files": [
+    "plugin.mjs",
+    "lib/",
+    "ui/",
+    "contract/"
+  ],
+  "dependencies": {
+    "@capyclaw/foundation": "^0.1.16",
+    "@capyclaw/plugin-kit": "^0.2.12",
+    "@capyclaw/service-host": "^0.1.12",
+    "@capyclaw/suite-kit": "^0.2.6",
+    "@capyclaw/tool-host": "^0.3.7",
+    "unkernel": "0.2.0-261126-fd204d3"
+  },
+  "license": "MIT AND GPL-2.0-only"
+}

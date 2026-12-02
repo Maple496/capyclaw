@@ -1,42 +1,14 @@
 {
-  "$comment": "基石层准入表。raw 登记需要宿主 ctx 的逃生舱；drivers 是 defineDriver 驱动层（6 个基建插件），按 Host v1 与 defineDriver 合同校验；grandfathered 是「暂不适用 ABI」的登记豁免（纯 client GUI 件 / 静态资产定位包 / 零依赖被控端代理等），必须带 until + reason 逐条登记，阶段推进到 until 后自动变红，目标 P5 前清空。扫描范围含 A/projects 套件成员包（审查 H1 整改后）。",
+  "$comment": "基石层准入表。raw 登记需要宿主 ctx 的逃生舱；drivers 是 defineDriver 驱动层（6 个基建插件），按 Host v1 与 defineDriver 合同校验；grandfathered 是「暂不适用 ABI」的登记豁免（纯 client GUI 件 / 静态资产定位包 / 零依赖被控端代理等），必须带 until + reason 逐条登记，阶段推进到 until 后自动变红，目标 P5 前清空。扫描范围含 layers/l3-suites 套件成员包（审查 H1 整改后）。",
   "phase": "P0",
   "raw": {
-    "@capyclaw/gateway": {
-      "until": "P5",
-      "reason": "统一入口要同时挂两条根前缀（/s/<会话id>/ 只读面与 /__gateway__/* 控制面）并在同一 apply 里装配 gateway_* 工具面（共享 token/origin/会话状态）。own-server@1 unique-by-id 只允许单 mount、http-router@1 同为单挂载点，表达不了双前缀——这是真实约束（不是端口：os.net 已支持同源嵌入，旧『独立端口』论作废）。工具面经 ctx.tools.register 注册，会话 id 取自 exec.agent.session.id。待 own-server 支持多 mount 后重评退役"
-    },
-    "@capyclaw/publisher": {
-      "until": "P5",
-      "reason": "拖拽发布要在一次注册里同时装 HTTP 面（/publisher-drop/<route>）与工具面，共享投放/发布状态；工具面在 apply 内经 toolHost.registerWithDsh 注册，行为与适配器一致。own-server@1 单 mount 表达不了这种共享状态多面形态，故用 raw@1（raw@1 不与 tool-provider@1 混用）。待多 mount 接口成熟后重评退役"
-    },
-    "@capyclaw/ppt-workbench": {
-      "until": "P5",
-      "reason": "套件宿主在一次 apply 里同时装配共享 webServer 路由面、toolHost 工具面、能力描述符/表面/portal/mode-gate，多面共享同一工作台状态（workId/relay/registry）；own-server@1/http-router@1 单 mount、tool-provider@1 拆分装配表达不了这种单 apply 多面形态，用 raw@1 声明 inject:['webServer']。skill 包已硬依赖 os.skills，@capyclaw/core 本就是套件运行时前提，不引入新依赖。待多 mount/组合接口成熟后重评迁标准接口"
-    },
-    "@capyclaw/canvas-workbench": {
-      "until": "P5",
-      "reason": "套件宿主在一次 apply 里同时装配共享 webServer 路由面、toolHost 工具面、能力描述符/表面/portal/mode-gate，多面共享同一工作台状态（workId/relay/registry）；own-server@1/http-router@1 单 mount、tool-provider@1 拆分装配表达不了这种单 apply 多面形态，用 raw@1 声明 inject:['webServer']。skill 包已硬依赖 os.skills，@capyclaw/core 本就是套件运行时前提，不引入新依赖。待多 mount/组合接口成熟后重评迁标准接口"
-    },
-    "@capyclaw/browser-workbench": {
-      "until": "P5",
-      "reason": "套件宿主在一次 apply 里同时装配共享 webServer 路由面、toolHost 工具面、能力描述符/表面/portal/mode-gate，多面共享同一工作台状态（workId/relay/registry）；own-server@1/http-router@1 单 mount、tool-provider@1 拆分装配表达不了这种单 apply 多面形态，用 raw@1 声明 inject:['webServer']。skill 包已硬依赖 os.skills，@capyclaw/core 本就是套件运行时前提，不引入新依赖。待多 mount/组合接口成熟后重评迁标准接口"
-    },
-    "@capyclaw/wall-workbench": {
-      "until": "P5",
-      "reason": "套件宿主在一次 apply 里同时装配共享 webServer 路由面、toolHost 工具面、能力描述符/表面/portal/mode-gate，多面共享同一工作台状态（workId/relay/registry）；own-server@1/http-router@1 单 mount、tool-provider@1 拆分装配表达不了这种单 apply 多面形态，用 raw@1 声明 inject:['webServer']。skill 包已硬依赖 os.skills，@capyclaw/core 本就是套件运行时前提，不引入新依赖。待多 mount/组合接口成熟后重评迁标准接口"
-    },
     "@capyclaw/capyclaw-workbench": {
       "until": "P5",
-      "reason": "套件宿主在一次 apply 里同时装配共享 webServer 路由面、toolHost 工具面（7 个 capyclaw_* 会话工具）、能力描述符/表面/portal，多面共享同一工作台状态；own-server@1/http-router@1 单 mount、tool-provider@1 拆分装配表达不了这种单 apply 多面形态，用 raw@1 声明 inject:['webServer']。skill 包已硬依赖 os.skills，@capyclaw/core 本就是套件运行时前提，不引入新依赖。待多 mount/组合接口成熟后重评迁标准接口"
+      "reason": "顶栏标签真源宿主（2026-11-25 剥壳后仅存此职责）：一次 apply 里装配 workStore 标签真源、workspace/running reconciler 与共享 webServer 的 4 条 session-tabs exact 路由，多面共享同一标签状态；own-server@1/http-router@1 单 mount 表达不了这种共享状态形态，用 raw@1 声明 inject:['webServer']。@capyclaw/core 本就是套件运行时前提，不引入新依赖。待多 mount/组合接口成熟后重评迁标准接口"
     },
-    "@capyclaw/conductor-workbench": {
+    "@capyclaw/capyclaw-file-center": {
       "until": "P5",
-      "reason": "编排器宿主在一次 apply 里同时装配共享 webServer 路由面、toolHost 工具面（6 个 conductor_* 编排工具）、能力描述符/表面/portal，闸控执行与事件流共享同一计划状态；own-server@1/http-router@1 单 mount、tool-provider@1 拆分装配表达不了这种单 apply 多面形态，用 raw@1 声明 inject:['webServer']。skill 包已硬依赖 os.skills，@capyclaw/core 本就是套件运行时前提，不引入新依赖。待多 mount/组合接口成熟后重评迁标准接口"
-    },
-    "@capyclaw/rsp-workbench": {
-      "until": "P5",
-      "reason": "套件宿主在一次 apply 里同时装配共享 webServer 路由面（含 WS 升级）、toolHost 工具面、能力描述符/表面/portal/mode-gate，多面共享同一连接/工作台状态；own-server@1/http-router@1 单 mount、tool-provider@1 拆分装配表达不了这种单 apply 多面形态，用 raw@1 声明 inject:['webServer']。skill 包已硬依赖 os.skills，@capyclaw/core 本就是套件运行时前提，不引入新依赖。待多 mount/组合接口成熟后重评迁标准接口"
+      "reason": "文件中心：一次 apply 里同时装配共享根目录存储（blobs/<sha256> + files 索引 + library/tmp 派生物）、/capyclaw/files/* HTTP 面（含二进制下载流）、file_* 工具面，并 provide `files` 服务给其它插件；四者必须共享同一个 store 实例与同一个 SQLite 句柄。own-server@1/http-router@1 单 mount、tool-provider@1 拆分装配会把 store 变成跨接口契约并引出双写风险，故用 raw@1 声明 inject:['webServer']。零第三方依赖（node:fs/crypto/sqlite 均为内置），不引入新依赖。待多 mount/服务+路由组合接口成熟后重评迁标准接口"
     }
   },
   "drivers": {
@@ -64,21 +36,12 @@
       "service": "toolHost",
       "until": "P5",
       "reason": "Host 驱动层：为 ctx.toolHost 提供实现，foundation 的 os.tools 由它承载"
-    },
-    "@capyclaw/work-store": {
-      "service": "workStore",
-      "until": "P5",
-      "reason": "Host 驱动层：为 ctx.workStore 提供实现（SQLite 作品目录 + 不可变版本 + journal + checkpoint），foundation 通过 Host 适配层消费（os.works）；非结构化字节委托 ctx.assets。不在 @capyclaw/core 六件内：需要作品目录的 profile 必须显式启用本包（standalone），缺席时消费者降级为内存/文件态"
     }
   },
   "grandfathered": {
-    "@capyclaw/ddr0-account": {
+    "@capyclaw/delegation-channel": {
       "until": "P5",
-      "reason": "原生 ctx 插件（inject: ['webServer']）：一次 apply 里同时 provide deepseekAccount 服务、挂登录页前缀、读写状态文件，三者共享同一份 attempt 状态；拆成 service-provider@1 + own-server@1 会让这份共享状态变成跨接口契约，收益不抵成本"
-    },
-    "@capyclaw/my-works": {
-      "until": "P5",
-      "reason": "工作区侧栏 UI，只读宿主既有目录，不提供工具或服务"
+      "reason": "委派通道是纯策略插件：没有工具面、没有服务面、没有 HTTP 面，只在宿主上下文里给两个底座各挂一条闸（ctx.tools.guard 跨域硬拒 + ctx.systemPrompt.section 出口政策/子代理契约），全部服务 optional，缺席即各自降级。abi@1 的形态是「一次装配一个能力面」，套不上一个「一条策略、两个挂点、都可缺席」的插件。它与 raw@1 的区别是根本不需要 ctx 逃生舱语义（不 register 工具、不 provide 服务、不挂路由），只是暂不 import foundation/abi；故如实登记暂不适用 ABI"
     },
     "@capyclaw/plugin-drop": {
       "until": "P5",
@@ -88,17 +51,13 @@
       "until": "P5",
       "reason": "端口浮标：宿主半只用 ctx.webServer 挂 4 条 HTTP 路由、client 半挂 shell.overlay，没有工具面；用 foundation 反而要为一个装饰件引入整套 ABI"
     },
-    "dsh-guizang-design": {
-      "until": "P5",
-      "reason": "第三方设计插件，随包分发、不参与本仓构建，改动会与上游冲突"
-    },
     "@capyclaw/window-kit": {
       "until": "P5",
       "reason": "窗口几何底座库（移动/缩放/钉住/overlay 台账 + pageLedger 回滚）：纯 client 侧窗口操作，无工具面与服务面；被 chat-dock/portal-hud 共享，套 foundation ABI 反而把底座库耦合到宿主内核"
     },
-    "@capyclaw/chat-dock": {
+    "@capyclaw/chat-slot": {
       "until": "P5",
-      "reason": "聊天停靠栏 GUI：client 半挂 shell 停靠与标题栏 inset，宿主半只用原生 ctx 挂静态面与几何；无工具面与服务面，与 my-works/portal-hud 同类 GUI 件"
+      "reason": "聊天停靠 GUI（2026-11-30 从 caption-map 拆出）：client 半把会话面板整块搬进侧栏列底部并处理 React 换节点接管，宿主半是空 apply 只负责把 client bundle 送进模块图；无工具面与服务面，与 session-tabs/chat-dock 同类 GUI 件。createPlugin 要求至少实现一个 ABI 接口，而本包在宿主侧确实什么都不提供，硬套 clientPanel 只能写个空 prepare 反而失真"
     },
     "@capyclaw/session-keeper": {
       "until": "P5",
@@ -106,7 +65,7 @@
     },
     "@capyclaw/session-tabs": {
       "until": "P5",
-      "reason": "会话标签栏 GUI：client 半挂 caption 预留栏位，宿主半只读会话列表；无工具面与服务面，与 my-works 同类 GUI 件"
+      "reason": "会话标签栏 GUI：client 半挂 caption 预留栏位，宿主半只读会话列表；无工具面与服务面，与其它 GUI 件同类"
     },
     "@capyclaw/ppt-editor": {
       "until": "P5",

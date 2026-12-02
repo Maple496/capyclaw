@@ -81,7 +81,7 @@ export const schema = {
 ## 5. 脚手架：三件套直接生成
 
 ```bash
-node C/tools/capyclaw-plugin-generator/bin/create-doc-model.mjs \
+node tooling/tools/capyclaw-plugin-generator/bin/create-doc-model.mjs \
   --ns sheet --title "表格工作台" --out ./my-plugins/sheet
 ```
 
@@ -114,16 +114,16 @@ createModelTools({
 
 ## 7. 位置与后续
 
-- 实现：`C/packages/capyclaw-document-workbench/src/model/`（导出 `./model`）
-- 测试：`C/packages/capyclaw-document-workbench/test/model.test.mjs`（16 项）
-- 脚手架：`C/tools/capyclaw-plugin-generator/{bin/create-doc-model.mjs,templates/doc-model/}`
+- 实现：`layers/l2-libraries/capyclaw-document-workbench/src/model/`（导出 `./model`）
+- 测试：`layers/l2-libraries/capyclaw-document-workbench/test/model.test.mjs`（16 项）
+- 脚手架：`tooling/tools/capyclaw-plugin-generator/{bin/create-doc-model.mjs,templates/doc-model/}`
 
 ## 7. 适配落地
 
 | 工作台 | 适配文件 | 能力 | 说明 |
 |---|---|---|---|
-| PPT | [deck-schema.mjs](../A/projects/ppt/src/mcp/tools/model/deck-schema.mjs) | 完整（ID + 角色 + 几何 + 审计） | 把 `lt_*` 语义 ID 还原成 `title/value/label/card…`，`ppt_audit` 已合并模型检查 |
-| Canvas | [doc-schema.mjs](../A/projects/canvas/src/mcp/tools/model/doc-schema.mjs) | 路径寻址（无 ID）+ 重复文案审计 | 三区投影为三页；`canvas_audit` 已合并模型检查 |
+| PPT | [deck-schema.mjs](../layers/l3-suites/ppt/src/mcp/tools/model/deck-schema.mjs) | 完整（ID + 角色 + 几何 + 审计） | 把 `lt_*` 语义 ID 还原成 `title/value/label/card…`，`ppt_audit` 已合并模型检查 |
+| Canvas | [doc-schema.mjs](../layers/l3-suites/canvas/src/mcp/tools/model/doc-schema.mjs) | 路径寻址（无 ID）+ 重复文案审计 | 三区投影为三页；`canvas_audit` 已合并模型检查 |
 
 **Canvas 的关键发现（实测）**：Canvas 内核只保留已知字段——用 `appendElementList`
 把带 `id` 的元素写进去，读回来时 `id` 已被丢弃。所以 Canvas **不可能**靠文档字段维持稳定 ID，

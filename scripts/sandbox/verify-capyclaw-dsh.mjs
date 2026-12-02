@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-/** Real bundled dsh/Cordis activation of @capyclaw/capyclaw in a fresh DSH_HOME.
+/** Real bundled dsh/Cordis activation of capyclaw in a fresh DSH_HOME.
  * Packs the current local CapyClaw source + its foundation/plugin-kit deps + a probe,
  * boots an isolated profile, and asserts CapyClaw activates and its read-only tools
  * detect the host OS and stay preview-only. No publishing, no user-profile mutation.
@@ -91,9 +91,9 @@ export async function verifyCapyclawDsh({ root = ROOT, env = process.env, timeou
     if (summary.fullMode) timeout = Math.max(timeout, 3600000)
 
     const packageDirs = [
-      path.join(root, 'C/packages/capyclaw-plugin-kit'),
-      path.join(root, 'C/packages/capyclaw-foundation'),
-      path.join(root, 'B/official/capyclaw'),
+      path.join(root, 'layers/l0-foundation/capyclaw-plugin-kit'),
+      path.join(root, 'layers/l0-foundation/capyclaw-foundation'),
+      path.join(root, 'artifacts/suites/capyclaw/package'), // capyclaw suite（先 npm run assemble:capyclaw）
       probeDir,
     ]
     const tarballs = []
@@ -108,7 +108,7 @@ export async function verifyCapyclawDsh({ root = ROOT, env = process.env, timeou
     }
 
     // Activate CapyClaw + probe as bundles; base rows mirror the shipped QA profile.
-    const bundles = ['@capyclaw/capyclaw', probeName]
+    const bundles = ['capyclaw', probeName]
     fs.writeFileSync(path.join(profile, 'package.json'), JSON.stringify({ name: `dsh-profile-${profileName}`, private: true, dsh: { profile: { bundles } }, dependencies: {} }, null, 2))
     const patches = [{ insert: [
       { id: 'system-prompt', name: '@deepseek-ai/dsh-system-prompt', config: { includeRuntimeContext: false } },

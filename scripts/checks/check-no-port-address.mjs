@@ -25,7 +25,7 @@ const TARGETS = [
 
 const SKIP_DIRS = new Set([
   'node_modules', '.git', 'dist', 'artifacts', 'test', 'tests', 'coverage',
-  'vendor', 'fixtures', 'examples', 'demo', 'locale',
+  'vendor', 'fixtures', 'examples', 'demo', 'locale', 'archive',
   // 历史归档：记录当时的事实，不改写（见文件头注释）。
   'history',
 ])

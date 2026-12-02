@@ -1,0 +1,261 @@
+{
+  "$comment": "跨包契约登记表：每一条运行期跨插件契约恰好有一个 owner。改这里 = 改架构。由 scripts/checks/check-plugin-contracts.mjs 强制。status: installed=在 profile 里启用；source-only=源码在仓、未启用；retired=已退役，代码保留但不许新增消费者。",
+  "version": 1,
+  "channels": {
+    "ctx-service": "进程内 ctx.provide 服务；owner 是唯一提供者，读者只许 getService/caps；DSH 宿主原生注册的服务（如 skills = SkillRegistry）不登记在这里——它们不是任何 capyclaw 包提供的。",
+    "window-global": "同源浏览器全局 window.__CAPYCLAW_*__；owner 是唯一写入者",
+    "window-event": "同源 window 事件 capyclaw:*；owner 是唯一派发者",
+    "http-prefix": "DSH webServer 下的根前缀；owner 是唯一挂载者",
+    "prompt-section": "系统提示段（additive，order 决定先后）；owner 是唯一注册者"
+  },
+  "retired": [
+    {
+      "name": "portal",
+      "kind": "package",
+      "reason": "空转：broker 的 services.json 为空，无任何 patch 激活其 row；2026-11-30 已从 core/broker 依赖与 profile 摘除，源码保留"
+    },
+    {
+      "name": "@capyclaw/chat-dock",
+      "kind": "package",
+      "reason": "已退役；源码归档到 archive/official/capyclaw-chat-dock（2026-11-30），会话副窗停靠由 @capyclaw/chat-slot 承担"
+    },
+    {
+      "name": "@capyclaw/wall-suite",
+      "kind": "package",
+      "reason": "已退役，主区空态并入 @capyclaw/portal-hud"
+    },
+    {
+      "name": "@capyclaw/caption-map-macos",
+      "kind": "package",
+      "reason": "空操作垫片；源码归档到 archive/official/capyclaw-caption-map-macos（2026-11-30）"
+    },
+    {
+      "kind": "package",
+      "name": "@capyclaw/portal",
+      "reason": "把服务页弹成 Chromium --app 窗口的旧外壳；主区舞台已由 portal-hud 独占，2026-11-30 从 profile 依赖与链接中摘除，源码保留。"
+    },
+    {
+      "kind": "ctx-service",
+      "name": "skillsHttp",
+      "reason": "假契约面：broker 的 HTTP 瘦客户端全仓无读方（技能唯一真源是进程内 skillProvider@1 → DSH 原生 SkillRegistry）。2026-11-30 删除 lib/skills-client.mjs、ctx.provide 与 config.skills.url。"
+    },
+    {
+      "kind": "package",
+      "name": "@capyclaw/skills-service",
+      "reason": "空转的独立进程：只为无人调用的 HTTP 技能接口而存在，却让每个 ppt 套件实例常驻一个 node 进程。2026-11-30 连同 ppt 清单声明、services.json 生成分支、发布集与 e2e 用例一并删除；broker 的启动/复用覆盖改由测试夹具承担。"
+    },
+    {
+      "kind": "ctx-service",
+      "name": "suiteDeck",
+      "reason": "owner offline-ddr0 已归档（2026-11-30，源码在 archive/official/capyclaw-offline-ddr0），该服务不再有在册提供者；契约条目从 contracts 移除，留此条记账。"
+    },
+    {
+      "kind": "package",
+      "name": "@capyclaw/offline-ddr0",
+      "reason": "离线作品画廊随产品线收敛于 2026-11-30 归档到 archive/official/capyclaw-offline-ddr0（works-suite 一并归档）；work-store 的第二适配者样例与 conformance 源码扫描改用 archive 路径保留。"
+    }
+  ],
+  "contracts": [
+    {
+      "kind": "ctx-service",
+      "name": "os",
+      "owner": "@capyclaw/foundation",
+      "status": "installed",
+      "readers": "全部应用插件",
+      "note": "ABI 门面：能力探测 + 描述符 + loader"
+    },
+    {
+      "kind": "ctx-service",
+      "name": "serviceHost",
+      "owner": "@capyclaw/service-host",
+      "status": "installed",
+      "readers": "@capyclaw/gateway, @capyclaw/capyclaw-file-center, suites",
+      "note": "端口/路由/healthz/metrics/单实例锁/端口复用"
+    },
+    {
+      "kind": "ctx-service",
+      "name": "editorHost",
+      "owner": "@capyclaw/editor-host",
+      "status": "installed",
+      "readers": "ppt/canvas/browser bridges",
+      "note": "编辑器静态托管 + 在场租约 + 心跳"
+    },
+    {
+      "kind": "ctx-service",
+      "name": "assets",
+      "owner": "@capyclaw/asset-service",
+      "status": "installed",
+      "readers": "@capyclaw/capyclaw-file-center, suites",
+      "note": "sha256 对象仓 + /assets 路由（字节层唯一真源）"
+    },
+    {
+      "kind": "ctx-service",
+      "name": "toolHost",
+      "owner": "@capyclaw/tool-host",
+      "status": "installed",
+      "readers": "all tool-providing plugins",
+      "note": "能力 DSL/工具注册表/契约报告/listSurfaces"
+    },
+    {
+      "kind": "ctx-service",
+      "name": "serviceBroker",
+      "owner": "@capyclaw/service-broker",
+      "status": "installed",
+      "readers": "@capyclaw/foundation(os.proc)",
+      "note": "按清单拉起独立进程 + 守护 + 发现"
+    },
+    {
+      "kind": "ctx-service",
+      "name": "sessionKeeper",
+      "owner": "@capyclaw/session-keeper",
+      "status": "installed",
+      "readers": "@capyclaw/session-tabs",
+      "note": "受管会话保活 + 标签投影读取；唯一 UI 会话状态消费者"
+    },
+    {
+      "kind": "ctx-service",
+      "name": "captionExtra",
+      "owner": "@capyclaw/caption-map",
+      "status": "installed",
+      "readers": "@capyclaw/session-tabs",
+      "note": "caption-map 预留的挂载槽（其它 UI 往标题栏塞元素）"
+    },
+    {
+      "kind": "window-global",
+      "name": "__CAPYCLAW_CHAT_DOCK_OWNER__",
+      "owner": "@capyclaw/chat-slot",
+      "status": "installed",
+      "readers": "@capyclaw/portal-hud, @capyclaw/caption-map",
+      "note": "停靠让位标记：名字是历史遗留（老的 chat-dock 协议），现由 @capyclaw/chat-slot 立起（2026-11-30 从 caption-map 拆出）"
+    },
+    {
+      "kind": "window-global",
+      "name": "__CAPYCLAW_WINDOW_KIT__",
+      "owner": "@capyclaw/portal-hud",
+      "status": "installed",
+      "readers": "@capyclaw/portal-hud",
+      "note": "共享几何底座引用；历史上有第二个写入者 @capyclaw/chat-dock（已退役）"
+    },
+    {
+      "kind": "window-global",
+      "name": "__CAPYCLAW_SURFACE_UI__",
+      "owner": "@capyclaw/portal-hud",
+      "status": "installed",
+      "readers": "@capyclaw/portal-hud",
+      "note": "舞台 UI 身份校验"
+    },
+    {
+      "kind": "window-global",
+      "name": "__CAPYCLAW_PORTAL_HUD__",
+      "owner": "@capyclaw/portal-hud",
+      "status": "installed",
+      "readers": "@capyclaw/portal-hud",
+      "note": "独占全局，卸载归还"
+    },
+    {
+      "kind": "window-global",
+      "name": "__CAPYCLAW_RENDER_SUSPENDED__",
+      "owner": "@capyclaw/ppt-bridge",
+      "status": "source-only",
+      "readers": "无（只写不读）",
+      "note": "ppt-bridge 与 canvas-bridge 各写一份，当前没有任何读取方；两条桥用它做「窗口不可见时暂停渲染」的暗示，但真正生效的是各桥自己的 visibility 处理。保留是因为将来可能由 portal-hud 统一读。"
+    },
+    {
+      "kind": "window-event",
+      "name": "capyclaw:stage",
+      "owner": "@capyclaw/portal-hud",
+      "status": "installed",
+      "readers": "@capyclaw/caption-map",
+      "note": "主区舞台切换；caption-map 据此调整停靠"
+    },
+    {
+      "kind": "window-event",
+      "name": "capyclaw:dock",
+      "owner": "@capyclaw/portal-hud",
+      "status": "retired",
+      "readers": "@capyclaw/portal-hud（仅监听残留）",
+      "note": "死契约：唯一派发者 @capyclaw/chat-dock 已退役（2026-11-30），现只剩 portal-hud/client/client.js 的监听分支。移除监听或复用一个新派发者之前，不要有第三处订阅它。"
+    },
+    {
+      "kind": "prompt-section",
+      "name": "capyclaw:session-mode-lock",
+      "owner": "@capyclaw/tool-host",
+      "status": "installed",
+      "note": "系统提示段名（tool-host mode-gate 注册）；与 window 事件同名空间但不同通道"
+    },
+    {
+      "kind": "prompt-section",
+      "name": "capyclaw:delegation-channel",
+      "owner": "@capyclaw/delegation-channel",
+      "status": "installed",
+      "note": "系统提示段名（delegation-channel 注册）；与 window 事件同名空间但不同通道"
+    },
+    {
+      "kind": "window-event",
+      "name": "capyclaw:render-visibility",
+      "owner": "@capyclaw/ppt-bridge",
+      "status": "source-only",
+      "readers": "ppt/canvas 编辑器",
+      "note": "co-owner @capyclaw/canvas-bridge：同一协议在两条桥里各实现一份",
+      "coOwners": [
+        "@capyclaw/canvas-bridge"
+      ]
+    },
+    {
+      "kind": "http-prefix",
+      "name": "/s",
+      "owner": "@capyclaw/gateway",
+      "status": "installed",
+      "readers": "浏览器",
+      "note": "会话产物同源入口；控制面另见 /__gateway__"
+    },
+    {
+      "kind": "http-prefix",
+      "name": "/__gateway__",
+      "owner": "@capyclaw/gateway",
+      "status": "installed",
+      "readers": "gateway_session 工具",
+      "note": "要求 x-gateway-token"
+    },
+    {
+      "kind": "http-prefix",
+      "name": "/__portal_hud__",
+      "owner": "@capyclaw/portal-hud",
+      "status": "installed",
+      "readers": "portal-hud client",
+      "note": "舞台注册表 + claim/state 端点"
+    },
+    {
+      "kind": "http-prefix",
+      "name": "/dsh-plugin-drop",
+      "owner": "@capyclaw/plugin-drop",
+      "status": "installed",
+      "readers": "插件页",
+      "note": "拖拽安装"
+    },
+    {
+      "kind": "http-prefix",
+      "name": "/assets",
+      "owner": "@capyclaw/asset-service",
+      "status": "installed",
+      "readers": "全部产物消费方",
+      "note": "内容寻址字节层"
+    },
+    {
+      "kind": "http-prefix",
+      "name": "/capyclaw/files",
+      "owner": "@capyclaw/capyclaw-file-center",
+      "status": "installed",
+      "readers": "file_* 工具",
+      "note": "具名文件索引层（字节仍落 asset-service）"
+    },
+    {
+      "kind": "http-prefix",
+      "name": "/capyclaw/session-tabs",
+      "owner": "@capyclaw/capyclaw-workbench",
+      "status": "installed",
+      "readers": "@capyclaw/session-keeper",
+      "note": "tab-store 的只读投影 + 三动作端点"
+    }
+  ]
+}

@@ -1,0 +1,49 @@
+{
+  "name": "@capyclaw/ppt-skill-api",
+  "version": "2.3.10",
+  "description": "PPT skill：PPTist 工具契约、稿件语法、容量、检查审计口径、错误处理。",
+  "type": "module",
+  "main": "./plugin.mjs",
+  "exports": {
+    ".": "./plugin.mjs",
+    "./package.json": "./package.json"
+  },
+  "engines": {
+    "node": ">=18",
+    "dsh": "^0.2.0-rc.2"
+  },
+  "publishConfig": {
+    "access": "public"
+  },
+  "dsh": {
+    "bundle": {
+      "patch": "./cordis.patch.yml"
+    },
+    "category": "skills",
+    "platform": "both"
+  },
+  "meta": {
+    "title": "PPT Skill · PPT 工具手册",
+    "description": "PPTist 工具契约、稿件语法、容量、检查审计口径、错误处理。"
+  },
+  "files": [
+    "plugin.mjs",
+    "skills/",
+    "contract/",
+    "cordis.patch.yml",
+    "README.md"
+  ],
+  "license": "MIT",
+  "dependencies": {
+    "@capyclaw/foundation": "^0.1.28"
+  },
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/Maple496/capyclaw.git",
+    "directory": "layers/l3-suites/ppt/artifacts/plugin/capyclaw-ppt-skill-api"
+  },
+  "bugs": {
+    "url": "https://github.com/Maple496/capyclaw/issues"
+  },
+  "homepage": "https://github.com/Maple496/capyclaw/tree/main/layers/l3-suites/ppt/artifacts/plugin/capyclaw-ppt-skill-api#readme"
+}

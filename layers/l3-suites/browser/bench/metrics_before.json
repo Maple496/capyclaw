@@ -1,0 +1,89 @@
+{
+  "meta": {
+    "mode": "node",
+    "note": "假 playwright 驱动真实引擎 node 侧热路径；页内快照为同规模逼真 payload，浏览器渲染/CDP 不计。screenshotBuffer 为模拟缓冲。",
+    "generatedAt": "2026-11-25T13:45:21.254Z",
+    "node": "v25.2.1",
+    "engineVersion": "0.1.24",
+    "n": 24,
+    "warmup": 3,
+    "fixture": {
+      "total": 715,
+      "interactive": 706
+    }
+  },
+  "metrics": {
+    "snapshot_bytes": {
+      "value": 27450,
+      "elements": 715,
+      "interactive": 706
+    },
+    "snapshot_latency": {
+      "n": 24,
+      "p50": 0.7752,
+      "p95": 1.0359,
+      "min": 0.5649,
+      "max": 1.3608,
+      "mean": 0.764775
+    },
+    "click_roundtrip": {
+      "n": 24,
+      "p50": 0.6052,
+      "p95": 1.0132,
+      "min": 0.5542,
+      "max": 1.0582,
+      "mean": 0.660387
+    },
+    "fill_roundtrip": {
+      "n": 24,
+      "p50": 0.5846,
+      "p95": 1.9654,
+      "min": 0.5508,
+      "max": 4.7466,
+      "mean": 0.931242
+    },
+    "resolveRef_lookup": {
+      "n": 24,
+      "p50": 0.000042,
+      "p95": 0.000047,
+      "min": 0.00004,
+      "max": 0.000055,
+      "mean": 0.000043
+    },
+    "screenshotBuffer": {
+      "n": 24,
+      "p50": 0.0087,
+      "p95": 0.014,
+      "min": 0.0032,
+      "max": 0.0152,
+      "mean": 0.009029
+    },
+    "status": {
+      "n": 24,
+      "p50": 0.3177,
+      "p95": 0.4481,
+      "min": 0.3093,
+      "max": 0.4724,
+      "mean": 0.350121
+    },
+    "tabs_list": {
+      "n": 24,
+      "p50": 0.3372,
+      "p95": 0.543,
+      "min": 0.3233,
+      "max": 1.0031,
+      "mean": 0.391575
+    },
+    "output_serialize": {
+      "n": 24,
+      "p50": 0.0043,
+      "p95": 0.0062,
+      "min": 0.004,
+      "max": 0.0075,
+      "mean": 0.004583
+    },
+    "output_bytes": {
+      "value": 2332
+    }
+  }
+}

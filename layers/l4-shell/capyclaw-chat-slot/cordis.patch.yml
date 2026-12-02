@@ -1,0 +1,11 @@
+# CapyClaw 聊天窗停靠 bundle patch：一行插件本体。
+#
+# 页面逻辑全在浏览器半 client/client.js（单文件，不再拆包内分块）：把会话面板
+# （标题 + 页签 + 正文 + 输入框）整块投影到侧栏列的位置上（DOM 不搬）。跨平台常驻；
+# 停用插件立即还原（摘属性、清几何变量、撤样式）。
+#
+# 无 config：停靠位置由页面结构决定，没有可调项。
+- insert:
+    - id: capyclaw-chat-slot
+      name: "@capyclaw/chat-slot"
+

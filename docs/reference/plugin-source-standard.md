@@ -14,17 +14,17 @@
 ```
 <源根>/
 ├── index.json                       # 必需：源索引（唯一入口）
-├── A/dist/                          # 套件类 zip（成员已内嵌，需拼装流水线产出）
+├── artifacts/dist/                          # 套件类 zip（成员已内嵌，需拼装流水线产出）
 │   └── capyclaw-ppt-suite-2.5.2.zip
-├── B/dist/                          # 独立类 zip（解压即装）
-│   └── capyclaw-launchpad-1.1.3.zip
-└── C/dist/                          # 组件类 zip（供 A 类流水线拼装，不直接安装）
+├── artifacts/publish/                          # 独立类 zip（解压即装）
+│   └── capyclaw-plugin-drop-0.1.4.zip
+└── artifacts/publish-c/                          # 组件类 zip（供 A 类流水线拼装，不直接安装）
     └── capyclaw-ppt-workbench-2.4.7.zip
 ```
 
-**只有一个文件是必需的**：`index.json`。`A/dist、B/dist、C/dist` 只是本仓的默认布局（本仓的源根就是仓库根）；
+**只有一个文件是必需的**：`index.json`。`artifacts/dist、artifacts/publish、artifacts/publish-c` 只是本仓的默认布局（本仓的源根就是仓库根）；
 索引里的 `file` 是**相对源根**的任意安全路径，所以你完全可以把 zip 放在
-`plugins/`、`C/packages/`、`stable/` 或 CDN 的其他前缀下（本仓条目带 `class` 字段，
+`plugins/`、`layers/`、`stable/` 或 CDN 的其他前缀下（本仓条目带 `class` 字段，
 消费方按 `file` 取包即可，不依赖目录名）。
 
 ---
@@ -69,6 +69,9 @@
 
 ### 2.2 `plugins[]` 条目
 
+> 示例字段形状取自 `port-sidebar`（已归档，源码在 `archive/official/capyclaw-port-sidebar/`），
+> 仅示意结构；`category` / `platform` 是建议字段，当前在册包多数只写 `meta.title` / `meta.description`。
+
 ```json
 {
   "name": "@capyclaw/port-sidebar",
@@ -81,7 +84,7 @@
   "client": true,
   "dsh": "^0.2.0-rc.2",
   "class": "B",
-  "file": "B/dist/capyclaw-port-sidebar-1.0.4.zip",
+  "file": "artifacts/publish/capyclaw-chat-slot-0.1.0.zip",
   "sha256": "80220358454d364b2206cf56ae9b7cc5ece7781d73cfb61cd0011181edce31d2",
   "size": 113878,
   "latest": true
@@ -206,7 +209,7 @@ zip 根 = 包根
 ## 5. 生产方（发布工具）
 
 ```bash
-npm run release-plugin -- @capyclaw/port-sidebar   # 发单个（规范闸 + 发布闸 + 打包）
+npm run release-plugin -- capyclaw-plugin-drop  # 发单个（规范闸 + 发布闸 + 打包）
 npm run release-all                          # 发全部"已就绪"且可直接消费的插件
 npm run release-index                        # 只重建 index.json（扫已有 zip）
 npm run release-source                       # 源 → 单一 zip（dist/source/）
@@ -215,7 +218,7 @@ npm run verify-source -- <源目录或URL>        # 按本标准校验任意源
 
 ### 5.1 发布闸（不通过就拒发）
 
-1. **插件规范闸** —— 复用 `C/tools/capyclaw-plugin-validator`（目录/命名/必填字段/测试）
+1. **插件规范闸** —— 复用 `tooling/tools/capyclaw-plugin-validator`（目录/命名/必填字段/测试）
 2. **发布闸** —— 分发必需项：
    - `engines.dsh` 必须声明
    - `dsh.bundle.patch` 必须存在且文件真实存在
@@ -288,7 +291,7 @@ POST /api/desktop/plugins/source
 
 | # | 闸 | 位置 | 证明什么 |
 |---|---|---|---|
-| 1 | 源校验器（28 项负向 + 正向） | `npm run verify-source -- <源>`（`C/tools/capyclaw-plugin-release`） | 索引形状、sha256、包名/版本一致、patch 存在、engines.dsh、无 link: 依赖、路径安全、HTTP/file 双形态 |
+| 1 | 源校验器（28 项负向 + 正向） | `npm run verify-source -- <源>`（`tooling/tools/capyclaw-plugin-release`） | 索引形状、sha256、包名/版本一致、patch 存在、engines.dsh、无 link: 依赖、路径安全、HTTP/file 双形态 |
 | 2 | 发布闸（9 项） | `npm run verify-source` | 发布闸拒收（缺 engines/patch、link 依赖）、zip 内容自足、索引自证、整源打包 |
 | 3 | 消费方标准一致性（31 项） | `python -m unittest test_plugin_source_standard`（消费方 backend） | 合规源可装、不合规源在**换源闸**被拒且旧源不坏、三处注册正确、换源不影响已装、多版本/回滚、源宕机降级 |
 | 4 | 消费方投递面（22 项） | `python -m unittest test_works_plugins` | 源归一、目录合并、sha256 拒收、安装/升级/卸载回路、兼容性判定 |

@@ -1,0 +1,67 @@
+{
+  "name": "@capyclaw/chat-slot",
+  "version": "0.1.0",
+  "description": "聊天窗停靠：把会话面板（标题 + 页签 + 正文 + 输入框）整块投影到侧栏列的位置上（DOM 不搬），跨平台常驻，停用即还原。",
+  "type": "module",
+  "main": "./index.js",
+  "exports": {
+    ".": "./index.js",
+    "./client": "./client/client.js",
+    "./package.json": "./package.json"
+  },
+  "scripts": {
+    "test": "node --test test/*.test.mjs"
+  },
+  "dependencies": {
+    "@capyclaw/foundation": "^0.1.14",
+    "@capyclaw/window-kit": "^0.1.6"
+  },
+  "dsh": {
+    "bundle": {
+      "patch": "./cordis.patch.yml"
+    },
+    "client": {
+      "platform": "web",
+      "immediately": true,
+      "inject": [],
+      "external": [
+        "@capyclaw/window-kit"
+      ]
+    },
+    "category": "ui",
+    "platform": "web"
+  },
+  "meta": {
+    "title": "侧栏聊天窗停靠",
+    "description": "会话面板（标题 + 页签 + 正文 + 输入框）整块停靠在侧栏列底部，宽度跟随侧栏、正文仍由 DSH 自己渲染滚动。所有页面改动可撤销，停用立即还原。"
+  },
+  "files": [
+    "index.js",
+    "client/",
+    "cordis.patch.yml",
+    "README.md"
+  ],
+  "engines": {
+    "dsh": "^0.2.0-rc.2",
+    "node": ">=18"
+  },
+  "author": {
+    "name": "CapyClaw",
+    "url": "https://github.com/capyclaw",
+    "email": "support@capyclaw.dev"
+  },
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/Maple496/capyclaw.git",
+    "directory": "layers/l4-shell/capyclaw-chat-slot"
+  },
+  "bugs": {
+    "url": "https://github.com/Maple496/capyclaw/issues"
+  },
+  "homepage": "https://github.com/capyclaw/dsh-plugins",
+  "license": "MIT",
+  "publishConfig": {
+    "access": "public"
+  }
+}
+

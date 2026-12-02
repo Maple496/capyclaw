@@ -1,0 +1,119 @@
+{
+  "$schema": "../../../../../l2-libraries/capyclaw-suite-kit/suite.schema.json",
+  "title": "PPT 工作台套件",
+  "description": "PPT 工作台套件：workbench + 2 个独立 skill 包 + 文档工作台框架 + 底层 kit + 服务中间件（broker）；公共基建（os / toolHost / serviceHost / assets / serviceBroker / editorHost）由 @capyclaw/core 统一提供，需同一 profile 启用它。",
+  "base": [
+    "@capyclaw/service-host",
+    "@capyclaw/tool-host",
+    "@capyclaw/asset-service",
+    "@capyclaw/editor-host",
+    "@capyclaw/service-broker"
+  ],
+  "packages": {
+    "@capyclaw/ppt-editor": {
+      "role": "ui",
+      "version": "^1.1.6",
+      "path": "../capyclaw-ppt-editor",
+      "requires": {
+        "capabilities": {
+          "ppt.runtime": "^2.5.0"
+        }
+      },
+      "provides": {
+        "capabilities": {
+          "ppt.editor": "2.5.0"
+        }
+      }
+    },
+    "@capyclaw/ppt-skill-api": {
+      "role": "skills",
+      "version": "^2.3.10",
+      "path": "../capyclaw-ppt-skill-api",
+      "requires": {
+        "@capyclaw/ppt-workbench": "^2.5.82",
+        "capabilities": {
+          "ppt.runtime": "^2.5.0"
+        }
+      },
+      "provides": {
+        "skills": [
+          "pptist-api"
+        ],
+        "capabilities": {
+          "ppt.workflows": "2.5.0"
+        }
+      }
+    },
+    "@capyclaw/ppt-skill-proposal": {
+      "role": "skills",
+      "version": "^2.4.6",
+      "path": "../capyclaw-ppt-skill-proposal",
+      "requires": {
+        "@capyclaw/ppt-workbench": "^2.5.82",
+        "capabilities": {
+          "ppt.runtime": "^2.5.0"
+        }
+      },
+      "provides": {
+        "skills": [
+          "pptmaster-proposal"
+        ],
+        "capabilities": {
+          "ppt.workflows": "2.5.0"
+        }
+      }
+    },
+    "@capyclaw/ppt-workbench": {
+      "role": "runtime",
+      "version": "^2.5.82",
+      "path": "../capyclaw-ppt-workbench",
+      "requires": {
+        "capabilities": {
+          "host.http": "^1.0.0",
+          "tools.registry": "^1.0.0",
+          "assets.store": "^1.0.0",
+          "editor.host": "^1.0.0"
+        }
+      },
+      "provides": {
+        "tools": [
+          "ppt_*"
+        ],
+        "capabilities": {
+          "editor.bridge": "1.0.0",
+          "doc.model": "1.0.0",
+          "ppt.runtime": "2.5.0",
+          "ppt.tools": "2.5.0",
+          "ppt.surfaceLifecycle": "1.0.0"
+        }
+      },
+      "surfaceLifecycle": {
+        "hooks": [
+          "onVisibility",
+          "suspendRender",
+          "resumeRender",
+          "rehydrate"
+        ],
+        "headlessObservation": true
+      }
+    }
+  },
+  "rows": [
+    {
+      "id": "ppt-workbench",
+      "name": "@capyclaw/ppt-workbench",
+      "config": {
+        "mountPath": "/capyclaw/ppt"
+      }
+    },
+    {
+      "id": "ppt-skill-api",
+      "name": "@capyclaw/ppt-skill-api"
+    },
+    {
+      "id": "ppt-skill-proposal",
+      "name": "@capyclaw/ppt-skill-proposal"
+    }
+  ],
+  "checks": []
+}

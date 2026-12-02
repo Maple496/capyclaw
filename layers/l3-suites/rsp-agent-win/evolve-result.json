@@ -1,0 +1,326 @@
+{
+  "at": "2026-11-22T16:22:07.213Z",
+  "config": {
+    "POP": 8,
+    "GENS": 5,
+    "MEASURE": 6,
+    "seed": 7
+  },
+  "best": {
+    "genome": {
+      "jpegFps": 30,
+      "maxWidth": 1280,
+      "jpegQuality": 2,
+      "bitrateKbps": 8000,
+      "gopSeconds": 1,
+      "bufMult": 2,
+      "mfScenario": "video_conference",
+      "mfRateControl": "u_vbr"
+    },
+    "metrics": {
+      "latP50": 20,
+      "latP99": 46,
+      "latN": 155,
+      "jpegFps": 25.7,
+      "h264Fps": 56.2,
+      "jpegIvalP50": 37,
+      "h264IvalP50": 15,
+      "h264IvalP99": 59,
+      "jpegGaps": 0,
+      "h264Gaps": 0,
+      "fitness": 122.43
+    }
+  },
+  "top5": [
+    {
+      "genome": {
+        "jpegFps": 30,
+        "maxWidth": 1280,
+        "jpegQuality": 2,
+        "bitrateKbps": 8000,
+        "gopSeconds": 1,
+        "bufMult": 2,
+        "mfScenario": "video_conference",
+        "mfRateControl": "u_vbr"
+      },
+      "metrics": {
+        "latP50": 20,
+        "latP99": 46,
+        "latN": 155,
+        "jpegFps": 25.7,
+        "h264Fps": 56.2,
+        "jpegIvalP50": 37,
+        "h264IvalP50": 15,
+        "h264IvalP99": 59,
+        "jpegGaps": 0,
+        "h264Gaps": 0,
+        "fitness": 122.43
+      }
+    },
+    {
+      "genome": {
+        "jpegFps": 30,
+        "maxWidth": 1280,
+        "jpegQuality": 2,
+        "bitrateKbps": 8000,
+        "gopSeconds": 1,
+        "bufMult": 2,
+        "mfScenario": "video_conference",
+        "mfRateControl": "u_vbr"
+      },
+      "metrics": {
+        "latP50": 20,
+        "latP99": 46,
+        "latN": 155,
+        "jpegFps": 25.7,
+        "h264Fps": 56.2,
+        "jpegIvalP50": 37,
+        "h264IvalP50": 15,
+        "h264IvalP99": 59,
+        "jpegGaps": 0,
+        "h264Gaps": 0,
+        "fitness": 122.43
+      }
+    },
+    {
+      "genome": {
+        "jpegFps": 30,
+        "maxWidth": 1280,
+        "jpegQuality": 2,
+        "bitrateKbps": 8000,
+        "gopSeconds": 1,
+        "bufMult": 2,
+        "mfScenario": "video_conference",
+        "mfRateControl": "u_vbr"
+      },
+      "metrics": {
+        "latP50": 20,
+        "latP99": 46,
+        "latN": 155,
+        "jpegFps": 25.7,
+        "h264Fps": 56.2,
+        "jpegIvalP50": 37,
+        "h264IvalP50": 15,
+        "h264IvalP99": 59,
+        "jpegGaps": 0,
+        "h264Gaps": 0,
+        "fitness": 122.43
+      }
+    },
+    {
+      "genome": {
+        "jpegFps": 30,
+        "maxWidth": 1280,
+        "jpegQuality": 2,
+        "bitrateKbps": 8000,
+        "gopSeconds": 1,
+        "bufMult": 0.5,
+        "mfScenario": "video_conference",
+        "mfRateControl": "u_vbr"
+      },
+      "metrics": {
+        "latP50": 22,
+        "latP99": 44,
+        "latN": 168,
+        "jpegFps": 28,
+        "h264Fps": 55.3,
+        "jpegIvalP50": 35,
+        "h264IvalP50": 16,
+        "h264IvalP99": 54,
+        "jpegGaps": 0,
+        "h264Gaps": 0,
+        "fitness": 120.55
+      }
+    },
+    {
+      "genome": {
+        "jpegFps": 30,
+        "maxWidth": 1280,
+        "jpegQuality": 2,
+        "bitrateKbps": 8000,
+        "gopSeconds": 1,
+        "bufMult": 1,
+        "mfScenario": "video_conference",
+        "mfRateControl": "u_vbr"
+      },
+      "metrics": {
+        "latP50": 23,
+        "latP99": 46,
+        "latN": 156,
+        "jpegFps": 26.2,
+        "h264Fps": 55.8,
+        "jpegIvalP50": 38,
+        "h264IvalP50": 16,
+        "h264IvalP99": 53,
+        "jpegGaps": 0,
+        "h264Gaps": 0,
+        "fitness": 118.92
+      }
+    }
+  ],
+  "history": [
+    {
+      "gen": 0,
+      "best": 118.92,
+      "bestGenome": {
+        "jpegFps": 30,
+        "maxWidth": 1280,
+        "jpegQuality": 2,
+        "bitrateKbps": 8000,
+        "gopSeconds": 1,
+        "bufMult": 1,
+        "mfScenario": "video_conference",
+        "mfRateControl": "u_vbr"
+      },
+      "bestMetrics": {
+        "latP50": 23,
+        "latP99": 46,
+        "latN": 156,
+        "jpegFps": 26.2,
+        "h264Fps": 55.8,
+        "jpegIvalP50": 38,
+        "h264IvalP50": 16,
+        "h264IvalP99": 53,
+        "jpegGaps": 0,
+        "h264Gaps": 0,
+        "fitness": 118.92
+      }
+    },
+    {
+      "gen": 1,
+      "best": 118.92,
+      "bestGenome": {
+        "jpegFps": 30,
+        "maxWidth": 1280,
+        "jpegQuality": 2,
+        "bitrateKbps": 8000,
+        "gopSeconds": 1,
+        "bufMult": 1,
+        "mfScenario": "video_conference",
+        "mfRateControl": "u_vbr"
+      },
+      "bestMetrics": {
+        "latP50": 23,
+        "latP99": 46,
+        "latN": 156,
+        "jpegFps": 26.2,
+        "h264Fps": 55.8,
+        "jpegIvalP50": 38,
+        "h264IvalP50": 16,
+        "h264IvalP99": 53,
+        "jpegGaps": 0,
+        "h264Gaps": 0,
+        "fitness": 118.92
+      }
+    },
+    {
+      "gen": 2,
+      "best": 122.43,
+      "bestGenome": {
+        "jpegFps": 30,
+        "maxWidth": 1280,
+        "jpegQuality": 2,
+        "bitrateKbps": 8000,
+        "gopSeconds": 1,
+        "bufMult": 2,
+        "mfScenario": "video_conference",
+        "mfRateControl": "u_vbr"
+      },
+      "bestMetrics": {
+        "latP50": 20,
+        "latP99": 46,
+        "latN": 155,
+        "jpegFps": 25.7,
+        "h264Fps": 56.2,
+        "jpegIvalP50": 37,
+        "h264IvalP50": 15,
+        "h264IvalP99": 59,
+        "jpegGaps": 0,
+        "h264Gaps": 0,
+        "fitness": 122.43
+      }
+    },
+    {
+      "gen": 3,
+      "best": 122.43,
+      "bestGenome": {
+        "jpegFps": 30,
+        "maxWidth": 1280,
+        "jpegQuality": 2,
+        "bitrateKbps": 8000,
+        "gopSeconds": 1,
+        "bufMult": 2,
+        "mfScenario": "video_conference",
+        "mfRateControl": "u_vbr"
+      },
+      "bestMetrics": {
+        "latP50": 20,
+        "latP99": 46,
+        "latN": 155,
+        "jpegFps": 25.7,
+        "h264Fps": 56.2,
+        "jpegIvalP50": 37,
+        "h264IvalP50": 15,
+        "h264IvalP99": 59,
+        "jpegGaps": 0,
+        "h264Gaps": 0,
+        "fitness": 122.43
+      }
+    },
+    {
+      "gen": 4,
+      "best": 122.43,
+      "bestGenome": {
+        "jpegFps": 30,
+        "maxWidth": 1280,
+        "jpegQuality": 2,
+        "bitrateKbps": 8000,
+        "gopSeconds": 1,
+        "bufMult": 2,
+        "mfScenario": "video_conference",
+        "mfRateControl": "u_vbr"
+      },
+      "bestMetrics": {
+        "latP50": 20,
+        "latP99": 46,
+        "latN": 155,
+        "jpegFps": 25.7,
+        "h264Fps": 56.2,
+        "jpegIvalP50": 37,
+        "h264IvalP50": 15,
+        "h264IvalP99": 59,
+        "jpegGaps": 0,
+        "h264Gaps": 0,
+        "fitness": 122.43
+      }
+    },
+    {
+      "gen": 5,
+      "best": 122.43,
+      "bestGenome": {
+        "jpegFps": 30,
+        "maxWidth": 1280,
+        "jpegQuality": 2,
+        "bitrateKbps": 8000,
+        "gopSeconds": 1,
+        "bufMult": 2,
+        "mfScenario": "video_conference",
+        "mfRateControl": "u_vbr"
+      },
+      "bestMetrics": {
+        "latP50": 20,
+        "latP99": 46,
+        "latN": 155,
+        "jpegFps": 25.7,
+        "h264Fps": 56.2,
+        "jpegIvalP50": 37,
+        "h264IvalP50": 15,
+        "h264IvalP99": 59,
+        "jpegGaps": 0,
+        "h264Gaps": 0,
+        "fitness": 122.43
+      }
+    }
+  ],
+  "evaluated": 27
+}

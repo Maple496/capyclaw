@@ -1,0 +1,21 @@
+{
+  "name": "@capyclaw/plugin-generator",
+  "version": "1.0.1",
+  "description": "DSH 插件脚手架生成器：快速创建符合规范的插件骨架",
+  "type": "module",
+  "bin": {
+    "create-plugin": "./bin/create-plugin.mjs",
+    "create-doc-model": "./bin/create-doc-model.mjs"
+  },
+  "scripts": {},
+  "license": "MIT",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/Maple496/capyclaw.git",
+    "directory": "tooling/tools/capyclaw-plugin-generator"
+  },
+  "bugs": {
+    "url": "https://github.com/Maple496/capyclaw/issues"
+  },
+  "homepage": "https://github.com/Maple496/capyclaw/tree/main/tooling/tools/capyclaw-plugin-generator#readme"
+}

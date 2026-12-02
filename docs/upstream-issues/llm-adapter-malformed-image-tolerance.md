@@ -49,7 +49,7 @@
 ## 本机已做的缓解（capyclaw 侧，供参考）
 
 - `@capyclaw/tool-host` 0.3.0 `admitToolResultImages`：工具结果裸图块准入成附件引用，失败降级文本，绝不留下裸块。
-- 发布闸 `A/build/check-image-admission.mjs`：静态+功能校验所有 tool-host 副本已接线，接入 `npm run check` 与 release 流水线。
+- 发布闸 `tooling/build/check-image-admission.mjs`：静态+功能校验所有 tool-host 副本已接线，接入 `npm run check` 与 release 流水线。
 - 会话修复工具：`repair-session-images.cjs`（保图：把裸块字节注册进内容寻址附件仓并替换为标准引用）/ `sanitize-sessions.cjs`（丢图降级）；`scan-sessions.cjs` 检测 `rawImages`。已修复全部 7 个中毒会话。
 
 ## 备注

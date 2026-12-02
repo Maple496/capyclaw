@@ -69,12 +69,12 @@
 
 ## 7. 一致性闸
 
-- 共享实现：`C/packages/capyclaw-document-workbench/test/session.test.mjs`
+- 共享实现：`layers/l2-libraries/capyclaw-document-workbench/test/session.test.mjs`
   （状态机 / epoch / 过期重放）。
-- 桥接层回归：`A/projects/canvas/test/offline.test.mjs`（离线秒失败、healthz 状态字段）。
-- 复用身份：`C/packages/capyclaw-service-host/test/reuse.test.mjs`。
-- 快照漂移：`node A/build/check-suite-drift.mjs`（已并入 `npm run check`）——三个 bridge 的
-  `src/mcp/shared` 与 `server/shared` 必须逐字节等于 `C/packages/` 源包。
+- 桥接层回归：`layers/l3-suites/canvas/test/offline.test.mjs`（离线秒失败、healthz 状态字段）。
+- 复用身份：`layers/l1-drivers/capyclaw-service-host/test/reuse.test.mjs`。
+- 快照漂移：`node tooling/build/check-suite-drift.mjs`（已并入 `npm run check`）——三个 bridge 的
+  `src/mcp/shared` 与 `server/shared` 必须逐字节等于 `layers/` 源包。
 
 ## 8. 落地位置（为什么不放进 foundation）
 
@@ -85,7 +85,7 @@ HTTP server、store、journal、租约与静态资源，塞进 ABI 会让全生�
 
 ## 8. 声明与校验（ABI 层已有标准件）
 
-`@capyclaw/foundation/abi` 导出 [`bridge.mjs`](../C/packages/capyclaw-foundation/abi/bridge.mjs)：
+`@capyclaw/foundation/abi` 导出 [`bridge.mjs`](../layers/l0-foundation/capyclaw-foundation/abi/bridge.mjs)：
 
 | 导出 | 用途 |
 |---|---|
@@ -101,7 +101,7 @@ HTTP server、store、journal、租约与静态资源，塞进 ABI 会让全生�
 - `workbench-framework` 把它注入 `/healthz` 的 `bridgeInfo` 字段
 - suite 清单：workbench 条目声明
   `provides.capabilities: { "editor.bridge": "1.0.0", "doc.model": "1.0.0", … }`
-- 一致性闸：`node A/build/check-bridge-conformance.mjs`（已并入 `npm run check`）
+- 一致性闸：`node tooling/build/check-bridge-conformance.mjs`（已并入 `npm run check`）
   —— 清单声明 / 适配器一致性 / 运行时 healthz 三方对齐，缺一即失败
 
 运行示例（2026-11-07 实测）：
@@ -127,14 +127,14 @@ export * from '@capyclaw/service-host/src'
 export * from '@capyclaw/plugin-kit/service/http'
 ```
 
-- 生成器：`A/build/sync-shared.mjs`（转发文件 + `SHARED_MANIFEST.json` 记录包版本）
-  与 `A/build/bridge-build.mjs` 的 `infraKitFiles`（同样输出转发）
+- 生成器：`tooling/build/sync-shared.mjs`（转发文件 + `SHARED_MANIFEST.json` 记录包版本）
+  与 `tooling/build/bridge-build.mjs` 的 `infraKitFiles`（同样输出转发）
 - 三个 workbench 的 `package.json` 声明真实依赖：
   `service-host / tool-host / asset-service / editor-host`（浏览器套件不含 editor-host）
 - 持久化后端 `FileStateBackend` 从 `state-service` 移入
   `@capyclaw/document-workbench/store/file-backend`，桥不再依赖 state 插件包
   （state-service 已于 2026-11-15 退役删包，这里是唯一实现源）
-- 漂移闸 `A/build/check-suite-drift.mjs` 校验转发文件与包版本一致；
+- 漂移闸 `tooling/build/check-suite-drift.mjs` 校验转发文件与包版本一致；
   `check:self-contained` 校验 tarball 闭包包含这些依赖
 
-改一行公共实现，只需要动 `C/packages/`——三份拷贝的时代结束。
+改一行公共实现，只需要动 `layers/`——三份拷贝的时代结束。

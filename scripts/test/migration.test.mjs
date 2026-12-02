@@ -2,7 +2,7 @@ import test from 'node:test'
 import assert from 'node:assert/strict'
 import fs from 'node:fs'
 
-import { createKernel } from '../../C/packages/capyclaw-foundation/lib/kernel.mjs'
+import { createKernel } from '../../layers/l0-foundation/capyclaw-foundation/lib/kernel.mjs'
 
 function fakeServiceHost() {
   const mounts = []
@@ -81,7 +81,8 @@ test('publisher：raw@1 入口里仍用标准 toolHost.registerWithDsh 注册 pu
     },
   }
   const { ctx, kernel } = makeCtx({ capabilities: { 'os.tools': '1.0.0' }, tools })
-  /* publisher 是唯一登记在案的 raw@1 例外（见 meta/foundation.allowlist.json）：
+  /* 以已归档的 publisher 作 raw@1 装配样本（它曾登记在 meta/foundation.allowlist.json，
+     2026-11-30 归档后移出 allowlist）：
    * 它必须挂到宿主自带的同源 webServer 上，而 http-router@1 只能另起 origin。
    * 这里补一个最小 webServer 让 apply 能跑完，验证的仍是"工具面走标准适配器"。 */
   const routes = []
@@ -93,7 +94,7 @@ test('publisher：raw@1 入口里仍用标准 toolHost.registerWithDsh 注册 pu
   /* publisher 走 raw@1，不经 foundation 适配器，所以 `tools` 服务要自己给：
    * 它优先用 toolHost.registerWithDsh({ tools }, ...)，缺了 tools 会静默只 warn。 */
   ctx.services.tools = { register() { return () => {} } }
-  const mod = await import('../../B/official/capyclaw-publisher/plugin.mjs')
+  const mod = await import('../../archive/official/capyclaw-publisher/plugin.mjs')
   const dispose = mod.apply(ctx, {})
   assert.equal(registered.length, 1)
   assert.equal(registered[0].options.namespace, '')
@@ -107,7 +108,7 @@ test('ddr0-client：http-router 挂到 /ddr0，host-event 注入 API 前缀', as
   const events = []
   const serviceHost = fakeServiceHost()
   const { ctx, kernel } = makeCtx({ capabilities: { 'os.net': '1.0.0' }, serviceHost, events })
-  const mod = await import('../../B/official/capyclaw-ddr0-client/plugin.mjs')
+  const mod = await import('../../archive/official/capyclaw-ddr0-client/plugin.mjs')
   const dispose = mod.apply(ctx, {})
   const event = events.find(([name]) => name === 'webserver/index-inject')
   assert.ok(event, '应订阅 webserver/index-inject')
@@ -122,7 +123,7 @@ test('ddr0-client：http-router 挂到 /ddr0，host-event 注入 API 前缀', as
 test('port-sidebar：lifecycleHook 解析目标后，host-event 注入 boot global', async () => {
   const events = []
   const { ctx, kernel } = makeCtx({ events })
-  const mod = await import('../../B/official/capyclaw-port-sidebar/plugin.mjs')
+  const mod = await import('../../archive/official/capyclaw-port-sidebar/plugin.mjs')
   const dispose = mod.apply(ctx, { url: 'http://127.0.0.1:39600' })
   await new Promise((resolve) => setImmediate(resolve))
   const event = events.find(([name]) => name === 'webserver/index-inject')
@@ -140,28 +141,25 @@ test('port-sidebar：lifecycleHook 解析目标后，host-event 注入 boot glob
 
 test('raw / grandfathered 只剩登记在案的例外，且每条都带 until + reason', () => {
   const allowlist = JSON.parse(fs.readFileSync(new URL('../../meta/foundation.allowlist.json', import.meta.url), 'utf8'))
-  /* 原意是"零例外"。事实：publisher 拖拽发布必须同源挂宿主 webServer，而 http-router@1
+  /* 原意是"零例外"。事实：这类拖拽发布必须同源挂宿主 webServer（publisher 当时即如此），而 http-router@1
    * 只能另起 origin，raw@1 又不能与 tool-provider@1 混用——这是设计上的真例外，不是漏迁移。
-   * 准入闸扩面后，各套件宿主（ppt/canvas/browser/wall/capyclaw/conductor/rsp-workbench）
+   * 准入闸扩面后，各套件宿主（ppt/canvas/browser/wall/capyclaw/rsp/mail/unkernel-workbench）
    * 也登记为 raw@1：单 apply 多面共生命周期（webServer 路由 + toolHost 工具 + 描述符/表面/
    * portal，共享 workId/relay），own-server/http-router 单 mount 表达不了。grandfathered
    * 则是几个纯 UI / 第三方 / 静态资产定位 / 零依赖被控端件，没有工具面与服务面。
-   * 于是把断言改成"例外必须登记且带期限与理由"，并把名单钉死：新增例外必须先改这张表。 */
+   * 于是把断言改成"例外必须登记且带期限与理由"，并把名单钉死：新增例外必须先改这张表。
+   *
+   * 2026-12-02 收敛：ABI 新增 workbench@1（多面由内核适配器装配），browser/ppt/canvas/wall
+   * 四个桥套件、mail/rsp/unkernel 三个直连套件全部迁出；gateway 用 own-server@1 的 mounts
+   * （多前缀）+ tool-provider@1 迁出。raw 只剩 capyclaw 套件宿主（自管标签真源 + 4 条
+   * session-tabs exact 路由，需单独设计）与 capyclaw-file-center（共享 store + HTTP + 工具面）。 */
   const knownRaw = [
-    '@capyclaw/browser-workbench',
-    '@capyclaw/canvas-workbench',
+    '@capyclaw/capyclaw-file-center',
     '@capyclaw/capyclaw-workbench',
-    '@capyclaw/conductor-workbench',
-    '@capyclaw/gateway',
-    '@capyclaw/ppt-workbench',
-    '@capyclaw/publisher',
-    '@capyclaw/rsp-workbench',
-    '@capyclaw/wall-workbench',
   ]
   const knownGrandfathered = [
-    '@capyclaw/chat-dock',
-    '@capyclaw/ddr0-account',
-    '@capyclaw/my-works',
+    '@capyclaw/chat-slot',
+    '@capyclaw/delegation-channel',
     '@capyclaw/plugin-drop',
     '@capyclaw/portal-hud',
     '@capyclaw/ppt-editor',
@@ -169,7 +167,6 @@ test('raw / grandfathered 只剩登记在案的例外，且每条都带 until + 
     '@capyclaw/session-tabs',
     '@capyclaw/window-kit',
     '@local/rsp-agent-win',
-    'dsh-guizang-design',
   ]
   assert.deepEqual(Object.keys(allowlist.raw).sort(), knownRaw)
   assert.deepEqual(Object.keys(allowlist.grandfathered).sort(), knownGrandfathered)
@@ -181,14 +178,14 @@ test('raw / grandfathered 只剩登记在案的例外，且每条都带 until + 
 
 test('迁移后的应用插件都声明 ABI v1 与 foundation 依赖', async () => {
   const files = [
-    '../../B/official/capyclaw-publisher/plugin.mjs',
-    '../../B/official/capyclaw-ddr0-client/plugin.mjs',
-    '../../B/official/capyclaw-port-sidebar/plugin.mjs',
-    '../../B/official/capyclaw-launchpad/plugin.mjs',
-    '../../B/official/capyclaw-launch-engine/plugin.mjs',
-    '../../B/official/capyclaw-plugin-sync/plugin.mjs',
-    '../../B/official/capyclaw-scrapling/plugin.mjs',
-    '../../B/official/capyclaw-llm-tempkey/plugin.mjs',
+    '../../archive/official/capyclaw-publisher/plugin.mjs',
+    '../../archive/official/capyclaw-ddr0-client/plugin.mjs',
+    '../../archive/official/capyclaw-port-sidebar/plugin.mjs',
+    '../../archive/official/capyclaw-launchpad/plugin.mjs',
+    '../../archive/official/capyclaw-launch-engine/plugin.mjs',
+    '../../archive/official/capyclaw-plugin-sync/plugin.mjs',
+    '../../archive/official/capyclaw-scrapling/plugin.mjs',
+    '../../archive/official/capyclaw-llm-tempkey/plugin.mjs',
   ]
   for (const file of files) {
     const mod = await import(file)
@@ -198,19 +195,24 @@ test('迁移后的应用插件都声明 ABI v1 与 foundation 依赖', async () 
   }
 })
 
-test('三个工作台是 foundation ABI raw@1 宿主插件：inject os + webServer', async () => {
-  /* 准入闸扩面后工作台走 foundation ABI（raw@1 逃生舱，allowlist.raw 已登记）：
-   * createPlugin 恒注入 os，raw@1 额外声明 webServer——依赖倒置，等宿主给路由，
-   * 自己不开端口、不拉子进程。故 inject 由 ['webServer'] 变为 ['os','webServer']。 */
+test('四个桥套件工作台是 foundation ABI workbench@1 标准插件：inject os + 复合接口声明', async () => {
+  /* 2026-12-02 迁移：工作台不再走 raw@1 逃生舱。入口由 bridge-build 的 workbenchAbi 开关生成
+   * 标准 createPlugin({ implements:[workbench({...})] })，createPlugin 恒注入 os；多面
+   * （工具/描述符/自检/表面/台账）由内核适配器装配，宿主只给 webServer 与本机服务，插件自己
+   * 不开端口、不拉子进程。故 inject 稳定为 ['os']，且源码里不得再出现 rawPlugin。 */
   const files = [
-    '../../A/projects/browser/artifacts/plugin/capyclaw-browser-workbench/plugin.mjs',
-    '../../A/projects/canvas/artifacts/plugin/capyclaw-canvas-workbench/plugin.mjs',
-    '../../A/projects/ppt/artifacts/plugin/capyclaw-ppt-workbench/plugin.mjs',
+    '../../layers/l3-suites/browser/artifacts/plugin/capyclaw-browser-workbench/plugin.mjs',
+    '../../layers/l3-suites/canvas/artifacts/plugin/capyclaw-canvas-workbench/plugin.mjs',
+    '../../layers/l3-suites/ppt/artifacts/plugin/capyclaw-ppt-workbench/plugin.mjs',
+    '../../layers/l3-suites/wall/artifacts/plugin/capyclaw-wall-workbench/plugin.mjs',
   ]
   for (const file of files) {
     const mod = await import(file)
     assert.equal(typeof mod.apply, 'function', file)
-    assert.deepEqual(mod.inject, ['os', 'webServer'], file)
+    assert.deepEqual(mod.inject, ['os'], file)
     assert.ok(typeof mod.name === 'string' && mod.name.length > 0, file)
+    const source = fs.readFileSync(new URL(file, import.meta.url), 'utf8')
+    assert.match(source, /workbench\(\{/, `${file} 应声明 workbench@1 复合接口`)
+    assert.doesNotMatch(source, /rawPlugin/, `${file} 不得再走 raw@1 逃生舱`)
   }
 })

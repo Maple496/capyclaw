@@ -1,0 +1,64 @@
+{
+  "name": "@capyclaw/caption-map-macos",
+  "version": "0.2.6",
+  "description": "【已弃用 · 空操作垫片】macOS 适配自 @capyclaw/caption-map 0.4.0 起已并入主包（单一真源）：主包在 darwin 自带标题栏壳，把宿主归一成 windows-titlebar 形态，区域映射/预留栏位/固定侧栏/聊天停靠两平台共用同一套代码。本包不再做任何页面改动，仅保留合法空模块供旧 profile 平滑过渡，不与主包争抢 darwin 标题栏所有权。请改装/启用 @capyclaw/caption-map（≥0.4.0），本包可停用。",
+  "type": "module",
+  "main": "./index.js",
+  "exports": {
+    ".": "./index.js",
+    "./client": "./client/client.js",
+    "./package.json": "./package.json"
+  },
+  "scripts": {
+    "test": "node --test \"test/*.test.mjs\""
+  },
+  "dependencies": {
+    "@capyclaw/foundation": "^0.1.14"
+  },
+  "dsh": {
+    "bundle": {
+      "patch": "./cordis.patch.yml"
+    },
+    "client": {
+      "platform": "web",
+      "immediately": true,
+      "inject": [],
+      "external": []
+    },
+    "category": "ui",
+    "platform": "web"
+  },
+  "meta": {
+    "title": "（已弃用）macOS 顶栏映射 → 并入 caption-map",
+    "description": "已弃用的空操作垫片。macOS 适配自 @capyclaw/caption-map 0.4.0 起并入主包（单一真源）：主包在 darwin 自带「标题栏壳」effect 把宿主归一成 windows-titlebar 形态，区域映射/预留栏位/固定侧栏/聊天停靠四条 effect 两平台共用同一套代码。本包不再做任何页面改动，仅保留合法空模块（apply 空操作）供旧 profile 平滑过渡，绝不与主包争抢 darwin 标题栏所有权。请改装/启用 @capyclaw/caption-map（≥0.4.0）获得完整 macOS 体验，本包可停用。"
+  },
+  "files": [
+    "index.js",
+    "options.mjs",
+    "client/",
+    "cordis.patch.yml",
+    "README.md"
+  ],
+  "engines": {
+    "dsh": "^0.2.0-rc.2",
+    "node": ">=18"
+  },
+  "author": {
+    "name": "CapyClaw",
+    "url": "https://github.com/capyclaw",
+    "email": "support@capyclaw.dev"
+  },
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/Maple496/capyclaw.git",
+    "directory": "B/official/capyclaw-caption-map-macos"
+  },
+  "bugs": {
+    "url": "https://github.com/Maple496/capyclaw/issues"
+  },
+  "homepage": "https://github.com/capyclaw/dsh-plugins",
+  "license": "MIT",
+  "publishConfig": {
+    "access": "public"
+  }
+}

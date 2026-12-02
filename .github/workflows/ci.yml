@@ -37,6 +37,9 @@ jobs:
       - name: 拼装新鲜度闸（dist/suites 不得落后于 B 段产物）
         run: npm run check:assemble
 
+      - name: D 集镜像闸（六个基础组件与 C 源逐字节一致，core 聚合包自检）
+        run: npm run d:check
+
       - name: 包内单测（基建 + 三个工作台 + HUD，此前 CI 从没跑过）
         run: npm run test:all
 

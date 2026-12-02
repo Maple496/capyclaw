@@ -1,0 +1,26 @@
+{
+  "name": "@capyclaw/plugin-release",
+  "version": "0.1.0",
+  "description": "DSH 插件发布工具：规范闸 + 打包 zip + 生成源索引（index.json）+ 打整源包。",
+  "type": "module",
+  "main": "./lib/index.mjs",
+  "bin": {
+    "dsh-release": "./bin/cli.mjs"
+  },
+  "files": [
+    "bin/",
+    "lib/",
+    "README.md"
+  ],
+  "scripts": {},
+  "private": true,
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/Maple496/capyclaw.git",
+    "directory": "tooling/tools/capyclaw-plugin-release"
+  },
+  "bugs": {
+    "url": "https://github.com/Maple496/capyclaw/issues"
+  },
+  "homepage": "https://github.com/Maple496/capyclaw/tree/main/tooling/tools/capyclaw-plugin-release#readme"
+}

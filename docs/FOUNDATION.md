@@ -19,26 +19,27 @@
 `npm run check:foundation` 的稳定输出：
 
 ```text
-基石层准入通过：22 个插件，标准迁移 10，raw 2，driver 5，豁免 5（阶段 P0），跳过 suite 1
+基石层准入通过：43 个插件，标准迁移 25，raw 2，driver 6，豁免 9（阶段 P0），跳过 suite 10
 ```
 
 | 分类 | 数量 | 说明 |
 |---|---:|---|
-| 标准接口 | 10 | ddr0-client、launch-engine、launchpad、llm-tempkey、plugin-sync、port-sidebar、scrapling、skin-aurora、skin-clean、windows-control |
-| raw 逃生舱 | 2 | publisher（拖拽发布必须挂同源 `ctx.webServer`）、gateway（同一入口要同时提供读面、控制面与三个工具），见 allowlist 的 reason |
+| 标准接口 | 25 | 已迁 ABI 的独立插件与服务驱动（明细以 `npm run check:foundation` 输出为准） |
+| raw 逃生舱 | 2 | 1 个套件宿主 workbench（capyclaw，待自管标签真源/4 条 exact 路由单独设计）+ capyclaw-file-center，见 allowlist 的 reason；browser/ppt/canvas/wall 已于 2026-12-02 迁 `workbench@1`，同日 mail/rsp/unkernel 三个直连套件也迁出；gateway 同日迁出（两条顶层前缀走 `own-server@1` 多前缀、工具面走 `tool-provider@1`）；publisher 已于 2026-11-30 归档移出 |
 | driver 驱动层 | 5 | asset-service、editor-host、service-broker、service-host、tool-host |
-| 模糊豁免 | 5 | ddr0-account、my-works、plugin-drop、portal-hud、dsh-guizang-design（均已登记 until + reason） |
+| 模糊豁免 | 9 | 均带 until + reason，见 allowlist 的 grandfathered 段 |
 
-统计口径是 `C/packages` + `B/official` 下带 `dsh.bundle` / `dsh.client` 的包；`-suite` 是分发清单不算插件，
-`@capyclaw/foundation` 自身不计入。`A/projects/<id>/src` 是三桥源码，产物在 `artifacts/plugin/`，不进这张表。
+统计口径是 `layers` + `layers/l4-shell` 下带 `dsh.bundle` / `dsh.client` 的包；`-suite` 是分发清单不算插件，
+`@capyclaw/foundation` 自身不计入。`layers/l3-suites/<id>/src` 是三桥源码，产物在 `artifacts/plugin/`，不进这张表。
 
-已落地的基础设施：11 个标准接口（`skill-provider` / `tool-provider` / `runtime-driver` / `http-router` /
-`ui-panel` / `lifecycle-hook` / `host-event` / `client-panel` / `own-server` / `service-provider` / `raw`）
+已落地的基础设施：12 个标准接口（`skill-provider` / `tool-provider` / `runtime-driver` / `http-router` /
+`ui-panel` / `lifecycle-hook` / `host-event` / `client-panel` / `own-server` / `service-provider` /
+`workbench` / `raw`）
 + `defineDriver` 驱动入口、Host v1 适配器、能力探测、生命周期、loader 同步校验/异步就绪/逆序回收。
 接口清单以 `abi/kinds.mjs` 为准，逐个签名见 [spec/plugin-abi.md](spec/plugin-abi.md)。
 
 `ctx.os` 已暴露：version / abi / host / hostVersion / mount / report / events / log / hooks / net /
-proc / plugins / assets / caps。
+exec / workbench / proc / plugins / assets / caps。
 能力侧另有 `os.web@1`（宿主网页端口 = dsh 的 `ctx.webServer`）：`own-server@1` 与 `http-router@1`
 拿到它就挂到该端口的前缀下（`os.web` 是有能力才用，不是必需 accessor），拿不到才退回 `os.net`
 的独立 loopback origin。**这是「基建不再自己开端口」的收口点。**
@@ -63,7 +64,7 @@ proc / plugins / assets / caps。
 | 用户态库（libc） | `@capyclaw/foundation/kit`（今 `plugin-kit`） | 已有 |
 | ABI | `apiVersion` + `capabilities` 版本范围 | 已实现并强制（`check:foundation`） |
 | init / 服务管理 | `capyclaw-service-broker` + suite profile | 已有 |
-| 包管理器 | `meta/capyclaw-registry.json` + `@capyclaw/publisher` | 已有 |
+| 包管理器 | `meta/capyclaw-registry.json` + `@capyclaw/version-sync` | 已有 |
 | 权限 | 能力声明（requires） | `os.*` 缺失即 mount 失败 |
 | 可观测 | `os.report()` / `failures` / `os.log` | 已有 |
 | 事件总线 | `os.events` + `host-event@1` | 已有 |
@@ -110,11 +111,15 @@ proc / plugins / assets / caps。
 ### 内核内部结构
 
 ```
-C/packages/capyclaw-foundation/
+layers/l0-foundation/capyclaw-foundation/
 ├─ package.json
 ├─ lib/
 │  ├─ host.mjs               Cordis 入口：装配、能力校验、错误边界
 │  ├─ kernel.mjs             ctx.os 组装与代理
+│  ├─ workbench/             ctx.os.workbench：工作台「面」装配唯一实现
+│  │  ├─ faces.mjs           工具/描述符/自检/握手/台账/释放（应用只声明数据）
+│  │  ├─ surface.mjs         /embed.js + /api/surface 表面握手
+│  │  └─ embed.mjs           embed 协议常量与校验
 │  └─ subsystems/
 │     ├─ fs.mjs              委托 workspace/manager.mjs
 │     ├─ store.mjs           委托 blob-store / journal-store
@@ -148,8 +153,12 @@ sha256 机制继续有效。
 
 ```js
 ctx.os.net     // ✅ 协议：route() / mcp() / fetch() / sharedHost()
-ctx.os.proc    // ✅ 进程：start() / stop() / list()（门面，实现在 service-broker）
+ctx.os.web     // ✅ 宿主网页端口只读入口：origin()（展示用完整地址；注册路由仍走 own-server/http-router）
+ctx.os.proc    // ✅ 长驻进程：start() / stop() / list()（门面，实现在 service-broker）
+ctx.os.exec    // ✅ 一次性命令：spawn() / execFile()（超时/杀进程/输出采集，实现在内核）
+ctx.os.workbench // ✅ 工作台面装配：工具/描述符/自检/握手/台账/释放（实现在内核，宿主服务现查）
 ctx.os.assets  // ✅ 资源：put / get / url
+ctx.os.sessions // ✅ 会话/工作区状态（可选）：listSessions / agentStatus / listWorkspaces / attachSession
 ctx.os.events  // ✅ 事件：on / once / emit
 ctx.os.log     // ✅ 日志：child({ plugin }) → { debug, info, warn, error }
 ctx.os.caps    // ✅ 能力：list() / has() / version() / report()
@@ -188,6 +197,12 @@ const relay = await ctx.os.proc.start({
   restart: { max: 3, backoffMs: 500 },
 })
 
+// 跑一次性命令（不再自己 spawn + 计时 + 杀进程 + 收输出）
+const r = await ctx.os.exec.execFile(process.execPath, ['scripts/check.mjs'], {
+  cwd, timeoutMs: 30_000, // 超时 SIGKILL；stdout/stderr 有上限，超了截断并标记
+})
+if (r.code !== 0 || r.timedOut) throw new Error(`check failed: ${r.stderr}`)
+
 // 挂 MCP 壳（不再自己拼 JSON-RPC）
 ctx.os.net.mcp({ name: 'browser', tools: ['browser_*'], mount: '/mcp' })
 ```
@@ -217,7 +232,7 @@ ctx.os.net.mcp({ name: 'browser', tools: ['browser_*'], mount: '/mcp' })
 ### 入口
 
 应用插件不写装配代码，只导出 `createPlugin` 生成的 `name / inject / apply`（详见第五节）。
-真实样板见 `B/official/capyclaw-ddr0-client/plugin.mjs`：
+真实样板见 `archive/official/capyclaw-ddr0-client/plugin.mjs`：
 
 ```js
 // browser-workbench/plugin.mjs
@@ -234,21 +249,26 @@ export const { name, inject, apply } = createPlugin({
 ```
 
 确实需要手写装配的极少数插件，用 `rawPlugin(apply)` 走同一条 loader，
-并在 `meta/foundation.allowlist.json` 的 `raw` 段登记（当前只有 publisher 一条）。
+并在 `meta/foundation.allowlist.json` 的 `raw` 段登记（当前条目与数量以 `npm run check:foundation` 输出为准）。
+但「一次 apply 装配多个面」的工作台不再属于这一类：用复合接口 `workbench@1`
+（`workbench({ id, mountPath, domain, setup })`）表达，装配由内核适配器完成，
+样板见 `layers/l3-suites/browser`（2026-12-02 从 raw 迁出）。
 
 ### 应用插件禁止清单
 
 | 禁止 | 原因 | 检测方式 |
 |---|---|---|
 | `server.listen()` / `http.createServer()` | 端口归内核 | 静态扫描 |
-| `child_process.spawn` | 进程生命周期归内核 | 静态扫描 |
+| `child_process.spawn`（一次性命令） | 超时 / 杀进程 / 输出采集归内核，应用只关心结果 | `check:child-process` 静态闸 |
+| `child_process.spawn`（长驻服务） | 生命周期归内核（重启/就绪/端口分配） | `check:child-process` 静态闸 |
 | 直接 `fs.writeFile` 到 workspace 外 | 越界 | 路径前缀断言 |
 | `import '@capyclaw/service-host'` 等内部包 | 绕过 ABI | import 白名单闸 |
+| 静态 import 工作台面装配实现（`@capyclaw/suite-kit/workbench-faces`、`@capyclaw/foundation/workbench`） | 装配唯一入口是 `workbench@1` 适配器（内部走 `ctx.os.workbench`）；应用静态 import 等于重开第二条装配路径 | `check:foundation` 静态闸（2026-12-02 新增；suite-kit 侧只剩 `workbench-faces` 兼容 shim，`surface`/`embed` 副本已删除） |
 | 自己实现重试 / 锁 / 健康检查 / 日志格式 | 重复实现 | review + lint |
 | 自己声明 `inject`、手写 `apply`、自带 provider 实现 | 插件形状归 ABI 独占 | CI 扫描：入口必须由 `createPlugin` 生成 |
 
 最后一条是关键。**重复实现不是靠自觉避免的，是靠"内核里已经有，且用起来更省事"挤掉的。**
-所以 `ctx.os.proc.spawn` 必须比手写 `spawn + retry + healthz` 明显更短。
+所以 `ctx.os.exec`（一次性命令）与 `ctx.os.proc`（长驻服务）必须比手写 `spawn + retry + healthz` 明显更短。
 
 ---
 
@@ -289,9 +309,9 @@ export const { name, inject, apply } = createPlugin({
 contract note、patch 行，全部按接口生成。**应用插件不再手写 `apply`——入口里的 `apply`
 是 `createPlugin` 生成的，作者只填描述符。**
 
-### 5.3 11 个接口 = 11 种插件形状
+### 5.3 12 个接口 = 12 种插件形状
 
-接口清单以 `C/packages/capyclaw-foundation/abi/kinds.mjs` 为准，逐个签名见
+接口清单以 `layers/l0-foundation/capyclaw-foundation/abi/kinds.mjs` 为准，逐个签名见
 [spec/plugin-abi.md](spec/plugin-abi.md) 第四节。
 
 | 接口 | 构建器 | 应用要写的 | 内核负责的 |
@@ -306,6 +326,7 @@ contract note、patch 行，全部按接口生成。**应用插件不再手写 `
 | client-panel | `clientPanel(spec)` | client 侧渲染入口 | 注入宿主 shell |
 | own-server | `ownServer(spec)` | 自有 server 装配 | 生命周期与端口回收 |
 | service-provider | `serviceProvider(spec)` | ctx 服务实现 | `ctx.provide` 与依赖排序 |
+| workbench | `workbench(spec)` | 工作台 id/mountPath/domain + `setup` 业务启动 | 工具面、能力描述符、`__host__` 自检、表面握手、活动台账的装配与释放 |
 | raw（逃生舱） | `rawPlugin(apply)` | `apply` 函数 | 原样挂载，必须登记 allowlist |
 
 多个接口可以组合，一个包就是一组描述符：
@@ -349,7 +370,7 @@ export const { name, inject, apply } = createPlugin({
 | 其余 official 插件 | 8 | 按接口归类；无对应接口者用 `rawPlugin` 并登记 |
 
 skill 包一项当年就有 1305 行逐字节重复。这条迁移已完成：现在 15 个 skill 包
-（ppt 8 / canvas 4 / browser 3）的 `plugin.mjs` 全由 `A/build/bridge-build.mjs` 生成
+（ppt 8 / canvas 4 / browser 3）的 `plugin.mjs` 全由 `tooling/build/bridge-build.mjs` 生成
 （`createPlugin` + `skillProvider`），源码里已经没有手写的 `lib/index.mjs` / `lib/provider.mjs`。
 
 ---
@@ -377,7 +398,7 @@ skill 包一项当年就有 1305 行逐字节重复。这条迁移已完成：�
 | `state-service`（journal/checkpoint） | 2026-11-15 退役：引擎并入 document-workbench，包已删除 | 不再设 `os.state` 驱动 |
 | `asset-service` | 已 1.0.0 | 成为 `os.assets` 驱动 |
 | `editor-host` | 已 1.0.0 | 成为 `os.fs` + `os.net` 的专用驱动 |
-| `service-broker`（control/engine/recovery） | 进程管理已成型 | 成为 `os.proc`，补统一 `spawn()` 门面 |
+| `service-broker`（control/engine/recovery） | 进程管理已成型 | 成为 `os.proc`（长驻服务）；一次性命令的 `os.exec` 已在内核落地（2026-12-02），broker 不再兼做通用 spawn 门面 |
 | 两张供应表（`INFRA_KIT_FILES` + `PUBLIC_SHARED`） | 分散在两个 build 脚本 | 合并为 `supply.manifest.json` |
 | `tuning.mjs` 两份 | 靠 `copyFlattened` 改写路径 | 合并为一份，键加命名空间 |
 | `--check` 漂移检查 | 已有，只覆盖生成产物 | 扩到 ABI 快照与依赖方向 |
@@ -392,7 +413,7 @@ skill 包一项当年就有 1305 行逐字节重复。这条迁移已完成：�
 
 - 合并两张供应表 → `supply.manifest.json`，两个 build 脚本都读它。
 - 合并 `tuning` 双份，删除 `copyFlattened` 的路径改写特例。
-- 新增两条 CI 闸：`C/packages/` 的 import 图不含 `B/`；`B/` 的 import
+- 新增两条 CI 闸：`layers/` 的 import 图不含 `B/`；`B/` 的 import
   只命中 foundation 白名单。
 
 **闸**：`npm run check` 全绿；两条新闸各有一个故意失败用例证明它真的会失败。
@@ -476,7 +497,9 @@ skill 包一项当年就有 1305 行逐字节重复。这条迁移已完成：�
 | 资源 | 持有者 | 绕开的后果（自动发生，不是事后追责） |
 |---|---|---|
 | 端口 | `os.net` 共享宿主 | suite 的 `checks` 指向共享端口，e2e 直接红 |
-| 子进程 | `os.proc`（broker） | 不进 discovery、不被重启、不被健康检查，升级即丢 |
+| 长驻子进程 | `os.proc`（broker） | 不进 discovery、不被重启、不被健康检查，升级即丢 |
+| 一次性子进程 | `os.exec`（内核） | 超时/杀进程/输出采集由内核统一，应用不得直接 `spawn` |
+| 工作台面装配 | `os.workbench`（内核） | 工具/描述符/自检/握手/台账各写一份时，注册路径与收据会分叉 |
 | 工作区文件 | `os.fs` | 前缀断言失败 |
 | HTTP / MCP 协议 | `os.net` | `*-contract` 类检查失败 |
 | 配置与调优 | `os.config` | 与其他插件读到不同的值，行为分叉 |
@@ -510,7 +533,7 @@ const lazy = (init) => { let p; return () => (p ??= init()) }
 
 ### 10.5 默认路径即正确路径
 
-`C/tools/capyclaw-plugin-generator` 的脚手架必须直接生成 foundation 结构：
+`tooling/tools/capyclaw-plugin-generator` 的脚手架必须直接生成 foundation 结构：
 入口 `inject = ['os']`、package.json 带 `requires.capabilities`、不带 `server.listen` 样板。
 
 如果脚手架的默认产物是旧写法，那么十年后也不会有人用新写法。

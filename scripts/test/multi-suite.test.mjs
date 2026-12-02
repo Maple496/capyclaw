@@ -28,8 +28,8 @@ import { installReaper } from './fixtures/reap.mjs'
 installReaper()
 
 const ROOT = path.resolve(import.meta.dirname, '..', '..')
-const MANIFEST = path.join(ROOT, 'C/packages/capyclaw-service-broker/lib/manifest.mjs')
-const HOST = path.join(ROOT, 'C/packages/capyclaw-service-broker/lib/host.mjs')
+const MANIFEST = path.join(ROOT, 'layers/l1-drivers/capyclaw-service-broker/lib/manifest.mjs')
+const HOST = path.join(ROOT, 'layers/l1-drivers/capyclaw-service-broker/lib/host.mjs')
 const FIXTURE = path.join(import.meta.dirname, 'fixtures', 'flaky-workbench.mjs')
 
 const { loadManifest, discoverSuites } = await import(pathToFileURL(MANIFEST).href)
@@ -165,7 +165,7 @@ test('M4 真实启动：一个 broker 同时拉起两个套件的服务，互不
 test('M5 link 安装态：从套件内嵌 broker 反查所属 profile，发现同 profile 的全部套件', async (t) => {
   const home = tmp(t, 'fakehome')
   const profile = path.join(home, 'profiles', 'demo')
-  const BROKER_SRC = path.join(ROOT, 'C/packages/capyclaw-service-broker')
+  const BROKER_SRC = path.join(ROOT, 'layers/l1-drivers/capyclaw-service-broker')
   const a = await freePort()
   const b = await freePort()
 

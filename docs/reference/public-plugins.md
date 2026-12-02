@@ -62,7 +62,7 @@ dsh-my-plugin/
 
 ```bash
 # 在仓库根目录执行
-node C/tools/capyclaw-plugin-generator/bin/create-plugin.mjs \
+node tooling/tools/capyclaw-plugin-generator/bin/create-plugin.mjs \
   --name dsh-my-service --type service --port 39500 \
   --out ./my-plugins --domain my-service --yes
 ```
@@ -72,8 +72,8 @@ node C/tools/capyclaw-plugin-generator/bin/create-plugin.mjs \
 更新公共包转发层（正常不需要手动跑，`bridge-build.mjs` 每次构建都会先同步）：
 
 ```bash
-node A/build/sync-shared.mjs --out <plugin>/server/shared --force
-node A/build/sync-shared.mjs --out <plugin>/server/shared --check
+node tooling/build/sync-shared.mjs --out <plugin>/server/shared --force
+node tooling/build/sync-shared.mjs --out <plugin>/server/shared --check
 ```
 
 ## API 契约
@@ -99,20 +99,24 @@ assertServiceApi(ctx.serviceHost, { name: 'serviceHost', major: 1 })
 
 ## 组合方式
 
-`@capyclaw/ppt-suite` 不再复制公共插件的 C/packages/rows，而是用 `components` 引用它们自己的 suite manifest
-（路径是**相对套件目录**解析的；下例是 `A/projects/ppt/artifacts/plugin/capyclaw-ppt-suite/` 的实际层级）：
+`@capyclaw/ppt-suite` 不再复制公共插件的 layers/rows，也**不写相对路径**：
+底座只按名字声明，能力与版本由底座自己的 `dsh-suite.json` 拥有。
 
-```json
-"components": [
-  "../../../../../../C/packages/capyclaw-service-host",
-  "../../../../../../C/packages/capyclaw-tool-host",
-  "../../../../../../C/packages/capyclaw-asset-service",
-  "../../../../../../C/packages/capyclaw-editor-host"
+```jsonc
+"base": [
+  "@capyclaw/tool-host",
+  "@capyclaw/service-host",
+  "@capyclaw/asset-service",
+  "@capyclaw/editor-host"
 ]
 ```
 
-`loadSuiteManifest()` 会展开 components，并把组件行排在功能插件行之前，保证 `ctx.*` 先就绪。
-`A/build/check-suite-drift.mjs` 检查两边元数据不漂移。
+拼装/校验时 `tooling/build/lib/manifest-base.mjs` 把名字展开成完整条目（role / version / provides
+全部来自底座清单），套件里同名字段再写一遍会被 `check:apps` 判错。`loadSuiteManifest()`
+展开后同样把底座行排在功能插件行之前，保证 `ctx.*` 先就绪。
+`tooling/build/check-suite-drift.mjs` 检查两边元数据不漂移。
+
+标准见 [APP-STANDARD.md](../APP-STANDARD.md)。
 
 ## 共享宿主与原生工具
 
@@ -133,7 +137,7 @@ assertServiceApi(ctx.serviceHost, { name: 'serviceHost', major: 1 })
   `capyclaw-ppt-workbench` 通过 `ctx.serviceHost` / `ctx.toolHost` / `ctx.assets` / `ctx.editorHost` 使用它们。
 - **独立运行/打包**：`capyclaw-ppt-workbench/server/shared/` 保留公共插件的**零拷贝转发**（`export * from '@capyclaw/...'`），
   无 DSH 时这条转发直接解析到 npm 依赖。
-- 升级公共插件后，跑 `npm run build`（`A/build/sync-shared.mjs` 由 `bridge-build.mjs` 自动调用，不需要手工同步）。
+- 升级公共插件后，跑 `npm run build`（`tooling/build/sync-shared.mjs` 由 `bridge-build.mjs` 自动调用，不需要手工同步）。
 
 ## PPTist 抽取映射
 
@@ -163,14 +167,14 @@ assertServiceApi(ctx.serviceHost, { name: 'serviceHost', major: 1 })
 ## 版本化安装与回滚
 
 > **2026-11 起已简化**：仓库收敛为「构建 → 打包 → 手动发布 npm」，
-> 历史上的 `scripts/artifact-store.mjs`、`A/projects/ppt/build/install-plugin-suite.mjs`
+> 历史上的 `scripts/artifact-store.mjs`、`layers/l3-suites/ppt/build/install-plugin-suite.mjs`
 > 已随该重构删除。现在安装走 dsh 自带的插件安装，版本回滚靠 `dsh-composition.lock.json` 快照。
 
 ```bash
 # 构建产物
 npm run build
 # 装到 profile
-dsh plugin --profile <profile> install A/projects/ppt/artifacts/plugin/capyclaw-ppt-suite
+dsh plugin --profile <profile> install layers/l3-suites/ppt/artifacts/plugin/capyclaw-ppt-suite
 # 或装打包产物（dist/A 下的 zip）
 dsh plugin --profile <profile> install dist/A/capyclaw-ppt-suite-<version>.zip
 ```
@@ -181,10 +185,10 @@ dsh plugin --profile <profile> install dist/A/capyclaw-ppt-suite-<version>.zip
 > （注意 asset-service / tool-host / service-broker 目前没有 `test` script）：
 
 ```bash
-npm --prefix C/packages/capyclaw-service-host test
-npm --prefix C/packages/capyclaw-editor-host test
-npm --prefix C/packages/capyclaw-plugin-kit test
-npm --prefix C/packages/capyclaw-foundation test
+npm --prefix layers/l1-drivers/capyclaw-service-host test
+npm --prefix layers/l1-drivers/capyclaw-editor-host test
+npm --prefix layers/l0-foundation/capyclaw-plugin-kit test
+npm --prefix layers/l0-foundation/capyclaw-foundation test
 ```
 
 ## 状态与租约边界

@@ -2,7 +2,7 @@ import test from 'node:test'
 import assert from 'node:assert/strict'
 import {
   countHits, assertContains, assertNotContains, replaceExactly, assertFields, assertRendered, applyTransform,
-} from '../../A/build/lib/assert-build.mjs'
+} from '../../tooling/build/lib/assert-build.mjs'
 
 test('countHits：字符串与正则都按字面/全局统计', () => {
   assert.equal(countHits('a-b-a', 'a'), 2)

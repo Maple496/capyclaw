@@ -11,7 +11,7 @@
  *   4. 服务型包（server/relay.mjs）：真起进程 → /healthz 200 → 关掉
  *
  * 用法：
- *   node scripts/verify/verify-standalone.mjs                # 校验 A/dist、B/dist、C/dist 里的最新版本
+ *   node scripts/verify/verify-standalone.mjs                # 校验 artifacts/dist、artifacts/publish、artifacts/publish-c 里的最新版本
  *   node scripts/verify/verify-standalone.mjs --all-versions # 连历史版本一起校验（慢）
  *   node scripts/verify/verify-standalone.mjs --json
  */
@@ -21,11 +21,11 @@ import os from 'node:os'
 import path from 'node:path'
 import { pathToFileURL } from 'node:url'
 
-import { CLASS_IDS, classDir } from '../../C/tools/capyclaw-plugin-release/lib/classes.mjs'
+import { CLASS_IDS, classDir } from '../../tooling/tools/capyclaw-plugin-release/lib/classes.mjs'
 
 const ROOT = path.resolve(path.dirname(new URL(import.meta.url).pathname.replace(/^\/([A-Za-z]:)/, '$1')), '..', '..')
 const PLUGIN_DIRS = CLASS_IDS.map((cls) => classDir(ROOT, cls))
-const SUITE_CLI = path.join(ROOT, 'C/packages', 'capyclaw-suite-kit', 'bin', 'dsh-suite.mjs')
+const SUITE_CLI = path.join(ROOT, 'layers', 'l2-libraries', 'capyclaw-suite-kit', 'bin', 'dsh-suite.mjs')
 
 const args = process.argv.slice(2)
 const ALL_VERSIONS = args.includes('--all-versions')
@@ -190,7 +190,7 @@ function latestZips() {
 
 const zips = latestZips()
 if (!zips.length) {
-  console.error(`✗ A/dist、B/dist、C/dist 下没有 zip（先跑 npm run release-all）: ${PLUGIN_DIRS.join(' / ')}`)
+  console.error(`✗ artifacts/dist、artifacts/publish、artifacts/publish-c 下没有 zip（先跑 npm run release-all）: ${PLUGIN_DIRS.join(' / ')}`)
   process.exit(1)
 }
 if (!JSON_OUT) console.log(`D 段运行闸：校验 ${zips.length} 个安装包（解压 → 校验/加载 → 起服务）\n`)

@@ -1,0 +1,54 @@
+{
+  "name": "@capyclaw/core",
+  "version": "0.1.19",
+  "description": "CapyClaw 公共基建的唯一声明点：一次性挂载 foundation、tool-host、service-host、asset-service、service-broker、editor-host。",
+  "type": "module",
+  "main": "./index.js",
+  "exports": {
+    ".": "./index.js",
+    "./locale/*.json": "./locale/*.json",
+    "./icon": "./icon.svg",
+    "./package.json": "./package.json"
+  },
+  "files": [
+    "index.js",
+    "cordis.patch.yml",
+    "locale/*.json",
+    "icon.svg",
+    "README.md",
+    "LICENSE"
+  ],
+  "dependencies": {
+    "@capyclaw/asset-service": "^0.1.11",
+    "@capyclaw/editor-host": "^0.1.12",
+    "@capyclaw/foundation": "^0.1.28",
+    "@capyclaw/portal": "^0.1.17",
+    "@capyclaw/service-broker": "^0.2.32",
+    "@capyclaw/service-host": "^0.1.14",
+    "@capyclaw/tool-host": "^0.3.8"
+  },
+  "dsh": {
+    "bundle": {
+      "patch": "./cordis.patch.yml"
+    },
+    "category": "service",
+    "platform": "both"
+  },
+  "meta": {
+    "title": "CapyClaw 公共基建",
+    "description": "公共服务的唯一提供方：所有 CapyClaw 插件依赖它，而不是各自重复声明。"
+  },
+  "engines": {
+    "dsh": "^0.2.0-rc.2",
+    "node": ">=18"
+  },
+  "author": "CapyClaw",
+  "repository": {
+    "type": "git",
+    "directory": "mirror/official/capyclaw-core"
+  },
+  "license": "MIT",
+  "publishConfig": {
+    "access": "public"
+  }
+}

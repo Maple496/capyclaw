@@ -16,7 +16,7 @@ import { pathToFileURL } from 'node:url'
 import { parse as parseYaml } from 'yaml'
 
 const ROOT = path.resolve(import.meta.dirname, '..', '..')
-const BROKER_SRC = path.join(ROOT, 'C/packages/capyclaw-service-broker')
+const BROKER_SRC = path.join(ROOT, 'layers/l1-drivers/capyclaw-service-broker')
 
 function tmp(t, prefix) {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), `${prefix}-`))
@@ -96,8 +96,8 @@ test('${SUITE_DIR} 无法解析时给出可操作错误（而不是静默空转�
  * bundle-in-use 守卫判定「仍被别的组合包引用」，于是套件装了就卸不掉。
  * 因此 broker 的接线断言搬到了 core patch，套件这边只断言「没有基建行」。 */
 test('套件 patch 不再重复声明基建行（卸载守卫要求）', () => {
-  for (const rel of ['A/projects/canvas/artifacts/plugin/capyclaw-canvas-suite/cordis.patch.yml',
-    'A/projects/ppt/artifacts/plugin/capyclaw-ppt-suite/cordis.patch.yml']) {
+  for (const rel of ['layers/l3-suites/canvas/artifacts/plugin/capyclaw-canvas-suite/cordis.patch.yml',
+    'layers/l3-suites/ppt/artifacts/plugin/capyclaw-ppt-suite/cordis.patch.yml']) {
     const patchFile = path.join(ROOT, rel)
     if (!fs.existsSync(patchFile)) continue
     const rows = parseYaml(fs.readFileSync(patchFile, 'utf8')).flatMap((op) => op.insert)
@@ -111,7 +111,7 @@ test('套件 patch 不再重复声明基建行（卸载守卫要求）', () => {
 })
 
 test('core patch：broker 行用 discover:suites（多套件共存），且排在 service-host 之后', () => {
-  const patchFile = path.join(ROOT, 'D/projects/capyclaw-core/src/cordis.patch.yml')
+  const patchFile = path.join(ROOT, 'mirror/projects/capyclaw-core/src/cordis.patch.yml')
   const doc = parseYaml(fs.readFileSync(patchFile, 'utf8'))
   const rows = doc.flatMap((op) => op.insert)
   const brokerIndex = rows.findIndex((row) => row.id === 'service-broker')

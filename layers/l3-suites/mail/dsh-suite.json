@@ -1,0 +1,78 @@
+{
+  "$schema": "../../l2-libraries/capyclaw-suite-kit/suite.schema.json",
+  "title": "邮件工作台套件",
+  "description": "本机 Himalaya 驱动的邮件工作台（挂在 dsh 的 /capyclaw/mail，路由与端口由基建决定）+ mail skill。AI 经 mail_* 工具读/搜/写/回/转/整理用户自己的 IMAP/SMTP 邮箱；套件不落库、不保存凭据。公共基建（toolHost / serviceHost）由 @capyclaw/core 统一提供，需同一 profile 启用它。",
+  "base": [
+    "@capyclaw/tool-host",
+    "@capyclaw/service-host"
+  ],
+  "packages": {
+    "@capyclaw/mail-workbench": {
+      "role": "runtime",
+      "version": "0.1.0",
+      "path": "./workbench",
+      "requires": {
+        "capabilities": {
+          "host.http": "^1.0.0",
+          "tools.registry": "^1.0.0",
+          "tools.descriptors": "^1.1.0"
+        }
+      },
+      "provides": {
+        "tools": [
+          "mail_*"
+        ],
+        "capabilities": {
+          "mail.account": "0.1.0",
+          "mail.read": "0.1.0",
+          "mail.send": "0.1.0",
+          "mail.manage": "0.1.0",
+          "mail.surfaceLifecycle": "1.0.0"
+        }
+      },
+      "surfaceLifecycle": {
+        "hooks": [
+          "onVisibility",
+          "suspendRender",
+          "resumeRender",
+          "rehydrate"
+        ],
+        "headlessObservation": true
+      }
+    },
+    "@capyclaw/mail-skill-mail": {
+      "role": "skills",
+      "version": "0.1.0",
+      "path": "./skill",
+      "requires": {
+        "@capyclaw/mail-workbench": "^0.1.0",
+        "capabilities": {
+          "mail.read": "^0.1.0",
+          "mail.send": "^0.1.0"
+        }
+      },
+      "provides": {
+        "skills": [
+          "mail"
+        ],
+        "capabilities": {
+          "mail.workflows": "0.1.0"
+        }
+      }
+    }
+  },
+  "rows": [
+    {
+      "id": "mail-workbench",
+      "name": "@capyclaw/mail-workbench",
+      "config": {
+        "mountPath": "/capyclaw/mail"
+      }
+    },
+    {
+      "id": "mail-skill-mail",
+      "name": "@capyclaw/mail-skill-mail"
+    }
+  ],
+  "checks": []
+}

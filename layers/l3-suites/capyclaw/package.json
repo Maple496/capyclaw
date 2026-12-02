@@ -1,0 +1,44 @@
+{
+  "name": "@capyclaw/capyclaw-suite",
+  "version": "0.1.8",
+  "description": "CapyClaw 顶栏会话标签宿主套件：tab-store 唯一真源 + 只读投影/三动作端点 + 工作区补登记 + 运行中会话纳入。2026-11-25 经用户授权剥壳，子会话控制面已删除。",
+  "type": "module",
+  "engines": {
+    "dsh": "^0.2.0-rc.2"
+  },
+  "dependencies": {
+    "@capyclaw/capyclaw-file-center": "^0.1.0",
+    "@capyclaw/capyclaw-workbench": "^0.1.9",
+    "@capyclaw/foundation": "^0.1.15",
+    "@capyclaw/plugin-kit": "^0.2.13",
+    "@capyclaw/service-host": "^0.1.12",
+    "@capyclaw/suite-kit": "^0.2.6",
+    "@capyclaw/tool-host": "^0.3.7"
+  },
+  "dsh": {
+    "bundle": {
+      "patch": "./cordis.patch.yml"
+    },
+    "suite": "./dsh-suite.json",
+    "category": "service",
+    "platform": "both"
+  },
+  "meta": {
+    "title": "CapyClaw 顶栏会话标签宿主套件",
+    "description": "顶栏标签真源与端点；不再提供子会话工具/套娃呈现面，选择墙无本套件卡片"
+  },
+  "files": [
+    "dsh-suite.json",
+    "cordis.patch.yml",
+    "README.md"
+  ],
+  "license": "MIT",
+  "publishConfig": {
+    "access": "public"
+  },
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/Maple496/capyclaw.git",
+    "directory": "layers/l3-suites/capyclaw"
+  }
+}

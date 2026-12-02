@@ -4,14 +4,14 @@
 
 | 分发物 | 生成方式 | 落点 |
 |---|---|---|
-| npm 包（主渠道） | dsh 内 `@capyclaw/publisher`（见 [PUBLISHING.md](../PUBLISHING.md)） | npm registry |
+| npm 包（主渠道） | dsh 内 `@capyclaw/version-sync`（见 [PUBLISHING.md](../PUBLISHING.md)） | npm registry |
 | 单插件 ZIP | `pack-plugin` CLI / `dsh-release release` | `<A\|B\|C>/dist/<name>-<version>.zip`（按消费形态分类，见 §1.6） |
 | 源索引 | `npm run release-index`（打包时自动重建） | `index.json` |
 | 整源包 | `npm run release-source`（`npm run release` 已含） | `dist/source/dsh-plugin-source-*.zip` |
 | registry 清单 | `npm run gen-registry` | `meta/capyclaw-registry.json` |
-| suite 拼装包 | `npm run assemble`（`npm run release` 已含） | `A/artifacts/suites/<bridge>/package/`（自包含） |
+| suite 拼装包 | `npm run assemble`（`npm run release` 已含） | `artifacts/suites/<bridge>/package/`（自包含） |
 
-zip 产物落各组 `A|B|C/dist`，跨类产物（整源包/证据）落仓根 `dist/`，约定见 [PLUGIN_DISTRIBUTION.md](../PLUGIN_DISTRIBUTION.md)；
+zip 产物落各组 `artifacts/{dist,publish,publish-c}`，跨类产物（整源包/证据）落仓根 `dist/`，约定见 [PLUGIN_DISTRIBUTION.md](../PLUGIN_DISTRIBUTION.md)；
 `npm run check:outputs` 同时校验位置与新鲜度（索引/整源包不得早于最新插件 zip）。
 
 ## 1.5 四段流水线与「独立可运行」的含义
@@ -20,29 +20,29 @@ zip 产物落各组 `A|B|C/dist`，跨类产物（整源包/证据）落仓根 `
 A 业务代码 → B 打包（产物零手写） → C 拼装（成员 + 依赖入包） → D 二次打包（zip）
 ```
 
-- **B**：`npm run build` 生成 `A/projects/<id>/artifacts/plugin/`。包外壳（package.json /
-  plugin.mjs / cordis.patch.yml / dsh-suite.json / services.json）全部由 `A/build/bridge-build.mjs`
+- **B**：`npm run build` 生成 `layers/l3-suites/<id>/artifacts/plugin/`。包外壳（package.json /
+  plugin.mjs / cordis.patch.yml / dsh-suite.json / services.json）全部由 `tooling/build/bridge-build.mjs`
   生成；产物目录里出现任何构建不产出的文件，构建即失败（白名单闸）。
-- **C**：`npm run assemble` 生成 `A/artifacts/suites/<bridge>/package/`。它把 suite 的成员包与依赖
+- **C**：`npm run assemble` 生成 `artifacts/suites/<bridge>/package/`。它把 suite 的成员包与依赖
   装进包内 `node_modules/`，并把 `dsh-suite.json` 的 `packages[].path` 改写为
   `./node_modules/<包名>`。没有这一步，suite 包只是仓库内的相对路径引用，解压即断。
   拼装时会记录源指纹（`assemble.json.sourceHash`），`npm run check:assemble` 用它判断
   bundle 是否落后于 B 段产物；`release-all` 拒绝打包过期 bundle（避免「装得上但内容是上一代」）。
 - **D**：`npm run release-all` 对 suite 一律从拼装产物打包（zip 内自带成员与依赖）；
-  其它插件从源码目录打包并内置 workspace 依赖。产物按消费形态落 `A|B|C/dist`
+  其它插件从源码目录打包并内置 workspace 依赖。产物按消费形态落 `artifacts/{dist,publish,publish-c}`
   （见 §1.6），单包分发用 `dsh-release release <包名>` 同样自动归类。
 
 ## 1.6 三类产物：A / B / C
 
 | 类 | 目录 | 判据 | 例子 |
 |---|---|---|---|
-| A 套件 | `A/dist/` | 自己带 suite 清单且清单里有成员 | ppt-suite、canvas-suite、browser-suite |
-| B 独立 | `B/dist/` | 既不是套件、也不被套件引用 | launchpad、scrapling、windows-control |
-| C 组件 | `C/dist/` | 被任一 suite 清单列为成员 | workbench、skill、foundation、service-host |
+| A 套件 | `artifacts/dist/` | 自己带 suite 清单且清单里有成员 | ppt-suite、canvas-suite、browser-suite |
+| B 独立 | `artifacts/publish/` | 既不是套件、也不被套件引用 | launchpad、plugin-drop、skin-clean |
+| C 组件 | `artifacts/publish-c/` | 被任一 suite 清单列为成员 | workbench、skill、foundation、service-host |
 
 `index.json` 的 `file` 指向分类目录并带 `class` 字段；旧布局 `dist/plugins/` 会在下次
 `release --all` 时自动迁入 A/B/C。类别定义在
-`C/tools/capyclaw-plugin-release/lib/classes.mjs`，判定在 `lib/surface.mjs`；
+`tooling/tools/capyclaw-plugin-release/lib/classes.mjs`，判定在 `lib/surface.mjs`；
 未来新增流水线类型只需在这两处各加一条。
 
 **每个 zip 都必须能独立运行**：`npm run verify:standalone` 逐个解压最新版本并验证——
@@ -56,13 +56,13 @@ suite 走 `dsh-suite validate` + 成员在包内 + `services.json` 路径可解�
 ## 2. 打包单个插件
 
 ```bash
-node C/tools/capyclaw-plugin-generator/bin/pack-plugin.mjs ./my-plugins/my-service/plugin/my-service
+node tooling/tools/capyclaw-plugin-generator/bin/pack-plugin.mjs ./my-plugins/my-service/plugin/my-service
 ```
 
 产物：
 
 ```text
-B/dist/capyclaw-my-service-1.0.0.zip
+artifacts/publish/capyclaw-my-service-1.0.0.zip
 ```
 
 打包器行为（与 `dsh-release release` **同一实现**，不存在第二条打包路径）：
@@ -88,13 +88,13 @@ dsh plugin --profile web add /path/to/unzipped-plugin
 suite 本身也是 npm 包，用同一条命令打包：
 
 ```bash
-node C/tools/capyclaw-plugin-generator/bin/pack-plugin.mjs ./my-plugins/my-service/plugin/capyclaw-my-service-suite
+node tooling/tools/capyclaw-plugin-generator/bin/pack-plugin.mjs ./my-plugins/my-service/plugin/capyclaw-my-service-suite
 ```
 
 domain 包用 `dsh-domain stage`：
 
 ```bash
-node C/packages/capyclaw-suite-kit/bin/dsh-domain.mjs stage \
+node layers/l2-libraries/capyclaw-suite-kit/bin/dsh-domain.mjs stage \
   ./my-plugins/my-service/domains/my-service \
   --out ./dist/domain-my-service
 ```
@@ -105,7 +105,7 @@ node C/packages/capyclaw-suite-kit/bin/dsh-domain.mjs stage \
 npm run release
 ```
 
-链路：build → lint → validate-all → release-all（`A|B|C/dist/`）→ release-index →
+链路：build → lint → validate-all → release-all（`artifacts/{dist,publish,publish-c}/`）→ release-index →
 release-source（整源包，保留最新 1 份）→ verify-source（按 `plugin-source/1` 校验）→
 check:outputs（位置 + 新鲜度）→ gen-registry。
 
@@ -125,8 +125,8 @@ node scripts/release/clean.mjs --plugins --yes                 # 每个插件只
 
 ## 6. 发布前检查
 
-- [ ] `npm run check` 通过（构建零漂移 / exports / patches / foundation / 产物位置与新鲜度 / publisher 等价性）
-- [ ] `node C/tools/capyclaw-plugin-validator/bin/cli.mjs <目录>` 通过
+- [ ] `npm run check` 通过（构建零漂移 / exports / patches / foundation / 产物位置与新鲜度 / registry 一致性）
+- [ ] `node tooling/tools/capyclaw-plugin-validator/bin/cli.mjs <目录>` 通过
 - [ ] `dsh-suite validate` / `dsh-domain validate` 通过
 - [ ] 打包产物解压后有 `package.json`
 - [ ] 安装到干净 profile 后 `/healthz` 返回 200

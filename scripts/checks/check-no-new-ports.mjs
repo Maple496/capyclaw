@@ -38,46 +38,42 @@ const PATTERNS = [
  * 值是理由——没有理由的豁免等于没有闸。 */
 const ALLOWED = new Map([
   /* ── 宿主与基建自身 ────────────────────────────────────────────── */
-  ['C/packages/capyclaw-host-shell/src/auth-proxy.mjs',
+  ['layers/l2-libraries/capyclaw-host-shell/src/auth-proxy.mjs',
     'dsh web 的认证代理：登录面本身，端口来自 DSH_PROXY_PORT'],
-  ['C/packages/capyclaw-service-broker/server.mjs',
+  ['layers/l1-drivers/capyclaw-service-broker/server.mjs',
     '服务代理的进程入口：端口的分配者，控制面必须自己监听'],
-  ['C/packages/capyclaw-service-broker/lib/host.mjs',
+  ['layers/l1-drivers/capyclaw-service-broker/lib/host.mjs',
     '服务代理的控制面监听：broker 自己就是端口的来源'],
-  ['C/packages/capyclaw-service-broker/lib/engine.mjs',
+  ['layers/l1-drivers/capyclaw-service-broker/lib/engine.mjs',
     '服务代理：用 net.createServer 探空闲端口，是分配动作本身'],
-  ['C/packages/capyclaw-service-broker/lib/control.mjs',
+  ['layers/l1-drivers/capyclaw-service-broker/lib/control.mjs',
     '服务代理的控制面 createServer：先建 socket 再交给 broker 绑定'],
-  ['C/packages/capyclaw-service-host/src/index.mjs',
+  ['layers/l1-drivers/capyclaw-service-host/src/index.mjs',
     '承载层：所有工作台的 listener 都从这里出生；内嵌模式（webServer + basePath）不监听'],
-  ['C/packages/capyclaw-service-host/lib/host.mjs',
+  ['layers/l1-drivers/capyclaw-service-host/lib/host.mjs',
     '承载层入口：转给 src/index.mjs 的 createServiceApp'],
-  ['C/packages/capyclaw-plugin-kit/src/service/http.mjs',
+  ['layers/l0-foundation/capyclaw-plugin-kit/src/service/http.mjs',
     '唯一被认账的 createServer/listen 原语，端口由调用方传入，自己不决定端口'],
-  ['C/packages/capyclaw-skills-service/server.mjs',
-    '独立技能服务入口：DEFAULT_PORT = 0，由 broker 拉起后回报实际端口'],
-  ['C/packages/capyclaw-foundation/lib/subsystems/net.mjs',
+  ['layers/l0-foundation/capyclaw-foundation/lib/subsystems/net.mjs',
     'os.net 的回退路径：宿主没有 os.web 时才退回独立 loopback origin'],
-  ['C/packages/capyclaw-foundation/lib/adapters/own-server.mjs',
+  ['layers/l0-foundation/capyclaw-foundation/lib/adapters/own-server.mjs',
     'own-server@1 的回退路径：宿主没有 os.web 时才退回独立 loopback origin'],
   /* ── 独立进程 / 调试入口 ──────────────────────────────────────── */
-  ['B/official/capyclaw-ddr0-client/standalone-server.mjs',
-    'standalone 调试入口：脱离 dsh 单独跑工作台时用，插件装进 DSH 后不走这条路径'],
-  ['B/official/capyclaw-windows-control/server/relay.mjs',
-    'runtime-driver 子进程入口：托管 Python windows-mcp，必须自己监听一个 loopback 端口'],
   /* ── 本地调试 CLI ─────────────────────────────────────────────── */
-  ['A/projects/ppt/src/manuscript/cli.mjs',
+  ['layers/l3-suites/ppt/src/manuscript/cli.mjs',
     '稿件预览 CLI：本地调试工具，不随插件分发；要预览就自己开一个临时端口'],
-  ['A/projects/rsp-agent-win/scripts/split-probe.mjs',
-    '采集架构对比探针（split 单帧钟 vs 独立双进程）：本地实验脚本，不随插件分发；net.createServer 监听的是 Windows 命名管道（\\.\pipe\rsp-split-<pid>）而非 TCP 端口，结论已记录在文件头（Kept as evidence）'],
-  ['A/projects/rsp-agent-win/lib/agent.mjs',
+  ['layers/l3-suites/rsp-agent-win/lib/agent.mjs',
     'RSP/1 被控端独立进程：跑在被控设备上，必须自己监听端口供控制端连接（画面流 + 操控通道），不装进 DSH 宿主'],
-  ['C/packages/capyclaw-suite-kit/src/host.mjs',
+  ['layers/l2-libraries/capyclaw-suite-kit/src/host.mjs',
     '新套件宿主共享脚手架（P1-9，capyclaw/conductor/rsp 三宿主胶水收敛于此）：app 是 service-host createServiceApp 的产物，app.listen({webServer,basePath}) 内嵌模式不监听；独立模式为调试入口'],
-])
+  ['layers/l2-libraries/capyclaw-suite-kit/src/workbench.mjs',
+    '工作台 relay 骨架（2026-11-30 从 tooling/build/framework 收敛进本包，原先被拷成 8 份副本）：app 是 service-host createServiceApp 的产物，app.listen({webServer,basePath}) 内嵌模式不监听；无 webServer 时才是 standalone 调试入口'],
+  ['layers/l3-suites/capyclaw/file-center/lib/host.mjs',
+    '文件中心的 HTTP 面交给 service-host：app 是 createServiceApp 的产物，app.listen({webServer}) 内嵌模式不监听端口；没有 service-host 时退回 webServer.register 前缀，任何路径都不自建 socket'],
+  ])
 
-const SKIP_DIRS = new Set(['node_modules', '.git', 'dist', 'artifacts', 'test', 'coverage', 'bench'])
-const ROOTS = ['C/packages', 'B/official', 'A/projects']
+const SKIP_DIRS = new Set(['node_modules', '.git', 'dist', 'artifacts', 'test', 'coverage', 'bench', 'archive'])
+const ROOTS = ['layers']
 
 function readJson(file) {
   return JSON.parse(fs.readFileSync(file, 'utf8'))

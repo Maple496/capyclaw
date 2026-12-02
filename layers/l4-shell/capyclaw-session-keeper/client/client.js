@@ -1,0 +1,323 @@
+/*
+ * @capyclaw/session-keeper 浏览器半：顶栏标签的只读投影 + 会话保活 + 心跳判活（无 UI）。
+ *
+ * 最简规则（2026-11-25 重构，用户要求「用最简的规则，而不是不断加补丁」）：
+ *   规则一：标签集合只有一份，只有宿主进程能写。本插件是只读投影。
+ *   规则二：只有三个动作能改它，来源白名单 {user-open, user-create, agent}。
+ *
+ * 这两条是结构约束，不是检查点。因此本插件里【没有】：
+ *   - localStorage 持久化、跨窗口三方合并、baseline、storage 事件跟随
+ *     （集合不在客户端，多窗口互相覆盖在结构上不可能发生）；
+ *   - 心跳自动纳入、用户手势推断（navigator.userActivation）
+ *     （客户端没有任何纳入口径，只能把显式意图转交宿主）；
+ *   - 对宿主 startSession 的包装/monkey-patch
+ *     （不猜宿主新建语义；Ctrl+N 等宿主入口保持原生行为）。
+ * 历史事故（心跳自动纳入 / 第四来源 host / 多窗口覆盖复活）都源于「客户端自己
+ * 维护一份集合」，收敛真源后这些补丁整段删除，而不是再加一层拦截。
+ *
+ * 本插件只做三件事：
+ *   1) 投影：周期拉宿主 /capyclaw/session-tabs/state，得到权威 ids 与 activeId 判活；
+ *   2) 保活：对投影里的会话持有 ctx.sessions.retain 引用，移出投影即释放；
+ *   3) 判活：alive / stalled（running 但久无进展）/ missing（目录消失）+ awaiting。
+ * 对外仍是唯一接口 ctx.sessionKeeper 五成员，manage/unmanage/move 只是把用户意图
+ * 转交宿主对应动作（POST admit/close/move），成功后立即补拉一次投影。
+ * 关闭仍只由用户触发；关空白会话顺手归档（独立性闸②，保留）。
+ */
+window.__ModuleLoader__.load({
+  id: '@capyclaw/session-keeper',
+  factory: function (require) {
+    var BEAT_MS = 5000        // 投影/判活周期
+    var STALL_MS = 120000     // running 但最后活动 max(updatedAt, liveAt) 超过该时长无进展 ⇒ stalled
+    var STATE_PATH = '/capyclaw/session-tabs/state'
+    var ACTION_PATH = '/capyclaw/session-tabs/'
+    var POLL_BACKOFF_MS = 30000
+
+    function createKeeper(ctx) {
+      var listeners = []
+      var refs = {}          // id -> 保活引用
+      var liveAt = {}        // id -> 实时事件流最后活动时间
+      var feeds = {}         // id -> {source,un}
+      var lastSig = null
+      var disposed = false
+      var state = {
+        phase: 'pending',
+        ids: [],             // 宿主权威投影（客户端不持有真源）
+        activeId: null,
+        sessions: {},
+        beatAt: 0,
+        // 宿主附加只读元数据（运行中子代理上卷 {id:{running,subagents}}）。
+        // 不是标签集合真源（ids 仍唯一），仅供徽标/关闭确认展示。
+        activity: {},
+        // 宿主标签服务是否在场（null=还没问到）。只用于把「宿主未就绪」显示出来，
+        // 不参与任何集合决策——客户端依旧没有第二份真源。
+        hostReady: null
+      }
+
+      function sig() {
+        var slim = {}
+        state.ids.forEach(function (id) {
+          var s = state.sessions[id] || {}
+          slim[id] = [s.title, s.running, s.updatedAt, s.status, s.awaiting, (s.subagents || []).length]
+        })
+        return JSON.stringify({ ids: state.ids, activeId: state.activeId, sessions: slim, hostReady: state.hostReady })
+      }
+      function publish() {
+        var s = sig()
+        if (s === lastSig) return
+        lastSig = s
+        listeners.forEach(function (fn) { fn(state) })
+      }
+      function readList() {
+        var list = ctx.sessions && ctx.sessions.list
+        if (list && typeof list.getSnapshot === 'function') return list.getSnapshot()
+        return null
+      }
+      function readPending() {
+        var us = ctx.uiSession
+        var store = us && us.sessionStatus
+        if (store && typeof store.getSnapshot === 'function') {
+          var snap = store.getSnapshot()
+          if (snap && typeof snap.get === 'function') return snap
+        }
+        return null
+      }
+      function isAwaiting(pend, id) {
+        if (!pend) return false
+        var st = pend.get(id)
+        return !!(st && st.pendingInteraction)
+      }
+      function retain(id) {
+        if (refs[id]) return
+        try {
+          refs[id] = ctx.sessions.retain(id, { source: 'sessionKeeper' })
+        } catch (err) {
+          console.warn('[session-keeper] retain failed for', id, err)
+        }
+      }
+      function release(id) {
+        var ref = refs[id]
+        delete refs[id]
+        if (ref && typeof ref.release === 'function') ref.release()
+      }
+      function watchFeed(id) {
+        var sessions = ctx.sessions
+        var b = (sessions && typeof sessions.binding === 'function') ? sessions.binding(id) : null
+        var src = b && b.eventSource
+        if (!src || typeof src.subscribe !== 'function') { unwatchFeed(id); return }
+        if (feeds[id] && feeds[id].source === src) return
+        unwatchFeed(id)
+        feeds[id] = {
+          source: src,
+          un: src.subscribe(function () {
+            var snap = typeof src.getSnapshot === 'function' ? src.getSnapshot() : null
+            var ch = snap && snap.change
+            if (ch && (ch.kind === 'append' || ch.kind === 'settle-assistant')) {
+              liveAt[id] = Date.now()
+              if (state.sessions[id] && state.sessions[id].status === 'stalled') beat()
+            }
+          })
+        }
+      }
+      function unwatchFeed(id) {
+        var f = feeds[id]
+        if (!f) return
+        delete feeds[id]
+        try { f.un() } catch (err) { /* 绑定已销毁：忽略 */ }
+      }
+      function forgetFeed(id) {
+        unwatchFeed(id)
+        delete liveAt[id]
+      }
+
+      /* ---- 判活：只读投影里的会话，绝不纳入任何会话 ---- */
+      function beat() {
+        if (disposed) return
+        var snap = readList()
+        if (!snap) return
+        var now = Date.now()
+        var pend = readPending()
+        state.phase = snap.phase === 'pending' ? 'pending' : 'ready'
+        state.beatAt = now
+        state.activeId = null
+        ;(snap.ids || []).some(function (id) {
+          var row = snap.byId[id]
+          if (row && row.retainedBy && row.retainedBy.mainView > 0) { state.activeId = id; return true }
+          return false
+        })
+        var next = {}
+        state.ids.forEach(function (id) {
+          var row = snap.byId[id]
+          var prev = state.sessions[id]
+          if (!row) {
+            forgetFeed(id)
+            next[id] = {
+              title: (prev && prev.title) || id,
+              running: false, updatedAt: (prev && prev.updatedAt) || 0,
+              status: 'missing', lastBeat: now, awaiting: false,
+              subagents: []
+            }
+            return
+          }
+          watchFeed(id)
+          var lastAct = Math.max(row.updatedAt || 0, liveAt[id] || 0)
+          var stalled = !!row.running && lastAct > 0 && (now - lastAct) > STALL_MS
+          var act = (state.activity || {})[id] || {}
+          next[id] = {
+            title: row.displayTitle || row.title || (row.blank ? '新会话' : '会话'),
+            running: !!row.running, updatedAt: row.updatedAt || 0,
+            status: stalled ? 'stalled' : 'alive', lastBeat: now,
+            awaiting: isAwaiting(pend, id),
+            subagents: Array.isArray(act.subagents) ? act.subagents : []
+          }
+        })
+        state.sessions = next
+        publish()
+      }
+
+      /* ---- 投影同步：宿主是唯一真源，客户端只采纳 ---- */
+      function adopt(ids) {
+        state.ids = ids
+        Object.keys(refs).forEach(function (id) {
+          if (ids.indexOf(id) < 0) { forgetFeed(id); release(id) }
+        })
+        ids.forEach(retain)
+        beat()
+      }
+      var pollBusy = false
+      var retryAt = 0
+      function canHttp() {
+        return typeof fetch === 'function' && typeof location !== 'undefined' && !!location
+      }
+      function pullState() {
+        if (disposed || pollBusy || !canHttp()) return
+        if (Date.now() < retryAt) return
+        pollBusy = true
+        fetch(location.origin + STATE_PATH, { headers: { 'Accept': 'application/json' } })
+          .then(function (res) {
+            if (!res.ok) throw new Error('HTTP ' + res.status)
+            return res.json()
+          })
+          .then(function (data) {
+            retryAt = 0
+            state.hostReady = true
+            state.activity = (data && data.activity && typeof data.activity === 'object') ? data.activity : {}
+            var ids = (data && Array.isArray(data.ids)) ? data.ids.filter(function (x) { return typeof x === 'string' && x }) : []
+            adopt(ids)
+          })
+          .catch(function () {
+            retryAt = Date.now() + POLL_BACKOFF_MS
+            if (state.hostReady !== false) { state.hostReady = false; publish() }
+          })
+          .then(function () { pollBusy = false })
+      }
+      /* 把用户意图转交宿主的三个动作。客户端不做任何本地集合修改。 */
+      function post(action, body) {
+        if (disposed || !canHttp()) return
+        fetch(location.origin + ACTION_PATH + action, {
+          method: 'POST',
+          headers: { 'content-type': 'application/json' },
+          body: JSON.stringify(body)
+        })
+          .then(function (res) { return res.json().catch(function () { return {} }) })
+          .then(function (out) {
+            if (out && out.ok === false) console.warn('[session-keeper] 宿主拒绝', action, out.error)
+            pullState()
+          })
+          .catch(function () {
+            /* 宿主缺席：投影保持原样，不本地兜底；只把「未就绪」显示出来。 */
+            if (state.hostReady !== false) { state.hostReady = false; publish() }
+          })
+      }
+
+      /* ---- 唯一接口五成员（写入全部转交宿主） ---- */
+      function manage(id, source) {
+        if (disposed || typeof id !== 'string' || !id) return false
+        post('admit', { id: id, source: source })
+        return true
+      }
+      function unmanage(id) {
+        if (disposed) return
+        post('close', { id: id })
+        /* 独立性闸②：人为关闭仍空白的会话顺手归档，宿主空白复用捡不到它。
+           有历史的会话绝不归档。这是唯一的客户端生命周期动作。 */
+        try {
+          var snap = readList()
+          var row = snap && snap.byId ? snap.byId[id] : null
+          if (row && row.blank && !row.running && ctx.uiWorkspace && typeof ctx.uiWorkspace.archiveSession === 'function') {
+            var pr = ctx.uiWorkspace.archiveSession(id)
+            if (pr && typeof pr.catch === 'function') pr.catch(function () { /* 尽力而为 */ })
+          }
+        } catch (err) { /* 忽略 */ }
+      }
+      function move(id, toIndex) {
+        if (disposed || state.ids.indexOf(id) < 0) return false
+        post('move', { id: id, toIndex: Math.round(toIndex) })
+        return true
+      }
+      function subscribe(fn) {
+        if (disposed) return function () {}
+        listeners.push(fn)
+        return function () {
+          var i = listeners.indexOf(fn)
+          if (i >= 0) listeners.splice(i, 1)
+        }
+      }
+      function getState() { return state }
+
+      var service = { manage: manage, unmanage: unmanage, move: move, subscribe: subscribe, getState: getState }
+
+      // 装配：暴露接口 + 周期投影/判活 + 列表变更即时补一拍
+      var provideFn = typeof ctx.provide === 'function'
+        ? ctx.provide.bind(ctx)
+        : (ctx.reflect && ctx.reflect.provide ? ctx.reflect.provide.bind(ctx.reflect) : null)
+      var unprovide = provideFn ? provideFn('sessionKeeper', service) : null
+      var timer = null
+      function tick() { beat(); pullState() }
+      function startTimer() {
+        if (timer === null && !disposed) timer = setInterval(tick, BEAT_MS)
+      }
+      function stopTimer() {
+        if (timer !== null) { clearInterval(timer); timer = null }
+      }
+      var visDoc = typeof document !== 'undefined' ? document : null
+      function onVisibility() {
+        if (disposed) return
+        if (visDoc && visDoc.hidden) stopTimer()
+        else { startTimer(); tick() }
+      }
+      var canVis = !!(visDoc && typeof visDoc.addEventListener === 'function')
+      if (canVis) visDoc.addEventListener('visibilitychange', onVisibility)
+      if (!visDoc || !visDoc.hidden) startTimer()
+      var list = ctx.sessions && ctx.sessions.list
+      var unList = (list && typeof list.subscribe === 'function') ? list.subscribe(beat) : null
+      var statusStore = ctx.uiSession && ctx.uiSession.sessionStatus
+      var unStatus = (statusStore && typeof statusStore.subscribe === 'function') ? statusStore.subscribe(beat) : null
+      beat()
+      pullState()
+
+      function dispose() {
+        if (disposed) return
+        disposed = true
+        stopTimer()
+        if (canVis) visDoc.removeEventListener('visibilitychange', onVisibility)
+        if (typeof unList === 'function') unList()
+        if (typeof unStatus === 'function') unStatus()
+        Object.keys(refs).forEach(release)
+        Object.keys(feeds).forEach(forgetFeed)
+        listeners.length = 0
+        if (typeof unprovide === 'function') unprovide()
+      }
+      return { service: service, dispose: dispose }
+    }
+
+    var api = {
+      name: '@capyclaw/session-keeper',
+      inject: ['sessions', 'uiSession', 'uiWorkspace'],
+      apply: function (ctx) {
+        var keeper = createKeeper(ctx)
+        return keeper.dispose
+      }
+    }
+    return api
+  }
+})

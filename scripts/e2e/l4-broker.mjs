@@ -23,26 +23,23 @@ const BROKER_TOKEN = 'e2e-l4-broker-token'
 const SUITES = [
   {
     ns: 'browser',
-    suiteDir: path.join(ROOT, 'A/projects/browser/artifacts/plugin/capyclaw-browser-suite'),
+    suiteDir: path.join(ROOT, 'layers/l3-suites/browser/artifacts/plugin/capyclaw-browser-suite'),
     linkPackages: [],
     services: [],
   },
   {
     ns: 'canvas',
-    suiteDir: path.join(ROOT, 'A/projects/canvas/artifacts/plugin/capyclaw-canvas-suite'),
+    suiteDir: path.join(ROOT, 'layers/l3-suites/canvas/artifacts/plugin/capyclaw-canvas-suite'),
     linkPackages: [],
     services: [],
   },
   {
     ns: 'ppt',
-    suiteDir: path.join(ROOT, 'A/projects/ppt/artifacts/plugin/capyclaw-ppt-suite'),
-    linkPackages: [
-      ['skills-service', path.join(ROOT, 'C/packages/capyclaw-skills-service')],
-    ],
-    services: [
-      /* 端口交给 broker 分配（`'auto'`）：套件产物里不该出现写死的数字。 */
-      { id: 'dsh-skills', port: 'auto', service: 'dsh-skills' },
-    ],
+    suiteDir: path.join(ROOT, 'layers/l3-suites/ppt/artifacts/plugin/capyclaw-ppt-suite'),
+    linkPackages: [],
+    /* 2026-11-30：skills-service 退役后，没有任何套件声明 broker 独立进程；
+     * 这里保持空数组，用来钉住「清单为空时开机也必须成功」这条不变量。 */
+    services: [],
   },
 ]
 
@@ -91,7 +88,7 @@ async function suiteViaBroker(rec, { ns, suiteDir, linkPackages, services }) {
     /* 3. broker 按清单启动。 */
     const discovery = path.join(stage, 'discovery', 'services.json')
     broker = await startService(process.execPath, [
-      path.join(ROOT, 'C/packages/capyclaw-service-broker/server.mjs'),
+      path.join(ROOT, 'layers/l1-drivers/capyclaw-service-broker/server.mjs'),
       '--port', String(brokerPort),
       '--manifest', path.join(stage, 'services.json'),
       '--discovery', discovery,

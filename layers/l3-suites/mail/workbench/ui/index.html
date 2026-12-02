@@ -1,0 +1,86 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="color-scheme" content="dark">
+  <title>邮件工作台</title>
+  <link rel="stylesheet" href="style.css">
+</head>
+<body>
+  <header class="bar">
+    <div class="bar-status">
+      <span id="status-line" class="status-line">检查中…</span>
+    </div>
+
+    <form id="search-form" class="search" role="search">
+      <input id="search-input" type="search" placeholder="搜索邮件" autocomplete="off" spellcheck="false">
+    </form>
+
+    <div class="bar-actions">
+      <label class="account-picker" id="account-wrap" hidden>
+        <select id="account" title="账户"></select>
+      </label>
+      <button id="refresh" class="btn" type="button" title="刷新">刷新</button>
+      <button id="compose" class="btn solid" type="button">写邮件</button>
+    </div>
+  </header>
+
+  <div id="banner" class="banner" hidden></div>
+
+  <main class="layout">
+    <aside class="pane folders" aria-label="邮箱">
+      <nav id="mailboxes" class="mailbox-list"></nav>
+    </aside>
+
+    <section class="pane list-pane" aria-label="邮件列表">
+      <ul id="envelopes" class="envelope-list"></ul>
+      <div class="pager">
+        <span id="list-meta" class="list-meta"></span>
+        <div class="pager-nav">
+          <button id="prev" class="btn link" type="button" disabled>上一页</button>
+          <span id="page-label" class="page-label">第 1 页</span>
+          <button id="next" class="btn link" type="button" disabled>下一页</button>
+        </div>
+      </div>
+    </section>
+
+    <section class="pane reading" aria-label="阅读">
+      <div id="reader" class="reader empty">
+        <div class="empty-state">
+          <p class="big">未选择邮件</p>
+          <p>从左侧选一个邮箱，点开列表中的一封。</p>
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <dialog id="composer" class="composer">
+    <form id="composer-form" method="dialog">
+      <header class="composer-head">
+        <h2 id="composer-title">写邮件</h2>
+        <button type="button" id="composer-close" class="icon-btn" aria-label="关闭">✕</button>
+      </header>
+
+      <div class="composer-fields">
+        <label><span>收件人</span><input id="f-to" type="text" placeholder="a@example.com，多人用逗号分隔" required></label>
+        <label><span>抄送</span><input id="f-cc" type="text" placeholder="可选"></label>
+        <label><span>密送</span><input id="f-bcc" type="text" placeholder="可选"></label>
+        <label><span>主题</span><input id="f-subject" type="text" placeholder="主题"></label>
+        <label class="body-label"><span>正文</span><textarea id="f-body" rows="12" placeholder="写点什么…"></textarea></label>
+      </div>
+
+      <footer class="composer-foot">
+        <label class="send-toggle"><input id="f-send" type="checkbox"> 直接发送，不勾选则存草稿</label>
+        <div class="spacer"></div>
+        <button type="button" id="composer-cancel" class="btn">取消</button>
+        <button type="submit" id="composer-submit" class="btn solid">保存草稿</button>
+      </footer>
+    </form>
+  </dialog>
+
+  <div id="toast" class="toast" hidden></div>
+  <script src="visibility.js"></script>
+  <script src="app.js"></script>
+</body>
+</html>

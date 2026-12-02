@@ -1,0 +1,43 @@
+{
+  "$schema": "../../l2-libraries/capyclaw-suite-kit/suite.schema.json",
+  "title": "CapyClaw 顶栏会话标签宿主套件",
+  "description": "顶栏会话标签唯一真源宿主：tab-store + /capyclaw/session-tabs/{state,admit,close,move} 端点 + 工作区补登记 + 运行中会话纳入（根 AGENTS.md 三规则）。2026-11-25 经用户授权剥壳：子会话控制面（capyclaw_* 工具/套娃 UI/描述符/前缀挂载）已删除，不再作为工作台出现在选择墙。依赖基础服务 tool-host 与 service-host。 另含文件中心成员（capyclaw-file-center）：全机器共享的 /files（blobs/<sha256> + 具名条目索引）+ /capyclaw/files HTTP 面 + file_* 工具面，供各套件与会话之间传递文件。",
+  "base": [
+    "@capyclaw/tool-host",
+    "@capyclaw/service-host"
+  ],
+  "packages": {
+    "@capyclaw/capyclaw-workbench": {
+      "role": "runtime",
+      "version": "^0.1.10",
+      "path": "./workbench",
+      "requires": {
+        "capabilities": {
+          "tools.registry": "^1.0.0",
+          "tools.descriptors": "^1.1.0"
+        }
+      }
+    },
+    "@capyclaw/capyclaw-file-center": {
+      "role": "support",
+      "version": "^0.1.1",
+      "path": "./file-center",
+      "requires": {
+        "capabilities": {
+          "host.http": "^1.0.0"
+        }
+      }
+    }
+  },
+  "rows": [
+    {
+      "id": "capyclaw-workbench",
+      "name": "@capyclaw/capyclaw-workbench"
+    },
+    {
+      "id": "capyclaw-file-center",
+      "name": "@capyclaw/capyclaw-file-center"
+    }
+  ],
+  "checks": []
+}

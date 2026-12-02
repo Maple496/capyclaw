@@ -1,0 +1,27 @@
+{
+  "contractVersion": "0.2.0",
+  "suite": "unkernel",
+  "surface": {
+    "standalone": true,
+    "embeddable": true,
+    "embedPath": "/capyclaw/linux"
+  },
+  "capabilities": [
+    {
+      "name": "linux.sandbox.term_exec",
+      "capability": "linux.terminal",
+      "suite": "unkernel",
+      "controlMode": "interface",
+      "kind": "write",
+      "since": "0.1.0",
+      "description": "在持久终端里执行一条命令：写入终端、等待完成，返回输出与退出码；终端不存在时自动打开。终端画面同时显示在 /capyclaw/linux/ 页面上。",
+      "tool": "linux_term_exec",
+      "consumes": [],
+      "produces": ["result:status"],
+      "auth": null,
+      "risk": "low",
+      "confirm": false,
+      "surface": { "standalone": true, "embeddable": true, "embedPath": "/capyclaw/linux", "title": "Linux 沙箱" }
+    }
+  ]
+}

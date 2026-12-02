@@ -1,0 +1,66 @@
+{
+  "name": "@capyclaw/chat-dock",
+  "version": "0.2.7",
+  "description": "会话副窗：把 dsh 自己的会话面板钉成输入框正上方那扇停泊窗。只管副窗这一件事——开/收/高度偏好/画出矩形是它唯一的真源；用户主动收起后，由本包自己在右下角画一枚召回按钮（点一下叫回副窗），不依赖任何浮标。主区页面怎么摆全在 @capyclaw/portal-hud，两包彼此不依赖，只走 capyclaw:stage / capyclaw:dock 两条 window 事件契约。几何算式与 DOM 探针 require 自唯一底座 @capyclaw/window-kit。",
+  "type": "module",
+  "main": "./index.js",
+  "exports": {
+    ".": "./index.js",
+    "./client": "./client/client.js",
+    "./package.json": "./package.json"
+  },
+  "dsh": {
+    "bundle": {
+      "patch": "./cordis.patch.yml"
+    },
+    "client": {
+      "platform": "web",
+      "immediately": true,
+      "external": [
+        "@capyclaw/window-kit"
+      ]
+    },
+    "category": "ui",
+    "platform": "web"
+  },
+  "meta": {
+    "title": "会话副窗",
+    "description": "把 dsh 自己的会话面板钉成输入框正上方那扇停泊窗：副窗的开/收/高度偏好/画出矩形由这一个包说了算（单一真源）。用户主动收起后，本包自己在右下角画一枚召回按钮，点一下叫回副窗——不再依赖主区包的浮标。主区页面怎么摆全在 @capyclaw/portal-hud，两包彼此不 require，只靠 capyclaw:stage（主→副：顶层面板变了，钉/放副窗）与 capyclaw:dock（副→主：装载招呼 hello + 状态广播）两条事件协调。几何与 DOM 探针共用唯一底座 @capyclaw/window-kit。"
+  },
+  "files": [
+    "index.js",
+    "client/",
+    "cordis.patch.yml",
+    "README.md",
+    "icon.svg"
+  ],
+  "scripts": {
+    "test": "node --test \"test/*.test.mjs\""
+  },
+  "dependencies": {
+    "@capyclaw/foundation": "^0.1.14",
+    "@capyclaw/window-kit": "^0.1.4"
+  },
+  "engines": {
+    "dsh": "^0.2.0-rc.2",
+    "node": ">=18"
+  },
+  "author": {
+    "name": "CapyClaw",
+    "url": "https://github.com/capyclaw",
+    "email": "support@capyclaw.dev"
+  },
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/Maple496/capyclaw.git",
+    "directory": "B/official/capyclaw-chat-dock"
+  },
+  "bugs": {
+    "url": "https://github.com/Maple496/capyclaw/issues"
+  },
+  "homepage": "https://github.com/capyclaw/dsh-plugins",
+  "license": "MIT",
+  "publishConfig": {
+    "access": "public"
+  }
+}

@@ -1,0 +1,50 @@
+{
+  "name": "@capyclaw/rsp-workbench",
+  "version": "0.1.0",
+  "description": "RSP/1 远程屏幕控制端工作台：画面只读 + 操控只写，AI 经 rsp_* 工具操控被控端设备。",
+  "type": "module",
+  "main": "plugin.mjs",
+  "exports": {
+    ".": "./plugin.mjs",
+    "./package.json": "./package.json"
+  },
+  "engines": {
+    "node": ">=20"
+  },
+  "dsh": {
+    "member": true,
+    "category": "service",
+    "platform": "both",
+    "capabilities": {
+      "manifest": "contract/capabilities.json"
+    },
+    "requires": {
+      "capabilities": {
+        "os.workbench": "^1.0.0"
+      }
+    }
+  },
+  "meta": {
+    "title": "RSP 远程屏幕工作台",
+    "description": "RSP/1 控制端：连接被控端 → 观察屏幕帧 → 注入鼠标/键盘/文本 → 抓帧验证。"
+  },
+  "scripts": {
+    "test": "node --test --test-isolation=none test/*.test.mjs"
+  },
+  "files": [
+    "plugin.mjs",
+    "lib/",
+    "ui/",
+    "contract/"
+  ],
+  "dependencies": {
+    "@capyclaw/foundation": "^0.1.14",
+    "@capyclaw/plugin-kit": "^0.2.12",
+    "@capyclaw/service-host": "^0.1.11",
+    "@capyclaw/suite-kit": "^0.2.5",
+    "@capyclaw/tool-host": "^0.3.5",
+    "ws": "^8.23.0"
+  },
+  "license": "MIT",
+  "private": true
+}

@@ -1,0 +1,74 @@
+{
+  "name": "@capyclaw/browser-workbench",
+  "version": "0.1.28",
+  "description": "浏览器操控工作台运行时：18 个 browser_* MCP 工具（导航/快照/点击/填写/按键/下拉/上传/滚动/批量连做/拖拽/标签页/截图）+ Playwright 引擎（有头可见、登录态持久化）+ 可视化工作台。",
+  "type": "module",
+  "main": "./plugin.mjs",
+  "exports": {
+    ".": "./plugin.mjs",
+    "./package.json": "./package.json"
+  },
+  "engines": {
+    "node": ">=18",
+    "dsh": "^0.2.0-rc.2"
+  },
+  "publishConfig": {
+    "access": "public"
+  },
+  "dsh": {
+    "member": true,
+    "category": "service",
+    "platform": "both",
+    "capabilities": {
+      "source": "server/tools/capabilities",
+      "manifest": "capabilities.json"
+    },
+    "requires": {
+      "capabilities": {
+        "os.proc": "^1.0.0",
+        "os.workbench": "^1.0.0",
+        "os.exec": "^1.0.0"
+      }
+    }
+  },
+  "meta": {
+    "title": "浏览器操控工作台运行时",
+    "description": "AI 直接操控浏览器完成互联网上的点击/打字工作：18 个 browser_* 工具 + 可视化工作台（挂在 dsh 的 /capyclaw/browser，端口由 dsh 决定）"
+  },
+  "files": [
+    "plugin.mjs",
+    "lib/",
+    "server/",
+    "ui/",
+    "demo/",
+    "!server/.relay-instance.lock",
+    "contract/",
+    "README.md"
+  ],
+  "license": "MIT",
+  "scripts": {},
+  "dependencies": {
+    "@capyclaw/asset-service": "^0.1.11",
+    "@capyclaw/document-workbench": "^0.2.9",
+    "@capyclaw/foundation": "^0.1.28",
+    "@capyclaw/plugin-kit": "^0.2.15",
+    "@capyclaw/service-host": "^0.1.14",
+    "@capyclaw/suite-kit": "^0.2.14",
+    "@capyclaw/tool-host": "^0.3.8",
+    "playwright": "^1.64.0"
+  },
+  "author": {
+    "name": "CapyClaw",
+    "url": "https://github.com/capyclaw",
+    "email": "support@capyclaw.dev"
+  },
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/Maple496/capyclaw.git",
+    "directory": "layers/l3-suites/browser/artifacts/plugin/capyclaw-browser-workbench"
+  },
+  "bugs": {
+    "url": "https://github.com/Maple496/capyclaw/issues"
+  },
+  "homepage": "https://github.com/Maple496/capyclaw/tree/main/layers/l3-suites/browser/artifacts/plugin/capyclaw-browser-workbench#readme"
+}

@@ -85,7 +85,7 @@ portal-hud（再读回来，做互换/开窗） → __CAPYCLAW_PORTAL_HUD__
 - **测试合并**：原 surface-suite 的 `swap-contract`（3 项）搬到 `test/swap-contract.test.mjs`（4 项），
   会话浮窗的 9 项行为拆到新的 `test/native-chat.test.mjs`；`client.render.test.mjs` 里两条跨包用例
   改成同包内断言；宿主半那 10 项 store/route 用例随能力一起删除（能力没了，测试也不该留）。
-  合计 **87 项**，全部在 `npm --prefix B/official/capyclaw-portal-hud test` 里，也仍在根 `test:all` 里。
+  合计 **87 项**，全部在 `npm --prefix layers/l4-shell/capyclaw-portal-hud test` 里，也仍在根 `test:all` 里。
 
 ## 没走的三条路
 
@@ -119,7 +119,7 @@ portal-hud（再读回来，做互换/开窗） → __CAPYCLAW_PORTAL_HUD__
 ## 验收
 
 ```bash
-npm --prefix B/official/capyclaw-portal-hud test   # 88 项
+npm --prefix layers/l4-shell/capyclaw-portal-hud test   # 88 项
 npm run check                                      # 导出/补丁/端口/重复实现/地址/输出 一排闸门
 node scripts/e2e/client-boot-probe.mjs "<url>?token=<token>"
 ```
@@ -176,8 +176,8 @@ node scripts/e2e/client-boot-probe.mjs "<url>?token=<token>"
 
 ## 后补：0.2.0 已打包进源索引（2026-11-15 晚）
 
-「后续」第 1 条的本地部分已完成：`node C/tools/capyclaw-plugin-release/bin/cli.mjs release @capyclaw/portal-hud`
-单包过闸（验证器 + 发布闸 + 依赖闭包实体化）打出 `B/dist/capyclaw-portal-hud-0.2.0.zip`
+「后续」第 1 条的本地部分已完成：`node tooling/tools/capyclaw-plugin-release/bin/cli.mjs release @capyclaw/portal-hud`
+单包过闸（验证器 + 发布闸 + 依赖闭包实体化）打出 `artifacts/publish/capyclaw-portal-hud-0.2.0.zip`
 （434,233 字节，sha256 `30156213445ab6eb80903b62012e1c87be6d9617e7b69e2c0029c3c468382bdb`，
 `bundledDependencies: ["@capyclaw/plugin-kit"]`；zip 内 `client/client.js` 与源码逐字节一致，206,284 字节）。
 根 `index.json` 重建（140 条）后 0.2.0 为 latest、0.1.12 降为 latest:false；

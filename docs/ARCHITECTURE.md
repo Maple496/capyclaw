@@ -1,14 +1,16 @@
 # 架构：dsh 插件工程
 
 本仓库是**插件工程**，职责收敛为一条流水线：
-**构建 dsh 插件 → 生成打包产物（`A|B|C/dist` 的 zip + 仓根 `index.json` + registry）**。
-npm 发布不在仓内：由 dsh 内的 `@capyclaw/publisher` 插件（源在本仓
-`B/official/capyclaw-publisher/`）执行。
+**构建 dsh 插件 → 生成打包产物（`artifacts/{dist,publish,publish-c}` 的 zip + 仓根 `index.json` + registry）**。
+npm 发布不在仓内：由 dsh 内的 `@capyclaw/version-sync` 插件（源在独立仓
+`capyclaw-plugins/capyclaw-version-sync`）执行；旧的 `@capyclaw/publisher` 已退役，
+源码归档在 `archive/official/capyclaw-publisher/`。
 它不包含 dsh 本体，不修改 dsh 源码，不做运行时编排与部署，也不承担测试职责。
 
-> **命名注意**：仓库目录按**分发形态**分三组——`A/`（套件 + 其构建代码）、`B/`（独立插件）、
-> `C/`（公共组件 + 打包工具）。本文与旧文档里的「A 段 / B 段 / C 段 / D 段」指的是**构建阶段**
-> （业务 → 生成包壳 → 拼装 → 二次打包），两者不是一回事。
+> **布局注意**：2026-12-02 起源码按**运行时层级**（`layers/l0-foundation` … `layers/l4-shell`）
+> 组织，构建工具在 `tooling/`，基础组件成品在 `mirror/`，分发产物在 `artifacts/`——详见
+> [repo-layout.md](repo-layout.md)。本文与旧文档里的「A 段 / B 段 / C 段 / D 段」是**构建阶段**
+> 术语（业务 → 生成包壳 → 拼装 → 二次打包），与目录无关。
 
 ---
 
@@ -18,19 +20,18 @@ npm 发布不在仓内：由 dsh 内的 `@capyclaw/publisher` 插件（源在本
         ┌──────────────────────────────────────────────┐
         │  本仓库（插件工程）                            │
         │                                              │
-        │  A/projects/  套件工程（业务 + 构建产物）        │
-        │  A/build/     A 类流水线（构建 + 拼装）          │
-        │  B/official/  独立插件（含 publisher 发布器）    │
-        │  C/packages/  公共组件                         │
-        │  C/tools/     打包工具链                        │
-        │  scripts/     流水线编排与闸                    │
+        │  layers/l0..l4/     五层源码（基石→驱动→库→套件→外壳） │
+        │  tooling/build/     唯一构建与拼装实现                 │
+        │  tooling/tools/     打包 / 校验 / 生成工具链           │
+        │  mirror/            基础组件成品（六组件 + core）      │
+        │  scripts/           流水线编排与闸                     │
         └───────────────┬──────────────────────────────┘
                         │ 产出：zip 产物 / registry 清单
                         ▼
         ┌──────────────────────────────────────────────┐
         │  dsh 运行时（npm 依赖 @deepseek-ai/dsh）       │
         │  Cordis 插件树 + profile + 服务               │
-        │  （@capyclaw/publisher 在这里发布 npm 包）     │
+        │  （@capyclaw/version-sync 在这里发布 npm 包）     │
         └──────────────────────────────────────────────┘
 ```
 
@@ -50,93 +51,150 @@ npm 发布不在仓内：由 dsh 内的 `@capyclaw/publisher` 插件（源在本
 
 | 目录 | 职责 |
 |---|---|
-| `A/projects/` | 产品项目（9 个）：四桥 `ppt/` `canvas/` `browser/` `wall/`（走统一流水线）+ 新套件 `capyclaw/` `conductor/` `rsp/`（手写宿主）+ `ink/`（占位）+ `rsp-agent-win/`（被控端代理）。桥项目内部固定 `src/`（手写）· `build/`（本项目构建期代码）· `artifacts/`（纯生成物）· `assets/` |
-| `A/build/` | 构建期基建：四桥共用流水线 `bridge-build.mjs`、项目清单 `bridges.mjs`、基建供应表 `supply.manifest.json`、快照同步 `sync-shared.mjs`、共享 lint |
-| `C/packages/` | 运行时基建（15 包）：六服务驱动（foundation / tool-host / service-host / asset-service / service-broker / editor-host）+ work-store（作品目录 `os.works`，可选 standalone）+ gateway / portal / window-kit / skills-service + 构建库 plugin-kit / suite-kit / host-shell / document-workbench |
-| `B/official/` | 独立插件本体（23 个：产品插件 + publisher + 准基建 launch-engine / launchpad / plugin-sync / plugin-drop / session-keeper 等） |
-| `B/suites/` | 独立套件：launch-engine-suite、works-suite（声明 work-store 提供者） |
-| `C/tools/` | plugin-generator（脚手架）、plugin-validator（校验）、plugin-release（打包/发布闸）、desktop-icon |
-| `D/` | 公共基础组件分发镜像：六服务提供者 + `@capyclaw/core` 聚合包，从 `C/packages` 逐字节同步（`d:sync` / `d:check`）；对外唯一声明者是 core |
+| `layers/l3-suites/` | 产品项目（8 个）：四桥 `ppt/` `canvas/` `browser/` `wall/`（走统一流水线）+ 新套件 `capyclaw/` `rsp/`（手写宿主）+ `ink/`（占位）+ `rsp-agent-win/`（被控端代理）。桥项目内部固定 `src/`（手写）· `build/`（本项目构建期代码）· `artifacts/`（纯生成物）· `assets/` |
+| `tooling/build/` | 构建期基建：四桥共用流水线 `bridge-build.mjs`、项目清单 `bridges.mjs`、基建供应表 `supply.manifest.json`、快照同步 `sync-shared.mjs`、共享 lint |
+| `layers/` | 运行时基建（13 包）：五服务驱动（foundation / tool-host / service-host / asset-service / service-broker / editor-host）+ gateway / portal / window-kit + 构建库 plugin-kit / suite-kit / host-shell / document-workbench |
+| `layers/l4-shell/` | 独立插件本体（8 个在册：产品插件 + GUI 底座 + 准基建 plugin-drop / session-keeper 等；退役件源码在 `archive/official/`） |
+| `archive/b-suites/` | 私有组合入口（当前无在册套件；`launch-engine-suite` / `works-suite` 已随产品线归档到 `archive/b-suites/archive/`） |
+| `tooling/tools/` | plugin-generator（脚手架）、plugin-validator（校验）、plugin-release（打包/发布闸）、desktop-icon |
+| `mirror/` | 公共基础组件分发镜像：六服务提供者 + `@capyclaw/core` 聚合包，从 `layers` 逐字节同步（`d:sync` / `d:check`）；对外唯一声明者是 core |
 | `scripts/` | 仓库运维入口：build-all、validate-all、bump、release、gen-registry、e2e |
 | `docs/` | 工程文档（guides / reference / reports） |
 
-**约束**：项目目录里不放基建；基建目录里不放某个项目的代码。项目的 `A/build/` 只声明差异，
-流水线实现只有 `A/build/bridge-build.mjs` 一份。
+**约束**：项目目录里不放基建；基建目录里不放某个项目的代码。项目的 `tooling/build/` 只声明差异，
+流水线实现只有 `tooling/build/bridge-build.mjs` 一份。
 
 ## 三、依赖方向
 
 ```
-A/projects/<id>/  ──────────► A/build/（流水线）
+layers/l3-suites/<id>/  ──────────► tooling/build/（流水线）
       │                        │
-      └──────────► C/packages/（基建）
+      └──────────► layers/（基建）
                        ▲
-C/tools/ ────────────────┘  └──────► A/projects/（发现插件、打包、校验）
-scripts/ ──────────────► C/packages/ + C/tools/ + A/build/
+tooling/tools/ ────────────────┘  └──────► layers/l3-suites/（发现插件、打包、校验）
+scripts/ ──────────────► layers/ + tooling/tools/ + tooling/build/
 ```
 
 **约束**：
 
-1. `C/packages/` 不得依赖 `A/projects/` 或 `B/`。
+1. `layers/` 不得依赖 `layers/l3-suites/` 或 `B/`。
 2. `@capyclaw/suite-kit` 与 `@capyclaw/plugin-kit` 保持同级落位（相对路径互相引用）。
-3. `C/tools/capyclaw-plugin-release` 以相对路径直连 `C/packages/capyclaw-suite-kit/src/{manifest,domain}.mjs`。
-4. 四桥（ppt/canvas/browser/wall）的 `A/projects/<id>/build/build-plugin.mjs` 都只声明差异配置，
-   并调用 `A/build/bridge-build.mjs` 的 `runBridgeBuild`；桥项目不能脱离仓库独立构建。
-   新套件（capyclaw/conductor/rsp）是手写宿主（`workbench/plugin.mjs` + `lib/host.mjs`），不经
+3. `tooling/tools/capyclaw-plugin-release` 以相对路径直连 `layers/l2-libraries/capyclaw-suite-kit/src/{manifest,domain}.mjs`。
+4. 四桥（ppt/canvas/browser/wall）的 `layers/l3-suites/<id>/build/build-plugin.mjs` 都只声明差异配置，
+   并调用 `tooling/build/bridge-build.mjs` 的 `runBridgeBuild`；桥项目不能脱离仓库独立构建。
+   新套件（capyclaw/rsp）是手写宿主（`workbench/plugin.mjs` + `lib/host.mjs`），不经
    runBridgeBuild——两条接入轨道并存，公共胶水正向 suite-kit 收敛（整改 P1-9）。
 5. 应用插件从 `@capyclaw/foundation/abi` 用 `createPlugin`；基建驱动也用同一 ABI 的
    `defineDriver`，但不得 `inject: ['os']`——驱动提供 `ctx.os` 依赖的服务，启动顺序不能倒挂。
 
 ## 四、统一构建链路
 
-四桥（PPT / Canvas / Browser / Wall）共用唯一流水线 `A/build/bridge-build.mjs` 的
-`runBridgeBuild()`；各自的 `A/projects/<id>/build/build-plugin.mjs` 只声明技能包、MCP 源拷贝、
+四桥（PPT / Canvas / Browser / Wall）共用唯一流水线 `tooling/build/bridge-build.mjs` 的
+`runBridgeBuild()`；各自的 `layers/l3-suites/<id>/build/build-plugin.mjs` 只声明技能包、MCP 源拷贝、
 基建供应子集、包外壳、编辑器选项与 sanity 清单（端口不在其中：embedded 形态挂宿主路由，
 独立开发态由 OS 分配）。根 `npm run build` / `npm run check` 并行调度四桥，
-单项目仍可独立运行。新套件（capyclaw/conductor/rsp）走手写宿主轨道，不经此流水线。
+单项目仍可独立运行。新套件（capyclaw/rsp）走手写宿主轨道，不经此流水线。
 
 ### 四段契约（A → B → C → D）
 
 ```text
 A 业务代码（唯一手写处）
-   A/projects/<id>/src/**            业务实现：工具/能力/core/skills/UI + 业务钩子（relay 的业务装配）
-   A/projects/<id>/build/build-plugin.mjs   声明：端口、包外壳、套件、skill 表
-   A/projects/<id>/README*.md、LICENSE.agpl、THIRD_PARTY_NOTICES.md   静态资产
+   layers/l3-suites/<id>/src/**            业务实现：工具/能力/core/skills/UI + 业务钩子（relay 的业务装配）
+   layers/l3-suites/<id>/build/build-plugin.mjs   声明：端口、包外壳、套件、skill 表
+   layers/l3-suites/<id>/README*.md、LICENSE.agpl、THIRD_PARTY_NOTICES.md   静态资产
         │  B 提供框架：包外壳（package.json / plugin.mjs / cordis.patch.yml）+ 运行时骨架
-        │  （server/workbench-framework.mjs：HTTP/MCP/锁/发现/独立入口）
+        │  （server/workbench-framework.mjs：注入 packageDir 的薄壳，实现住 suite-kit）
         ▼
 B 打包（产物零手写，白名单闸强制）
-   A/projects/<id>/artifacts/plugin/<pkg>/   10 / 6 / 5 个包的完整源码树
+   layers/l3-suites/<id>/artifacts/plugin/<pkg>/   10 / 6 / 5 个包的完整源码树
         │  每个外壳文件都由 render* 函数生成；版本来自 contract.mjs / suiteVersion
         ▼
-C 拼装（A/build/assemble-suite.mjs）
-   A/artifacts/suites/<bridge>/package/           自包含 suite 包：成员与依赖进包内 node_modules，
+C 拼装（tooling/build/assemble-app.mjs，唯一实现）
+   artifacts/suites/<bridge>/package/           自包含 suite 包：成员与依赖进包内 node_modules，
                                            dsh-suite.json 的 path 改写为 ./node_modules/<包名>
         │  services.json 的 ${PACKAGE_DIR}/node_modules/... 因此真实可解析
         ▼
-D 二次打包（C/tools/capyclaw-plugin-release）
-   A|B|C/dist/<name>-<version>.zip         每个 zip 解压后都能独立校验 / 加载 / 起服务；
+D 二次打包（tooling/tools/capyclaw-plugin-release）
+   artifacts/{dist,publish,publish-c}/<name>-<version>.zip         每个 zip 解压后都能独立校验 / 加载 / 起服务；
                                            A 套件（成员已内嵌）/ B 独立插件 / C 供拼装的组件
 ```
 
 ### A 段只写业务：B 提供框架
 
-`A/build/framework/workbench-framework.mjs` 是 B 段的运行时框架，构建时拷进每个包的
-`server/workbench-framework.mjs`。它负责所有基础设施：服务宿主选择与降级、端口复用、
+`@capyclaw/suite-kit/src/workbench.mjs`（`@capyclaw/suite-kit/workbench`）是运行时框架的
+**唯一实现**。每个包里的 `server/workbench-framework.mjs` 是构建（`tooling/build/bridge-build.mjs`）
+生成的薄壳：它用 `import.meta.url` 算出自己所在包根并注入 `packageDir`，其余全部转出。
+
+> 2026-11-30 之前这里写的是「构建时拷进每个包」——那份 339 行实现确实被原样拷成 8 份
+> 副本，改一处要同步 8 处。现在实现只有一份，薄壳只表达「我是哪个包」。
+
+框架负责所有基础设施：服务宿主选择与降级、端口复用、
 单实例锁、优雅关闭、请求超时、MCP Streamable HTTP 装配、/assets 兜底、`bridge.json`
 发现文件、独立运行入口（`node server/relay.mjs --port --dir`）。
 
 **双模并存**：workbench 有两种承载形态，共享同一 `createWorkbench({...})` 业务内核——
 
 - **embedded（DSH profile 默认）**：`server/embedded-host.mjs` 作为宿主进程内插件，入口
-  `plugin.mjs` 经 `createPlugin + rawPlugin`（raw@1，登记于基石准入闸）拿原生 ctx，
-  `inject: ['webServer']` 挂 `/capyclaw/<ns>` 路由、工具经 `registerWithDsh` 注册进 `ctx.tools`，
-  无独立端口、无 relay 子进程。
+  `plugin.mjs` 以标准插件声明 `workbench@1`（browser/ppt/canvas/wall 四个桥套件工作台，
+  2026-12-02 起；同日 mail、rsp、unkernel 三个直连套件也迁入；capyclaw 一个直连套件
+  仍是 `raw@1` 并登记于基石准入闸），`inject: ['os']` 后拿内核门面——挂 `/capyclaw/<ns>`
+  路由、工具经 `registerWithDsh` 注册进 `ctx.tools`，无独立端口、无 relay 子进程。
 - **standalone（独立开发态）**：`node server/relay.mjs --port --dir` 起独立进程，由
   workbench-framework 提供端口复用 / 单实例锁 / MCP 装配；`src/server/relay.mjs` 保留业务装配钩子。
 
+**宿主「面」装配也只有一个实现（2026-12-02 起）**：embedded 形态下每个工作台都要装配
+同一组面——工具面（`registerWithDsh` 规范路径 + 老宿主 `modeGate` 降级）、能力描述符面、
+`__host__` 自检端点、表面握手（`/embed.js` + `/api/surface`）、活动台账、释放栈。
+这六件事收敛在内核端口 `ctx.os.workbench`，唯一实现是
+`layers/l0-foundation/capyclaw-foundation/lib/workbench/faces.mjs`（应用只依赖 ABI，不 import L2 库）。
+`workbench@1` 复合接口（`foundation/lib/adapters/workbench.mjs`）直接调用该端口完成装配，
+所以桥套件与 browser 的 `server/embedded-host.mjs` 都只写业务启动、不再出现面装配循环：
+
+- 桥套件（ppt / canvas / wall）的 `server/embedded-host.mjs` 由 `tooling/build/bridge-build.mjs`
+  生成，只导出 `setup` / `activate`（起 relay、返回 `{ registry, url, editorUrl, ... }`），
+  面装配由 `workbench@1` 适配器完成；
+- browser 的手写 `layers/l3-suites/browser/src/server/embedded-host.mjs` 同样只留业务 `setup`；
+- 内核缺席（standalone / 单测）时，模板回退用创建 `workbench@1` 的入口形态由适配器报
+  `os.workbench` 能力缺失，standalone 直接走 `server/relay.mjs`；
+- 业务差异只留在数据（工具注册表、描述符语义、标题、台账 id），不再有第二份装配循环。
+
+> 2026-12-02 之前模板里有约 180 行面装配代码、browser 手写宿主又有一份等价副本：工具注册
+> 两条路径、描述符循环、`__host__`、握手、台账、disposer 各一份，改一处要同步两处（browser
+> 曾因此漏挂 `/embed.js`）。现在「怎么装配」只有 `foundation/lib/workbench/faces.mjs` 一份。
+
+**工作台插件形状也收敛成标准接口（同日）**：ABI 新增复合接口 `workbench@1`
+（`foundation/abi/kinds.mjs`），应用只声明 `id` / `mountPath` / `domain` / `setup`，
+`foundation/lib/adapters/workbench.mjs` 负责把上面六个面装配起来。browser 是首个样板：
+入口 `plugin.mjs` 由 `tooling/build/bridge-build.mjs` 以 `workbenchAbi: 'workbench'` 生成
+`createPlugin + workbench({...})`，`server/embedded-host.mjs` 只剩业务 `setup`（起 relay、
+返回 `{ registry, url, editorUrl, ... }`），不再拿原生 `ctx`、不再 import 装配库。
+同日 ppt / canvas / wall 三个生成模板按同一开关迁移完成，allowlist 的 raw 段
+共删掉四条工作台（`browser`/`ppt`/`canvas`/`wall`，10→6）。
+
+mail 随后成为首个**直连套件**样板（同日）：它的宿主不再自装工具/描述符/自检/表面，
+`lib/host.mjs` 只导出 `setup`，用 `@capyclaw/suite-kit/host` 的
+`setupSuiteWorkbenchHost({ host, os, log }, config, spec)` 拉起 Himalaya 业务运行时
+（与 capyclaw/rsp 共用的「宿主包模式」：服务断言、前缀 probe、listen 兜底、台账、
+逆序释放），面装配交给 `workbench@1` 适配器；描述符面与旧 raw 完全等价——`setup` 返回
+`publishDescriptors({ baseUrl })`，适配器只负责调用与注销，conductor 发现的字段形状不变
+（`contract/capabilities.json` 仍是唯一来源）。allowlist 的 raw 段因此再加一条删除
+（10→6→5）。
+
+rsp 紧接 mail 迁出（同日）：同样只留 `setup` + 宿主包模式，但它的「会话模式守卫 +
+常驻连接启动」必须在工具面注册之后执行，因此 `workbench@1` 的 setup 返回值新增
+`afterFaces()`（适配器在工具面/描述符面之后、自检与表面握手之前调用，承接
+旧宿主胶水（已删除）的 afterTools 语义）。allowlist 再删一条（10→6→5→4）。
+
+unkernel 同日最后一个迁出：同样只留 `setup` + 宿主包模式，差异只有两处——数据目录解析
+改读窄宿主包的 `profileContext.dir`（不再逐个探测宿主服务），沙箱 pool 的释放登记在
+`afterFaces()` 上（工具面就位之后才能关）。allowlist 再删一条（10→6→5→4→3），raw 工作台
+只剩 capyclaw 一个（自管标签真源 + 4 条 session-tabs exact 路由，待单独设计迁移），
+raw 段总数 2：capyclaw + capyclaw-file-center（gateway 已于 2026-12-02 迁出：两条顶层前缀走
+`own-server@1` 的 `mounts`，`gateway_*` 工具面走 `tool-provider@1`）。
+
 `relay.mjs` 并未删除——早期文档「workbench 已无 relay 子进程」只描述了 embedded 一面，此处补全。
 
-A 段的 `src/server/relay.mjs` 因此只剩业务决策（`createWorkbench({...})` 的钩子）：
+套件层的 `src/server/relay.mjs` 因此只剩业务决策（`createWorkbench({...})` 的钩子）：
 
 | 钩子 | A 段回答的业务问题 |
 |---|---|
@@ -150,10 +208,10 @@ A 段的 `src/server/relay.mjs` 因此只剩业务决策（`createWorkbench({...
 
 ```
 npm run build
-  → scripts/build-all.mjs（并行调度，cwd = A/projects/<id>）
-      ├─ A/projects/ppt/build/build-plugin.mjs     ─┐
-      ├─ A/projects/canvas/build/build-plugin.mjs   ├─ runBridgeBuild(config)
-      └─ A/projects/browser/build/build-plugin.mjs ─┘
+  → scripts/build-all.mjs（并行调度，cwd = layers/l3-suites/<id>）
+      ├─ layers/l3-suites/ppt/build/build-plugin.mjs     ─┐
+      ├─ layers/l3-suites/canvas/build/build-plugin.mjs   ├─ runBridgeBuild(config)
+      └─ layers/l3-suites/browser/build/build-plugin.mjs ─┘
           0. 公共插件快照 syncSharedDir（src/mcp/shared 与包内 server/shared/）
           1. 生成工具契约快照与 capabilities.json
           1.8 生成 workbench 包外壳（package.json / plugin.mjs / cordis.patch.yml）
@@ -170,7 +228,7 @@ npm run build
 
 > `artifacts/plugin/` 是**构建产物 / npm 包源**，不是分发目录。分发产物按消费形态落各组、
 > 代码与产物同处一个大目录：
-> `A/dist`（套件 zip）、`A/artifacts/suites`（拼装包）、`B/dist`（独立插件）、`C/dist`（组件）；
+> `artifacts/dist`（套件 zip）、`artifacts/suites`（拼装包）、`artifacts/publish`（独立插件）、`artifacts/publish-c`（组件）；
 > 跨类的东西在仓根：`index.json`（源索引）、`dist/source`（整源包）、`dist/verification`（交付证据）、
 > `dist/runtime`（测试/bench 运行时）。
 
@@ -190,8 +248,8 @@ C 段把两种约定统一成「包内 node_modules」：成员、成员依赖�
 解压 → suite 走 `dsh-suite validate` + 成员在包内 + `services.json` 路径可解析；
 普通包 `import(main)` 校验 `name/apply`；服务型包真起进程探 `/healthz`。
 
-基建来源分两类并在构建期注入：公共插件快照由 `A/build/sync-shared.mjs` 的 `PUBLIC_SHARED`
-清单管理；plugin-kit 文件由 `A/build/bridge-build.mjs` 的 `INFRA_KIT_FILES` 供应表管理，
+基建来源分两类并在构建期注入：公共插件快照由 `tooling/build/sync-shared.mjs` 的 `PUBLIC_SHARED`
+清单管理；plugin-kit 文件由 `tooling/build/bridge-build.mjs` 的 `INFRA_KIT_FILES` 供应表管理，
 每个项目通过 `kitInfra` 选择所需子集。新增项目只需提供配置，不复制流水线实现。
 
 ## 五、打包与发布
@@ -199,15 +257,15 @@ C 段把两种约定统一成「包内 node_modules」：成员、成员依赖�
 | 环节 | 命令 | 产物 |
 |---|---|---|
 | 版本 | `node scripts/release/bump.mjs <pkg> <level> [--write]` / `--sync-refs` | 只改 A 段版本源（contract.mjs / SKILL_PACKAGES / suiteVersion），产物由构建重新生成 |
-| 构建 | `npm run build` / `npm run check` | `A/projects/<id>/artifacts/plugin/` |
-| 拼装 | `npm run assemble` | `A/artifacts/suites/<bridge>/package/`（自包含 suite 包） |
-| 打包 | `npm run release`（内含 assemble → release-all / index / source / verify / **verify:standalone**） | `A|B|C/dist/*.zip`、`index.json`、`dist/source/*.zip` |
-| 闸 | `validate-all`（结构）、`verify-source`（zip 源标准）、`verify:standalone`（解压可运行）、`check-outputs`（位置 + 新鲜度）、`check-parity`（与 publisher 的发现集/发布闸等价）、`check-registry`（清单一致，e2e L1 常态跑） | — |
-| 发布 | dsh 内 `@capyclaw/publisher` 插件（`publisher_preview` → `publisher_execute`） | npm |
+| 构建 | `npm run build` / `npm run check` | `layers/l3-suites/<id>/artifacts/plugin/` |
+| 拼装 | `npm run assemble` | `artifacts/suites/<bridge>/package/`（自包含 suite 包） |
+| 打包 | `npm run release`（内含 assemble → release-all / index / source / verify / **verify:standalone**） | `artifacts/{dist,publish,publish-c}/*.zip`、`index.json`、`dist/source/*.zip` |
+| 闸 | `validate-all`（结构）、`verify-source`（zip 源标准）、`verify:standalone`（解压可运行）、`check-outputs`（位置 + 新鲜度）、`check-registry`（清单一致，e2e L1 常态跑） | — |
+| 发布 | dsh 内 `@capyclaw/version-sync` 插件（`versionsync_scan` → `versionsync_publish`） | npm |
 
 发布集合 = `discoverPlugins()` 过闸结果 = `meta/capyclaw-registry.json`（`gen-registry` 生成），
-外加支撑库清单（`scripts/lib/publish-set.mjs`，plugin-kit / document-workbench /
-host-shell / skills-service）——支撑库在 registry 外，由 publisher 插件显式清单发布。
+外加支撑库清单（`scripts/lib/publish-set.mjs`，plugin-kit / suite-kit / document-workbench /
+host-shell / portal）——支撑库在 registry 外，由 dsh 内 `@capyclaw/version-sync` 插件显式清单发布。
 suite 包一律从 C 段拼装产物打包（zip 内自带成员），不再从源码目录直接打包。
 
 ## 六、插件间通信的通道
@@ -252,9 +310,9 @@ suite 包一律从 C 段拼装产物打包（zip 内自带成员），不再从�
 - `<id>-workbench`：`role:'runtime'`，headless 即可写稿 / 体检 / 导出，不依赖编辑器在线。
 - `<id>-editor`：`role:'ui'`，`requires` 只声明 `capabilities{<ns>.runtime:'^<contractVersion>'}`，
   **不写 workbench 包版本**；`provides{<ns>.editor:<contractVersion>}`。
-- 运行时解析（`A/projects/ppt/src/server/editor-assets.mjs`）两道闸：资产齐全 + 契约 major 一致；
+- 运行时解析（`layers/l3-suites/ppt/src/server/editor-assets.mjs`）两道闸：资产齐全 + 契约 major 一致；
   不过 → warn 并降级 headless（找不到 editor 包不 warn，headless 合法）。
-- 版本政策（`A/projects/ppt/README.suite.md`）：workbench 契约不兼容 → contract major+1 且
+- 版本政策（`layers/l3-suites/ppt/README.suite.md`）：workbench 契约不兼容 → contract major+1 且
   workbench + 8 skill major 同步；editor 只须契约快照 major 跟上，包版本独立
   （`node scripts/release/bump.mjs @capyclaw/ppt-editor --set`）。
 
@@ -279,6 +337,6 @@ suite 包一律从 C 段拼装产物打包（zip 内自带成员），不再从�
 
 ### 当前进度
 
-只有 ppt 声明 `editorPackage` 拆包（`A/projects/ppt/build/build-plugin.mjs:161`）；canvas / browser
+只有 ppt 声明 `editorPackage` 拆包（`layers/l3-suites/ppt/build/build-plugin.mjs:161`）；canvas / browser
 分阶段推进。闸靠「产物里有无 editor 包」判定，不写死 ppt。browser 非文档桥（`model:null`），
-其 UI 线语义 = 仪表盘壳保真 + 冷引擎诚实快速失败（`A/projects/browser/test/ui-offline.test.mjs`）。
+其 UI 线语义 = 仪表盘壳保真 + 冷引擎诚实快速失败（`layers/l3-suites/browser/test/ui-offline.test.mjs`）。

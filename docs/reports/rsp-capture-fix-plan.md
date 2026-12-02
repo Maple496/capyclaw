@@ -1,7 +1,7 @@
 # RSP capture 核心稳定性修复清单（待接手）
 
-状态（2026-11-23）：另一会话正在改 `A/projects/rsp-agent-win/{index.js,lib/capture.mjs,lib/pipeline.mjs,scripts/run-local.mjs}`、
-`A/projects/rsp/workbench/lib/client.mjs` 并新增 `scripts/evolve.mjs`。**接手前提**：这些文件的 WIP 已提交或明确收尾
+状态（2026-11-23）：另一会话正在改 `layers/l3-suites/rsp-agent-win/{index.js,lib/capture.mjs,lib/pipeline.mjs,scripts/run-local.mjs}`、
+`layers/l3-suites/rsp/workbench/lib/client.mjs` 并新增 `scripts/evolve.mjs`。**接手前提**：这些文件的 WIP 已提交或明确收尾
 （`git status` 中不再出现它们的未提交改动），避免同文件并发覆盖。本清单只描述意图与验收，不预设补丁文本。
 
 ## 已落地（不撞车部分，勿重复做）
@@ -36,7 +36,7 @@
 10. **背压已修（workbench 侧）**：agent 侧 terminate 阈值与 workbench 断流阈值同为 64MB，保持同步即可，无需再改。
 
 ## 验证流程（接手后）
-1. 复跑基线：`node --test A/projects/rsp-agent-win/test/*.test.mjs` 与 rsp workbench 全量（当前 69/69）。
+1. 复跑基线：`node --test layers/l3-suites/rsp-agent-win/test/*.test.mjs` 与 rsp workbench 全量（当前 69/69）。
 2. 隔离 bench（暂停生产观众 rsp_disconnect，避免 4 路 4K DDA 竞争）：
    `node scripts/bench-with-cpu.mjs --seconds 15 --clicks 15 --stability 30 --jpegfps 15 --h264fps 55 --gpudirectfps 55 --bitrate 8000 --gop 1 --bufmult 1 --mfscenario video_conference --mfrate u_vbr`
 3. 判定：capture 持续核数对比旧 bundle ≈1.9 ↓≥30%；glass-to-glass p99 回归 ≤10ms；jpeg fps ≥0.95×目标；

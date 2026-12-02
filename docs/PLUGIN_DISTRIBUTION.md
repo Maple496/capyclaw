@@ -1,17 +1,17 @@
 # 插件分发机制
 
-本仓库产出的分发物有三种：**npm 包**（主渠道，由 dsh 内 `@capyclaw/publisher` 插件发布）、
-**zip 产物**（`A/dist`、`B/dist`、`C/dist`）、**registry 清单**（`meta/capyclaw-registry.json`）。
+本仓库产出的分发物有三种：**npm 包**（主渠道，由 dsh 内 `@capyclaw/version-sync` 插件发布）、
+**zip 产物**（`artifacts/dist`、`artifacts/publish`、`artifacts/publish-c`）、**registry 清单**（`meta/capyclaw-registry.json`）。
 安装发生在用户的 dsh 环境（`~/.dsh/profiles/<name>/package.json`），本仓库不负责安装动作本身。
 
-> 历史上的 `C/tools/install-plugins.mjs`（本地 link/批量安装）与 `dshd` 启动器
+> 历史上的 `tooling/tools/install-plugins.mjs`（本地 link/批量安装）与 `dshd` 启动器
 > 已随运行编排代码移出仓库（见 `../dsh-archive/`）。
 
 ## 分发物
 
 | 产物 | 生成命令 | 用途 |
 |---|---|---|
-| npm 包 | dsh 内 `publisher_execute`（见 [PUBLISHING.md](PUBLISHING.md)） | 用户 `dsh plugin add @capyclaw/xxx` 安装 |
+| npm 包 | dsh 内 `versionsync_publish`（见 [PUBLISHING.md](PUBLISHING.md)） | 用户 `dsh plugin add @capyclaw/xxx` 安装 |
 | zip 产物 | `npm run release-all` → `<A\|B\|C>/dist/<name>-<version>.zip` | 离线分发 / 私有镜像（按消费形态分三类，见下） |
 | 索引 | `npm run release-index` → `index.json` | zip 目录索引（schema 1，条目带 `class`） |
 | 整源包 | `npm run release-source` → `dist/source/dsh-plugin-source-*.zip` | 按 plugin-source/1 标准的整源交付 |
@@ -21,26 +21,26 @@
 ## 三类分发物：A / B / C
 
 代码与产物放在同一个大目录里：`release-all` 按消费形态把 zip 写进 `<类>/dist`，
-仓库根的 `index.json` 用 `file` 指向 `A/dist/xxx.zip` 这样的路径，并带 `class` 字段：
+仓库根的 `index.json` 用 `file` 指向 `artifacts/dist/xxx.zip` 这样的路径，并带 `class` 字段：
 
 | 类 | 目录 | 是什么 | 谁装 | 判定 |
 |---|---|---|---|---|
-| **A 套件类** | `A/dist/` | 组合包：成员与依赖已内嵌，必须走完 build → assemble → 打包 才能产出 | 终端用户，装一个即得全套 | 自己带 suite 清单且清单里有成员 |
-| **B 独立类** | `B/dist/` | 单插件：解压即装、独立运行，不依赖任何套件 | 终端用户按需选装 | 既不是套件、也不被任何套件组合 |
-| **C 组件类** | `C/dist/` | 零件：被套件清单引用，供 A 类流水线拼装；单独装没有意义 | **不装**，只给流水线当输入 | 被任一 suite 清单列为成员 |
+| **A 套件类** | `artifacts/dist/` | 组合包：成员与依赖已内嵌，必须走完 build → assemble → 打包 才能产出 | 终端用户，装一个即得全套 | 自己带 suite 清单且清单里有成员 |
+| **B 独立类** | `artifacts/publish/` | 单插件：解压即装、独立运行，不依赖任何套件 | 终端用户按需选装 | 既不是套件、也不被任何套件组合 |
+| **C 组件类** | `artifacts/publish-c/` | 零件：被套件清单引用，供 A 类流水线拼装；单独装没有意义 | **不装**，只给流水线当输入 | 被任一 suite 清单列为成员 |
 
-当前对应关系：A = ppt-suite / canvas-suite / browser-suite；B = launchpad / port-sidebar /
-scrapling / windows-control / ddr0-client / llm-tempkey / plugin-sync / launch-engine /
-publisher；C = 各 workbench、skill、foundation、service-host / tool-host /
-asset-service / editor-host、service-broker。
+当前对应关系：A = ppt-suite / canvas-suite / browser-suite；B = 独立插件（plugin-drop /
+session-keeper / session-tabs / portal-hud / chat-slot / caption-map / skin-clean /
+delegation-channel 等，完整清单见 `artifacts/publish`）；C = 各 workbench、skill、
+foundation、service-host / tool-host / asset-service / editor-host、service-broker。
 
-实现见 `C/tools/capyclaw-plugin-release/lib/classes.mjs`（类别定义）与
-`lib/surface.mjs`（判定）。成员清单取 `A/artifacts/suites/<bridge>/package/dsh-suite.json`
+实现见 `tooling/tools/capyclaw-plugin-release/lib/classes.mjs`（类别定义）与
+`lib/surface.mjs`（判定）。成员清单取 `artifacts/suites/<bridge>/package/dsh-suite.json`
 与源码树 `dsh-suite.json` 的并集（前者含 build 期注入的公共插件）。
 
 - 单包发布也按类别落盘：`release <包名>` 自动写进 `<类>/dist`，不会平铺；
 - 旧布局（`dist/plugins` 或 `dist/A|B|C`）会在下次 `release --all` 时自动迁入 `<类>/dist`，
-  旧拼装产物 `dist/suites` 迁到 `A/artifacts/suites`（只搬不删，无法归类的留在原目录并提示）；
+  旧拼装产物 `dist/suites` 迁到 `artifacts/suites`（只搬不删，无法归类的留在原目录并提示）；
 - 未来新增流水线类型：在 `classes.mjs` 的 `CLASS_DEFS` 加一条、在 `surface.mjs` 的
   分类判据加一条即可——打包 / 索引 / 整源包 / 各道闸都按 `CLASS_IDS` 迭代。
 
@@ -62,7 +62,7 @@ C/                                   # 组件类
 ├── packages/  tools/                #   组件源码与打包工具
 └── dist/<name>-<version>.zip        #   组件 zip（gitignored）
 
-index.json                           # 源索引：file 指向 A/dist/...、B/dist/...、C/dist/...
+index.json                           # 源索引：file 指向 artifacts/dist/...、artifacts/publish/...、artifacts/publish-c/...
 dist/                                # 只放跨类产物
 ├── source/dsh-plugin-source-*.zip   #   整源包（index.json + 三类 dist；默认保留最新 1 份）
 ├── verification/<run-id>/           #   交付验证证据与日志（默认保留最新 3 次）
@@ -70,15 +70,15 @@ dist/                                # 只放跨类产物
 ```
 
 消费方把**源地址指向仓库根**（或解压后的整源包根）即可：根上有 `index.json`，
-zip 在 `A/dist`、`B/dist`、`C/dist`。
+zip 在 `artifacts/dist`、`artifacts/publish`、`artifacts/publish-c`。
 
 `npm run check:outputs`（已并入 `npm run check` / `npm run release`）会拦截散落产物，
 并校验新鲜度：`index.json` 与最新整源包不得早于最新插件 zip。
 
-> `A/artifacts/suites/<bridge>/package/` 是**拼装产物**：suite 的成员包与依赖都在包内
+> `artifacts/suites/<bridge>/package/` 是**拼装产物**：suite 的成员包与依赖都在包内
 > `node_modules/`，`dsh-suite.json` 的 path 已改写为 `./node_modules/<包名>`，
 > 且 `package.json` 的 `bundledDependencies` 已写成完整依赖闭包。
-> `npm run release-all` 对 suite 一律从这里打包，因此 `A/dist/<suite>.zip`
+> `npm run release-all` 对 suite 一律从这里打包，因此 `artifacts/dist/<suite>.zip`
 > 解压后 `dsh-suite validate` / `install` 直接可用（zip 内自带全部成员）。
 
 ## 自包含口径（唯一形态）
@@ -110,19 +110,20 @@ zip 在 `A/dist`、`B/dist`、`C/dist`。
 
 衔接点：
 
-- `A/build/assemble-suite.mjs`（C 段）：拼装完调用 `makeSelfContained`；
-- `C/tools/capyclaw-plugin-release`（发布 zip）：`beforeZip` 里调用同一个函数，薄包一并补齐；
-- `@capyclaw/publisher`（发布 npm）：suite 从 `A/artifacts/suites/<bridge>/package` 发布，
-  其它包在临时 staging 里自包含后再 `npm publish`；找不到拼装产物直接报错，不静默降级。
+- `tooling/build/assemble-app.mjs`（C 段，唯一拼装实现 = `tooling/build/lib/app-assemble.mjs`）：拼装完调用 `makeSelfContained`；
+- `tooling/tools/capyclaw-plugin-release`（发布 zip）：`beforeZip` 里调用同一个函数，薄包一并补齐；
+- `@capyclaw/version-sync`（发布 npm）：suite 从 `artifacts/suites/<bridge>/package` 发布；
+  其它包按 `files` 原样发（依赖经 registry 解析）。它的 staging 只做 manifest 版本改写与
+  pack/内容闸，**不做**依赖内联——内联是上面 assemble 那一步的事。
 
-闸门：`npm run check:selfcontained` 对每个分发件跑**真实 `npm pack --dry-run`**，
-断言直接依赖与传递闭包全部在 tarball 内。已并入 `npm run check` 与 `npm run release`。
+闸门：`node scripts/checks/check-self-contained.mjs` 对每个分发件跑**真实 `npm pack --dry-run`**，
+断言直接依赖与传递闭包全部在 tarball 内（`npm run release` 的第 4 步；`npm run check` 不含）。
 
 本地回收（默认 dry-run，`--yes` 才删）：`npm run clean` 打印计划，
 `npm run clean:apply` 执行；细节见 [plugin-packaging.md](guides/plugin-packaging.md#5-本地产物回收)。
 
 > 各项目的 `artifacts/plugin/` 不在 `dist/` 下：它是构建产物 / npm 包源（提交进仓），
-> suite 清单用相对路径直接引用；分发时才由 `release-all` 打包进 `A/dist/`。
+> suite 清单用相对路径直接引用；分发时才由 `release-all` 打包进 `artifacts/dist/`。
 
 ## Registry（meta/capyclaw-registry.json）
 
@@ -137,10 +138,10 @@ zip 在 `A/dist`、`B/dist`、`C/dist`。
   "version": 1,
   "plugins": [
     {
-      "name": "@capyclaw/launchpad",
-      "version": "1.1.0",
-      "path": "./B/official/capyclaw-launchpad",
-      "directory": "B/official/capyclaw-launchpad",
+      "name": "@capyclaw/plugin-drop",
+      "version": "0.1.4",
+      "path": "./layers/l4-shell/capyclaw-plugin-drop",
+      "directory": "layers/l4-shell/capyclaw-plugin-drop",
       "category": "tool",
       "platform": "both"
     }
@@ -152,7 +153,7 @@ zip 在 `A/dist`、`B/dist`、`C/dist`。
 
 ```bash
 # 安装单个插件到 profile
-dsh plugin --profile web add @capyclaw/launchpad
+dsh plugin --profile web add @capyclaw/plugin-drop
 
 # 或直接编辑 ~/.dsh/profiles/web/package.json 的 dependencies，
 # 然后在 profile 目录执行包管理器安装

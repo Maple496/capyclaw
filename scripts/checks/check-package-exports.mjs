@@ -29,7 +29,7 @@ function walk(dir) {
   }
 }
 
-for (const base of ['C/packages', 'C/tools', 'B/official']) walk(path.join(ROOT, base))
+for (const base of ['layers', 'tooling/tools']) walk(path.join(ROOT, base))
 
 function targets(value, out = []) {
   if (typeof value === 'string') out.push(value)
@@ -60,7 +60,7 @@ for (const manifest of manifests) {
 if (manifests.length === 0) {
   /* 空扫必须失败：0 个包"通过"是假绿，比红更危险。 */
   console.error('包导出校验失败：没有扫描到任何 package.json。')
-  console.error('扫描根为 C/packages、C/tools、B/official。若仓库刚做过目录重构，'
+  console.error('扫描根为 layers、tooling/tools、layers/l4-shell。若仓库刚做过目录重构，'
     + '多半是 git 索引未更新（visibility 把目录全判成未准入）——先更新索引再跑。')
   process.exitCode = 1
 } else if (errors.length) {

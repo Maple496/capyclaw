@@ -22,8 +22,8 @@ import { pathToFileURL } from 'node:url'
 
 import { parse as parseYaml } from 'yaml'
 
-import { ROOT, Recorder } from './harness.mjs'
-import { BRIDGES } from '../../A/build/bridges.mjs'
+import { ROOT, Recorder, waitFor } from './harness.mjs'
+import { BRIDGES } from '../../tooling/build/bridges.mjs'
 
 /** 公共基建行只允许由 @capyclaw/core 声明；套件 patch 出现任意一条都是回退。 */
 const INFRA_ROWS = new Set([
@@ -32,9 +32,9 @@ const INFRA_ROWS = new Set([
 
 /** 套件包：优先用拼装产物（用户实际安装的那份），没有才退回构建产物。 */
 function suiteDirOf(bridge) {
-  const assembled = path.join(ROOT, 'A/artifacts/suites', bridge.id, 'package')
+  const assembled = path.join(ROOT, 'artifacts/suites', bridge.id, 'package')
   if (fs.existsSync(path.join(assembled, 'cordis.patch.yml'))) return assembled
-  return path.join(ROOT, 'A/projects', bridge.dir, 'artifacts', 'plugin', bridge.suite)
+  return path.join(ROOT, 'layers/l3-suites', bridge.dir, 'artifacts', 'plugin', bridge.suite)
 }
 
 function expectedTools(suiteDir, ns) {
@@ -43,10 +43,70 @@ function expectedTools(suiteDir, ns) {
   return (meta.capabilities || []).flatMap((cap) => cap.provides?.tools || [])
 }
 
+const KERNEL_CACHE = new Map()
+/** 内核从拼装产物里取（与该套件运行时同一份 foundation，底座依赖可解析），
+ * 而不是从源码目录 import：源码目录没有 node_modules，`@capyclaw/plugin-kit` 之类
+ * 的底座依赖解析不到。 */
+async function loadFoundationKernel(suiteDir) {
+  if (KERNEL_CACHE.has(suiteDir)) return KERNEL_CACHE.get(suiteDir)
+  const entry = path.join(suiteDir, 'node_modules', '@capyclaw', 'foundation', 'lib', 'kernel.mjs')
+  const module = await import(pathToFileURL(entry).href)
+  KERNEL_CACHE.set(suiteDir, module.createKernel)
+  return module.createKernel
+}
+
 /** 假宿主：一个真 HTTP server + 真路由表 + 真工具表，形状与 DSH 的 webServer/tools 一致。 */
 async function mountHost() {
   const routes = []
   const tools = new Map()
+  const descriptors = new Map()
+  const toolsService = {
+    register(tool) {
+      tools.set(tool.name, tool)
+      return () => tools.delete(tool.name)
+    },
+  }
+  /* tool-host 面：workbench@1 适配器的工具面与描述符面只经这两个方法落到宿主表。
+   * 真宿主里是 @capyclaw/tool-host；这里最小实现，保留「注册即可调用」语义。
+   * `api` 是公共服务契约：browser 宿主用 assertServiceApi 校验 major，
+   * 缺了会 E_ADAPTER_THREW（与真宿主 tool-host 的 createServiceApi('toolHost', ...) 一致）。 */
+  const toolHost = {
+    api: Object.freeze({ name: 'toolHost', version: '1.0.0', capabilities: Object.freeze([]) }),
+    registerWithDsh({ tools: table } = {}, registry = {}, options = {}) {
+      /* 真 registerWithDsh 的 registry.TOOLS 是对象数组（每项有 name/description/inputSchema），
+       * 实现从 registry.TOOL_IMPL[name] 取；返回值是**释放函数**（面装配会把它 push 进
+       * disposer 栈，dispose 时调用；返回对象会导致工具残留）。 */
+      const meta = Array.isArray(registry?.TOOLS) ? registry.TOOLS : []
+      const names = meta.map((tool) => (typeof tool === 'string' ? tool : tool?.name)).filter(Boolean)
+      const errors = []
+      const disposers = []
+      for (const name of names) {
+        const impl = registry?.TOOL_IMPL?.[name]
+        if (typeof impl !== 'function' || !table || typeof table.register !== 'function') {
+          errors.push(name)
+          continue
+        }
+        const tool = meta.find((item) => (typeof item === 'string' ? item : item?.name) === name)
+        const dispose = table.register({
+          name,
+          description: (tool && typeof tool === 'object' && tool.description) || name,
+          parameters: (tool && typeof tool === 'object' && tool.inputSchema) || {},
+          output: { schema: { type: 'object', additionalProperties: true }, render: (value) => value },
+          execute: async (args, exec) => impl(args, exec),
+        })
+        if (typeof dispose === 'function') disposers.push(dispose)
+      }
+      return () => { for (const dispose of disposers) { try { dispose() } catch { /* 已释放 */ } } }
+    },
+    registerCapabilityDescriptor(descriptor, options = {}) {
+      const name = descriptor?.name || descriptor?.tool || ''
+      descriptors.set(name, { ...descriptor, baseUrl: options?.baseUrl || '' })
+      return { ok: true, name }
+    },
+    unregisterCapabilityDescriptor(name) {
+      return descriptors.delete(name)
+    },
+  }
   const webServer = {
     port: 0,
     register(route) {
@@ -63,14 +123,8 @@ async function mountHost() {
     reflect: {
       get(name) {
         if (name === 'webServer') return webServer
-        if (name === 'tools') {
-          return {
-            register(tool) {
-              tools.set(tool.name, tool)
-              return () => tools.delete(tool.name)
-            },
-          }
-        }
+        if (name === 'tools') return toolsService
+        if (name === 'toolHost') return toolHost
         return undefined
       },
     },
@@ -147,10 +201,29 @@ export async function runLayer() {
         process.env[name] = dir
       }
       host = await mountHost()
-      const mod = await import(pathToFileURL(path.join(workbenchDir, 'server', 'embedded-host.mjs')).href)
-      rec.check(`${label} 插件声明 inject: ['webServer']`, JSON.stringify(mod.inject) === '["webServer"]', JSON.stringify(mod.inject))
+      /* 2026-12-02 起工作台是 workbench@1 标准插件：入口 apply 只认内核（ctx.os），
+       * 面装配由内核适配器完成。这里用拼装产物里的真 foundation 内核 + 假宿主服务
+       * 走真实 mount 链路，校验 /capyclaw/<ns> 前缀、工具注册、__host__ 与 dispose。 */
+      const createKernel = await loadFoundationKernel(suiteDir)
+      host.kernel = createKernel(host.ctx)
+      host.ctx.os = host.kernel.os
+      const mod = await import(pathToFileURL(path.join(workbenchDir, 'plugin.mjs')).href)
+      const entrySource = fs.readFileSync(path.join(workbenchDir, 'plugin.mjs'), 'utf8')
+      rec.check(`${label} 入口是 workbench@1 标准插件`,
+        Array.isArray(mod.inject) && mod.inject.includes('os')
+          && typeof mod.apply === 'function' && /workbench\(\s*\{/.test(entrySource),
+        JSON.stringify({ inject: mod.inject, workbench: /workbench\(\s*\{/.test(entrySource) }))
+      rec.check(`${label} 插件声明 os.workbench 能力依赖`,
+        Boolean(pkg.dsh?.requires?.capabilities?.['os.workbench']) && /os\.workbench@\^1/.test(entrySource),
+        JSON.stringify(pkg.dsh?.requires?.capabilities || {}))
 
       dispose = await mod.apply(host.ctx, {})
+      /* 内核挂载是异步的：apply 只返回 disposer，start（setup → relay 启动 → 面装配）
+       * 在后台结算。等前缀路由出现再断言，否则会读到空路由/空工具表——
+       * 真宿主同样要等 ready（loader 的 handle.ready）。 */
+      await waitFor(() => host.routes.some((route) => route.kind === 'prefix'), {
+        timeoutMs: 20000, label: `${label} 工作台启动`,
+      }).catch(() => {})
       const mount = `/capyclaw/${ns}`
       const prefixRoutes = host.routes.filter((route) => route.kind === 'prefix')
       rec.check(`${label} 编辑器挂到 ${mount}（prefix 路由）`,
@@ -173,15 +246,24 @@ export async function runLayer() {
       const registered = selfCheck.json?.tools?.registered || []
       rec.check(`${label} __host__ 报 mode=embedded`,
         selfCheck.json?.mode === 'embedded' && selfCheck.json?.mountPath === mount, JSON.stringify(selfCheck.json || {}).slice(0, 100))
-      rec.check(`${label} 工具注册 ${registered.length}/${expected.length}，0 失败`,
-        expected.length > 0 && registered.length === expected.length && (selfCheck.json?.tools?.errors || []).length === 0,
-        JSON.stringify(selfCheck.json?.tools?.errors || []).slice(0, 160))
-      rec.check(`${label} 注册名与 capabilities.json 完全一致`,
-        expected.every((name) => registered.includes(name)), expected.filter((name) => !registered.includes(name)).join(', '))
+      /* 零工具套件（wall：主区空态选择器，`bridges.mjs` 里 hasTools=false）不注册工具，
+       * 断言改成「挂载成功且没有注册失败」，不再要求 capabilities.json 里有工具。 */
+      const zeroTool = bridge.hasTools === false
+      if (zeroTool) {
+        rec.check(`${label} 零工具套件：工具表为空且 0 失败`,
+          registered.length === 0 && expected.length === 0 && (selfCheck.json?.tools?.errors || []).length === 0,
+          JSON.stringify(selfCheck.json?.tools || {}).slice(0, 160))
+      } else {
+        rec.check(`${label} 工具注册 ${registered.length}/${expected.length}，0 失败`,
+          expected.length > 0 && registered.length === expected.length && (selfCheck.json?.tools?.errors || []).length === 0,
+          JSON.stringify(selfCheck.json?.tools?.errors || []).slice(0, 160))
+        rec.check(`${label} 注册名与 capabilities.json 完全一致`,
+          expected.every((name) => registered.includes(name)), expected.filter((name) => !registered.includes(name)).join(', '))
+      }
 
-      /* 5. 真调一个只读工具：契约探测（不需要编辑器页面）。 */
-      const capTool = host.tools.get(`${ns}_capabilities`)
-      rec.check(`${label} 宿主工具表里有 ${ns}_capabilities`, Boolean(capTool))
+      /* 5. 真调一个只读工具：契约探测（不需要编辑器页面）。零工具套件没有这个工具。 */
+      const capTool = zeroTool ? null : host.tools.get(`${ns}_capabilities`)
+      if (!zeroTool) rec.check(`${label} 宿主工具表里有 ${ns}_capabilities`, Boolean(capTool))
       if (capTool) {
         const result = await capTool.execute({})
         /* 工具实现可能直接返回对象，也可能返回 { text } / { content:[text] }
@@ -241,6 +323,9 @@ export async function runLayer() {
     } finally {
       if (dispose) {
         try { await dispose() } catch { /* 已失败，忽略清理错误 */ }
+      }
+      if (host?.kernel) {
+        try { await host.kernel.dispose() } catch { /* 内核释放尽力而为 */ }
       }
       if (host) await host.close().catch(() => {})
       for (const dir of homes) fs.rmSync(dir, { recursive: true, force: true })

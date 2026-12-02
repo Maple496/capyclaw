@@ -1,0 +1,54 @@
+{
+  "name": "@capyclaw/delegation-channel",
+  "version": "0.1.1",
+  "description": "Subagent delegation channel for capyclaw mode-locked sessions: an additive system-prompt section that tells a locked session it may dispatch a DSH subagent for the other domains (web capture, mail drafting), a child-session contract (never rewrite the parent's workbench, never perform irreversible/confirm-required actions, only return artifacts), and a global tool guard that hard-denies a child's call into the parent's locked domain because workbench content is session-bound.",
+  "type": "module",
+  "main": "./index.js",
+  "exports": {
+    ".": "./index.js",
+    "./channel": "./lib/channel.mjs",
+    "./package.json": "./package.json"
+  },
+  "dsh": {
+    "bundle": {
+      "patch": "./cordis.patch.yml"
+    },
+    "category": "service",
+    "platform": "both"
+  },
+  "dependencies": {
+    "@capyclaw/foundation": "^0.1.16",
+    "@capyclaw/plugin-kit": "^0.2.15"
+  },
+  "engines": {
+    "dsh": "^0.2.0-rc.2",
+    "node": ">=18"
+  },
+  "meta": {
+    "title": "子代理委派通道",
+    "description": "锁定工作模式的会话向外借能力：用 DSH subagent（独立会话、不继承父锁）做网采/查资料/邮件草拟，结果回传父会话。三道闸：①锁定会话的出口政策（别新开会话、别退回 shell）②子代理契约（不代写父工作台、不做发送/删除等需确认动作、只回传素材结论与文件路径、一点一次）③全局 toolGuard 硬拒子代理调用父会话锁定领域的工具（工作台内容随会话绑定，写了父会话看不到）。零配置、零新传输、不改 routing card。"
+  },
+  "files": [
+    "index.js",
+    "lib/",
+    "cordis.patch.yml",
+    "README.md",
+    "test/"
+  ],
+  "license": "MIT",
+  "publishConfig": {
+    "access": "public"
+  },
+  "scripts": {
+    "test": "node --test --test-isolation=none test/*.test.mjs"
+  },
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/Maple496/capyclaw.git",
+    "directory": "layers/l4-shell/capyclaw-delegation-channel"
+  },
+  "bugs": {
+    "url": "https://github.com/Maple496/capyclaw/issues"
+  },
+  "homepage": "https://github.com/Maple496/capyclaw/tree/main/layers/l4-shell/capyclaw-delegation-channel#readme"
+}

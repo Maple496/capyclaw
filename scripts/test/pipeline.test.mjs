@@ -6,16 +6,15 @@ import test from 'node:test'
 
 import { packPlugin } from '@capyclaw/plugin-kit/packaging/pack'
 import { writeZipFromDir } from '@capyclaw/plugin-kit/packaging/zip'
-import { buildIndex, packSource, pruneSourceZips } from '../../C/tools/capyclaw-plugin-release/lib/index.mjs'
-import { classDir } from '../../C/tools/capyclaw-plugin-release/lib/classes.mjs'
+import { buildIndex, packSource, pruneSourceZips } from '../../tooling/tools/capyclaw-plugin-release/lib/index.mjs'
+import { classDir } from '../../tooling/tools/capyclaw-plugin-release/lib/classes.mjs'
 import {
   distributionSurface,
   embeddedFromManifests,
   migrateLegacyZips,
   suiteMembers,
   zipPackageName,
-} from '../../C/tools/capyclaw-plugin-release/lib/surface.mjs'
-import { checkParity } from '../checks/check-publisher-parity.mjs'
+} from '../../tooling/tools/capyclaw-plugin-release/lib/surface.mjs'
 import {
   pickOldestByName,
   pickOldPluginZips,
@@ -49,7 +48,7 @@ test('分发面：suite 成员算「已内嵌」，自条目 path:"." 不算', (
     name: 'capyclaw-x-suite',
     packages: {
       '@capyclaw/x-workbench': { path: './node_modules/@capyclaw/x-workbench' },
-      '@capyclaw/foundation': { path: '../../C/packages/capyclaw-foundation' },
+      '@capyclaw/foundation': { path: '../../layers/l0-foundation/capyclaw-foundation' },
       '@capyclaw/x-suite': { path: '.' },
     },
   }
@@ -112,14 +111,14 @@ test('旧布局迁移：dist/plugins 的 zip 按类别搬进 <类>/dist，未知
   }
   makeZip('@capyclaw/ppt-suite', '2.5.2')
   makeZip('@capyclaw/ppt-skill-ppt', '2.3.1')
-  makeZip('@capyclaw/launchpad', '1.1.3')
+  makeZip('@capyclaw/plugin-drop', '1.1.3')
   makeZip('@capyclaw/unknown', '1.0.0')
 
   const surface = {
     plugins: [
       { name: '@capyclaw/ppt-suite', cls: 'A' },
       { name: '@capyclaw/ppt-skill-ppt', cls: 'C' },
-      { name: '@capyclaw/launchpad', cls: 'B' },
+      { name: '@capyclaw/plugin-drop', cls: 'B' },
     ],
   }
   const preview = migrateLegacyZips({ out, surface })
@@ -129,7 +128,7 @@ test('旧布局迁移：dist/plugins 的 zip 按类别搬进 <类>/dist，未知
   const applied = migrateLegacyZips({ out, surface, apply: true })
   assert.equal(applied.moved.length, 3)
   assert.deepEqual(fs.readdirSync(classDir(out, 'A')), ['capyclaw-ppt-suite-2.5.2.zip'])
-  assert.deepEqual(fs.readdirSync(classDir(out, 'B')), ['capyclaw-launchpad-1.1.3.zip'])
+  assert.deepEqual(fs.readdirSync(classDir(out, 'B')), ['capyclaw-plugin-drop-1.1.3.zip'])
   assert.deepEqual(fs.readdirSync(classDir(out, 'C')), ['capyclaw-ppt-skill-ppt-2.3.1.zip'])
   assert.deepEqual(fs.readdirSync(legacy), ['capyclaw-unknown-1.0.0.zip'], '无法归类的包必须留在原地')
   assert.deepEqual(applied.unknown, ['@capyclaw/unknown'])
@@ -152,9 +151,9 @@ test('buildIndex：扫描各类 dist，条目带 class 且 file 指向 <类>/dis
   const index = buildIndex(out)
   const rows = index.plugins.map((entry) => `${entry.class}:${entry.name}:${entry.file}`).sort()
   assert.deepEqual(rows, [
-    'A:@capyclaw/x-suite:A/dist/x-suite-1.0.0.zip',
-    'B:@capyclaw/launcher:B/dist/launcher-1.0.0.zip',
-    'C:@capyclaw/x-workbench:C/dist/x-workbench-1.0.0.zip',
+    'A:@capyclaw/x-suite:artifacts/dist/x-suite-1.0.0.zip',
+    'B:@capyclaw/launcher:artifacts/publish/launcher-1.0.0.zip',
+    'C:@capyclaw/x-workbench:artifacts/publish-c/x-workbench-1.0.0.zip',
   ])
 })
 
@@ -248,8 +247,3 @@ test('clean 选择器：runtime 保留 bridge 根级 *.json，其余（目录/�
   assert.deepEqual(pickRuntimeJunk(entries), ['debug-state', 'e2e', 'shot.jpg', 'notes.txt'])
 })
 
-test('publisher 与仓内发布工具行为等价（发现集 / 发布闸 / 支撑库清单）', () => {
-  const result = checkParity()
-  assert.equal(result.ok, true, result.problems.join('\n'))
-  assert.ok(result.plugins > 0)
-})

@@ -42,7 +42,7 @@ import {
   renderWorkbenchHost,
   renderWorkbenchPackage,
   workspacePackageDir,
-} from '../../A/build/bridge-build.mjs'
+} from '../../tooling/build/bridge-build.mjs'
 
 function tempDir(t) {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'bridge-build-test-'))
@@ -152,14 +152,11 @@ test('renderWorkbenchHost：默认挂宿主路由（webServer + mountPath），�
   assert.match(src, /if \(webServer\) \{/, '有 webServer 时必须走 embedded 分支')
   assert.match(src, /relayOptions\.webServer = webServer/)
   assert.match(src, /relayOptions\.mountPrefix = mountPath/)
-  assert.match(src, /tools\.register\(\{/, '工具面必须在宿主里注册（不再经 MCP 桥）')
-  /* DSH 的 ToolDefinition 要求 output { schema, render }；缺 output 时 register 抛
-     TypeError，apply 直接失败（2026-11-09 实测 27 个工具全部消失）。 */
-  assert.match(src, /output: \{/, '注册工具必须带 output')
-  assert.match(src, /schema: OUTPUT_SCHEMA/, 'output.schema 必须有值')
-  assert.match(src, /render: \(_args, value\) => \[\{ type: 'text'/, 'output.render 必须返回文本块')
-  assert.match(src, /catch \(error\) \{[\s\S]*toolState\.errors\.push/, '单个工具失败不能拖垮整批注册')
-  assert.match(src, /path: mountPath \+ '\/__host__'/, '必须有自检端点')
+  assert.match(src, /faces\.attachToolFace\(\{/, '工具面必须交给内核装配器（唯一实现）')
+  /* 工具注册细节（output { schema, render }、单工具失败隔离）住在装配器里：
+     模板再写一份就是第二真源。 */
+  assert.doesNotMatch(src, /tools\.register\(\{|OUTPUT_SCHEMA|schema: OUTPUT_SCHEMA/, '模板不得再自带注册循环/工具 schema')
+  assert.match(src, /faces\.attachHostProbe\(\{/, '自检端点必须交给装配器')
   assert.doesNotMatch(src, /\bundefined\b/, '生成模板不得出现 undefined 字面量（assertRendered 禁止标记）')
   assertParsesAsModule(t, src, 'workbench-host')
 })
@@ -169,7 +166,7 @@ test('renderWorkbenchHost：headless 分支只在声明 editorPackage 时织入�
    * 保证共享模板改动不影响其它 bridge 的产物字节。 */
   const plain = renderWorkbenchHost({ ...WORKBENCH_CFG, ns: 'canvas' })
   assert.doesNotMatch(plain, /editorAvailable/, '未拆包的 bridge 不得出现 editorAvailable')
-  assert.match(plain, /const portal = await loadPortal\(\)/, '未拆包时台账无条件解析')
+  assert.match(plain, /void faces\.recordWorkbenchActivity\(\{/, '未拆包时台账由装配器无条件记录')
   assertParsesAsModule(t, plain, 'workbench-host-plain')
 
   /* 声明 editorPackage（ppt 形态）：headless 分支织入。 */
@@ -192,7 +189,7 @@ test('renderWorkbenchHost：headless 分支只在声明 editorPackage 时织入�
 
 test('套件 cordis.patch.yml（产物）：工作台是宿主路由行，只 insert、不带 URL/端口', (t) => {
   const patchFile = path.join(
-    REPO_ROOT, 'A/projects', 'ppt', 'artifacts', 'plugin', 'capyclaw-ppt-suite', 'cordis.patch.yml',
+    REPO_ROOT, 'layers/l3-suites', 'ppt', 'artifacts', 'plugin', 'capyclaw-ppt-suite', 'cordis.patch.yml',
   )
   if (!fs.existsSync(patchFile)) {
     t.skip('尚未构建产物（先跑 npm run build）')
@@ -221,7 +218,7 @@ test('套件 cordis.patch.yml（产物）：工作台是宿主路由行，只 in
   )
   /* skill 行逐个插入：期望值取自 src/skills 真源（2026-11 技能合并 8→2 后
    * 不再硬编码个数，避免技能增删时 golden 腐烂）。 */
-  const skillsRoot = path.join(REPO_ROOT, 'A/projects', 'ppt', 'src', 'skills')
+  const skillsRoot = path.join(REPO_ROOT, 'layers/l3-suites', 'ppt', 'src', 'skills')
   const skillCount = fs.readdirSync(skillsRoot, { withFileTypes: true })
     .filter((e) => e.isDirectory() && fs.existsSync(path.join(skillsRoot, e.name, 'SKILL.md')))
     .length
@@ -251,7 +248,7 @@ test('套件 cordis.patch.yml（产物）：工作台是宿主路由行，只 in
 // ---------------------------------------------------------------------------
 
 test('renderWorkbenchPackage：repository.directory 指向仓内真实存在的目录（历史腐烂点回归）', () => {
-  const pkgDir = path.join(REPO_ROOT, 'A/projects', 'ppt', 'artifacts', 'plugin', 'capyclaw-ppt-workbench')
+  const pkgDir = path.join(REPO_ROOT, 'layers/l3-suites', 'ppt', 'artifacts', 'plugin', 'capyclaw-ppt-workbench')
   const json = renderWorkbenchPackage({ cfg: WORKBENCH_CFG, pkgDir, version: '2.4.5' })
   const pkg = JSON.parse(json)
 
@@ -282,7 +279,7 @@ test('renderWorkbenchPackage：repository.directory 指向仓内真实存在的�
 })
 
 test('renderWorkbenchPackage：dependencies 按名字排序，workspaceDeps 自动取 ^<本地版本>', () => {
-  const pkgDir = path.join(REPO_ROOT, 'A/projects', 'ppt', 'artifacts', 'plugin', 'capyclaw-ppt-workbench')
+  const pkgDir = path.join(REPO_ROOT, 'layers/l3-suites', 'ppt', 'artifacts', 'plugin', 'capyclaw-ppt-workbench')
   const json = renderWorkbenchPackage({
     cfg: {
       ...WORKBENCH_CFG,
@@ -298,7 +295,7 @@ test('renderWorkbenchPackage：dependencies 按名字排序，workspaceDeps 自�
   assert.deepEqual(names, [...names].sort((a, b) => a.localeCompare(b)), '依赖必须排序（产物可比对）')
   /* 版本从工作区实际 package.json 派生，避免手写 range 与产物脱钩 */
   const foundationVersion = JSON.parse(
-    fs.readFileSync(path.join(REPO_ROOT, 'C/packages', 'capyclaw-foundation', 'package.json'), 'utf8'),
+    fs.readFileSync(path.join(REPO_ROOT, 'layers', 'l0-foundation', 'capyclaw-foundation', 'package.json'), 'utf8'),
   ).version
   assert.equal(pkg.dependencies['@capyclaw/foundation'], '^' + foundationVersion)
 })
@@ -308,7 +305,7 @@ test('renderWorkbenchPackage：dependencies 按名字排序，workspaceDeps 自�
 // ---------------------------------------------------------------------------
 
 test('renderEditorPackage：ui 成员包外壳——member 无 patch、定位模块为 main、独立 semver', (t) => {
-  const pkgDir = path.join(REPO_ROOT, 'A/projects', 'ppt', 'artifacts', 'plugin', 'capyclaw-ppt-editor')
+  const pkgDir = path.join(REPO_ROOT, 'layers/l3-suites', 'ppt', 'artifacts', 'plugin', 'capyclaw-ppt-editor')
   const json = renderEditorPackage({
     cfg: {
       pkgName: '@capyclaw/ppt-editor',
@@ -334,7 +331,7 @@ test('renderEditorPackage：ui 成员包外壳——member 无 patch、定位模
   assert.equal(pkg.publishConfig.access, 'public')
   /* 发布闸 PLUGIN_KIT_REQUIRED：非 suite 包必须依赖 foundation 或 plugin-kit。 */
   const kitVersion = JSON.parse(
-    fs.readFileSync(path.join(REPO_ROOT, 'C/packages', 'capyclaw-plugin-kit', 'package.json'), 'utf8'),
+    fs.readFileSync(path.join(REPO_ROOT, 'layers', 'l0-foundation', 'capyclaw-plugin-kit', 'package.json'), 'utf8'),
   ).version
   assert.equal(pkg.dependencies['@capyclaw/plugin-kit'], '^' + kitVersion)
   assert.ok(!pkg.repository.directory.includes('\\'))
@@ -364,7 +361,7 @@ test('renderSuiteManifest：声明 editorPackage 时加 ui 成员（无 row）�
     components: [],
     support: [],
   }
-  const suitePkgDir = path.join(REPO_ROOT, 'A/projects', 'ppt', 'artifacts', 'plugin', 'capyclaw-ppt-suite')
+  const suitePkgDir = path.join(REPO_ROOT, 'layers/l3-suites', 'ppt', 'artifacts', 'plugin', 'capyclaw-ppt-suite')
   const baseCfg = { ns: 'ppt', workbenchDir: 'capyclaw-ppt-workbench', bridge: { editor: 'optional' } }
 
   const withEditor = renderSuiteManifest({
@@ -411,7 +408,7 @@ test('单向依赖：workbench 永不依赖 editor，editor 只经 capability �
     components: [],
     support: [],
   }
-  const suitePkgDir = path.join(REPO_ROOT, 'A/projects', 'ppt', 'artifacts', 'plugin', 'capyclaw-ppt-suite')
+  const suitePkgDir = path.join(REPO_ROOT, 'layers/l3-suites', 'ppt', 'artifacts', 'plugin', 'capyclaw-ppt-suite')
   const m = renderSuiteManifest({
     cfg: {
       ns: 'ppt', workbenchDir: 'capyclaw-ppt-workbench', bridge: { editor: 'optional' },
@@ -438,10 +435,10 @@ test('单向依赖：workbench 永不依赖 editor，editor 只经 capability �
 // renderSuiteServices
 // ---------------------------------------------------------------------------
 
-test('renderSuiteServices：只剩技能服务；工作台在宿主进程内，不再由 broker 拉起', () => {
+test('renderSuiteServices：当前无独立进程，清单恒为空；工作台在宿主进程内', () => {
   const manifest = {
     workbench: { pkgName: '@capyclaw/ppt-workbench' },
-    services: ['skills'],
+    services: ['workbench'],
   }
   const json = renderSuiteServices({ manifest })
   const { services } = JSON.parse(json)
@@ -450,14 +447,14 @@ test('renderSuiteServices：只剩技能服务；工作台在宿主进程内，�
    * 一旦这里又出现 <ns>-workbench，说明有人把它改回了 sidecar 服务。 */
   assert.equal(services.find((s) => /-workbench$/.test(String(s.id))), undefined, '工作台不得再进 services.json')
 
-  const skills = services.find((s) => s.id === 'dsh-skills')
-  assert.ok(skills, 'manifest.services 含 skills 时必须起技能服务')
-  assert.equal(skills.ports.main, 'auto', '端口必须交给 broker 分配，不得写死数字')
-  assert.equal(skills.cmd[1], '${PACKAGE_DIR}/node_modules/@capyclaw/skills-service/server.mjs')
+  /* 2026-11-30：skills-service 退役后没有任何套件需要独立进程，清单必须为空。 */
+  assert.deepEqual(services, [], 'skills-service 退役后 services.json 必须为空')
 
-  /* 反例：不含 skills 的套件（canvas/browser）不得凭空多起一个进程 */
-  const without = JSON.parse(renderSuiteServices({ manifest: { ...manifest, services: [] } }))
-  assert.deepEqual(without.services, [])
+  /* 反例：仍声明已退役的 'skills' 必须炸，而不是静默产出一个起不来的进程 */
+  assert.throws(
+    () => renderSuiteServices({ manifest: { ...manifest, services: ['skills'] } }),
+    /skills-service 已于 2026-11-30 退役/,
+  )
 })
 
 // ---------------------------------------------------------------------------
@@ -491,15 +488,23 @@ test('renderSuiteManifest：suite 清单的 path 全部可解析，且能力/端
   const skillPackages = [
     { slug: 'api', skill: 'pptist-api', name: '@capyclaw/ppt-skill-api', dir: 'capyclaw-ppt-skill-api', version: '2.3.0' },
   ]
-  const suitePkgDir = path.join(REPO_ROOT, 'A/projects', 'ppt', 'artifacts', 'plugin', 'capyclaw-ppt-suite')
+  const suitePkgDir = path.join(REPO_ROOT, 'layers/l3-suites', 'ppt', 'artifacts', 'plugin', 'capyclaw-ppt-suite')
   const cfg = { ns: 'ppt', workbenchDir: 'capyclaw-ppt-workbench', mcp: { id: 'mcp-ppt' } }
 
   const out = renderSuiteManifest({
     cfg, manifest, packageVersion: '2.4.5', contractVersion: '2.4.0', skillPackages, suitePkgDir,
   })
 
-  assert.equal(out.name, 'capyclaw-ppt-suite')
-  assert.equal(out.version, '2.5.0')
+  /* 身份只有一份：清单不再写 name/version，从同目录 package.json 读（suite-kit 的
+   * 继承规则）。写两处就会分叉——2026-11-30 之前清单写 0.1.1、包写 0.1.8。 */
+  assert.equal(out.name, undefined, '清单不再自带 name（身份来源 = suite 包 package.json）')
+  assert.equal(out.version, undefined, '清单不再自带 version（身份来源 = suite 包 package.json）')
+
+  /* 底座按名字声明：components 里的底座进 base，条目由底座自己的清单展开。 */
+  assert.deepEqual(out.base, ['@capyclaw/service-host'])
+  assert.equal(out.packages['@capyclaw/service-host'], undefined,
+    '底座不得在 packages 里手抄一份（依赖倒置：能力与版本由底座自己拥有）')
+  assert.equal(out.components, undefined, 'components 字段已由 base 取代')
 
   const wb = out.packages['@capyclaw/ppt-workbench']
   assert.equal(wb.role, 'runtime')
@@ -551,10 +556,10 @@ test('renderSuiteManifest：suite 清单的 path 全部可解析，且能力/端
   )
   assert.equal(out.rows[1].name, '@capyclaw/ppt-skill-api')
 
-  /* 组件路径同样必须是可解析的相对路径 */
-  for (const component of out.components) {
-    const abs = path.resolve(suitePkgDir, component)
-    assert.ok(fs.existsSync(path.join(abs, 'package.json')), `components 必须指向真实包: ${component}`)
+  /* 底座（原先的 components）只按名字声明；路径由拼装期从底座自己的清单展开，
+   * 所以这里断言名字确实是登记的底座包，而不是检查相对路径。 */
+  for (const baseName of out.base) {
+    assert.match(baseName, /^@capyclaw\//, `base 必须是包名: ${baseName}`)
   }
 })
 
@@ -564,7 +569,7 @@ test('renderSuiteManifest：suite 清单的 path 全部可解析，且能力/端
 
 test('renderSuitePackage：依赖从实际成员派生，repository.directory 可解析', () => {
   const manifest = { pkgName: '@capyclaw/ppt-suite', version: '2.5.0', description: 'PPT 工作台套件', dshSuiteKit: { suites: ['capyclaw-ppt-suite'] } }
-  const suitePkgDir = path.join(REPO_ROOT, 'A/projects', 'ppt', 'artifacts', 'plugin', 'capyclaw-ppt-suite')
+  const suitePkgDir = path.join(REPO_ROOT, 'layers/l3-suites', 'ppt', 'artifacts', 'plugin', 'capyclaw-ppt-suite')
   const json = renderSuitePackage({ manifest, cfg: { ns: 'ppt' }, suitePkgDir, dependencies: { '@capyclaw/foundation': '^0.1.4' } })
   const pkg = JSON.parse(json)
 
@@ -590,7 +595,7 @@ test('MIT_LICENSE 与 REPO_AUTHOR 是稳定常量（改动会让全部生成包�
 })
 
 test('workspacePackageDir 能解析仓内包，未知包返回 null', () => {
-  assert.equal(workspacePackageDir('@capyclaw/foundation'), path.join(REPO_ROOT, 'C/packages', 'capyclaw-foundation'))
+  assert.equal(workspacePackageDir('@capyclaw/foundation'), path.join(REPO_ROOT, 'layers', 'l0-foundation', 'capyclaw-foundation'))
   assert.equal(workspacePackageDir('@capyclaw/definitely-not-a-package'), null)
 })
 
@@ -615,7 +620,7 @@ test('renderSuiteManifest：不产生任何 mcp-client 行', () => {
     components: ['capyclaw-service-host'],
     support: [{ name: '@capyclaw/foundation', role: 'runtime' }],
   }
-  const suitePkgDir = path.join(REPO_ROOT, 'A/projects', 'ppt', 'artifacts', 'plugin', 'capyclaw-ppt-suite')
+  const suitePkgDir = path.join(REPO_ROOT, 'layers/l3-suites', 'ppt', 'artifacts', 'plugin', 'capyclaw-ppt-suite')
   const cfg = { ns: 'ppt', workbenchDir: 'capyclaw-ppt-workbench' }
   const out = renderSuiteManifest({
     cfg, manifest, packageVersion: '2.4.5', contractVersion: '2.4.0', skillPackages: [], suitePkgDir,
@@ -626,7 +631,7 @@ test('renderSuiteManifest：不产生任何 mcp-client 行', () => {
 })
 
 test('制品与生成器一致：ppt 套件 patch 是宿主行，services.json 不再起工作台', () => {
-  const patchFile = path.join(REPO_ROOT, 'A/artifacts/suites/ppt/package/cordis.patch.yml')
+  const patchFile = path.join(REPO_ROOT, 'artifacts/suites/ppt/package/cordis.patch.yml')
   const patch = parseYaml(fs.readFileSync(patchFile, 'utf8'))
   const rows = patch.flatMap((op) => op.insert)
   const workbench = rows.find((r) => r.id === 'ppt-workbench')
@@ -634,6 +639,6 @@ test('制品与生成器一致：ppt 套件 patch 是宿主行，services.json �
   assert.deepEqual(workbench.config, { mountPath: '/capyclaw/ppt' })
   assert.equal(rows.some((r) => /dsh-mcp-client/.test(String(r.name))), false, '制品 patch 仍有 mcp 行')
 
-  const services = JSON.parse(fs.readFileSync(path.join(REPO_ROOT, 'A/artifacts/suites/ppt/package/services.json'), 'utf8'))
+  const services = JSON.parse(fs.readFileSync(path.join(REPO_ROOT, 'artifacts/suites/ppt/package/services.json'), 'utf8'))
   assert.equal(services.services.some((s) => /-workbench$/.test(String(s.id))), false, '工作台不该出现在 services.json')
 })

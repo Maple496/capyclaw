@@ -60,14 +60,14 @@ export async function apply(ctx, config) {
 ## 3. 用脚手架生成
 
 ```bash
-# 在仓库根目录执行（脚手架在 C/tools/capyclaw-plugin-generator）
-node C/tools/capyclaw-plugin-generator/bin/create-plugin.mjs --help
+# 在仓库根目录执行（脚手架在 tooling/tools/capyclaw-plugin-generator）
+node tooling/tools/capyclaw-plugin-generator/bin/create-plugin.mjs --help
 ```
 
 最常用：
 
 ```bash
-node C/tools/capyclaw-plugin-generator/bin/create-plugin.mjs \
+node tooling/tools/capyclaw-plugin-generator/bin/create-plugin.mjs \
   --name dsh-my-service \
   --type service \
   --title "My Service" \
@@ -130,7 +130,7 @@ suite 的 `checks` 用 `contract` 类型调用这个工具并校验 major 版本
 新插件不要重复实现 HTTP/MCP/锁/校验/状态/资产/编辑器。脚手架会自动把公共插件源码快照到 `server/shared/`：
 
 ```bash
-node A/build/sync-shared.mjs \
+node tooling/build/sync-shared.mjs \
   --out ./my-plugins/my-plugin/server/shared --force
 ```
 
@@ -145,7 +145,7 @@ import { createEditorHost } from './shared/editor-host.mjs'
 
 同进程插件也可以直接 `inject: ['serviceHost', 'toolHost', 'assets', 'editorHost']`，由 DSH 加载公共插件，不需要快照。状态持久化（journal/checkpoint）直接用 `@capyclaw/document-workbench/store/file-backend`，不再有 `ctx.state` 服务。
 
-公共插件版本升级后，重跑 `A/build/sync-shared.mjs`，并把 `server/shared/SHARED_MANIFEST.json` 一起提交，保证插件可独立分发。
+公共插件版本升级后，重跑 `tooling/build/sync-shared.mjs`，并把 `server/shared/SHARED_MANIFEST.json` 一起提交，保证插件可独立分发。
 
 ## 7. suite 与 domain
 
@@ -156,22 +156,22 @@ import { createEditorHost } from './shared/editor-host.mjs'
 安装 suite 到 profile：
 
 ```bash
-node C/packages/capyclaw-suite-kit/bin/dsh-suite.mjs install \
+node layers/l2-libraries/capyclaw-suite-kit/bin/dsh-suite.mjs install \
   ./my-plugins/my-service/plugin/my-service-suite --profile web
 ```
 
 安装 domain：
 
 ```bash
-node C/packages/capyclaw-suite-kit/bin/dsh-domain.mjs install \
+node layers/l2-libraries/capyclaw-suite-kit/bin/dsh-domain.mjs install \
   ./my-plugins/my-service/domains/my-service --profile domain-my-service
 ```
 
 校验：
 
 ```bash
-node C/packages/capyclaw-suite-kit/bin/dsh-suite.mjs validate <suite-dir>
-node C/packages/capyclaw-suite-kit/bin/dsh-domain.mjs validate <domain-dir>
+node layers/l2-libraries/capyclaw-suite-kit/bin/dsh-suite.mjs validate <suite-dir>
+node layers/l2-libraries/capyclaw-suite-kit/bin/dsh-domain.mjs validate <domain-dir>
 ```
 
 ## 8. 测试
@@ -208,7 +208,7 @@ dsh plugin --profile web add /path/to/plugin
 suite：
 
 ```bash
-node C/packages/capyclaw-suite-kit/bin/dsh-suite.mjs install /path/to/suite --profile web
+node layers/l2-libraries/capyclaw-suite-kit/bin/dsh-suite.mjs install /path/to/suite --profile web
 ```
 
 安装后 profile 的 `dsh.profile.bundles` 会出现 suite 名；MCP 工具以 `mcp__<serverName>__<tool>` 出现在模型工具列表。
@@ -216,10 +216,10 @@ node C/packages/capyclaw-suite-kit/bin/dsh-suite.mjs install /path/to/suite --pr
 ## 10. 打包
 
 ```bash
-node C/tools/capyclaw-plugin-generator/bin/pack-plugin.mjs ./my-plugins/my-service/plugin/my-service
+node tooling/tools/capyclaw-plugin-generator/bin/pack-plugin.mjs ./my-plugins/my-service/plugin/my-service
 ```
 
-产物在仓根 `B/dist/capyclaw-my-service-<version>.zip`（类别按消费形态自动落 A/B/C）。打包器与
+产物在仓根 `artifacts/publish/capyclaw-my-service-<version>.zip`（类别按消费形态自动落 A/B/C）。打包器与
 `dsh-release release` 是同一实现，会：
 
 - 过插件规范验证与发布闸（`engines.dsh`、`dsh.bundle.patch`、`publishConfig.access` 等）；

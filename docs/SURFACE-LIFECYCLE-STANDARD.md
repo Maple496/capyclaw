@@ -3,7 +3,8 @@
 > 可见性驱动的表面渲染生命周期 · 无头优先 · 注册类型统一遵循
 >
 > 状态：**已落地 v1.0**（规范 + 实现记录 + 符合度闸）。三阶段全部实现并通过 `check:visibility` 闸（ppt/canvas/browser/wall/rsp 五类型对齐，含负例验证）。上游依据：`docs/ARCHITECTURE.md §八 双轨契约`、`docs/BRIDGE-STANDARD.md`、`docs/guides/plugin-ux-standard.md`。
-> 适用范围：**每一个被注册的工作台 / 表面类型**（ppt、canvas、browser、rsp、wall、capyclaw、scrapling……及未来新增者）。
+> 适用范围：**每一个被注册的工作台 / 表面类型**（ppt、canvas、browser、rsp、wall、capyclaw……及未来新增者；
+> 已归档的 scrapling 曾是外部渲染类样板）。
 > 术语：**表面 surface** = 主区里一块给人看的可视化承载（通常是一个 iframe 编辑器 / 仪表盘）。**宿主 host** = portal-hud 主区舞台 + window-kit。**渲染面 render plane** = 表面里真正烧 CPU/GPU 的绘制与帧生产。
 
 ---
@@ -38,7 +39,7 @@
 
 | 平面 | 内容 | 可见性行为 | 真源模块（现状） |
 |---|---|---|---|
-| **权威 / 数据面** | 服务端文档 store + journal + 作品目录 | **永远在线**（只要会话 hasContent）；与可见性无关；空闲驱逐只回收内存、不丢真相 | `document-workbench/src/session`、`work-store`、PPT `store/sessions.mjs`（`IDLE_TTL_MS=5min` 仅内存） |
+| **权威 / 数据面** | 服务端文档 store + journal + 作品目录 | **永远在线**（只要会话 hasContent）；与可见性无关；空闲驱逐只回收内存、不丢真相 | `document-workbench/src/session`、PPT `store/sessions.mjs`（`IDLE_TTL_MS=5min` 仅内存） |
 | **桥接 / 仲裁面** | 租约 + 心跳 + apply/ack + 状态同步（claimLoop / pump / pushState） | **心跳任何状态满速**（Worker 4s）；claim/apply/ack 在隐藏时**保持可用**（AI 写入依赖它）；claim 重试节奏可放宽 | `session/lease.mjs`、`plugin-kit/editor/heartbeat-worker.js`、`document-workbench/src/client` claimLoop |
 | **渲染 / 呈现面** | draw / rAF / 帧生产 / screencast / capture / 图片看门狗 / pollStatus / SSE 帧 | **唯一响应可见性**：前台全速 → 后台降速 → 隐藏挂起 → 卸载停止 | 各编辑器内核、`browser/src/ui/app.js`、rsp capture |
 
@@ -73,7 +74,7 @@
 
 ## 4. 统一可见性信号通道（规范性 · 新增原语）
 
-**已实现。** 协议常量真源：`C/packages/capyclaw-foundation/abi/visibility.mjs`（`VISIBILITY_MESSAGE`/`VISIBILITY_ACK_MESSAGE`/`VISIBILITY_STATES`/`VISIBILITY_DEFAULTS`，foundation ABI 测试钉死）。落地前宿主→iframe 的唯一 postMessage 是换会话 `capyclaw:workbench:session`，没有任何可见性消息。
+**已实现。** 协议常量真源：`layers/l0-foundation/capyclaw-foundation/abi/visibility.mjs`（`VISIBILITY_MESSAGE`/`VISIBILITY_ACK_MESSAGE`/`VISIBILITY_STATES`/`VISIBILITY_DEFAULTS`，foundation ABI 测试钉死）。落地前宿主→iframe 的唯一 postMessage 是换会话 `capyclaw:workbench:session`，没有任何可见性消息。
 
 - **消息协议**（沿用既有命名族）：
   - 宿主 → iframe：`{ type:'capyclaw:workbench:visibility', state:'foreground'|'background'|'hidden'|'detached', sid }`，`targetOrigin` 同源。
@@ -138,8 +139,8 @@ AI 的眼睛**优先确定性数字，而非像素**（ARCHITECTURE §八）。�
 图例：✅ 已实现｜🟡 部分/后续优化项。引用为 `路径:行号`（落地后源码）。原差距分析中的 ❌ 项除明确标注外均已补齐。
 
 ### 跨类型共性（统一底座，全部类型共用）
-- ✅ **宿主→iframe 可见性信号**：`WINDOW_KIT.visibility`（`C/packages/capyclaw-window-kit/client/client.js` visibility 命名空间）——`computeState({shown,tabHidden,focused})` 三路聚合 + `createDriver`（hidden 去抖 `hiddenGraceMs=250`、`detachAfterMs=120000` 卸载预算、ack 超时 `visibilityAckTimeoutMs=1500`、stop 清全部定时器）。常量与 `foundation/abi/visibility.mjs` parity 测试钉死。
-- ✅ **宿主状态驱动**：`portal-hud EmbeddedPanel` 由 200ms display 轮询升级为 driver 状态驱动（`B/official/capyclaw-portal-hud/client/client.js` effect4），display 仍按 shown，信号经同源 postMessage 下发；iframe onLoad/换会话后补发当前态；ACK 经 `WINDOW_KIT.page().on` 账本路由 `notifyAck`；底座缺失时防御退回原轮询行为。
+- ✅ **宿主→iframe 可见性信号**：`WINDOW_KIT.visibility`（`layers/l2-libraries/capyclaw-window-kit/client/client.js` visibility 命名空间）——`computeState({shown,tabHidden,focused})` 三路聚合 + `createDriver`（hidden 去抖 `hiddenGraceMs=250`、`detachAfterMs=120000` 卸载预算、ack 超时 `visibilityAckTimeoutMs=1500`、stop 清全部定时器）。常量与 `foundation/abi/visibility.mjs` parity 测试钉死。
+- ✅ **宿主状态驱动**：`portal-hud EmbeddedPanel` 由 200ms display 轮询升级为 driver 状态驱动（`layers/l4-shell/capyclaw-portal-hud/client/client.js` effect4），display 仍按 shown，信号经同源 postMessage 下发；iframe onLoad/换会话后补发当前态；ACK 经 `WINDOW_KIT.page().on` 账本路由 `notifyAck`；底座缺失时防御退回原轮询行为。
 - ✅ **detach/rehydrate**：久藏超预算→摘除 iframe 元素（账本几何与 host 容器不动）；回可见在 `send()` 入口重建（还原完整原 src，onLoad 补发）；ack 超时同态只兜底一次 + `BAIL_COOLDOWN_MS=5000` 冷却防重载循环。卸载→租约 TTL 过期→影子 ≤5s 补位，AI 路径不断。
 - ✅ **编辑器客户端订阅器**：`document-workbench/src/client/visibility.mjs` `createVisibilitySubscriber`（同源+类型校验→normalize→onState+ack；独立窗口用自身 visibilitychange，嵌入忽略自身）；`createEditorClient` 暴露 `onVisibility`/`visibilityState`；**桥接面（claimLoop/pump/heartbeat/pushState）绝不节流**。
 - ✅ **统一注册契约 + 闸**：见 §6 与下文「注册与闸」。
@@ -164,22 +165,24 @@ AI 的眼睛**优先确定性数字，而非像素**（ARCHITECTURE §八）。�
 ### rsp（viewer 门控 · 关键架构事实）
 - ✅ UI 内联订阅器（`workbench/ui/index.html`，照 browser 先例 + parity）；hidden/detached 停 1.5s 状态轮询 + 250ms 帧龄循环、abort MJPEG/H.264 代理流 + `decoder.close()`；foreground 重建 + 立即 refresh；pagehide/bfcache 处理。
 - ✅ **AI 无头独立性（重要结论，修正原计划）**：被控端采集由**服务端常驻 `screen.ws`**（`workbench/lib/client.mjs:151`）驱动，恒为 ≥1 个 jpeg viewer；UI 的 MJPEG/H.264 只是**代理流**（`workbench.mjs /api/screen.mjpg|h264`）。因此门控落在 **abort UI 代理流**，**刻意不关常驻 screen.ws**——若关它，4s grace 后 agent 停采集，AI 无头观察即被破坏（违反 P1）。集成测试实证：UI abort 后 `waitFrame` 仍拿新帧、`sendEvent` 仍经 ws 注入成功。**控制通道绝不因隐藏关闭**。
-- ✅ 注册契约：`A/projects/rsp/dsh-suite.json` 声明 `rsp.surfaceLifecycle@1.0.0` + 四钩子块（源码形态分发，无构建步骤，UI 改动直接生效）。
+- ✅ 注册契约：`layers/l3-suites/rsp/dsh-suite.json` 声明 `rsp.surfaceLifecycle@1.0.0` + 四钩子块（源码形态分发，无构建步骤，UI 改动直接生效）。
 
 ### wall / capyclaw / scrapling
 - ✅ wall：静态页最小订阅器（`src/ui/app.js`，照 browser 先例，同态重发也回 ack）+ 四钩子声明（零工具=观察天然不依赖 UI，`headlessObservation:true` 语义已在配置注释写明）。
-- 🟡 capyclaw（子会话编排）、scrapling（外部 Python 渲染）：非 bridge-build 类型，暂不在闸枚举内；接入时按同一契约声明（scrapling 须如实标注外部渲染兜底能力）。
+- 🟡 capyclaw（子会话编排）：非 bridge-build 类型，暂不在闸枚举内；接入时按同一契约声明。
+  已归档的 scrapling 是「外部 Python 渲染」同类样板（源码在 `archive/official/capyclaw-scrapling/`），
+  同类件接入时须如实标注外部渲染兜底能力。
 
 ### 注册与闸（阶段 3）
-- ✅ **单一插入点**：`A/build/bridge-build.mjs` `renderSuiteManifest`——`cfg.surfaceLifecycle` 存在时先跑 `assertSurfaceLifecycle`（构建期即拒坏清单），再向 workbench `provides.capabilities` 追加 `<ns>.surfaceLifecycle@1.0.0` + 同源 `surfaceLifecycle:{hooks,headlessObservation}` 声明块。四桥项目 `build-plugin.mjs` 各自声明（口径注释仿 bridge 声明先例）。
-- ✅ **闸**：`A/build/check-visibility-conformance.mjs`（挂根 `check:visibility`，在 `check:bridge` 之后）——遍历四桥产物清单 + 源码形态清单（rsp），断言能力版本 + 声明块过 `assertSurfaceLifecycle`；缺清单报「先跑构建」。负例验证：篡改版本/删声明块→exit 1 精确报因，恢复复绿。
-- ✅ schema：`C/packages/capyclaw-suite-kit/suite.schema.json` 包条目补 `surfaceLifecycle` 定义（hooks 四名 uniqueItems + `headlessObservation:const true`）；suite-kit 27 测试全绿。
+- ✅ **单一插入点**：`tooling/build/bridge-build.mjs` `renderSuiteManifest`——`cfg.surfaceLifecycle` 存在时先跑 `assertSurfaceLifecycle`（构建期即拒坏清单），再向 workbench `provides.capabilities` 追加 `<ns>.surfaceLifecycle@1.0.0` + 同源 `surfaceLifecycle:{hooks,headlessObservation}` 声明块。四桥项目 `build-plugin.mjs` 各自声明（口径注释仿 bridge 声明先例）。
+- ✅ **闸**：`tooling/build/check-visibility-conformance.mjs`（挂根 `check:visibility`，在 `check:bridge` 之后）——遍历四桥产物清单 + 源码形态清单（rsp），断言能力版本 + 声明块过 `assertSurfaceLifecycle`；缺清单报「先跑构建」。负例验证：篡改版本/删声明块→exit 1 精确报因，恢复复绿。
+- ✅ schema：`layers/l2-libraries/capyclaw-suite-kit/suite.schema.json` 包条目补 `surfaceLifecycle` 定义（hooks 四名 uniqueItems + `headlessObservation:const true`）；suite-kit 27 测试全绿。
 
 ---
 
 ## 9. 实现记录（三阶段 · 已完成）
 
-> 只构建插件 + 打包产物，不改 dsh 源码；共享改动落 `C/packages` 单一真源，经漂移闸同步到各套件。
+> 只构建插件 + 打包产物，不改 dsh 源码；共享改动落 `layers` 单一真源，经漂移闸同步到各套件。
 
 - **阶段 1 · 信号通道 + 渲染面节流** ✅
   - `foundation/abi/visibility.mjs` 协议锚点（常量 + normalize + assertSurfaceLifecycle，143 测试）；`window-kit` visibility 命名空间（44 测试）；`document-workbench` 订阅器 + onVisibility（93 测试）；`portal-hud` driver 接线（120 测试）；ppt/canvas/browser 渲染面节流（191/108/239 测试）。统一重建三份 editor app.js，产物验证含 visibility+ack。
@@ -189,13 +192,13 @@ AI 的眼睛**优先确定性数字，而非像素**（ARCHITECTURE §八）。�
   - bridge-build 单一插入点 + 四项目声明 + wall 静态页回执（21 测试）+ `check:visibility` 闸（含负例）+ rsp 源码清单纳入 + schema 补字段。`test:build` 25/25。
 - **验收状态**：全仓 `check` 链、`gate:mcp`（27 通过 1 跳过）、`gate:ui`（5 通过 1 跳过）、`check:visibility`（五类型对齐）**全部通过**。落地过程中顺带对账了两处既有漂移（与本功能无关，均为已提交面与滞后记录的对账，diff 留作评审材料）：
   - `gate:mcp` 契约基线：HEAD 已提交面含 domain 字段/browser_upload/文案更新而基线滞后 → 按仓库流程 `npm run contract:baseline` 重生 ppt/canvas/browser/wall 基线（wall 原缺基线）；`scripts/gates/gate-mcp.mjs:57` FLOWS 表 browser toolCount 17→18 同步。
-  - `check:ports`：`A/projects/rsp-agent-win/scripts/split-probe.mjs` 是有意保留的采集架构对比探针（文件头记录 FINDING，Kept as evidence），监听 Windows 命名管道非 TCP → 按端口闸自身流程在 `scripts/checks/check-no-new-ports.mjs` ALLOWED 登记理由。
+  - `check:ports`：`layers/l3-suites/rsp-agent-win/scripts/split-probe.mjs` 是有意保留的采集架构对比探针（文件头记录 FINDING，Kept as evidence），监听 Windows 命名管道非 TCP → 按端口闸自身流程在 `scripts/checks/check-no-new-ports.mjs` ALLOWED 登记理由。
 
 ---
 
 ## 10. 验收（测试计划）
 
-确定性验收底座照抄 `C/packages/capyclaw-window-kit/test/page-ledger.test.mjs`（自带最小 DOM）；e2e 照 `scripts/e2e/client-boot-probe.mjs`。逐条断言：
+确定性验收底座照抄 `layers/l2-libraries/capyclaw-window-kit/test/page-ledger.test.mjs`（自带最小 DOM）；e2e 照 `scripts/e2e/client-boot-probe.mjs`。逐条断言：
 
 1. **隐藏节流**：表面进入 hidden → 渲染面定时器 / rAF / 帧订阅全部挂起；**桥接面心跳仍 4s**、apply/ack 仍可用。
 2. **AI 无头写入**：hidden 时对 canvas push 一批 ops → 仍被应用并回执（不抛 EDITOR_OFFLINE）；ppt 写照常。

@@ -1,0 +1,105 @@
+{
+  "package": "@capyclaw/asset-service",
+  "label": "profile_run",
+  "node": "v25.2.1",
+  "platform": "win32-x64",
+  "date": "2026-11-25T13:16:56.990Z",
+  "harness": "bench/bench.mjs",
+  "metrics": {
+    "put_1mb_cold": {
+      "n": 30,
+      "medianMs": 2.1148,
+      "p95Ms": 3.5809,
+      "minMs": 1.3558,
+      "maxMs": 4.0417,
+      "mbPerSec": 472.86
+    },
+    "put_5mb_cold": {
+      "n": 30,
+      "medianMs": 6.6808,
+      "p95Ms": 11.4877,
+      "minMs": 4.6195,
+      "maxMs": 12.086,
+      "mbPerSec": 748.41
+    },
+    "put_1mb_repeat": {
+      "n": 60,
+      "medianMs": 1.1223,
+      "p95Ms": 1.8533,
+      "minMs": 1.0287,
+      "maxMs": 4.3576,
+      "mbPerSec": 891.03
+    },
+    "put_5mb_repeat": {
+      "n": 60,
+      "medianMs": 3.557,
+      "p95Ms": 5.4421,
+      "minMs": 3.2732,
+      "maxMs": 6.2664,
+      "mbPerSec": 1405.68
+    },
+    "get_1mb": {
+      "n": 60,
+      "medianMs": 1.048,
+      "p95Ms": 1.948,
+      "minMs": 0.8157,
+      "maxMs": 4.7983,
+      "mbPerSec": 954.2
+    },
+    "get_5mb": {
+      "n": 60,
+      "medianMs": 4.9723,
+      "p95Ms": 7.6036,
+      "minMs": 4.3121,
+      "maxMs": 8.9017,
+      "mbPerSec": 1005.57
+    },
+    "http_get_1mb": {
+      "n": 60,
+      "medianMs": 4.0517,
+      "p95Ms": 7.2451,
+      "minMs": 2.7573,
+      "maxMs": 9.6533,
+      "mbPerSec": 246.81
+    },
+    "http_get_5mb": {
+      "n": 60,
+      "medianMs": 18.5719,
+      "p95Ms": 33.3209,
+      "minMs": 14.8867,
+      "maxMs": 44.0512,
+      "mbPerSec": 269.22
+    },
+    "http_head_1mb": {
+      "n": 60,
+      "medianMs": 1.3224,
+      "p95Ms": 2.0147,
+      "minMs": 1.1003,
+      "maxMs": 3.843
+    },
+    "raw_hash_5mb": {
+      "n": 40,
+      "medianMs": 2.7825,
+      "p95Ms": 3.2033,
+      "minMs": 2.7352,
+      "maxMs": 4.995,
+      "mbPerSec": 1796.95
+    },
+    "raw_read_5mb": {
+      "n": 40,
+      "medianMs": 1.7234,
+      "p95Ms": 3.5397,
+      "minMs": 1.1533,
+      "maxMs": 4.5122,
+      "mbPerSec": 2901.24
+    },
+    "raw_stream_5mb": {
+      "n": 40,
+      "medianMs": 4.4529,
+      "p95Ms": 8.1893,
+      "minMs": 3.8078,
+      "maxMs": 9.0911,
+      "mbPerSec": 1122.86
+    }
+  }
+}

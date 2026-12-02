@@ -1,0 +1,42 @@
+{
+  "name": "@capyclaw/session-tabs",
+  "version": "0.10.1",
+  "description": "Thin browser-style session tab bar mounted into the caption-map reserved slot (ctx.captionExtra mount anchor): pure presentation over the single ctx.sessionKeeper interface (@capyclaw/session-keeper), whose tab truth lives in the host process. Two structural rules: one host-owned tab set, three actions (admit/close/move) with source whitelist {user-open, user-create, agent} (client) plus host-only running. This plugin only sends explicit user intent: clicking a tab sends user-open; + sends user-create; a document-delegated listener on sidebar session rows (data-row-key='session:<id>') auto-pins on click/Enter/Space (user-open; 2026-11-25 user rule: opened topics are pinned by default). The 📌 pin button was removed (2026-11-25). Running sessions always appear in the bar via a host-only running reconciler (the client never submits running). Tabs close only by the user, survive restarts (host database), and closing the last tab no longer auto-creates a session; close stops a running session, trailing + always creates a brand-new independent session via sessions.create({workspaceId}) without sessionId (bypassing the host's blank-session reuse; workspace resolved from the workspaces.list snapshot: active -> most-recent -> first, falling back to startSession on failure). Chrome-like input-first clicks (v0.9): pointerdown activates immediately (mouse/pen; touch stays on click), the optimistic highlight paints in the press task while the host's synchronous session swap waits only for one painted frame (latest-wins coalescing: a burst of clicks triggers a single host rebuild; active-tab click is a no-op); reveal scrolls only the tab strip's own scrollLeft; the main panel is left entirely to the host (no overlay, no snapshot, no observers). Chrome-like drag reorder (v0.8): HTML5 native DnD with before/after insertion indicators drawn on the tabs themselves (inset shadow, zero extra layers); drop on the empty/+ zone moves to end; Alt+Arrow keyboard reorder; order truth lives in the host: keeper.move(id,toIndex) forwards it and the projection comes back.",
+  "type": "module",
+  "main": "index.js",
+  "exports": {
+    ".": "./index.js",
+    "./client": "./client/client.js"
+  },
+  "dsh": {
+    "client": {
+      "platform": "web",
+      "immediately": true
+    },
+    "bundle": {
+      "patch": "./cordis.patch.yml"
+    },
+    "category": "ui",
+    "platform": "web"
+  },
+  "dependencies": {
+    "@capyclaw/foundation": "^0.1.14"
+  },
+  "engines": {
+    "dsh": "^0.2.0-rc.2"
+  },
+  "meta": {
+    "title": "会话标签页",
+    "description": "会话标签条薄 UI：挂进 caption-map 预留栏位挂载锚（ctx.captionExtra），只经唯一接口 ctx.sessionKeeper 消费受管会话状态并呈现标签。最简规则：标签集合只有一份、只有宿主能写，客户端只读投影；只有 admit/close/move 三动作能改，来源白名单 user-open/user-create/agent（客户端可用）+ running（宿主内部专用）。本插件只发显式用户意图：点击标签⇒ user-open，「+」⇒ user-create；侧栏会话行（data-row-key='session:<id>'）经 document 委托监听 click/Enter/Space 即默认固定⇒ user-open（2026-11-25 用户规则：点出来的话题默认固定）。📌按钮已删除（2026-11-25）。正在运行的会话必进顶栏（宿主-only running reconciler，客户端不提交 running）。标签只能人为关闭、重启不丢（真源在宿主数据库）、运行中会话常驻顶栏，关闭运行中标签先确认并停止会话，关最后一个不再自动新建。末尾加号必新建独立会话（绕开宿主空白复用，连点可得多个互不影响的新标签；失败回退宿主 startSession）。按下标签立即乐观高亮（v0.7 输入优先调度：pointerdown 即激活、连点静置合并、宿主交换落在画过一帧后的静置窗口）；主区完全交给宿主默认背景与加载态（零附加图层、零观察器，不挡点击、不拖慢宿主渲染）。会话保活与心跳在 @capyclaw/session-keeper。左右拖拽标签排序（v0.8：HTML5 原生 DnD，插入指示线画在标签/滚动口自身、零附加图层；空白/加号区放置=末尾；Alt+←→ 键盘兜底；序真源在宿主，keeper.move 转交后由投影回来）。"
+  },
+  "files": [
+    "index.js",
+    "client/",
+    "cordis.patch.yml",
+    "README.md"
+  ],
+  "license": "MIT",
+  "publishConfig": {
+    "access": "public"
+  }
+}

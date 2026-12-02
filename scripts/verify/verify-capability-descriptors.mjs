@@ -10,13 +10,13 @@ import path from 'node:path'
 import { fileURLToPath } from 'node:url'
 import {
   validateCapabilityCatalog, fromContractTool, findProducers, canConsume,
-} from '../../C/packages/capyclaw-suite-kit/src/capability.mjs'
+} from '../../layers/l2-libraries/capyclaw-suite-kit/src/capability.mjs'
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..')
 const readJson = (rel) => JSON.parse(fs.readFileSync(path.join(ROOT, rel), 'utf8'))
 
-const browserContract = readJson('A/projects/browser/contract/browser-contract.json')
-const pptContract = readJson('A/projects/ppt/contract/ppt-contract.json')
+const browserContract = readJson('layers/l3-suites/browser/contract/browser-contract.json')
+const pptContract = readJson('layers/l3-suites/ppt/contract/ppt-contract.json')
 
 const catalog = []
 for (const tool of browserContract.tools) {

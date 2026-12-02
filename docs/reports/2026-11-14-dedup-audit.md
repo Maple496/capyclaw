@@ -11,7 +11,7 @@
 >
 > 「减少重复实现」
 
-这份记录清点的是 `B/official/capyclaw-portal-hud` 与 `B/official/capyclaw-surface-suite`
+这份记录清点的是 `layers/l4-shell/capyclaw-portal-hud` 与 `layers/l4-shell/capyclaw-surface-suite`
 两个客户端里「同一件事写了两遍」的地方，以及哪些已经改走 DSH 自己的设施。
 
 ## 为什么会有重复
@@ -27,7 +27,7 @@
 
 ## 硬约束
 
-客户端插件之间不能 `require` 彼此：`B/official/*/client/*.js` 里只有 `require('react')` 与
+客户端插件之间不能 `require` 彼此：`layers/l4-shell/*/client/*.js` 里只有 `require('react')` 与
 `require('react-dom')` 两种依赖，共享只能走 `window.__CAPYCLAW_*__` 全局。同时：
 
 - `capyclaw-portal-hud` 是**公开包**（`0.1.12`，`publishConfig.access: public`）；
@@ -60,17 +60,17 @@
 
 现在反过来：
 
-- 真源在 `B/official/capyclaw-portal-hud/client/client.js`：`WINDOW_KIT`（几何 / 层号 / 夹取 /
+- 真源在 `layers/l4-shell/capyclaw-portal-hud/client/client.js`：`WINDOW_KIT`（几何 / 层号 / 夹取 /
   拖动缩放算式 / 找节点 / 浮层注册 / 按钮表）与 `WindowFrame`（描边、胶囊、虚框拖动、缩放、关闭）。
 - 本包的降级表头窗**删掉**了：`PortalWindow` 现在只算矩形、交回调，画出来的永远是同一枚 `WindowFrame`。
-- 表面层 `B/official/capyclaw-surface-suite/client/client.js` 只留 `windowKit()` / `frameComponent()`
+- 表面层 `layers/l4-shell/capyclaw-surface-suite/client/client.js` 只留 `windowKit()` / `frameComponent()`
   两个取值器 + 一枚只读 getter 代理（`WINDOW_KIT.fitRect(...)` 这样照写，但实现一份不留）；
   拿不到全局时 `NativeLayer` 直接不渲染、`nativeOpen` / `swapCarriers` 直接返回 `false`。
 - 两枚全局由本包的 `apply` 发布：`window.__CAPYCLAW_WINDOW_KIT__`、`window.__CAPYCLAW_WINDOW_FRAME__`。
 
 代价与取舍：surface-suite 少了「自包含」，它现在**必须**与 portal-hud 同时装；换来的是窗壳只有
 一份、公开包自给自足。测试里表面层的宿主会先把 portal-hud 的客户端条目装进同一个假 `window`
-（`B/official/capyclaw-surface-suite/test/client.render.test.mjs` 的 `HUD_CLIENT`），
+（`layers/l4-shell/capyclaw-surface-suite/test/client.render.test.mjs` 的 `HUD_CLIENT`），
 这也顺带证明了两枚全局真的挂得出来。
 
 **加载顺序兜底**：两个客户端条目都是 `immediately: true`，谁先 `apply` 不保证。表面层先跑时
@@ -102,12 +102,12 @@
 六个测试文件 **105 pass / 0 fail**（`node <文件>` 直接跑；`node --test` 在这个沙箱里会
 spawn EPERM）：
 
-- `B/official/capyclaw-portal-hud/test/client.render.test.mjs` 52
-- `B/official/capyclaw-portal-hud/test/routes.test.mjs` 7
-- `B/official/capyclaw-portal-hud/test/surfaces.test.mjs` 6
-- `B/official/capyclaw-surface-suite/test/index.test.mjs` 10
-- `B/official/capyclaw-surface-suite/test/client.render.test.mjs` 27
-- `B/official/capyclaw-surface-suite/test/swap-contract.test.mjs` 3
+- `layers/l4-shell/capyclaw-portal-hud/test/client.render.test.mjs` 52
+- `layers/l4-shell/capyclaw-portal-hud/test/routes.test.mjs` 7
+- `layers/l4-shell/capyclaw-portal-hud/test/surfaces.test.mjs` 6
+- `layers/l4-shell/capyclaw-surface-suite/test/index.test.mjs` 10
+- `layers/l4-shell/capyclaw-surface-suite/test/client.render.test.mjs` 27
+- `layers/l4-shell/capyclaw-surface-suite/test/swap-contract.test.mjs` 3
 
 两个 `client.js` 的 `node --check` 通过；两包 `client.js` 里已经搜不到
 `nodesOf` / `findConversationRoot` / `conversationOnScreen` / `mainPanelEl` / `frameMove` / `frameResize`。

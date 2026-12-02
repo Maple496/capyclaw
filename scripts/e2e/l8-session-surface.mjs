@@ -25,19 +25,19 @@ import { ROOT, Recorder } from './harness.mjs'
 
 const {
   BASE, CONTROL, describeSession, escapeHtml: gatewayEscapeHtml,
-} = await import(pathToFileURL(path.join(ROOT, 'C/packages/capyclaw-gateway/lib/index.mjs')).href)
+} = await import(pathToFileURL(path.join(ROOT, 'layers/l1-drivers/capyclaw-gateway/lib/index.mjs')).href)
 /* MIME 表由 paths.mjs 从 plugin-kit 再导出：拿它写 content-type，等于顺手验一次去重。 */
 const { mimeFor: gatewayMimeFor } = await import(
-  pathToFileURL(path.join(ROOT, 'C/packages/capyclaw-gateway/lib/paths.mjs')).href
+  pathToFileURL(path.join(ROOT, 'layers/l1-drivers/capyclaw-gateway/lib/paths.mjs')).href
 )
 const { mimeFor: kitMimeFor, escapeHtml: kitEscapeHtml } = await import(
-  pathToFileURL(path.join(ROOT, 'C/packages/capyclaw-plugin-kit/src/util/http.mjs')).href
+  pathToFileURL(path.join(ROOT, 'layers/l0-foundation/capyclaw-plugin-kit/src/util/http.mjs')).href
 )
-const { createKernel } = await import(pathToFileURL(path.join(ROOT, 'C/packages/capyclaw-foundation/lib/kernel.mjs')).href)
+const { createKernel } = await import(pathToFileURL(path.join(ROOT, 'layers/l0-foundation/capyclaw-foundation/lib/kernel.mjs')).href)
 const { createPlugin, ownServer, toolProvider } = await import(
-  pathToFileURL(path.join(ROOT, 'C/packages/capyclaw-foundation/abi/index.mjs')).href
+  pathToFileURL(path.join(ROOT, 'layers/l0-foundation/capyclaw-foundation/abi/index.mjs')).href
 )
-const { createServiceHost } = await import(pathToFileURL(path.join(ROOT, 'C/packages/capyclaw-service-host/src/index.mjs')).href)
+const { createServiceHost } = await import(pathToFileURL(path.join(ROOT, 'layers/l1-drivers/capyclaw-service-host/src/index.mjs')).href)
 
 /** 进程里正在 listen 的 http server 数量——「又偷偷起了一个端口」最直接的证据。 */
 function listeningServers() {
@@ -54,9 +54,16 @@ function createToolService() {
     register(target, options = {}) {
       if (target && Array.isArray(target.TOOLS)) {
         const prefix = options.namespace ? `${options.namespace}_` : ''
+        const impls = target.TOOL_IMPL || {}
+        /* 真实 tool-host 用 TOOL_IMPL 给每个工具生成 execute（tool-provider 只声明元数据）；
+           gateway 2026-12-02 从 raw 迁到标准接口后走的就是这条注册路径。 */
         const added = target.TOOLS.map((tool) => {
-          tools.set(`${prefix}${tool.name}`, tool)
-          return `${prefix}${tool.name}`
+          const name = `${prefix}${tool.name}`
+          const impl = impls[tool.name]
+          tools.set(name, typeof impl === 'function'
+            ? { ...tool, execute: (args, exec) => impl(args, exec) }
+            : tool)
+          return name
         })
         return () => {
           for (const name of added) tools.delete(name)
@@ -212,7 +219,7 @@ export async function runLayer() {
       listeningServers() === baseline, `${baseline} → ${listeningServers()}`)
 
     /* 3. gateway 插件：同一宿主、同一工具表，会话是一级地址。 */
-    const gateway = await import(pathToFileURL(path.join(ROOT, 'C/packages/capyclaw-gateway/plugin.mjs')).href)
+    const gateway = await import(pathToFileURL(path.join(ROOT, 'layers/l1-drivers/capyclaw-gateway/plugin.mjs')).href)
     gatewayDispose = await gateway.apply(ctx, {})
 
     rec.check('gateway 把 /s 与 /__gateway__ 挂在同一端口',
@@ -283,7 +290,7 @@ export async function runLayer() {
     /* 5. 关掉再打开：另一个进程重新读同一份 DSH_HOME。 */
     const probe = path.join(home, 'probe.mjs')
     fs.writeFileSync(probe, `
-      const { describeSession } = await import(${JSON.stringify(pathToFileURL(path.join(ROOT, 'C/packages/capyclaw-gateway/lib/index.mjs')).href)})
+      const { describeSession } = await import(${JSON.stringify(pathToFileURL(path.join(ROOT, 'layers/l1-drivers/capyclaw-gateway/lib/index.mjs')).href)})
       process.stdout.write(JSON.stringify(describeSession(${JSON.stringify(sidA)})))
     `, 'utf8')
     const revived = JSON.parse(execFileSync(process.execPath, [probe], {

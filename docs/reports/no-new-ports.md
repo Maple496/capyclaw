@@ -58,7 +58,7 @@ ABI 兼容性：放宽 `required` 是向后兼容的（老插件继续写 `port`
 - **独立进程**：`capyclaw-windows-control/server/relay.mjs`——runtime-driver 由 broker
   拉起独立子进程，还要托管 Python `windows-mcp`（外部程序必须监听端口）；
   `capyclaw-ddr0-client/standalone-server.mjs`——脱离 dsh 单独跑的调试入口。
-- **本地调试 CLI**：`A/projects/ppt/src/manuscript/cli.mjs`。
+- **本地调试 CLI**：`layers/l3-suites/ppt/src/manuscript/cli.mjs`。
 - **scrapling**：runtime-driver 形态（broker 拉起 `server/server.mjs` 子进程），
   本轮不动；它用 `startWorkbenchServer` 而不是裸 `createServer`，不在闸的射程内。
 
@@ -66,13 +66,13 @@ ABI 兼容性：放宽 `required` 是向后兼容的（老插件继续写 `port`
 
 `scripts/checks/check-no-new-ports.mjs`：
 
-- 扫 `C/packages` / `B/official` / `A/projects`（跳过 `node_modules`、`dist`、
+- 扫 `layers` / `layers/l4-shell` / `layers/l3-suites`（跳过 `node_modules`、`dist`、
   `artifacts`、`test`、`coverage`，并按 git 可见性过滤），匹配 `createServer(` 与
   `.listen(`；
 - `ALLOWED` 是「路径 → 理由」的表，**双向校验**：没登记的开端口报错，登记了却不开
   端口的条目也报错（防止豁免沉淀成垃圾）；
-- 用 `createVisibility` 跳过未入 git 索引的目录，所以 `A/projects/ink`、
-  `B/official/capyclaw-ink-capture` 这类未纳入流水线的目录既不扫也不需要豁免。
+- 用 `createVisibility` 跳过未入 git 索引的目录，所以 `layers/l3-suites/ink`、
+  `layers/l4-shell/capyclaw-ink-capture` 这类未纳入流水线的目录既不扫也不需要豁免。
 
 挂载点：
 
@@ -98,8 +98,8 @@ npm run check      → exit 0
 豁免 5）、`check:ports`（476 文件 / 14 豁免）、`check:outputs`、`check:assemble`、
 `check:bridge`、`check:parity`（43 个可发布插件）、`check:npm-table`（52 个包）。
 
-单包：foundation 全量测试、`B/projects/capyclaw-ddr0-account`（11 pass）、
-`B/projects/capyclaw-publisher`（12 pass）。
+单包：foundation 全量测试、`archive/legacy-projects/capyclaw-ddr0-account`（11 pass）、
+`archive/legacy-projects/capyclaw-publisher`（12 pass）。
 
 ## 可回滚
 
@@ -109,17 +109,17 @@ npm run check      → exit 0
    `scripts/test/no-new-ports.test.mjs`，并从 `package.json` 去掉 `check:ports`、
    `check` 链里的 `npm run check:ports`、`test:scripts` 末尾的
    `scripts/test/no-new-ports.test.mjs`。
-2. **单插件**（互不依赖）：`B/projects/capyclaw-ddr0-account` +
-   `B/official/capyclaw-ddr0-account`、`B/official/capyclaw-llm-tempkey`、
-   `B/official/capyclaw-ink-capture`（该目录在 `.gitignore` 里，需手工还原）、
-   `B/projects/capyclaw-publisher` + `B/official/capyclaw-publisher`
+2. **单插件**（互不依赖）：`archive/legacy-projects/capyclaw-ddr0-account` +
+   `layers/l4-shell/capyclaw-ddr0-account`、`layers/l4-shell/capyclaw-llm-tempkey`、
+   `layers/l4-shell/capyclaw-ink-capture`（该目录在 `.gitignore` 里，需手工还原）、
+   `archive/legacy-projects/capyclaw-publisher` + `layers/l4-shell/capyclaw-publisher`
    （注意 publisher 回退要恢复 `server/relay.mjs` 与 package.json 的
    `@capyclaw/service-host` 依赖，并重跑 `node build/build.mjs`）。
-3. **foundation 内核**（最后回退，它被上面几个消费）：`C/packages/capyclaw-foundation`
+3. **foundation 内核**（最后回退，它被上面几个消费）：`layers/l0-foundation/capyclaw-foundation`
    的 `lib/host/{dsh,contract,caps,memory}.mjs`、`lib/subsystems/net.mjs`、
    `lib/adapters/own-server.mjs`、`abi/kinds.mjs` 与两个测试。回退后 `os.web` 消失，
    上面几个插件会退回「独立 loopback origin」——它们各自的 `port` 兜底值仍在，
    所以功能不坏，只是重新占端口。
 
-构建产物（`A/artifacts/suites/**`）由 `npm run assemble` 重新生成，回退源码后重跑即可，
+构建产物（`artifacts/suites/**`）由 `npm run assemble` 重新生成，回退源码后重跑即可，
 不必手工改。

@@ -22,7 +22,7 @@ import { installReaper } from './fixtures/reap.mjs'
 installReaper()
 
 const ROOT = path.resolve(import.meta.dirname, '..', '..')
-const ENGINE = path.join(ROOT, 'C/packages/capyclaw-service-broker/lib/engine.mjs')
+const ENGINE = path.join(ROOT, 'layers/l1-drivers/capyclaw-service-broker/lib/engine.mjs')
 const FIXTURE = path.join(import.meta.dirname, 'fixtures', 'flaky-workbench.mjs')
 
 const { ServiceEngine } = await import(pathToFileURL(ENGINE).href)

@@ -1,0 +1,9 @@
+# dsh-window-kit bundle patch：把这份纯客户端底座挂进 Harness 的模块图。
+#
+# 宿主半（index.js）是空操作 —— 本包没有路由、没有模型面，只提供一个浏览器模块。
+# 浏览器半（client/client.js）注册 id 为 @capyclaw/window-kit 的 factory，返回 WINDOW_KIT。
+# portal-hud / chat-slot 在各自 dsh.client.external 里声明这个 id，factory 里 require 它；
+# 模块系统保证 provider 先于 consumer 装载，且记忆化 ⇒ 两消费者拿到同一份（单一真源）。
+- insert:
+    - id: window-kit
+      name: "@capyclaw/window-kit"

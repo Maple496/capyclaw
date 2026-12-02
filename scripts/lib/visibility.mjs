@@ -3,7 +3,7 @@
  *
  * 为什么需要：check:exports / check:foundation / gen-registry 都是直接
  * readdir 遍历磁盘。本地开发机上，被 .gitignore 忽略的目录（未准入的
- * A/projects/ink/、B/official/capyclaw-ink-capture/）依然在磁盘上，
+ * layers/l3-suites/ink/、archive/official/capyclaw-ink-capture/）依然在磁盘上，
  * 于是：
  *   - 闸的计数与 CI 不一致（本机 26 包 / CI 25 包），让人误判是否全绿；
  *   - 发现集只靠 private:true 偶挡住未准入包——那是运气，不是设计。

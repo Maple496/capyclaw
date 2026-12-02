@@ -1,0 +1,42 @@
+﻿[
+    {
+        "file":  "bench/real_run1.json",
+        "loadPct":  13,
+        "freeMemMB":  2266,
+        "at":  "2026-11-26T01:29:07.4000407+08:00",
+        "wallMs":  4437,
+        "exit":  0
+    },
+    {
+        "file":  "bench/real_run2.json",
+        "loadPct":  19,
+        "freeMemMB":  2588,
+        "at":  "2026-11-26T01:29:12.9975879+08:00",
+        "wallMs":  4633,
+        "exit":  0
+    },
+    {
+        "file":  "bench/real_run3.json",
+        "loadPct":  14,
+        "freeMemMB":  2537,
+        "at":  "2026-11-26T01:29:18.7764609+08:00",
+        "wallMs":  4429,
+        "exit":  0
+    },
+    {
+        "file":  "bench/real_run4.json",
+        "loadPct":  21,
+        "freeMemMB":  2640,
+        "at":  "2026-11-26T01:29:24.3313034+08:00",
+        "wallMs":  4603,
+        "exit":  0
+    },
+    {
+        "file":  "bench/real_run5.json",
+        "loadPct":  31,
+        "freeMemMB":  2711,
+        "at":  "2026-11-26T01:29:30.0606617+08:00",
+        "wallMs":  4521,
+        "exit":  0
+    }
+]

@@ -3,7 +3,7 @@
  * 输出位置闸：产物各有归处。
  *
  * 约定（源根 = 仓库根）：
- *   1. 分发 zip 只允许在 `<类>/dist/`（A/dist、B/dist、C/dist、D/dist）与 `dist/source/`；
+ *   1. 分发 zip 只允许在 `<类>/dist/`（artifacts/dist、artifacts/publish、artifacts/publish-c、mirror/dist）与 `dist/source/`；
  *   2. 源索引只有一份：仓库根 `index.json`；
  *   3. 仓库根 `dist/` 只放跨类的东西：`source/`、`verification/`、`runtime/`；
  *   4. 仓根不允许 `release/`，其它位置不允许散落 zip/tgz；
@@ -15,7 +15,7 @@ import fs from 'node:fs'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
 
-import { CLASS_IDS, LEGACY_V1_DIR, classDir } from '../../C/tools/capyclaw-plugin-release/lib/classes.mjs'
+import { CLASS_IDS, LEGACY_V1_DIR, classDir } from '../../tooling/tools/capyclaw-plugin-release/lib/classes.mjs'
 import { isResearchInputDir } from '../lib/output-locations.mjs'
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', '..')
@@ -25,9 +25,13 @@ const CLASS_DIRS = CLASS_IDS.map((cls) => classDir(ROOT, cls))
  * 额外的合法产物根：D 是「公共基建收敛」的独立分发单元，自带 official/dist/index.json，
  * 不打进仓库根 index.json（同名包在 B 里还有一份旧形态，避免索引里出现重名）。
  */
-const EXTRA_DIST_DIRS = [path.join(ROOT, 'D', 'dist')]
+const EXTRA_DIST_DIRS = [path.join(ROOT, 'mirror', 'dist')]
 const ALLOWED_DIST_DIRS = [...CLASS_DIRS, ...EXTRA_DIST_DIRS]
-const SHARED_ENTRIES = new Set(['source', 'runtime', 'verification', LEGACY_V1_DIR])
+/* `suites` 是 C 段拼装产物的稳定入口：真身是 artifacts/suites（junction），
+ * 但 release 流水线（scripts/release/release.mjs 的 assemble 步）、
+ * tooling/build/suite-fingerprint.mjs 与发布 CLI 都按 `dist/suites/<bridge>/package` 读它，
+ * 属于约定布局而非散落产物。 */
+const SHARED_ENTRIES = new Set(['source', 'runtime', 'verification', 'suites', LEGACY_V1_DIR])
 const SKIP_DIRS = new Set([
   'node_modules', '.git', '.zcode', '.venv', 'venv', '__pycache__', '.cache', '.nyc_output', 'coverage',
 ])
@@ -63,12 +67,12 @@ function scanOutsideDist(dir) {
       if (SKIP_DIRS.has(entry.name)) continue
       if (isClassDir(full)) continue                              // <类>/dist：本类是允许的
       if (entry.name === 'dist') {
-        errors.push(`发现未归类的 dist/ 目录: ${rel(full)}（产物应在 A/dist、B/dist、C/dist，或 D/dist）`)
+        errors.push(`发现未归类的 dist/ 目录: ${rel(full)}（产物应在 artifacts/dist、artifacts/publish、artifacts/publish-c，或 mirror/dist）`)
         continue
       }
       scanOutsideDist(full)
     } else if (entry.isFile() && ARCHIVE_RE.test(entry.name)) {
-      errors.push(`发现散落的分发压缩包: ${rel(full)}（只能放 A/dist、B/dist、C/dist 或 dist/source）`)
+      errors.push(`发现散落的分发压缩包: ${rel(full)}（只能放 artifacts/dist、artifacts/publish、artifacts/publish-c 或 dist/source）`)
     }
   }
 }
@@ -125,5 +129,5 @@ if (errors.length) {
   for (const error of errors) console.error(`  - ${error}`)
   process.exitCode = 1
 } else {
-  console.log('✓ 输出位置统一：插件 zip 在 A/dist、B/dist、C/dist、D/dist，index.json 在仓库根，dist/ 只放 source/ verification/ runtime/；索引与整源包不早于最新 zip')
+  console.log('✓ 输出位置统一：插件 zip 在 artifacts/dist、artifacts/publish、artifacts/publish-c、mirror/dist，index.json 在仓库根，dist/ 只放 source/ verification/ runtime/；索引与整源包不早于最新 zip')
 }

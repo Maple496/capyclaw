@@ -1,19 +1,19 @@
 #!/usr/bin/env node
 /**
- * 并行构建四桥（ppt/canvas/browser/wall，清单 A/build/bridges.mjs）；各项目产物目录（projects/<id>/artifacts）互不相交。
+ * 并行构建四桥（ppt/canvas/browser/wall，清单 tooling/build/bridges.mjs）；各项目产物目录（projects/<id>/artifacts）互不相交。
  * 用法：node scripts/build-all.mjs [--check]
  */
 import { spawn } from 'node:child_process'
 import { join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 
-import { BRIDGES, bridgeDir } from '../A/build/bridges.mjs'
+import { BRIDGES, bridgeDir } from '../tooling/build/bridges.mjs'
 
 const ROOT = fileURLToPath(new URL('../', import.meta.url))
 const checkOnly = process.argv.includes('--check')
 
 function runBridge(bridge) {
-  const cwd = join(ROOT, 'A/projects', bridge.dir)
+  const cwd = join(ROOT, 'layers/l3-suites', bridge.dir)
   const script = join(ROOT, bridgeDir(bridge.id), 'build', 'build-plugin.mjs')
   const args = [script, ...(checkOnly ? ['--check'] : [])]
 

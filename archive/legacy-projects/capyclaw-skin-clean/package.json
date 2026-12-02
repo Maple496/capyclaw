@@ -1,0 +1,15 @@
+{
+  "name": "capyclaw-skin-clean-project",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "CapyClaw 品牌皮肤源码工程：生成 layers/l4-shell/capyclaw-skin-clean，并由发布器打包成 artifacts/publish zip。",
+  "scripts": {
+    "build": "node build/build.mjs",
+    "check": "node build/build.mjs --check && node test/skin.test.mjs && node --test test/client.test.cjs",
+    "test": "node test/skin.test.mjs && node --test test/client.test.cjs"
+  },
+  "engines": {
+    "node": ">=20"
+  }
+}

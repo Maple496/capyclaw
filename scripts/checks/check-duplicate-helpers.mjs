@@ -23,7 +23,9 @@ import { createVisibility } from '../lib/visibility.mjs'
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', '..')
 const visibility = createVisibility(ROOT)
 
-const PLUGIN_KIT_HTTP = 'C/packages/capyclaw-plugin-kit/src/util/http.mjs'
+const PLUGIN_KIT_HTTP = 'layers/l0-foundation/capyclaw-plugin-kit/src/util/http.mjs'
+/* HTTP 服务的收口在 service/http（send/readBody/httpStatusFor），util/http 那套是 MIME/转义/回环。 */
+const PLUGIN_KIT_SERVICE_HTTP = 'layers/l0-foundation/capyclaw-plugin-kit/src/service/http.mjs'
 
 /* 每个职责一条：id、人话、定义形态、正主。 */
 const RULES = [
@@ -55,20 +57,79 @@ const RULES = [
     re: /function\s+isLoopback\w*\s*\(/,
     hint: '改用 @capyclaw/plugin-kit/util/http 的 isLoopbackAddress / isLoopbackRequest / isLoopbackOrigin',
   },
+  {
+    id: 'service-resolve',
+    what: '宿主服务解析（裸摸反射读取 / 自写跨隔离查找 / 自写同名解析器）',
+    owner: 'layers/l0-foundation/capyclaw-foundation/lib/ctx-service.mjs',
+    /* 三种形态都要认：
+     *   ① 裸摸反射读取（历史上三份实现都是这一行）；
+     *   ② 自写跨隔离查找（扫 root.store 那种）；
+     *   ③ 声明一个叫 getService 的本地实现——它多半就是第 4 份副本，
+     *      哪怕写法完全不同也要拦住（file-center / gateway 都这样躲过旧规则）。
+     * 只认「声明」不认「引用」：import 与薄委托都是收口后的正常写法，不该报。
+     * 注意本文件自己的注释也会被扫到，所以这段说明里不写代码形状。 */
+    re: /\.reflect\??\.get\b|findServiceByStore\s*\(|(?:function|const|let|var)\s+getService\s*[=(]/,
+    hint: '改用 @capyclaw/foundation/service 的 getService(ctx, name)'
+      + '（唯一解析：ctx.get → reflect.get → store 扫描；缺席返回 undefined，绝不抛）',
+  },
+  {
+    id: 'http-status-map',
+    what: '错误码 → HTTP 状态码映射',
+    owner: PLUGIN_KIT_SERVICE_HTTP,
+    /* 三种形态都认：自写 statusFor 函数、自写 statusForError 一类变体、
+     * 以及直接摊在文件里的「码 → 数字」映射常量。
+     * 只认「声明」不认「引用」：import 与调用 httpStatusFor(...) 都是收口后的写法。 */
+    re: /function\s+(?:http)?[Ss]tatusFor\w*\s*\(|(?:const|let|var)\s+(?:HTTP_STATUS\w*|STATUS_BY_CODE|STATUS_MAP|HTTP_CODE_MAP)\s*=\s*(?:\{|new Map)/,
+    hint: '改用 @capyclaw/plugin-kit/service/http 的 httpStatusFor(code, domainCodes, fallback)'
+      + '（通用码在共享表里，各套件只传自己的领域码与兜底值）',
+  },
+  {
+    id: 'embed-client',
+    what: '浏览器侧嵌入握手客户端（window.CapyclawEmbed）',
+    owner: 'layers/l0-foundation/capyclaw-foundation/client/embed.js',
+    /* 浏览器侧无构建、无依赖的握手脚本。历史教训（2026-12-02）：suite-kit 曾与内核
+     * 各存一份字节相同的副本，两处都能被 `<script src>` 引入，于是「哪份在跑」取决于
+     * 套件从哪个包取文件——典型的第二份真源。现在只由内核提供，surface 端点分发。 */
+    re: /(?:window|globalThis)\.CapyclawEmbed\s*=/,
+    hint: '由内核 client/embed.js 经 surface 的 /embed.js 端点分发；不要在套件里再复制一份',
+  },
+  {
+    id: 'ref-to-path',
+    what: '文件引用 → 本机路径的适配器（调物化 API 换路径）',
+    owner: 'layers/l0-foundation/capyclaw-foundation/lib/files.mjs',
+    /* 判别特征取「调物化 API」而不是「认 @file 前缀」：前缀识别可能写成正则、slice 或常量比较，
+     * 形状太多认不全；而真正把引用换成路径绕不开一次物化调用——这是该职责的唯一出口。
+     * 提供方（file-center 的存储与工具面）天然要调它自己的 store，在 ALLOWED 里登记。
+     * 注释里不写调用形状，本文件自己也会被扫。 */
+    re: /\.materialize\s*\(/,
+    hint: '改用 @capyclaw/foundation/files 的 materializeRef / materializeRefs'
+      + '（唯一适配器：前缀识别、物化调用、缺席判定都在那里；各套件只翻译错误码）',
+  },
 ]
 
 /* 允许在别处出现的同形定义。键是相对仓库根的 POSIX 路径，值是理由。 */
 const ALLOWED = new Map([
-  ['A/projects/ppt/src/core/text.js',
+  ['layers/l3-suites/ppt/src/core/text.js',
     'ppt 是独立发包（@capyclaw/ppt-bridge，依赖只有 pptxgenjs），不能反向依赖 capyclaw 基建；'
     + '包内已收口到这一份，deck-layout 从这里 re-export'],
-])
+  ['tooling/build/bridge-build.mjs',
+    '桥接套件（browser/wall/ppt/canvas）的 embedded-host 是从这里生成的：模板必须自带一份 safeGet，'
+    + '生成物各自是独立发包、不能依赖 capyclaw 基建。改动这里的解析器等于改 4 个套件的宿主模板，'
+    + '所以单独盯着它——生成器只此一处，但内容是「上游正主的下游副本」'],
+  ['layers/l3-suites/capyclaw/file-center/lib/host.mjs',
+    'file-center 是物化能力的提供方：这里把 store 的物化暴露成 os.files 服务，'
+    + '是「唯一适配器」的下游实现，不是消费者侧的第四份副本'],
+  ['layers/l3-suites/capyclaw/file-center/src/tools.mjs',
+    'file-center 自己的 file_path 工具：它的职责就是把引用物化成路径并回给调用方，'
+    + '属于提供方工具面，不经过基石层适配器（否则适配器调用自己）'],
+  ])
 
 const SKIP_DIRS = new Set([
   'node_modules', '.git', 'dist', 'artifacts', 'test', 'coverage',
-  'vendor', 'fixtures', 'examples', 'demo',
+  'vendor', 'fixtures', 'examples', 'demo', 'archive',
 ])
-const ROOTS = ['C/packages', 'C/tools', 'B/official', 'B/projects', 'A/projects', 'scripts']
+/* tooling/build 是产物生成器：桥接套件的宿主模板写在这里，漏扫它等于四个套件的宿主无人看守。 */
+const ROOTS = ['layers', 'tooling/tools', 'archive/legacy-projects', 'tooling/build', 'scripts']
 
 function rel(target) {
   return path.relative(ROOT, target).split(path.sep).join('/')
@@ -85,6 +146,82 @@ function collectSources(dir, depth = 0, out = []) {
       if (!visibility.isVisible(child)) continue
       collectSources(child, depth + 1, out)
     } else if (/\.(mjs|cjs|js|ts)$/.test(entry.name)) {
+      out.push(path.join(dir, entry.name))
+    }
+  }
+  return out
+}
+
+/**
+ * 已发布套件的源码必须能被本闸扫到。
+ *
+ * 历史教训（2026-11-27）：`layers/l3-suites/unkernel/` 整目录未被 git 跟踪，而 visibility 的语义是
+ * 「跟踪 = 属于本仓」，于是本闸对这一棵树**整棵跳过**——契约看起来全绿，实际那个套件的宿主
+ * 里还躺着一份裸 reflect 解析，直到 Linux 沙箱收 @file 引用失败才暴露。闸不该有盲区：
+ * 产物里列出的成员，其源目录若扫不到，必须点名。
+ */
+function artifactSourceGaps() {
+  const gaps = []
+  const byName = new Map()
+  for (const base of ['layers']) {
+    const dir = path.join(ROOT, base)
+    if (!fs.existsSync(dir)) continue
+    for (const pkgFile of findPackages(dir)) {
+      let name
+      try { name = JSON.parse(fs.readFileSync(pkgFile, 'utf8')).name } catch { continue }
+      if (name && !byName.has(name)) byName.set(name, path.dirname(pkgFile))
+    }
+  }
+
+  const suitesDir = path.join(ROOT, 'artifacts/suites')
+  let entries = []
+  try { entries = fs.readdirSync(suitesDir, { withFileTypes: true }) } catch { return gaps }
+  for (const entry of entries) {
+    if (!entry.isDirectory()) continue
+    const manifest = path.join(suitesDir, entry.name, 'package', 'assemble.json')
+    if (!fs.existsSync(manifest)) continue
+    let meta
+    try { meta = JSON.parse(fs.readFileSync(manifest, 'utf8')) } catch { continue }
+    /* 桥接套件（browser/wall/ppt/canvas）的成员源码由 tooling/build/bridge-build.mjs 生成在
+     * layers/l3-suites/<id>/artifacts/ 下，本来就不在源目录里——「找不到源目录」对它们是正常状态，
+     * 不点名；桥接宿主模板由 ALLOWED 里那条豁免单独盯。 */
+    const bridged = BRIDGE_SUITES.has(eventName(meta))
+    for (const member of meta.members || []) {
+      const dir = byName.get(member)
+      if (!dir) {
+        if (!bridged) {
+          gaps.push(`套件 ${entry.name} 的成员 ${member} 在 layers/l3-suites、layers/l4-shell、layers 下找不到源目录`
+            + '——产物里的代码没有任何闸在看守它')
+        }
+        continue
+      }
+      if (!visibility.isVisible(dir)) {
+        gaps.push(`${rel(dir)} 未被 git 跟踪，但它是已发布套件 ${entry.name} 的成员源码：`
+          + '本闸会整棵跳过，契约看起来全绿实则无人检查'
+          + '（`git add` 该目录；若它不该发布，就从套件成员里移除并按 assemble 重装）')
+      }
+    }
+  }
+  return gaps
+}
+
+/** assemble.json 的套件身份：优先取 bridge 字段，其次取目录名。 */
+function eventName(meta) {
+  return String(meta.bridge || meta.suite || '').replace(/^@capyclaw\//, '').replace(/-suite$/, '')
+}
+
+const BRIDGE_SUITES = new Set(['browser', 'wall', 'ppt', 'canvas'])
+
+/** 找某个目录下所有 package.json（限深度，跳过 node_modules 等）。 */
+function findPackages(dir, depth = 0, out = []) {
+  if (depth > 5) return out
+  let entries = []
+  try { entries = fs.readdirSync(dir, { withFileTypes: true }) } catch { return out }
+  for (const entry of entries) {
+    if (entry.isDirectory()) {
+      if (SKIP_DIRS.has(entry.name)) continue
+      findPackages(path.join(dir, entry.name), depth + 1, out)
+    } else if (entry.name === 'package.json') {
       out.push(path.join(dir, entry.name))
     }
   }
@@ -130,6 +267,8 @@ export function scan() {
   for (const key of ALLOWED.keys()) {
     if (!used.has(key)) errors.push(`豁免条目 ${key} 已经没有重复定义了——请从 ALLOWED 清理`)
   }
+
+  errors.push(...artifactSourceGaps())
 
   return { errors, scanned: scanned.length, duplicates, exempted, hitsByRule }
 }

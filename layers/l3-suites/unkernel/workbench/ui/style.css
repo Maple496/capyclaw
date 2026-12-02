@@ -1,0 +1,76 @@
+/*
+ * Linux 终端页：整页就是一块黑底白字的终端。
+ * 只保留页面真正用到的规则；以前的顶栏/状态面板/执行框/文件列表已经删掉，对应的样式不再留存。
+ */
+
+:root {
+  color-scheme: dark;
+  --mono: ui-monospace, SFMono-Regular, "Cascadia Mono", Consolas, "Courier New", monospace;
+}
+
+* { box-sizing: border-box; }
+
+/* 黑底写在这里而不是 body.term-only：即使脚本没跑起来，页面也应该是终端的样子，不该是白屏。 */
+html, body {
+  margin: 0;
+  padding: 0;
+  background: #000;
+  color: #f2f2f2;
+  height: 100%;
+}
+
+body.term-only { overflow: hidden; }
+
+.sr-only {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  margin: -1px;
+  padding: 0;
+  overflow: hidden;
+  clip: rect(0 0 0 0);
+  white-space: nowrap;
+  border: 0;
+}
+
+.term {
+  height: 100vh;
+  padding: 10px 12px;
+  overflow: auto;
+  outline: none;
+  cursor: text;
+  background: #000;
+}
+
+.term-screen {
+  margin: 0;
+  font-family: var(--mono);
+  font-size: 13px;
+  line-height: 1.35;
+  color: #f2f2f2;
+  white-space: pre-wrap;
+  word-break: break-all;
+  tab-size: 4;
+}
+
+/* 只用来量一个字符的宽高（app.js 据此算 pty 的 cols×rows），不参与排版。 */
+.term-measure {
+  position: absolute;
+  visibility: hidden;
+  pointer-events: none;
+  top: -1000px;
+  left: 0;
+  font-family: var(--mono);
+  font-size: 13px;
+  line-height: 1.35;
+  white-space: pre;
+}
+
+/* 闪烁块光标：没连上时也可以去掉，这里保留给「终端还活着」的直觉。 */
+.term-screen::after {
+  content: "\2588";
+  color: #f2f2f2;
+  animation: term-blink 1s steps(1) infinite;
+}
+
+@keyframes term-blink { 50% { opacity: 0; } }

@@ -1,0 +1,50 @@
+{
+  "name": "@capyclaw/mail-workbench",
+  "version": "0.1.0",
+  "description": "邮件工作台：Himalaya CLI 驱动，AI 经 mail_* 工具读写用户邮箱，人在三栏页面里看信/写信。",
+  "type": "module",
+  "main": "plugin.mjs",
+  "exports": {
+    ".": "./plugin.mjs",
+    "./package.json": "./package.json"
+  },
+  "engines": {
+    "node": ">=20"
+  },
+  "dsh": {
+    "member": true,
+    "category": "service",
+    "platform": "both",
+    "capabilities": {
+      "manifest": "contract/capabilities.json"
+    },
+    "requires": {
+      "capabilities": {
+        "os.workbench": "^1.0.0",
+        "os.exec": "^1.0.0"
+      }
+    }
+  },
+  "meta": {
+    "title": "邮件工作台",
+    "description": "Himalaya CLI 驱动的邮件读写工作台：收件箱/搜索/正文/附件/写信/回复/转发/整理。"
+  },
+  "scripts": {
+    "test": "node --test --test-isolation=none test/*.test.mjs"
+  },
+  "files": [
+    "plugin.mjs",
+    "lib/",
+    "ui/",
+    "contract/"
+  ],
+  "dependencies": {
+    "@capyclaw/foundation": "^0.1.16",
+    "@capyclaw/plugin-kit": "^0.2.12",
+    "@capyclaw/service-host": "^0.1.11",
+    "@capyclaw/suite-kit": "^0.2.5",
+    "@capyclaw/tool-host": "^0.3.5"
+  },
+  "license": "MIT",
+  "private": true
+}

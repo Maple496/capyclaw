@@ -1,0 +1,36 @@
+{
+  "name": "@capyclaw/mail-skill-mail",
+  "version": "0.1.0",
+  "description": "邮件技能：让 AI 用 mail_* 工具经本机 Himalaya 收发/阅读/搜索/整理用户自己的 IMAP/SMTP 邮箱。",
+  "type": "module",
+  "main": "plugin.mjs",
+  "exports": {
+    ".": "./plugin.mjs",
+    "./package.json": "./package.json"
+  },
+  "engines": {
+    "node": ">=20"
+  },
+  "dsh": {
+    "bundle": {
+      "patch": "./cordis.patch.yml"
+    },
+    "category": "skills",
+    "platform": "both"
+  },
+  "meta": {
+    "title": "邮件技能",
+    "description": "mail：先 mail_status 自检，再列表/搜索/阅读/写邮件/回复/整理；发送前必须确认。"
+  },
+  "files": [
+    "plugin.mjs",
+    "skills/",
+    "cordis.patch.yml",
+    "README.md"
+  ],
+  "dependencies": {
+    "@capyclaw/foundation": "^0.1.14"
+  },
+  "license": "MIT",
+  "private": true
+}

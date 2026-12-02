@@ -1,0 +1,124 @@
+{
+  "$schema": "../../../../../l2-libraries/capyclaw-suite-kit/suite.schema.json",
+  "title": "浏览器操控工作台套件",
+  "description": "浏览器操控宿主内嵌工作台（挂在 dsh 的 /capyclaw/browser，路由与端口由基建决定；Playwright 引擎、有头可见、登录态持久化）+ 3 个独立 skill 包 + 服务中间件（broker）；公共基建（os / toolHost / serviceHost / assets / serviceBroker）由 @capyclaw/core 统一提供，需同一 profile 启用它。",
+  "base": [
+    "@capyclaw/service-host",
+    "@capyclaw/tool-host",
+    "@capyclaw/asset-service",
+    "@capyclaw/service-broker"
+  ],
+  "packages": {
+    "@capyclaw/browser-skill-api": {
+      "role": "skills",
+      "version": "^0.2.10",
+      "path": "../capyclaw-browser-skill-api",
+      "requires": {
+        "@capyclaw/browser-workbench": "^0.1.28",
+        "capabilities": {
+          "browser.runtime": "^1.3.0"
+        }
+      },
+      "provides": {
+        "skills": [
+          "browser-api"
+        ],
+        "capabilities": {
+          "browser.workflows": "1.3.0"
+        }
+      }
+    },
+    "@capyclaw/browser-skill-browser": {
+      "role": "skills",
+      "version": "^0.2.10",
+      "path": "../capyclaw-browser-skill-browser",
+      "requires": {
+        "@capyclaw/browser-workbench": "^0.1.28",
+        "capabilities": {
+          "browser.runtime": "^1.3.0"
+        }
+      },
+      "provides": {
+        "skills": [
+          "browser"
+        ],
+        "capabilities": {
+          "browser.workflows": "1.3.0"
+        }
+      }
+    },
+    "@capyclaw/browser-skill-ops": {
+      "role": "skills",
+      "version": "^0.2.10",
+      "path": "../capyclaw-browser-skill-ops",
+      "requires": {
+        "@capyclaw/browser-workbench": "^0.1.28",
+        "capabilities": {
+          "browser.runtime": "^1.3.0"
+        }
+      },
+      "provides": {
+        "skills": [
+          "browser-ops"
+        ],
+        "capabilities": {
+          "browser.workflows": "1.3.0"
+        }
+      }
+    },
+    "@capyclaw/browser-workbench": {
+      "role": "runtime",
+      "version": "^0.1.28",
+      "path": "../capyclaw-browser-workbench",
+      "requires": {
+        "capabilities": {
+          "host.http": "^1.0.0",
+          "tools.registry": "^1.0.0",
+          "assets.store": "^1.0.0"
+        }
+      },
+      "provides": {
+        "tools": [
+          "browser_*"
+        ],
+        "capabilities": {
+          "editor.bridge": "1.0.0",
+          "browser.runtime": "1.3.0",
+          "browser.tools": "1.3.0",
+          "browser.surfaceLifecycle": "1.0.0"
+        }
+      },
+      "surfaceLifecycle": {
+        "hooks": [
+          "onVisibility",
+          "suspendRender",
+          "resumeRender",
+          "rehydrate"
+        ],
+        "headlessObservation": true
+      }
+    }
+  },
+  "rows": [
+    {
+      "id": "browser-workbench",
+      "name": "@capyclaw/browser-workbench",
+      "config": {
+        "mountPath": "/capyclaw/browser"
+      }
+    },
+    {
+      "id": "browser-skill-browser",
+      "name": "@capyclaw/browser-skill-browser"
+    },
+    {
+      "id": "browser-skill-api",
+      "name": "@capyclaw/browser-skill-api"
+    },
+    {
+      "id": "browser-skill-ops",
+      "name": "@capyclaw/browser-skill-ops"
+    }
+  ],
+  "checks": []
+}

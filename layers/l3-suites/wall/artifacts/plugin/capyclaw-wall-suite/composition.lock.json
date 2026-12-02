@@ -1,0 +1,12 @@
+{
+  "suite": "wall-suite",
+  "suiteVersion": "0.1.6",
+  "packages": {
+    "@capyclaw/wall-workbench": {
+      "version": "0.1.7",
+      "apiVersion": null,
+      "path": "../capyclaw-wall-workbench",
+      "sha256": "4df8199a2f8185ffe01f3a3c595fd133619c8266c2786fe4c8220fd08c5ff9d2"
+    }
+  }
+}

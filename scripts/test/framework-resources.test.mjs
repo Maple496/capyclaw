@@ -16,7 +16,7 @@ import test from 'node:test'
 import { pathToFileURL } from 'node:url'
 
 const ROOT = path.resolve(import.meta.dirname, '..', '..')
-const FRAMEWORK = path.join(ROOT, 'A/artifacts/suites/ppt/package/node_modules/@capyclaw/ppt-workbench/server/workbench-framework.mjs')
+const FRAMEWORK = path.join(ROOT, 'artifacts/suites/ppt/package/node_modules/@capyclaw/ppt-workbench/server/workbench-framework.mjs')
 
 function makeSpec(calls, { prepareThrows = false } = {}) {
   return {

@@ -15,13 +15,13 @@
 
 1. **核心引擎已经搬家。** `FileStateBackend`（原子写 + journal 512 KB 轮转 + checkpoint）
    早已移入 `@capyclaw/document-workbench/store/file-backend`
-   （`C/packages/capyclaw-document-workbench/src/store/file-backend.mjs`）。
+   （`layers/l2-libraries/capyclaw-document-workbench/src/store/file-backend.mjs`）。
    state-service 剩下的只是 re-export 薄壳 + `PersistentStore` 门面 + `replayPending` + 服务注册。
 2. **零消费方。** 全仓没有任何插件 `inject: ['state']` 或 `ctx.get('state')`。
    document-workbench 的 session 自带 journal/checkpoint/恢复；PPT 有自己的
-   `A/projects/ppt/src/server/runtime/recovery.mjs`；PPT / canvas 套件 README 明确写着
+   `layers/l3-suites/ppt/src/server/runtime/recovery.mjs`；PPT / canvas 套件 README 明确写着
    「不依赖 ctx.state，因此套件不安装 @capyclaw/state-service」。
-3. **构建与装载早已不带它。** `A/build/supply.manifest.json` 的 publicShared 只有
+3. **构建与装载早已不带它。** `tooling/build/supply.manifest.json` 的 publicShared 只有
    service-host / tool-host / asset-service / editor-host；活 profile 的 bundles 与
    cordis.patch.yml 都不装载 state-service。
 
@@ -30,14 +30,14 @@ store（写 `$DSH_HOME/surfaces/`），不是 state-service——两次退役容
 
 ## 删了什么
 
-- 包目录 `C/packages/capyclaw-state-service/`（6 文件：package.json、README.md、
+- 包目录 `layers/l4-shell/capyclaw-state-service/`（6 文件：package.json、README.md、
   cordis.patch.yml、dsh-suite.json、lib/host.mjs、src/index.mjs）。
 - `meta/foundation.allowlist.json`：drivers 里的 `@capyclaw/state-service` 条目（基建 6→5）。
 - `scripts/lib/publish-set.mjs`：SUPPORT_LIBS 移除。
-- `B/official/capyclaw-publisher/server/impl.mjs`、
-  `B/projects/capyclaw-publisher/src/server/impl.mjs`：DEFAULT_SUPPORT_LIBS 各移除一行。
-- `A/build/check-suite-drift.mjs`：PUBLIC_PACKAGES 移除（否则删包后报「缺少 dsh-suite.json」）。
-- `C/packages/capyclaw-host-shell/templates/dsh-desktop.product.json`：infra 移除
+- `layers/l4-shell/capyclaw-publisher/server/impl.mjs`、
+  `archive/legacy-projects/capyclaw-publisher/src/server/impl.mjs`：DEFAULT_SUPPORT_LIBS 各移除一行。
+- `tooling/build/check-suite-drift.mjs`：PUBLIC_PACKAGES 移除（否则删包后报「缺少 dsh-suite.json」）。
+- `layers/l2-libraries/capyclaw-host-shell/templates/dsh-desktop.product.json`：infra 移除
   `packages/dsh-state-service`。
 - 根 `package-lock.json`：workspace 条目与 `node_modules/@capyclaw/state-service` 两条目。
 - 活 profile `~/.dsh/profiles/desktop/package.json` 的 link 依赖，以及 profile 与根
@@ -45,7 +45,7 @@ store（写 `$DSH_HOME/surfaces/`），不是 state-service——两次退役容
 
 ## 改了什么（单一真源指向 document-workbench）
 
-- `C/packages/capyclaw-document-workbench/src/store/file-backend.mjs`：头注释注明这里是
+- `layers/l2-libraries/capyclaw-document-workbench/src/store/file-backend.mjs`：头注释注明这里是
   唯一实现源；日志前缀 `[state-service]` → `[document-workbench]`。
 - 文档：`docs/POLICY.md`（33→32 插件、driver 6→5）、`docs/FOUNDATION.md`（23→22、driver 6→5、
   subsystems 树 state.mjs 标「取消」、迁移表标退役）、`docs/BRIDGE-STANDARD.md`、
@@ -61,7 +61,7 @@ store（写 `$DSH_HOME/surfaces/`），不是 state-service——两次退役容
 
 - 全仓 grep `state-service`：仅剩退役说明与历史报告（`docs/reports/2026-11-14-surface-suite-crash-restore.md`
   按惯例保留不动）；json / yml / lock / 清单零残留。
-- `node A/build/check-suite-drift.mjs` ✓（ppt / canvas / browser 三套件一致）。
+- `node tooling/build/check-suite-drift.mjs` ✓（ppt / canvas / browser 三套件一致）。
 - `npm run check:parity` ✓（45 个可发布插件，发现集 / 发布闸 / 支撑库一致）。
 - `npm run check:npm-table` ✓（53 包）。
 - `npm run check:foundation` ✓：22 个插件，标准迁移 10，raw 2，driver 5，豁免 5（阶段 P0），跳过 suite 1。

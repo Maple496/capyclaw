@@ -1,0 +1,59 @@
+{
+  "name": "@capyclaw/suite-kit",
+  "version": "0.2.14",
+  "description": "DSH suite/domain 标准件（双重身份：构建期库 + 运行时库，暂不拆包，见 README「双重身份」）。构建期：manifest 校验、compose、profile 生成、domain 解析、artifact 打包；运行时：统一能力描述符、编排闸/授权、嵌入握手与 surface 挂载。",
+  "type": "module",
+  "main": "./src/index.mjs",
+  "exports": {
+    ".": "./src/index.mjs",
+    "./domain": "./src/domain.mjs",
+    "./compose": "./src/compose.mjs",
+    "./manifest": "./src/manifest.mjs",
+    "./capability": "./src/capability.mjs",
+    "./orchestration": "./src/orchestration.mjs",
+    "./host": "./src/host.mjs",
+    "./workbench": "./src/workbench.mjs",
+    "./profile": "./src/profile.mjs",
+    "./artifacts": "./src/artifacts.mjs",
+    "./schema": "./suite.schema.json",
+    "./package.json": "./package.json",
+    "./domain-schema": "./domain.schema.json",
+    "./workbench-faces": "./src/workbench-faces.mjs",
+    "./mcp": "./src/mcp.mjs"
+  },
+  "bin": {
+    "dsh-suite": "./bin/dsh-suite.mjs",
+    "dsh-domain": "./bin/dsh-domain.mjs"
+  },
+  "scripts": {
+    "test": "node --test test/*.test.mjs"
+  },
+  "files": [
+    "README.md",
+    "bin/",
+    "domain.schema.json",
+    "src/",
+    "suite.schema.json"
+  ],
+  "engines": {
+    "node": ">=18"
+  },
+  "dependencies": {
+    "@capyclaw/foundation": "^0.1.16",
+    "@capyclaw/plugin-kit": "^0.2.12",
+    "@capyclaw/service-host": "^0.1.14"
+  },
+  "license": "MIT",
+  "publishConfig": {
+    "access": "public"
+  },
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/Maple496/capyclaw.git",
+    "directory": "layers/l2-libraries/capyclaw-suite-kit"
+  },
+  "bugs": {
+    "url": "https://github.com/Maple496/capyclaw/issues"
+  },
+  "homepage": "https://github.com/Maple496/capyclaw/tree/main/layers/l2-libraries/capyclaw-suite-kit#readme"
+}

@@ -1,0 +1,24 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<title>bench upload fixture</title>
+<style>
+  body { font: 14px/1.5 system-ui, sans-serif; margin: 24px; }
+  #picked { margin-top: 12px; color: #333; }
+</style>
+</head>
+<body>
+  <h1>upload fixture</h1>
+  <p>专供 bench 的 upload 场景：页面上唯一控件是一个真实 &lt;input type=file&gt;。</p>
+  <label for="file">选择文件</label>
+  <input type="file" id="file" aria-label="bench file">
+  <div id="picked" aria-live="polite">(未选择)</div>
+  <script>
+    document.getElementById('file').addEventListener('change', (e) => {
+      const f = e.target.files && e.target.files[0]
+      document.getElementById('picked').textContent = f ? `已选择: ${f.name} (${f.size} B)` : '(未选择)'
+    })
+  </script>
+</body>
+</html>

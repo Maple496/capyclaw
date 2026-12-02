@@ -52,8 +52,8 @@ test('已跟踪的包可见，被忽略的未准入目录不可见', () => {
   assert.equal(visibility.isVisible(path.join(ROOT, sampleDir)), true, `已跟踪路径 ${sampleDir} 必须可见`)
 
   /* 未准入的 ink 项目被 .gitignore 忽略，磁盘上存在但不应参与闸 */
-  if (fs.existsSync(path.join(ROOT, 'A/projects/ink'))) {
-    assert.equal(visibility.isVisible(path.join(ROOT, 'A/projects/ink')), false,
+  if (fs.existsSync(path.join(ROOT, 'layers/l3-suites/ink'))) {
+    assert.equal(visibility.isVisible(path.join(ROOT, 'layers/l3-suites/ink')), false,
       'projects/ink 未入库，不应参与闸统计')
   }
 })

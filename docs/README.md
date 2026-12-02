@@ -11,7 +11,7 @@
 - **plugin-ux-standard.md** - 插件用户体验标准
 - **plugin-quick-reference.md** - 快速参考手册
 - **service-integration.md** - 服务集成指南
-- **skin-aurora.md** - 极光皮肤：token 皮肤插件的源码工程、构建、打包与安装
+- **history/skin-aurora.md** - 极光皮肤（已归档）：token 皮肤插件的源码工程、构建、打包与安装
 
 ### reference/
 参考文档和规范
@@ -20,12 +20,14 @@
 - **plugin-structure.md** - 插件结构规范
 - **public-plugins.md** - 公共插件清单
 - **unification-verification.md** - 统一重构验证报告（2026-11-09 快照：e2e 六层矩阵 + 复杂度度量）
+- **capability-routing.md** - **能力路由规范**：每个工具面领域必须声明路由卡（模型第一时间发现工具、准确选工具）
 
 ### 顶层文档
 - [../README.md](../README.md) - 流水线总览
-- [ARCHITECTURE.md](ARCHITECTURE.md) - 架构与依赖方向（现状）
+- [ARCHITECTURE.md](ARCHITECTURE.md) · [仓库布局](repo-layout.md) - 架构与依赖方向（现状）
 - [CONTRIBUTING.md](CONTRIBUTING.md) - 贡献流程与门禁
 - [POLICY.md](POLICY.md) - **强制规则：所有插件基于 foundation 接口开发**
+- [APP-STANDARD.md](APP-STANDARD.md) - **App 标准（强制）**：一个 app 的目录、清单、拼装、闸门与新增流程；唯一注册表/拼装器/校验器
 - [HOST-ADAPTER.md](HOST-ADAPTER.md) - 宿主适配层规范（dsh 是硬件，foundation 是操作系统）
 - [FOUNDATION.md](FOUNDATION.md) - 基石层：目标态、ABI 与迁移路线
 - [spec/plugin-abi.md](spec/plugin-abi.md) - 插件 ABI 规范 v1（规范性文档）

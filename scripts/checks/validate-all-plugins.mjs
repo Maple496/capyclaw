@@ -8,7 +8,7 @@ import { existsSync, readFileSync, readdirSync, statSync } from 'node:fs'
 import { join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { dirname } from 'node:path'
-import { validatePlugin } from '../../C/tools/capyclaw-plugin-validator/lib/index.mjs'
+import { validatePlugin } from '../../tooling/tools/capyclaw-plugin-validator/lib/index.mjs'
 import { createVisibility } from '../lib/visibility.mjs'
 
 const __filename = fileURLToPath(import.meta.url)
@@ -22,9 +22,9 @@ const rootDir = resolve(__dirname, '..', '..')
 const visibility = createVisibility(rootDir)
 
 const PLUGIN_DIRS = [
-  { path: 'B/official', required: true },
-  { path: 'B/suites', required: true },    // suite 包（组合入口，private，不发 npm）
-  { path: 'A/projects', required: false } // bridges 可选验证（递归含 plugin/ 深层的 suite 与 skill 包）
+  { path: 'layers/l4-shell', required: true },
+  { path: 'archive/b-suites', required: true },    // suite 包（组合入口，private，不发 npm）
+  { path: 'layers/l3-suites', required: false } // bridges 可选验证（递归含 plugin/ 深层的 suite 与 skill 包）
 ]
 
 // 与 test-all 同口径：递归找带 package.json 的目录，跳过产物/依赖/夹具

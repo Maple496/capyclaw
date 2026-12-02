@@ -24,7 +24,7 @@ const MODE = process.argv[2]
 function discoverSkillPackages() {
   const out = []
   for (const bridge of ['browser', 'canvas', 'ppt']) {
-    const dir = path.join(ROOT, 'A/projects', bridge, 'artifacts', 'plugin')
+    const dir = path.join(ROOT, 'layers/l3-suites', bridge, 'artifacts', 'plugin')
     if (!fs.existsSync(dir)) continue
     for (const name of fs.readdirSync(dir)) {
       if (!name.includes('-skill-')) continue
@@ -113,8 +113,8 @@ async function modeOld(packages) {
 async function modeNew(packages) {
   const fake = fakeCtx()
   const t0 = performance.now()
-  const abi = await import(pathToFileURL(path.join(ROOT, 'C/packages', 'capyclaw-foundation', 'abi', 'index.mjs')).href)
-  const { createKernel } = await import(pathToFileURL(path.join(ROOT, 'C/packages', 'capyclaw-foundation', 'lib', 'kernel.mjs')).href)
+  const abi = await import(pathToFileURL(path.join(ROOT, 'layers', 'l0-foundation', 'capyclaw-foundation', 'abi', 'index.mjs')).href)
+  const { createKernel } = await import(pathToFileURL(path.join(ROOT, 'layers', 'l0-foundation', 'capyclaw-foundation', 'lib', 'kernel.mjs')).href)
   const kernel = createKernel(fake.ctx)
   const t1 = performance.now()
 
@@ -192,8 +192,8 @@ async function modeFaultOld(packages) {
 
 async function modeFaultNew(packages) {
   const target = packages.find((item) => item.name.includes('browser-skill-api')) || packages[0]
-  const abi = await import(pathToFileURL(path.join(ROOT, 'C/packages', 'capyclaw-foundation', 'abi', 'index.mjs')).href)
-  const { createKernel } = await import(pathToFileURL(path.join(ROOT, 'C/packages', 'capyclaw-foundation', 'lib', 'kernel.mjs')).href)
+  const abi = await import(pathToFileURL(path.join(ROOT, 'layers', 'l0-foundation', 'capyclaw-foundation', 'abi', 'index.mjs')).href)
+  const { createKernel } = await import(pathToFileURL(path.join(ROOT, 'layers', 'l0-foundation', 'capyclaw-foundation', 'lib', 'kernel.mjs')).href)
 
   /* 故障 A：契约文件损坏（新实现加载期失败，零残留） */
   const temp = fs.mkdtempSync(path.join(os.tmpdir(), 'bench-new-'))

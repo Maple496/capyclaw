@@ -1,0 +1,296 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="color-scheme" content="light">
+  <title>墨板 · Ink Capture</title>
+  <style>
+    :root {
+      --paper: #f8f6f1;
+      --paper-line: rgba(64, 54, 42, 0.14);
+      --ink: #1c1c22;
+      --muted: rgba(45, 40, 33, 0.56);
+      --soft: rgba(255, 255, 255, 0.6);
+      --accent: #2f6f5e;
+      --warn: #b57a25;
+      --shadow: 0 26px 70px -34px rgba(48, 38, 24, 0.55);
+    }
+
+    * { box-sizing: border-box; }
+
+    html, body {
+      height: 100%;
+      margin: 0;
+    }
+
+    body {
+      overflow: hidden;
+      color: var(--ink);
+      background:
+        radial-gradient(120% 90% at 15% 0%, #f1ece2 0%, rgba(241, 236, 226, 0) 58%),
+        radial-gradient(100% 80% at 100% 100%, #e3ddd0 0%, rgba(227, 221, 208, 0) 62%),
+        #e9e4da;
+      font-family: "Inter", "Segoe UI", "PingFang SC", "Microsoft YaHei", system-ui, sans-serif;
+      -webkit-font-smoothing: antialiased;
+      text-rendering: optimizeLegibility;
+    }
+
+    .app {
+      display: flex;
+      flex-direction: column;
+      gap: 14px;
+      height: 100%;
+      padding: 18px 22px 14px;
+    }
+
+    .bar {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 18px;
+      flex: 0 0 auto;
+    }
+
+    .brand {
+      display: flex;
+      align-items: center;
+      gap: 11px;
+      min-width: 0;
+    }
+
+    .mark {
+      width: 30px;
+      height: 30px;
+      border-radius: 10px;
+      background:
+        radial-gradient(circle at 34% 30%, #ffffff 0 8%, transparent 9%),
+        conic-gradient(from 210deg, #2c2c31, #111114 40%, #3b3b44 62%, #17171b 100%);
+      box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.28), 0 8px 18px -10px rgba(24, 24, 28, 0.8);
+      position: relative;
+      flex: 0 0 auto;
+    }
+
+    .mark::after {
+      content: "";
+      position: absolute;
+      inset: 9px 7px auto 7px;
+      height: 2px;
+      border-radius: 2px;
+      background: linear-gradient(90deg, rgba(255, 255, 255, 0.75), rgba(255, 255, 255, 0.08));
+      transform: rotate(-18deg);
+    }
+
+    .brand h1 {
+      margin: 0;
+      font-size: 15px;
+      font-weight: 700;
+      letter-spacing: 0.02em;
+      line-height: 1.15;
+    }
+
+    .brand p {
+      margin: 2px 0 0;
+      font-size: 11.5px;
+      line-height: 1.2;
+      color: var(--muted);
+      letter-spacing: 0.02em;
+    }
+
+    .actions {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      flex: 0 0 auto;
+    }
+
+    .status {
+      display: inline-flex;
+      align-items: center;
+      gap: 7px;
+      height: 32px;
+      padding: 0 12px;
+      border-radius: 999px;
+      border: 1px solid rgba(63, 55, 43, 0.12);
+      background: var(--soft);
+      backdrop-filter: blur(10px);
+      font-size: 12px;
+      color: var(--muted);
+      white-space: nowrap;
+    }
+
+    .status i {
+      width: 6px;
+      height: 6px;
+      border-radius: 50%;
+      background: #b8b0a1;
+      box-shadow: 0 0 0 3px rgba(184, 176, 161, 0.18);
+      transition: background 200ms ease, box-shadow 200ms ease;
+    }
+
+    .status[data-connected="1"] { color: #2c5f50; }
+    .status[data-connected="1"] i {
+      background: #3f9d78;
+      box-shadow: 0 0 0 3px rgba(63, 157, 120, 0.18);
+    }
+
+    button {
+      height: 32px;
+      padding: 0 13px;
+      border-radius: 10px;
+      border: 1px solid rgba(63, 55, 43, 0.14);
+      background: var(--soft);
+      backdrop-filter: blur(10px);
+      color: rgba(38, 34, 28, 0.78);
+      font: inherit;
+      font-size: 12px;
+      letter-spacing: 0.01em;
+      cursor: pointer;
+      transition: background 140ms ease, color 140ms ease, border-color 140ms ease, transform 140ms ease;
+    }
+
+    button:hover {
+      background: rgba(255, 255, 255, 0.92);
+      color: var(--ink);
+      border-color: rgba(63, 55, 43, 0.22);
+    }
+
+    button:active { transform: translateY(1px); }
+
+    button:focus-visible {
+      outline: 2px solid rgba(47, 111, 94, 0.42);
+      outline-offset: 2px;
+    }
+
+    .frame {
+      position: relative;
+      flex: 1 1 auto;
+      min-height: 0;
+      border-radius: 20px;
+      border: 1px solid var(--paper-line);
+      background: var(--paper);
+      box-shadow: var(--shadow);
+      overflow: hidden;
+    }
+
+    .frame::after {
+      content: "";
+      position: absolute;
+      inset: 0;
+      border-radius: inherit;
+      pointer-events: none;
+      box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.5);
+    }
+
+    .frame.capturing {
+      animation: capture-glow 700ms ease;
+    }
+
+    @keyframes capture-glow {
+      0% { box-shadow: var(--shadow), inset 0 0 0 2px rgba(63, 157, 120, 0.55); }
+      45% { box-shadow: var(--shadow), inset 0 0 0 3px rgba(63, 157, 120, 0.32); }
+      100% { box-shadow: var(--shadow), inset 0 0 0 1px rgba(63, 157, 120, 0); }
+    }
+
+    #stage {
+      position: absolute;
+      inset: 0;
+    }
+
+    .ink-canvas {
+      display: block;
+      width: 100%;
+      height: 100%;
+      touch-action: none;
+    }
+
+    .toast {
+      position: absolute;
+      left: 50%;
+      bottom: 18px;
+      transform: translate(-50%, 8px);
+      padding: 8px 14px;
+      border-radius: 999px;
+      border: 1px solid rgba(255, 255, 255, 0.5);
+      background: rgba(28, 28, 34, 0.86);
+      color: #f7f5f0;
+      font-size: 12px;
+      letter-spacing: 0.01em;
+      opacity: 0;
+      pointer-events: none;
+      transition: opacity 180ms ease, transform 180ms ease;
+      box-shadow: 0 12px 30px -12px rgba(20, 20, 24, 0.5);
+      backdrop-filter: blur(8px);
+    }
+
+    .toast.show {
+      opacity: 1;
+      transform: translate(-50%, 0);
+    }
+
+    .toast[data-kind="error"] { background: rgba(122, 48, 40, 0.92); }
+
+    .hint {
+      flex: 0 0 auto;
+      margin: 0;
+      text-align: center;
+      font-size: 11.5px;
+      letter-spacing: 0.02em;
+      color: rgba(50, 44, 36, 0.52);
+    }
+
+    .hint kbd {
+      padding: 1px 5px;
+      border-radius: 5px;
+      border: 1px solid rgba(63, 55, 43, 0.16);
+      background: rgba(255, 255, 255, 0.55);
+      font: inherit;
+      font-size: 10.5px;
+      color: rgba(38, 34, 28, 0.66);
+    }
+
+    @media (max-width: 680px) {
+      .app { padding: 12px 12px 10px; gap: 10px; }
+      .brand p, .hint { display: none; }
+      .status { padding: 0 10px; }
+      button { padding: 0 10px; }
+      .frame { border-radius: 16px; }
+    }
+
+    @media (prefers-reduced-motion: reduce) {
+      *, *::before, *::after { animation-duration: 0.001ms !important; transition-duration: 0.001ms !important; }
+    }
+  </style>
+</head>
+<body>
+  <div class="app">
+    <header class="bar">
+      <div class="brand">
+        <span class="mark" aria-hidden="true"></span>
+        <div>
+          <h1>墨板</h1>
+          <p>给 DSH 看的画面 · 只读</p>
+        </div>
+      </div>
+      <div class="actions">
+        <span id="status" class="status" data-connected="0" title="墨板页面与取图服务的心跳状态">
+          <i aria-hidden="true"></i>
+          <span id="status-text">连接中…</span>
+        </span>
+        <button id="undo" type="button" title="撤销上一笔（Ctrl+Z）">撤销</button>
+        <button id="clear" type="button" title="清空整块墨板">清空</button>
+      </div>
+    </header>
+
+    <main id="frame" class="frame">
+      <div id="stage" data-ink-stage></div>
+      <div id="toast" class="toast" role="status" aria-live="polite"></div>
+    </main>
+
+    <p class="hint">用笔或鼠标直接写画 · 画完在 DSH 里说「看一下墨板」 · <kbd>Ctrl</kbd> + <kbd>Z</kbd> 撤销</p>
+  </div>
+
+  <script src="./board.js"></script>
+  <script src="./editor.js"></script>
+</body>
+</html>

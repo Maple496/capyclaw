@@ -1,0 +1,76 @@
+{
+  "name": "@capyclaw/offline-ddr0",
+  "version": "1.9.6",
+  "description": "真离线版 ddr0 + 作品/会话统一持久化地基：接口快照与作品代码打包在插件内，断网也能打开；本地库稳定存储作品与会话，可管理/查看/继续对话；本地 work-store（SQLite）生成物按 ddr0 作品契约进画廊，PPT 用 PPTist 装饰器只读放映；ETag/304 协商缓存+列表瘦身提速 by CapyClaw",
+  "type": "module",
+  "main": "./plugin.mjs",
+  "exports": {
+    ".": "./plugin.mjs",
+    "./client": "./client/client.js",
+    "./package.json": "./package.json"
+  },
+  "dependencies": {
+    "@capyclaw/plugin-kit": "^0.2.12",
+    "@capyclaw/foundation": "^0.1.14",
+    "@capyclaw/service-host": "^0.1.11",
+    "@capyclaw/work-store": "^0.3.5",
+    "@capyclaw/asset-service": "^0.1.9",
+    "@capyclaw/suite-kit": "^0.2.5"
+  },
+  "dsh": {
+    "bundle": {
+      "patch": "./cordis.patch.yml"
+    },
+    "client": {
+      "platform": "web",
+      "immediately": true,
+      "inject": []
+    },
+    "category": "service",
+    "platform": "both",
+    "requires": {
+      "capabilities": {
+        "os.net": "^1.0.0"
+      }
+    }
+  },
+  "engines": {
+    "dsh": "^0.2.0-rc.2",
+    "node": ">=22"
+  },
+  "meta": {
+    "title": "离线 ddr0",
+    "description": "断网也能打开的 ddr0：站点前端、社区列表、作品详情与作品代码全部由宿主半本地直出，命中即不出网 by CapyClaw"
+  },
+  "files": [
+    "plugin.mjs",
+    "lib/",
+    "client/",
+    "static/",
+    "mirror/",
+    "docs/",
+    "cordis.patch.yml",
+    "README.md"
+  ],
+  "license": "MIT",
+  "author": {
+    "name": "CapyClaw",
+    "url": "https://github.com/capyclaw",
+    "email": "support@capyclaw.dev"
+  },
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/Maple496/capyclaw.git",
+    "directory": "B/official/capyclaw-offline-ddr0"
+  },
+  "bugs": {
+    "url": "https://github.com/Maple496/capyclaw/issues"
+  },
+  "homepage": "https://github.com/capyclaw/dsh-plugins",
+  "scripts": {
+    "test": "node --test --test-isolation=none test/*.test.mjs"
+  },
+  "publishConfig": {
+    "access": "public"
+  }
+}

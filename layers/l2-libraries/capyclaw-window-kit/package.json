@@ -1,0 +1,62 @@
+{
+  "name": "@capyclaw/window-kit",
+  "version": "0.1.6",
+  "description": "窗口几何与 dsh DOM 探针的唯一底座：fitRect 夹算式、frameLayout、mainPanel/conversationRoot 探针、Z 层序、mountOverlay 浮层样板。纯客户端模块包，@capyclaw/portal-hud（主区页面）与 @capyclaw/chat-slot（会话副窗停靠）都 require 它（彼此不依赖），单一真源、零重复实现。",
+  "type": "module",
+  "main": "./index.js",
+  "exports": {
+    ".": "./index.js",
+    "./client": "./client/client.js",
+    "./package.json": "./package.json"
+  },
+  "dsh": {
+    "bundle": {
+      "patch": "./cordis.patch.yml"
+    },
+    "client": {
+      "platform": "web",
+      "immediately": true
+    },
+    "category": "ui",
+    "platform": "web"
+  },
+  "meta": {
+    "title": "窗口底座",
+    "description": "窗口几何与 dsh DOM 探针的唯一底座：一份 fitRect 夹算式、frameLayout、mainPanel/conversationRoot 探针、Z 层序与 mountOverlay 浮层样板。主区页面包（portal-hud）与停下会话副窗的 chat-slot 都 require 这同一份，彼此不依赖——单一真源，不再有「谁先装载、探不到全局就罢工」的跨包约定。"
+  },
+  "files": [
+    "index.js",
+    "client/",
+    "cordis.patch.yml",
+    "README.md",
+    "icon.svg"
+  ],
+  "scripts": {
+    "test": "node --test \"test/*.test.mjs\""
+  },
+  "dependencies": {
+    "@capyclaw/foundation": "^0.1.14"
+  },
+  "engines": {
+    "dsh": "^0.2.0-rc.2",
+    "node": ">=18"
+  },
+  "author": {
+    "name": "CapyClaw",
+    "url": "https://github.com/capyclaw",
+    "email": "support@capyclaw.dev"
+  },
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/Maple496/capyclaw.git",
+    "directory": "layers/l2-libraries/capyclaw-window-kit"
+  },
+  "bugs": {
+    "url": "https://github.com/Maple496/capyclaw/issues"
+  },
+  "homepage": "https://github.com/capyclaw/dsh-plugins",
+  "license": "MIT",
+  "publishConfig": {
+    "access": "public"
+  }
+}

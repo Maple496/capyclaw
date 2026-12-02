@@ -1,0 +1,43 @@
+{
+  "name": "@capyclaw/unkernel-suite",
+  "version": "0.1.0",
+  "description": "Linux 沙箱工作台套件：在宿主进程内跑真 Linux（unkernel = Linux 内核编译成 WebAssembly，用户态是未修改的 aarch64 Alpine），提供 linux_* 工具面。",
+  "type": "module",
+  "engines": {
+    "node": ">=24",
+    "dsh": "^0.2.0-rc.2"
+  },
+  "dsh": {
+    "bundle": {
+      "patch": "./cordis.patch.yml"
+    },
+    "suite": "./dsh-suite.json",
+    "category": "service",
+    "platform": "both"
+  },
+  "meta": {
+    "title": "Linux 沙箱工作台套件",
+    "description": "unkernel 引擎：宿主进程内 100ms 起一台真 Linux（aarch64 Alpine），linux_status/boot/exec/put/get/stop/net/mount 八个工具；默认无网、只用 /work。"
+  },
+  "scripts": {
+    "suite:validate": "node ../../../layers/l2-libraries/capyclaw-suite-kit/bin/dsh-suite.mjs validate .",
+    "test": "npm --prefix workbench test"
+  },
+  "files": [
+    "dsh-suite.json",
+    "cordis.patch.yml",
+    "README.md",
+    "THIRD_PARTY_NOTICES.md"
+  ],
+  "dependencies": {
+    "@capyclaw/unkernel-workbench": "^0.1.0",
+    "@capyclaw/unkernel-skill-linux": "^0.1.0",
+    "@capyclaw/foundation": "^0.1.14",
+    "@capyclaw/plugin-kit": "^0.2.12",
+    "@capyclaw/service-host": "^0.1.12",
+    "@capyclaw/suite-kit": "^0.2.6",
+    "@capyclaw/tool-host": "^0.3.7"
+  },
+  "license": "MIT",
+  "private": true
+}

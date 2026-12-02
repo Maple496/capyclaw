@@ -1,0 +1,51 @@
+# {{TITLE}} · 文档模型
+
+由 `create-doc-model.mjs` 生成。这套文件把「PPT 那种一次读就能按元素 ID 精确修改」
+的路径变成可复用件——你只需要描述**这份文档长什么样**。
+
+## 三层
+
+| 层 | 文件 | 说明 |
+|---|---|---|
+| 领域适配 | `schema.mjs` | 唯一需要改的文件：怎么分页、节点在哪、Imirror/文本/几何怎么取 |
+| 模型 | `@capyclaw/document-workbench/model` | 稳定 ID、清单投影、定位器、编辑计划、校验（已复用，不要改） |
+| 工具 | `tools.mjs` | `{{NS}}_read` / `{{NS}}_edit` / `{{NS}}_validate` 三个 MCP 工具 |
+
+## 接入（约 20 行）
+
+在你的 workbench 里接上两个 I/O，然后把 capability 加进工具注册表：
+
+```js
+import { createModelTools } from './model/tools.mjs'
+
+const { capability, tools } = createModelTools({
+  schema,
+  readDoc: () => bridge.getDoc(),                       // 读当前文档树
+  writeDoc: (doc, title) => bridge.push([{              // 编辑器权威桥：一条 setValue
+    cmd: 'setValue', args: [doc],
+  }], title),
+  defineTool, defineCapability,
+  ns: '{{NS}}',
+})
+```
+
+## 用法（模型视角）
+
+1. `{{NS}}_read` → 拿到每个元素的 `id / 路径 / 槽位 / 几何 / 文本`
+2. `{{NS}}_edit` → `edits: [{ locate: { page: 1, role: 'title' }, patch: { text: '新标题' } }]`
+3. `{{NS}}_validate` → 重复 ID、空页、越界、超长文本
+
+定位器支持 `id / path / page / role / text / type / index`，多条件取交集；
+不唯一时返回候选列表，不猜。
+
+## 两条硬约定
+
+1. **生成时就写 ID**：用 `slotId('title', pageIndex, index)`，以后移动/改样式都不变。
+   没有 ID 的元素只能按路径寻址，重排后就会指错。
+2. **一次读、一次改**：不要边读边改、也不要按截图猜坐标；改完再读一次确认即可。
+
+## 测试
+
+```bash
+node model/model.test.mjs
+```

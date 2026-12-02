@@ -62,7 +62,7 @@ export const { name, inject, apply } = createPlugin({
 ### 1.3 Host 驱动层（基建插件）
 
 `asset-service` / `editor-host` / `service-broker` / `service-host` /
-`tool-host` / `work-store` 是 foundation 的驱动实现（6 个）。它们**使用 `defineDriver`**（同一 ABI 的驱动入口），
+`tool-host` 是 foundation 的驱动实现（5 个）。它们**使用 `defineDriver`**（同一 ABI 的驱动入口），
 但**不 inject `os`**，避免出现“驱动等内核、内核等驱动”的启动环：
 
 ```js
@@ -133,35 +133,42 @@ export const { name, inject, apply } = defineDriver({
 ## 四、当前状态（2026-11，审查整改后）
 
 分类与计数以 `npm run check:foundation` 的**实时输出为准**。扫描范围已扩到
-C/packages + B/official + A/projects + B/suites（审查 H1：套件宿主此前游离闸外）；
-D/official 是 C/packages 的逐字节镜像，由 `npm run d:check` 校验，不在此重复统计。
+layers + layers/l4-shell + layers/l3-suites + archive/b-suites（审查 H1：套件宿主此前游离闸外）；
+mirror/official 是 layers 的逐字节镜像，由 `npm run d:check` 校验，不在此重复统计。
 整改后的稳定输出：
 
 ```text
-50 个插件，标准迁移 24，raw 9，driver 6，豁免 11（阶段 P0），跳过 suite 9
+43 个插件，标准迁移 25，raw 2，driver 6，豁免 9（阶段 P0），跳过 suite 10
 ```
 
 | 分类 | 数量 | 成员 |
 |---|---:|---|
-| 标准接口 | 24 | 11 个套件 skill 包（`createPlugin`+`skillProvider`）+ 13 个已迁 ABI 的独立插件 |
-| raw 逃生舱 | 9 | gateway、publisher + 7 个套件宿主 workbench（ppt/canvas/browser/wall/capyclaw/conductor/rsp） |
-| driver 驱动层 | 6 | asset-service、editor-host、service-broker、service-host、tool-host、work-store |
-| 登记豁免 | 11 | 9 个纯 client GUI/底座件 + ppt-editor（静态资产定位包）+ rsp-agent-win（零依赖被控端代理） |
+| 标准接口 | 25 | 11 个套件 skill 包（`createPlugin`+`skillProvider`）+ 已迁 ABI 的独立插件 + 四个桥套件工作台（browser/ppt/canvas/wall，`workbench@1`）+ 三个直连套件宿主（mail/rsp/unkernel，`workbench@1`）+ 网关（gateway，`own-server@1` 多前缀 + `tool-provider@1`，2026-12-02 迁出 raw；明细以 `npm run check:foundation` 为准） |
+| raw 逃生舱 | 2 | 1 个直连套件宿主 workbench（capyclaw，待自管标签真源/4 条 exact 路由单独设计）+ capyclaw-file-center（publisher 已归档移出；gateway 已于 2026-12-02 迁出——`own-server@1` 多前缀 + `tool-provider@1`；browser/ppt/canvas/wall 与直连 mail/rsp/unkernel 均已迁 `workbench@1`） |
+| driver 驱动层 | 5 | asset-service、editor-host、service-broker、service-host、tool-host |
+| 登记豁免 | 9 | 见 allowlist 的 grandfathered 段（均带 until + reason） |
 
 要点：
 
-- **7 个套件宿主用 raw@1**：一次 apply 同时装配共享 webServer 路由面 + toolHost 工具面 +
-  能力描述符/表面/portal，多面共享同一工作台状态（workId/relay/registry），单 mount 的
-  `own-server@1`/`http-router@1` 与拆分装配的 `tool-provider@1` 表达不了（详见 allowlist raw 段 reason）。
-  skill 包已硬依赖 `os.skills`，`@capyclaw/core` 本就是套件运行时前提，raw 化不引入新依赖。
-- **workbench 双模并存**：宿主进程内嵌入口（`plugin.mjs`，raw@1 登记）+ relay 独立入口
+- **只剩 1 个直连套件宿主用 raw@1**（capyclaw）：一次 apply 同时装配共享 webServer 的 4 条 session-tabs exact 路由 +
+  workStore 标签真源 + workspace/running reconciler，多面共享同一标签状态；`own-server@1` 多前缀只覆盖
+  「多条互不嵌套的 HTTP 前缀」，表达不了「同一份标签状态被 HTTP 与后台 reconciler 共享」，
+  需等组合接口或状态端口成熟后单独设计（详见 allowlist raw 段 reason）。
+  browser/ppt/canvas/wall 四个桥套件工作台已于 2026-12-02 迁 `workbench@1`（多面装配由内核适配器完成）；
+  同日 mail/rsp/unkernel 三个直连套件也按同一模式迁出（`setup` + suite-kit 宿主包模式，
+  描述符面经 `publishDescriptors` 保持原形状，rsp/unkernel 的「工具面就位后」动作走 `afterFaces()`）；
+  **gateway 同日迁出 raw**：两条顶层前缀（`/s` 与 `/__gateway__`）由 `own-server@1` 的 `mounts`
+  声明、`gateway_*` 工具面走 `tool-provider@1`，不再需要原生 context。
+- **workbench 双模并存**：宿主进程内嵌入口（`plugin.mjs`，标准 `workbench@1`）+ relay 独立入口
   （`server/relay.mjs`，独立分发用）。旧文档「relay 已迁 runtime-driver」的说法作废——
   `runtime-driver@1` 当前生产零使用。
 - **grandfathered 是登记豁免，不是模糊放行**：每条带 `until`+`reason`，阶段推进到 `until`
   自动变红，目标 P5 前清空；当前允许如实登记（不再要求「必须为空」）。
-- raw 逃生舱保留登记/reason/until 规则；`own-server@1` 支持多 mount 后重评
-  gateway/publisher/套件宿主的退役。`llm-tempkey` 用 `own-server`，`scrapling` 用
-  `service-provider + runtime-driver + client-panel`；suite 的 `services.json` 生产路径保持不变。
+- raw 逃生舱保留登记/reason/until 规则；`own-server@1` 已支持多 mount（2026-12-02 gateway 迁出并
+  由内核适配器测试覆盖），下一步重评 capyclaw 套件宿主的退役（publisher 已于 2026-11-30 归档）。
+  `own-server` / `runtime-driver` 的历史样板件（`llm-tempkey` 用 `own-server`，`scrapling` 用
+  `service-provider + runtime-driver + client-panel`）也已归档，示例保留在 `archive/official/`；
+  suite 的 `services.json` 生产路径不变。
 
 ---
 

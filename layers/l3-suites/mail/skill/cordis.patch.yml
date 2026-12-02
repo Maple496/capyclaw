@@ -1,0 +1,4 @@
+# @capyclaw/mail-skill-mail bundle patch：只注册 mail 一个 skill provider。
+- insert:
+    - id: mail-skill-mail
+      name: "@capyclaw/mail-skill-mail"
