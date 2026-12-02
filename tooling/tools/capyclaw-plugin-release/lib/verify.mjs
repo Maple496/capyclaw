@@ -13,7 +13,11 @@ import { listZipEntryNames, readZipEntryBuffer } from './index.mjs'
 
 const SHA256_RE = /^[0-9a-f]{64}$/
 // 允许 dsh-<name> / @org/dsh-<name> / 已发布作用域 @capyclaw/<name>
-const NAME_RE = /^((@[\w.-]+\/)?dsh-[\w.-]+|@capyclaw\/[\w.-]+)$/
+// 包名规则与 @capyclaw/plugin-validator 的 PACKAGE_NAME_PATTERN 保持一致：
+// 裸名 `capyclaw` 是唯一例外——环境管理器刻意用无 scope 包名作单一真源，
+// 2026-11-26 起 `@capyclaw/capyclaw` 并入 `capyclaw`（npm 已发布 0.14.33），
+// 不适用 dsh-* 约定。
+const NAME_RE = /^((@[\w.-]+\/)?dsh-[\w.-]+|@capyclaw\/[\w.-]+|capyclaw)$/
 const SEMVER_RE = /^\d+\.\d+\.\d+(?:-[0-9A-Za-z.-]+)?$/
 
 function isHttp(target) {
@@ -89,7 +93,7 @@ export async function verifySource(target, { maxBytes = 4 * 1024 ** 3 } = {}) {
     item.version = String(entry.version || '')
     item.file = String(entry.file || '')
 
-    if (!NAME_RE.test(item.name)) fail(`name 不合法（应为 dsh-* 或 @capyclaw/*）: ${JSON.stringify(entry.name)}`)
+    if (!NAME_RE.test(item.name)) fail(`name 不合法（应为 dsh-*、@capyclaw/* 或 capyclaw）: ${JSON.stringify(entry.name)}`)
     if (!SEMVER_RE.test(item.version)) fail(`version 不是严格 semver: ${JSON.stringify(entry.version)}`)
     if (!safeRel(entry.file)) fail(`file 必须是相对源根的安全路径: ${JSON.stringify(entry.file)}`)
     if (!SHA256_RE.test(String(entry.sha256 || ''))) fail('sha256 缺失或不是 64 位小写十六进制')
