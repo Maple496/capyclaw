@@ -154,7 +154,7 @@ function migrate(db) {
  *   外部字节定位器：给一个 sha256，返回本机绝对路径；找不到就抛（code=ATTACHMENT_NOT_FOUND）。
  *   缺省为 undefined —— 此时只能登记 blob 来源，link() 会直接拒绝，避免造出读不出来的条目。
  * @param {object} [options.bytes]
- *   可选字节后端（2026-11-30 收敛）：传入 ctx.assets 的 store，则 blobs/ 的读写交给
+ *   可选字节后端（2026-11-30 收敛）：传入 assets 服务的 store，则 blobs/ 的读写交给
  *   asset-service 的内容寻址仓库，本模块只保留「具名条目索引 + @file 引用 + 派生物」。
  *   契约：{ put(buffer, contentType) => Promise<{id}>, get(id) => {data,contentType}|null,
  *           open?(id) => {size,contentType,data?|stream?}|null, has?(id), delete?(id) }，
@@ -222,7 +222,7 @@ export function createFileStore({ root, now = () => Date.now(), resolveExternal,
     return target
   }
 
-  /* ── 可选字节后端（ctx.assets → asset-service 的 file store）─────────────────
+  /* ── 可选字节后端（assets 服务 → asset-service 的 file store）─────────────────
    * 收敛动机（2026-11-30）：asset-service 与 file-center 本来各有一套内容寻址仓库——
    * 都是 <dir>/<sha256> + sha 去重 + 原子写 + gc，两份实现各自演进，同一份字节也可能
    * 被两个目录各存一遍。asset-service 已是 `/assets` 的唯一 owner，因此中心把「字节」

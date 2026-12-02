@@ -68,8 +68,6 @@ const ALLOWED = new Map([
     '新套件宿主共享脚手架（P1-9，capyclaw/conductor/rsp 三宿主胶水收敛于此）：app 是 service-host createServiceApp 的产物，app.listen({webServer,basePath}) 内嵌模式不监听；独立模式为调试入口'],
   ['layers/l2-libraries/capyclaw-suite-kit/src/workbench.mjs',
     '工作台 relay 骨架（2026-11-30 从 tooling/build/framework 收敛进本包，原先被拷成 8 份副本）：app 是 service-host createServiceApp 的产物，app.listen({webServer,basePath}) 内嵌模式不监听；无 webServer 时才是 standalone 调试入口'],
-  ['layers/l3-suites/capyclaw/file-center/lib/host.mjs',
-    '文件中心的 HTTP 面交给 service-host：app 是 createServiceApp 的产物，app.listen({webServer}) 内嵌模式不监听端口；没有 service-host 时退回 webServer.register 前缀，任何路径都不自建 socket'],
   ])
 
 const SKIP_DIRS = new Set(['node_modules', '.git', 'dist', 'artifacts', 'test', 'coverage', 'bench', 'archive'])

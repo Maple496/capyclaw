@@ -119,8 +119,8 @@ export const { name, inject, apply } = createPlugin({
 
 | 批次 | 内容 | 验收 |
 | --- | --- | --- |
-| B0 | 本标准 + `check-plugin-standard` 检查器 + 声明字段 | `npm run check` 通过（allowlist 未删前只告警） |
-| B1 | file-center 迁移 | file-center 测试、`file_*` 冒烟、check 链 |
+| B0 | 本标准 + `native-tools@1` + `os.sessions` 状态端口 | ✅ 已完成（commit `6d8375e`；foundation 224/0） |
+| B1 | file-center 迁移（`own-server` + `service-provider` + `native-tools`，allowlist 摘除 raw） | ✅ 已完成（file-center 22/0；`check:foundation` 只剩 capyclaw 外部红；`check:assemble`/`component-versions`/`check:ports` 绿） |
 | B2 | workbench 迁移（os.sessions 已就绪） | workbench 86 项、e2e L7 |
 | B3 | portal-hud 拆分 + 空壳 client 包声明 | 各自测试、e2e L4/L6 |
 | B4 | delegation-channel / skin-clean / caption-map | 契约测试 |

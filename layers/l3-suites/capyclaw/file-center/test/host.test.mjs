@@ -1,8 +1,7 @@
 /**
- * 宿主接线测试：不依赖真实 DSH 宿主，用假 ctx 验证
- * 「一次 apply 里同时 provide files 服务 + 挂 HTTP 前缀 + 注册 file_* 工具」这三件事真的接上了。
- *
- * 这段测试的价值在于：它能在重启宿主之前证明插件不会在装配阶段就炸掉。
+ * 宿主接线测试：不依赖真实 DSH 宿主，用假 `os` 验证标准接口装配的三件事
+ * ——共享 store 的 `fileCenter` 服务、file_* 工具面、/capyclaw/files HTTP 面——
+ * 真的接到同一个 core 上；并钉住入口是标准接口组合（不再用 raw@1 逃生舱）。
  */
 import test from 'node:test'
 import assert from 'node:assert/strict'
@@ -11,7 +10,8 @@ import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
 import { Readable, Writable } from 'node:stream'
-import { apply, resolveRoot, name as pluginName, inject, SERVICE } from '../lib/host.mjs'
+import { createFileCenterHost, resolveRoot, name as pluginName, SERVICE } from '../lib/host.mjs'
+import { spec } from '../plugin.mjs'
 import { createFileStore } from '../src/store.mjs'
 
 function fakeResponse() {
@@ -36,125 +36,73 @@ function fakeRequest({ url, method = 'GET', body, headers = {} }) {
   return req
 }
 
-function fakeHost() {
-  const state = {
-    routes: [],
-    tools: [],
-    provided: new Map(),
-    warned: [],
-  }
-  const logger = {
-    info() {}, debug() {},
-    warn(message) { state.warned.push(String(message)) },
-  }
-  const webServer = {
-    register(options) {
-      state.routes.push(options)
-      let active = true
-      return () => { active = false; state.routes = state.routes.filter((r) => r !== options) }
-    },
-    getOrigin: () => 'http://127.0.0.1:6903',
-  }
-  const toolsService = {
-    register(tool) {
-      state.tools.push(tool)
-      return () => { state.tools = state.tools.filter((t) => t !== tool) }
-    },
-  }
-  const provided = state.provided
-  const ctx = {
-    get(serviceName) {
-      if (serviceName === 'webServer') return webServer
-      if (serviceName === 'tools') return toolsService
-      if (serviceName === 'logger') return logger
-      return provided.get(serviceName)
-    },
-    provide(serviceName, value) {
-      provided.set(serviceName, value)
-      return () => provided.delete(serviceName)
-    },
-  }
-  return { ctx, state, logger }
-}
-
-test('host: 一次 apply 装好服务/路由/工具，dispose 后回滚', async () => {
+test('host: 一次装配好共享服务/工具面/HTTP 面，dispose 后关闭 store', async () => {
   const root = fs.mkdtempSync(path.join(os.tmpdir(), 'file-center-host-'))
-  const { ctx, state } = fakeHost()
-  let dispose
+  /* 没有资产字节仓（独立部署/测试形态）：中心自持 blobs/。 */
+  const center = createFileCenterHost({ config: { dir: root }, log: {} })
   try {
     assert.equal(pluginName, 'capyclaw-file-center')
-    assert.deepEqual(inject, ['webServer'])
 
-    dispose = apply(ctx, { dir: root })
+    /* 1) 服务：其它插件消费的同一份 store/ingest，根目录就是指定的目录。 */
+    assert.equal(center.service.root, root)
+    assert.equal(center.service.bytesBackend, 'blobs')
 
-    /* 1) 服务：其它插件能 ctx.get('fileCenter') 拿到，且根目录就是我们指定的。 */
-    const files = state.provided.get(SERVICE)
-    assert.ok(files, '应 provide files 服务')
-    assert.equal(files.root, root)
-
-    /* 2) 路由：一条 prefix 挂在 /capyclaw/files。 */
-    assert.equal(state.routes.length, 1)
-    assert.equal(state.routes[0].kind, 'prefix')
-    assert.equal(state.routes[0].path, '/capyclaw/files')
-
-    /* 3) 工具：7 个 file_*。 */
-    assert.deepEqual(state.tools.map((t) => t.name).sort(), [
+    /* 2) 工具面：7 个 file_*。 */
+    assert.deepEqual(center.tools.map((t) => t.name).sort(), [
       'file_delete', 'file_gc', 'file_list', 'file_path', 'file_put', 'file_stat', 'file_update',
     ])
 
-    /* 4) 真的走一遍：PUT 字节 → GET 下载 → 工具里能看到同一条。 */
-    const handler = state.routes[0].handler
+    /* 3) 真的走一遍：PUT 字节 → GET 下载 → 工具里能看到同一条。 */
     const putRes = fakeResponse()
-    await handler(fakeRequest({ url: '/capyclaw/files?name=host.txt', method: 'PUT', headers: { 'content-type': 'text/plain' }, body: 'host-wired' }), putRes)
+    await center.handle(fakeRequest({ url: '/capyclaw/files?name=host.txt', method: 'PUT', headers: { 'content-type': 'text/plain' }, body: 'host-wired' }), putRes)
     await putRes.done
     assert.equal(putRes.statusCode, 201)
     const entry = putRes.json().entry
 
     const getRes = fakeResponse()
-    await handler(fakeRequest({ url: `/capyclaw/files/${entry.fileId}` }), getRes)
+    await center.handle(fakeRequest({ url: `/capyclaw/files/${entry.fileId}` }), getRes)
     await getRes.done
     assert.equal(getRes.statusCode, 200)
     assert.equal(getRes.body().toString(), 'host-wired')
 
-    const putTool = state.tools.find((t) => t.name === 'file_put')
-    const listTool = state.tools.find((t) => t.name === 'file_list')
+    const putTool = center.tools.find((t) => t.name === 'file_put')
+    const listTool = center.tools.find((t) => t.name === 'file_list')
     const listed = JSON.parse((await listTool.execute({})).content[0].text)
     assert.equal(listed.count, 1)
     assert.equal(listed.entries[0].fileId, entry.fileId)
 
     const viaTool = JSON.parse((await putTool.execute({ base64: Buffer.from('tool-bytes').toString('base64'), name: 't.bin' })).content[0].text)
     assert.equal(viaTool.ok, true)
-    assert.equal(files.get(viaTool.ref).name, 't.bin')
+    assert.equal(center.service.get(viaTool.ref).name, 't.bin')
   } finally {
-    if (typeof dispose === 'function') dispose()
-    assert.equal(state.provided.has(SERVICE), false, 'dispose 后应撤回服务')
-    assert.equal(state.routes.length, 0)
-    assert.equal(state.tools.length, 0)
+    center.dispose()
     fs.rmSync(root, { recursive: true, force: true })
   }
 })
 
-test('host: 没有 webServer 时不崩，工具面仍注册', () => {
-  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'file-center-host2-'))
-  const provided = new Map()
-  const tools = []
-  const warnings = []
-  const ctx = {
-    get(serviceName) {
-      if (serviceName === 'tools') return { register: (tool) => { tools.push(tool); return () => {} } }
-      if (serviceName === 'logger') return { info() {}, debug() {}, warn: (m) => warnings.push(String(m)) }
-      return provided.get(serviceName)
+test('host: 有资产字节仓时 blobs 交给资产层，服务仍是同一实例', async () => {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'file-center-host3-'))
+  const backend = new Map()
+  const store = {
+    async put(buffer) {
+      const data = Buffer.from(buffer)
+      const id = createHash('sha256').update(data).digest('hex')
+      backend.set(id, data)
+      return { id }
     },
-    provide(serviceName, value) { provided.set(serviceName, value); return () => provided.delete(serviceName) },
+    get(id) { return backend.get(id) ? { data: backend.get(id) } : null },
+    has(id) { return backend.has(id) },
   }
-  let dispose
+  const center = createFileCenterHost({ config: { dir: root }, log: {}, os: { assets: { store } } })
   try {
-    dispose = apply(ctx, { dir: root })
-    assert.equal(tools.length, 7, '缺 webServer 也应注册工具')
-    assert.ok(warnings.some((w) => w.includes('缺少 webServer')), '应明确告警而不是静默')
-    assert.ok(provided.has(SERVICE))
+    assert.equal(center.service.bytesBackend, 'assets')
+    const entry = await center.service.put(Buffer.from('via-assets'), { name: 'a.txt', mime: 'text/plain' })
+    assert.equal(backend.size, 1, '字节应进资产层')
+    assert.deepEqual(fs.readdirSync(path.join(root, 'blobs')), [], '字节不得落中心 blobs/')
+    assert.equal(center.service.get(entry.ref).name, 'a.txt')
+    assert.equal(center.store.open(entry.ref).buffer.toString(), 'via-assets')
   } finally {
-    if (typeof dispose === 'function') dispose()
+    center.dispose()
     fs.rmSync(root, { recursive: true, force: true })
   }
 })
@@ -179,62 +127,13 @@ test('host: 根目录缺省落在 $DSH_HOME/files，可被 env 覆盖', () => {
   }
 })
 
-test('host: 有 serviceHost 时走统一 app（不再自挂前缀），挂载点收到已剥离的 URL', async () => {
-  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'file-center-host3-'))
-  const provided = new Map()
-  const tools = []
-  const seen = { listen: [], use: null, closed: 0 }
-  const webServer = { register() { throw new Error('有 serviceHost 时不应再直接注册前缀') } }
-  const serviceHost = {
-    createApp(options) {
-      seen.app = options
-      return {
-        use(handler) { seen.use = handler; return () => {} },
-        listen(options) {
-          seen.listen.push(options)
-          return Promise.resolve({ url: 'http://127.0.0.1:6903/capyclaw/files' })
-        },
-        close() { seen.closed += 1 },
-      }
-    },
-  }
-  const ctx = {
-    get(serviceName) {
-      if (serviceName === 'webServer') return webServer
-      if (serviceName === 'serviceHost') return serviceHost
-      if (serviceName === 'tools') return { register: (tool) => { tools.push(tool); return () => {} } }
-      if (serviceName === 'logger') return { info() {}, debug() {}, warn() {} }
-      return provided.get(serviceName)
-    },
-    provide(serviceName, value) { provided.set(serviceName, value); return () => provided.delete(serviceName) },
-  }
-  let dispose
-  try {
-    dispose = apply(ctx, { dir: root })
-    assert.equal(seen.app.id, 'file-center', '应交给 service-host 建 app')
-    assert.equal(seen.app.publicBasePath, '/capyclaw/files')
-    assert.equal(typeof seen.app.health, 'function')
-
-    await new Promise((resolve) => setImmediate(resolve))
-    assert.equal(seen.listen.length, 1)
-    assert.equal(seen.listen[0].webServer, webServer, '必须把宿主 webServer 交给 service-host')
-    assert.ok(typeof seen.use === 'function', '应把路由挂成 app 中间件')
-
-    const files = provided.get(SERVICE)
-    const entry = await files.put(Buffer.from('via-service-host'), { name: 'a.txt', mime: 'text/plain' })
-
-    /* service-host 会先剥掉 /capyclaw/files，再把解析好的 u 交给中间件。 */
-    const res = fakeResponse()
-    const handled = await seen.use(fakeRequest({ url: `/capyclaw/files/${entry.fileId}` }), res, new URL(`http://127.0.0.1:6903/${entry.fileId}`))
-    assert.equal(handled, true, '必须 resolve true——否则 service-host 会继续往下走并在响应已发出后回 404')
-    await res.done
-    assert.equal(res.statusCode, 200)
-    assert.equal(res.body().toString(), 'via-service-host')
-  } finally {
-    if (typeof dispose === 'function') dispose()
-    assert.equal(seen.closed, 1, 'dispose 应关闭 app')
-    fs.rmSync(root, { recursive: true, force: true })
-  }
+test('host: 入口是标准接口组合（service-provider/native-tools/own-server），不是 raw@1', () => {
+  assert.equal(spec.name, 'capyclaw-file-center')
+  assert.deepEqual(spec.implements.map((impl) => impl.kind).sort(), [
+    'native-tools@1', 'own-server@1', 'service-provider@1',
+  ])
+  assert.deepEqual(spec.requires.map((item) => item.raw).sort(), ['os.native-tools@^1.0.0', 'os.web@^1.0.0'])
+  assert.equal(spec.provides.map((item) => item.raw).includes(SERVICE + '@1.0.0'), true, `应声明 provide ${SERVICE}@1.0.0`)
 })
 
 test('store: 给了字节后端就把 blobs 交给它，中心只留索引', async () => {

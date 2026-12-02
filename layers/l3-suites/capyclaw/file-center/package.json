@@ -24,7 +24,8 @@
     "platform": "both",
     "requires": {
       "capabilities": {
-        "host.http": "^1.0.0"
+        "os.web": "^1.0.0",
+        "os.native-tools": "^1.0.0"
       }
     }
   },
@@ -43,7 +44,7 @@
     "test": "node --test --test-isolation=none test/*.test.mjs"
   },
   "dependencies": {
-    "@capyclaw/foundation": "^0.1.16",
+    "@capyclaw/foundation": "^0.1.29",
     "@capyclaw/plugin-kit": "^0.2.12"
   },
   "author": {

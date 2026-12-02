@@ -5,10 +5,6 @@
     "@capyclaw/capyclaw-workbench": {
       "until": "P5",
       "reason": "顶栏标签真源宿主（2026-11-25 剥壳后仅存此职责）：一次 apply 里装配 workStore 标签真源、workspace/running reconciler 与共享 webServer 的 4 条 session-tabs exact 路由，多面共享同一标签状态；own-server@1/http-router@1 单 mount 表达不了这种共享状态形态，用 raw@1 声明 inject:['webServer']。@capyclaw/core 本就是套件运行时前提，不引入新依赖。待多 mount/组合接口成熟后重评迁标准接口"
-    },
-    "@capyclaw/capyclaw-file-center": {
-      "until": "P5",
-      "reason": "文件中心：一次 apply 里同时装配共享根目录存储（blobs/<sha256> + files 索引 + library/tmp 派生物）、/capyclaw/files/* HTTP 面（含二进制下载流）、file_* 工具面，并 provide `files` 服务给其它插件；四者必须共享同一个 store 实例与同一个 SQLite 句柄。own-server@1/http-router@1 单 mount、tool-provider@1 拆分装配会把 store 变成跨接口契约并引出双写风险，故用 raw@1 声明 inject:['webServer']。零第三方依赖（node:fs/crypto/sqlite 均为内置），不引入新依赖。待多 mount/服务+路由组合接口成熟后重评迁标准接口"
     }
   },
   "drivers": {
