@@ -59,9 +59,16 @@ export const { name, inject, apply } = createPlugin({
 - 分层：应用插件 → ABI → 内核 → Host 适配器 → 本地 Node.js agent 运行时。
   dsh 服务访问位于 Host 适配层；memory 只是参考实现，不证明第二个真实 agent 兼容。
   HTTP/资源/进程仍有本地 Node 协议约束，详见 `docs/HOST-ADAPTER.md`。
-- ABI v1，六个标准接口 + `host-event@1` + `client-panel@1` + `service-provider@1` +
-  `own-server@1` + 可执行 `raw@1`；基建插件使用 `defineDriver` 驱动入口。
+- ABI v1，标准接口：`skill-provider@1` / `tool-provider@1` / `native-tools@1` / `http-router@1` /
+  `ui-panel@1` / `lifecycle-hook@1` / `host-event@1` / `client-panel@1` / `service-provider@1` /
+  `own-server@1` / `workbench@1` + 可执行 `raw@1`；基建插件使用 `defineDriver` 驱动入口。
 - 能力表按 `ctx` 实际服务探测（见 `lib/kernel.mjs` 的 `detectCapabilities`），不做空头承诺。
+- 可选状态端口 `os.sessions`（0.1.28）：把 dsh 的 `sessionQuery`/`sessions`、`agents`、`workspaceRegistry`
+  归一化成会话列表 / 运行判活 / 工作区与归属补登记，供顶栏标签真源这类宿主形态插件消费；
+  宿主没接对应服务就不宣告能力（应用用 `requires` 门控），不泄漏 `sessionController`/`settings`。
+- 原生工具接口 `native-tools@1`（0.1.29）：把 DSH 的 `ctx.tools.register` 工具（file_center 的
+  `file_*` 这类进程内工具）声明成标准接口，宿主能力 `os.native-tools`；与面向 MCP 工具面的
+  `tool-provider@1` 是两件事，不要混用。
 - 当前仓库：27 个插件走标准接口，`raw@1` 当前为空，6 个基建插件走
   `defineDriver` 驱动层；`meta/foundation.allowlist.json` 的模糊豁免为 0。
   详见 `docs/POLICY.md` 与 `docs/spec/plugin-abi.md`。

@@ -35,7 +35,7 @@
   ],
   "license": "MIT",
   "dependencies": {
-    "@capyclaw/foundation": "^0.1.28"
+    "@capyclaw/foundation": "^0.1.29"
   },
   "repository": {
     "type": "git",

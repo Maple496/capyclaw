@@ -27,6 +27,7 @@ const RANGE_RE = /^(?:\^|~|>=|<=|>|<|=)?[0-9x*][0-9A-Za-z.*-]*$/
 const KINDS = Object.freeze({
   'skill-provider': 'skill-provider@1',
   'tool-provider': 'tool-provider@1',
+  'native-tools': 'native-tools@1',
   'runtime-driver': 'runtime-driver@1',
   'http-router': 'http-router@1',
   'ui-panel': 'ui-panel@1',
@@ -69,6 +70,7 @@ export function defineInterface(kind, options) {
 
 export const skillProvider = (options) => defineInterface(KINDS['skill-provider'], options)
 export const toolProvider = (options) => defineInterface(KINDS['tool-provider'], options)
+export const nativeTools = (options) => defineInterface(KINDS['native-tools'], options)
 export const runtimeDriver = (options) => defineInterface(KINDS['runtime-driver'], options)
 export const httpRouter = (options) => defineInterface(KINDS['http-router'], options)
 export const uiPanel = (options) => defineInterface(KINDS['ui-panel'], options)

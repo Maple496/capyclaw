@@ -167,6 +167,7 @@ ctx.os.hooks   // ✅ 生命周期钩子登记
 ctx.os.fs      // ⏳ 工作区文件：read / write / list / tmp / atomic
 ctx.os.store   // ⏳ 持久化：blob.put / blob.get / journal.append / journal.read
 ctx.os.tools   // ⏳ 工具：define() / registry() / report()
+ctx.os.native-tools // ✅ DSH 原生工具面：register(tool)（native-tools@1 的宿主能力；file_* 这类进程内工具）
 ctx.os.skills  // ⏳ 技能：provide(provider)
 ctx.os.state   // ⏳ 状态：get / set / scope
 ctx.os.config  // ⏳ 配置：get(key, fallback)

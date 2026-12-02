@@ -6,31 +6,31 @@
       "version": "0.3.9",
       "apiVersion": null,
       "path": "../capyclaw-canvas-skill-api",
-      "sha256": "c7ae91d13f4558a80f0d2818b294cdf1b8de9506372662061c3f88ed0cf49139"
+      "sha256": "044ad30384f14e4890ff7a58ff0a2725416a701a43d4b3bbc9f6cd19f4ff8eab"
     },
     "@capyclaw/canvas-skill-authoring": {
       "version": "0.3.9",
       "apiVersion": null,
       "path": "../capyclaw-canvas-skill-authoring",
-      "sha256": "5d2a72c803f47b4f84d5f51610d23f528fb1c4655bad4b16bd1c3f83701a6915"
+      "sha256": "7f819f953f7eac003ee6724c3d5b9ee3d7d432510f1501a0d73997425affdcdf"
     },
     "@capyclaw/canvas-skill-canvas": {
       "version": "0.3.9",
       "apiVersion": null,
       "path": "../capyclaw-canvas-skill-canvas",
-      "sha256": "861b5f4f40a968e6aca6bd138eb394e1cb2f28e10c609a712368f959436fd451"
+      "sha256": "a1816db3831ba9c3433d99124034eca42b4ca8358846d4a0abe4b597b51d2114"
     },
     "@capyclaw/canvas-skill-editing": {
       "version": "0.3.9",
       "apiVersion": null,
       "path": "../capyclaw-canvas-skill-editing",
-      "sha256": "004d09def8544552355ae6c09b3eb88841b10346c2be2340df93522441deba1d"
+      "sha256": "79b1929426097cf2711627d7f540fea5fb2b90057a15bc62af6254ecf8a20cfa"
     },
     "@capyclaw/canvas-workbench": {
       "version": "0.2.30",
       "apiVersion": null,
       "path": "../capyclaw-canvas-workbench",
-      "sha256": "ef2c6e50590169e697fa038755e0197a329e18e5d2917822e2da5d2cdee19bba"
+      "sha256": "0168c198f434430eb5bf61ec8ea75114a01c30508e42f28c7178c8d04c3f8bc6"
     }
   }
 }

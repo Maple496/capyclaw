@@ -27,6 +27,7 @@
 - [ARCHITECTURE.md](ARCHITECTURE.md) · [仓库布局](repo-layout.md) - 架构与依赖方向（现状）
 - [CONTRIBUTING.md](CONTRIBUTING.md) - 贡献流程与门禁
 - [POLICY.md](POLICY.md) - **强制规则：所有插件基于 foundation 接口开发**
+- [plugin-composition-standard.md](plugin-composition-standard.md) - **插件组合标准**：接口清单 + `dsh.interfaces` 声明 + 组合规则 + 迁移批次（取代 allowlist 的逐包豁免）
 - [APP-STANDARD.md](APP-STANDARD.md) - **App 标准（强制）**：一个 app 的目录、清单、拼装、闸门与新增流程；唯一注册表/拼装器/校验器
 - [HOST-ADAPTER.md](HOST-ADAPTER.md) - 宿主适配层规范（dsh 是硬件，foundation 是操作系统）
 - [FOUNDATION.md](FOUNDATION.md) - 基石层：目标态、ABI 与迁移路线

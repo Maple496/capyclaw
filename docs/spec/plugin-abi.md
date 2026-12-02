@@ -112,6 +112,16 @@ export const { name, inject, apply } = createPlugin({
 | `instructions` | string | | 注入模型的工具说明 |
 | `capabilities` | object | | 自报能力 |
 
+### 4.2b `native-tools@1`
+
+| 字段 | 类型 | 必填 | 说明 |
+|---|---|---|---|
+| `provide` | function | ✓ | `() => [tool, ...]` 或 `() => ({ tools: [...] })`；每项是 DSH 原生工具定义（`ctx.tools.register` 形状） |
+| `start` / `stop` | function | | 可选生命周期钩子，拿到已注册的工具列表 |
+
+用途：注册 DSH 原生工具（`file_put` 这类进程内工具）。与 `tool-provider@1` 的区别：后者面向工具面/MCP 注册表（`{ TOOLS, TOOL_IMPL }`）。
+宿主能力：`os.native-tools`（探测条件 `ctx.tools.register`）。适配器负责注册与逆序反注册；中途失败会回收已注册项。
+
 ### 4.3 `runtime-driver@1`（唯一性接口）
 
 | 字段 | 类型 | 必填 | 说明 |
@@ -342,6 +352,7 @@ dispose 幂等；纯同步 disposer 的副作用立即执行；异步回收必�
 | `os.web` | `ctx.webServer.register` | 宿主网页端口（dsh web），有它就别再起端口 |
 | `os.web.origin()` | 恒有（内核 `lib/kernel.mjs` 现查 `host.web().getOrigin`；拿不到就返回空串） | 内核自身（只读展示用，注册路由仍走 own-server/http-router） |
 | `os.tools` | `ctx.toolHost.registerWithDsh` | tool-host |
+| `os.native-tools` | `ctx.tools.register` | dsh 原生工具服务（`native-tools@1` 的宿主能力，与 `os.tools` 的 MCP 工具面分开） |
 | `os.proc` | `ctx.serviceBroker.start/stop` | service-broker |
 | `os.exec` | 恒有（内核自带 `lib/subsystems/exec.mjs`，不依赖宿主服务） | 内核自身 |
 | `os.workbench` | 恒有（内核自带 `lib/workbench/faces.mjs`；宿主服务经 `host.workbench()` 现查，缺席时该面静默降级） | 内核自身 |

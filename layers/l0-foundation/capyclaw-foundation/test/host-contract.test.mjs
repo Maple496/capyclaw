@@ -121,8 +121,9 @@ test('dsh capability detection requires callable complete services, including pr
   assert.deepEqual(detectCapabilities(ctx), { ...base(), 'os.skills': '1.0.0', 'os.proc': '1.0.0' })
   ctx.tools = { register: true }
   assert.equal(detectCapabilities(ctx)['os.tools'], undefined)
+  assert.equal(detectCapabilities(ctx)['os.native-tools'], undefined)
   ctx.tools.register = () => {}
-  assert.deepEqual(detectCapabilities(ctx), { ...base(), 'os.skills': '1.0.0', 'os.tools': '1.0.0', 'os.proc': '1.0.0' })
+  assert.deepEqual(detectCapabilities(ctx), { ...base(), 'os.skills': '1.0.0', 'os.tools': '1.0.0', 'os.native-tools': '1.0.0', 'os.proc': '1.0.0' })
   ctx.serviceHost.createSharedHost = () => {}
   assert.equal(detectCapabilities(ctx)['os.ui'], '1.0.0')
   assert.doesNotThrow(() => assertHostContract(createDshHost(ctx)))

@@ -19,7 +19,7 @@
     "@capyclaw/asset-service": "^0.1.11",
     "@capyclaw/document-workbench": "^0.2.9",
     "@capyclaw/editor-host": "^0.1.12",
-    "@capyclaw/foundation": "^0.1.28",
+    "@capyclaw/foundation": "^0.1.29",
     "@capyclaw/plugin-kit": "^0.2.15",
     "@capyclaw/ppt-editor": "^1.1.6",
     "@capyclaw/ppt-skill-api": "^2.3.10",

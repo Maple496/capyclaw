@@ -4746,6 +4746,24 @@ endobj
         }
       }
     }),
+    "native-tools@1": Object.freeze({
+      kind: "native-tools@1",
+      major: 1,
+      title: "原生工具提供者",
+      summary: "把一组 DSH 原生工具（ctx.tools.register）注册进宿主；tool-provider@1 面向 MCP/工具面注册表，二者不要混用。",
+      unique: false,
+      schema: Object.freeze({
+        type: "object",
+        required: ["provide"],
+        additionalProperties: false,
+        properties: {
+          /* 返回工具数组或 { tools }；每项必须是 DSH 原生工具定义（name/description/parameters/handler 等）。 */
+          provide: { type: "function" },
+          start: { type: "function" },
+          stop: { type: "function" }
+        }
+      })
+    }),
     "runtime-driver@1": Object.freeze({
       kind: "runtime-driver@1",
       major: 1,
@@ -5032,6 +5050,7 @@ endobj
   var KINDS = Object.freeze({
     "skill-provider": "skill-provider@1",
     "tool-provider": "tool-provider@1",
+    "native-tools": "native-tools@1",
     "runtime-driver": "runtime-driver@1",
     "http-router": "http-router@1",
     "ui-panel": "ui-panel@1",

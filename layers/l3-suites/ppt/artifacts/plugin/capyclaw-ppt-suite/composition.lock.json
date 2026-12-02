@@ -12,19 +12,19 @@
       "version": "2.3.10",
       "apiVersion": null,
       "path": "../capyclaw-ppt-skill-api",
-      "sha256": "5f3027e5b7b0e801ecfd37ebb0036349a315f5a547381258e0893c27a5a14922"
+      "sha256": "9ea06c1f7d76af6b43baeaa3fcb5908fab54b50d8f1bcad3cc696715b22f6ca8"
     },
     "@capyclaw/ppt-skill-proposal": {
       "version": "2.4.6",
       "apiVersion": null,
       "path": "../capyclaw-ppt-skill-proposal",
-      "sha256": "cbe3587d9fc8306aa156a4baf5f0ae4e563a9abef240bb1cf944b9813ded39a1"
+      "sha256": "aac24e20ccb4e670953edcce7ca6af56405d52334bb5c2f792d28026c7a0e7e3"
     },
     "@capyclaw/ppt-workbench": {
       "version": "2.5.82",
       "apiVersion": null,
       "path": "../capyclaw-ppt-workbench",
-      "sha256": "252e97f3630e37152f9869a9ab4100d20a27a6eadf4bee81e8e58a26ad126e65"
+      "sha256": "755175bd50cbaf83ed4b45d95da55458a1d2bd28450d5d297fede1e6807131ed"
     }
   }
 }

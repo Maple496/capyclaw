@@ -308,7 +308,7 @@
     {
       "id": "foundation",
       "name": "@capyclaw/foundation",
-      "version": "0.1.28",
+      "version": "0.1.29",
       "title": "插件基石层",
       "description": "接口 ABI、插件加载器与 ctx.os 内核服务；应用插件只声明接口",
       "category": "service",
@@ -663,6 +663,6 @@
     "discord": "https://discord.gg/capyclaw",
     "email": "support@capyclaw.dev"
   },
-  "generatedAt": "2026-12-02T14:42:43.140Z",
+  "generatedAt": "2026-12-02T22:55:52.186Z",
   "generatedBy": "scripts/release/gen-registry.mjs"
 }

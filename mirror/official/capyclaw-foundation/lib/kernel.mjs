@@ -17,6 +17,7 @@ import { assertHostContract, HOST_SERVICE_CONTRACT } from './host/contract.mjs'
 import { assetUrl } from '../abi/assets.mjs'
 import { createSkillAdapter } from './adapters/skill-provider.mjs'
 import { createToolProviderAdapter } from './adapters/tool-provider.mjs'
+import { createNativeToolsAdapter } from './adapters/native-tools.mjs'
 import { createRuntimeDriverAdapter } from './adapters/runtime-driver.mjs'
 import { createHttpRouterAdapter } from './adapters/http-router.mjs'
 import { createUiPanelAdapter } from './adapters/ui-panel.mjs'
@@ -76,6 +77,7 @@ export function createKernel(ctx, config = {}, options = {}) {
   const adapters = {
     'skill-provider@1': createSkillAdapter({ host, log }),
     'tool-provider@1': createToolProviderAdapter({ host, log }),
+    'native-tools@1': createNativeToolsAdapter({ log }),
     'runtime-driver@1': createRuntimeDriverAdapter({ host, config, log }),
     'http-router@1': createHttpRouterAdapter({ host, net, log }),
     'ui-panel@1': createUiPanelAdapter({ host, net, log }),

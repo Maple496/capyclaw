@@ -12,7 +12,7 @@
 
 | 层 | 职责 | 包 |
 | --- | --- | --- |
-| **L0 契约底座** | 定义 ABI、插件装载、HTTP/MCP/校验/锁等通用件；**不含任何业务状态** | `foundation`(0.1.28)、`plugin-kit`(0.2.15) |
+| **L0 契约底座** | 定义 ABI、插件装载、HTTP/MCP/校验/锁等通用件；**不含任何业务状态** | `foundation`(0.1.29)、`plugin-kit`(0.2.15) |
 | **L1 驱动** | 每个包**只提供一个 ctx 服务**，或只独占一组 HTTP 前缀 | `service-host`→`serviceHost`、`editor-host`→`editorHost`、`asset-service`→`assets`、`tool-host`→`toolHost`、`service-broker`→`serviceBroker`、`gateway`→`/s` + `/__gateway__` |
 | **L2 库** | 被套件组合的“半成品”，自身不挂载、不占前端槽 | `suite-kit`、`document-workbench`、`host-shell`、`window-kit` |
 | **L3 套件** | 一个业务领域一个包：工具面 + 服务页 + 技能 | `ppt-bridge`、`canvas-bridge`、`browser-bridge`、`mail-suite`、`rsp-suite`、`unkernel-suite`、`capyclaw-suite` |

@@ -6,25 +6,25 @@
       "version": "0.2.10",
       "apiVersion": null,
       "path": "../capyclaw-browser-skill-api",
-      "sha256": "1253de300b80191acc0f25a3afa5c2b85309070acd26836daf71ec4bb61fe2c3"
+      "sha256": "89a13629fffb25b1dcc04e15c7187a3cb9616e204e741a4bba5e8cdd9b07e92b"
     },
     "@capyclaw/browser-skill-browser": {
       "version": "0.2.10",
       "apiVersion": null,
       "path": "../capyclaw-browser-skill-browser",
-      "sha256": "0ef0e6083e035a8df1814c82fe3d4fef141d0d320c7e681db7e5e46cca47bef4"
+      "sha256": "f2db16cfdbfd7900dad33ab3af1331d93948b22013214faec99b6fa275055a86"
     },
     "@capyclaw/browser-skill-ops": {
       "version": "0.2.10",
       "apiVersion": null,
       "path": "../capyclaw-browser-skill-ops",
-      "sha256": "7db7328356b7699877397f512eb38868b15ed53dc7d481b3e291a676c735be45"
+      "sha256": "f1e866d2778851959287c39c6d0de37cbd540ad7693bc6e5120f0a76b537bdd3"
     },
     "@capyclaw/browser-workbench": {
       "version": "0.1.28",
       "apiVersion": null,
       "path": "../capyclaw-browser-workbench",
-      "sha256": "d65d21825f47a5591b01260d75f456857944ba0b3d282172125eda51f883d855"
+      "sha256": "922446be2639d9fe90456be734fa9a44036cbea353b9aebd001779a077a15342"
     }
   }
 }

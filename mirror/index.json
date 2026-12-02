@@ -1,7 +1,7 @@
 {
   "schema": 1,
   "channel": "stable",
-  "generatedAt": "2026-12-02T14:44:16.759Z",
+  "generatedAt": "2026-12-02T22:57:35.656Z",
   "plugins": [
     {
       "name": "@capyclaw/asset-service",
@@ -15,8 +15,8 @@
       "dsh": "^0.2.0-rc.2",
       "class": "D",
       "file": "mirror/dist/capyclaw-asset-service-0.1.11.zip",
-      "sha256": "45efd0b32c05409a2edb4c73ca7f16f0310e14276229983defc3f25cdb7c8a12",
-      "size": 433223,
+      "sha256": "c6d84a76ba279865fb4a5a34d339849058f9b0814f4c4e00c78490fd1dd7fe80",
+      "size": 438559,
       "latest": true
     },
     {
@@ -111,8 +111,8 @@
       "dsh": "^0.2.0-rc.2",
       "class": "D",
       "file": "mirror/dist/capyclaw-core-0.1.19.zip",
-      "sha256": "0bfe7f0cdb3a4cf842e060ab8a8060237f8a1014236710934b693a1b58088010",
-      "size": 1206495,
+      "sha256": "ed5b14e238ab59c57af447497b0f6f14c80c09aaeda1c8597f6a404277354753",
+      "size": 1211831,
       "latest": true
     },
     {
@@ -175,8 +175,8 @@
       "dsh": "^0.2.0-rc.2",
       "class": "D",
       "file": "mirror/dist/capyclaw-editor-host-0.1.12.zip",
-      "sha256": "b6a06cf47d2b96b4fafc302881ce7f069776554b31c3c917b8a70ed12846d5e1",
-      "size": 406506,
+      "sha256": "0c5fd641318863339520ab30583a7143435e0972955b7d62c181b08d02692c1a",
+      "size": 411842,
       "latest": true
     },
     {
@@ -261,6 +261,22 @@
     },
     {
       "name": "@capyclaw/foundation",
+      "version": "0.1.29",
+      "title": "插件基石层",
+      "description": "接口 ABI、插件加载器与 ctx.os 内核服务；应用插件只声明接口",
+      "category": "service",
+      "platform": "both",
+      "bundle": true,
+      "client": false,
+      "dsh": "^0.2.0-rc.2",
+      "class": "D",
+      "file": "mirror/dist/capyclaw-foundation-0.1.29.zip",
+      "sha256": "c594a2c90739ed41924f654254d788215ddfa36e5acd563187beb6d971124e44",
+      "size": 397235,
+      "latest": true
+    },
+    {
+      "name": "@capyclaw/foundation",
       "version": "0.1.28",
       "title": "插件基石层",
       "description": "接口 ABI、插件加载器与 ctx.os 内核服务；应用插件只声明接口",
@@ -273,7 +289,7 @@
       "file": "mirror/dist/capyclaw-foundation-0.1.28.zip",
       "sha256": "5d309c6a0f3cbdd632ecef430fbde8299845855e8f1e8b754bd8171bcee48ea7",
       "size": 391967,
-      "latest": true
+      "latest": false
     },
     {
       "name": "@capyclaw/foundation",
@@ -527,8 +543,8 @@
       "dsh": "^0.2.0-rc.2",
       "class": "D",
       "file": "mirror/dist/capyclaw-service-broker-0.2.32.zip",
-      "sha256": "11298fabcea089790e51af635d539a66620e62506889b45068e9a17708f99d35",
-      "size": 523486,
+      "sha256": "bc2d41d71aa121d78578a3277cf67e6c36e84e9354f92b87220bd8cc78ce4a0c",
+      "size": 528822,
       "latest": true
     },
     {
@@ -623,8 +639,8 @@
       "dsh": "^0.2.0-rc.2",
       "class": "D",
       "file": "mirror/dist/capyclaw-service-host-0.1.14.zip",
-      "sha256": "32131fe0e3fcab68b32444e03a990a0f8cb837605778aed54e8952c2bf863802",
-      "size": 448353,
+      "sha256": "3c7a7df9527e39462f9a67259acf4d1e1e993bb4cf46731d3e8c7181f03d2e69",
+      "size": 453689,
       "latest": true
     },
     {
@@ -719,8 +735,8 @@
       "dsh": "^0.2.0-rc.2",
       "class": "D",
       "file": "mirror/dist/capyclaw-tool-host-0.3.8.zip",
-      "sha256": "c71a7c6cbb9ab3f1456d64e27efff6ae17772040ec5a0705a139f0fef0e812d0",
-      "size": 501642,
+      "sha256": "1610e0ccae87d3016fbfcd8bbc699b999628cc1a5d9cbea1c52ddd5f8fec6eaa",
+      "size": 506978,
       "latest": true
     },
     {

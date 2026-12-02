@@ -22,7 +22,7 @@
     "@capyclaw/browser-skill-ops": "^0.2.10",
     "@capyclaw/browser-workbench": "^0.1.28",
     "@capyclaw/document-workbench": "^0.2.9",
-    "@capyclaw/foundation": "^0.1.28",
+    "@capyclaw/foundation": "^0.1.29",
     "@capyclaw/plugin-kit": "^0.2.15",
     "@capyclaw/service-broker": "^0.2.32",
     "@capyclaw/service-host": "^0.1.14",

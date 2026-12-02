@@ -32,7 +32,7 @@
 | [`@capyclaw/chat-slot`](https://www.npmjs.com/package/@capyclaw/chat-slot) | 0.1.0 | 聊天窗停靠：把会话面板（标题 + 页签 + 正文 + 输入框）整块投影到侧栏列的 |
 | [`@capyclaw/delegation-channel`](https://www.npmjs.com/package/@capyclaw/delegation-channel) | 0.1.1 | Subagent delegation channel for capyclaw |
 | [`@capyclaw/editor-host`](https://www.npmjs.com/package/@capyclaw/editor-host) | 0.1.12 | DSH 公共编辑器宿主插件：静态托管、租约仲裁、心跳与连接状态，向插件提供 ct |
-| [`@capyclaw/foundation`](https://www.npmjs.com/package/@capyclaw/foundation) | 0.1.28 | dsh 插件基石层：接口 ABI、插件加载器与内核服务 ctx.os |
+| [`@capyclaw/foundation`](https://www.npmjs.com/package/@capyclaw/foundation) | 0.1.29 | dsh 插件基石层：接口 ABI、插件加载器与内核服务 ctx.os |
 | [`@capyclaw/gateway`](https://www.npmjs.com/package/@capyclaw/gateway) | 0.1.8 | 统一入口网关：把本会话产出的静态产物与工作台，挂到 DSH 自带 Web 服务的 |
 | [`@capyclaw/mail-suite`](https://www.npmjs.com/package/@capyclaw/mail-suite) | 0.1.1 | 邮件工作台套件：workbench（本机 Himalaya 引擎 + 三栏页面  |
 | [`@capyclaw/plugin-drop`](https://www.npmjs.com/package/@capyclaw/plugin-drop) | 0.1.8 | 把插件压缩包拖到插件页直接安装：自动解包、校验 package.json 与补丁 |

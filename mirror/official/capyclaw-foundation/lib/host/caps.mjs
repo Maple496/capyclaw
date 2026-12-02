@@ -29,6 +29,9 @@ export function detectDshCapabilities(ctx) {
   if (hasMethods(getService(ctx, 'webServer'), 'register')) capabilities['os.web'] = '1.0.0'
   if (hasMethods(getService(ctx, 'toolHost'), 'registerWithDsh')
     && hasMethods(getService(ctx, 'tools'), 'register')) capabilities['os.tools'] = '1.0.0'
+  // DSH 原生工具面（ctx.tools.register）与 os.tools（MCP/工具面注册表）是两件事：
+  // file_* 这类进程内工具走这里，对外声明的 capability 名是 os.native-tools。
+  if (hasMethods(getService(ctx, 'tools'), 'register')) capabilities['os.native-tools'] = '1.0.0'
   if (hasMethods(getService(ctx, 'serviceBroker'), 'start', 'stop')) capabilities['os.proc'] = '1.0.0'
   if (capabilities['os.net'] && hasMethods(getService(ctx, 'editorHost'), 'createEditorHost')) capabilities['os.ui'] = '1.0.0'
   if (hasMethods(getService(ctx, 'pluginManager'), ...HOST_SERVICE_CONTRACT['os.plugins'][1])) {

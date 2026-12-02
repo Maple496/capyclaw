@@ -17,7 +17,7 @@
   },
   "dependencies": {
     "@capyclaw/asset-service": "^0.1.11",
-    "@capyclaw/foundation": "^0.1.28",
+    "@capyclaw/foundation": "^0.1.29",
     "@capyclaw/plugin-kit": "^0.2.15",
     "@capyclaw/service-broker": "^0.2.32",
     "@capyclaw/service-host": "^0.1.14",

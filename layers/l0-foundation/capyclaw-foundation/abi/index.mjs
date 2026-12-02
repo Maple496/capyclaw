@@ -6,6 +6,7 @@ export {
   createPlugin,
   skillProvider,
   toolProvider,
+  nativeTools,
   runtimeDriver,
   httpRouter,
   uiPanel,
