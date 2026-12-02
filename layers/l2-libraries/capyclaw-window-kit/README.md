@@ -16,7 +16,7 @@ factory 只返回一份 `WINDOW_KIT` 对象，本身零副作用。
 - 模块系统（`@deepseek-ai/dsh-client-modules`）保证 provider 先于 consumer 装载，
   且 factory 记忆化 ⇒ 两个消费者拿到**同一份实例**（单一真源）。
 - 两功能包**彼此不 require**，它们之间只走 window CustomEvent 契约
-  （`capyclaw:stage` 主→副、`capyclaw:dock` 副→主）。
+  （`capyclaw:stage` 主→副；`capyclaw:dock` 已随 chat-dock 退役，2026-12-03 删除）。
 
 ## 内容
 

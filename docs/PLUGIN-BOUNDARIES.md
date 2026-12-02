@@ -55,7 +55,7 @@
 
 | 项 | 现状 | 为什么不立刻动 |
 | --- | --- | --- |
-| `capyclaw:dock` 事件 | **死契约**：唯一派发者 `chat-dock` 已归档（2026-11-30），只剩 `portal-hud/client/client.js` 的监听分支，当前无消费者 | 删监听需同时确认未来停靠协议；先标 `retired` |
+| `capyclaw:dock` 事件 | **已清理**（2026-12-03）：唯一派发者 `chat-dock` 已归档（2026-11-30），`portal-hud` 的监听分支已删除，事件不再存在；`capyclaw:stage` 保留（通用通知，当前无消费方） | 未来停靠协议需要时再新增事件，不要复活旧名 |
 | `__CAPYCLAW_RENDER_SUSPENDED__` | **只写不读**：ppt / canvas 两条桥各写一份，无消费者 | 真正生效的是各桥自己的 visibility 处理 |
 | ~~`skills` / `skillsHttp` 服务~~ | **已清理**（2026-11-30）：`skillsHttp` 是无读者的假契约面，`skills-service` 是无人消费却常驻的独立进程，两者连同 `@capyclaw/skills-service` 包一并删除 | — |
 | ~~`caption-map` 一包四职~~ | **已拆**（2026-11-30）：聊天窗停靠独立成 `@capyclaw/chat-slot`，caption-map 只留区域映射 + 侧栏定宽 + `captionExtra` 挂载槽 | `captionExtra` 是 caption-map 自己布局里的锚点，拆出去会变成没有 layout owner 的服务，故保留 |
@@ -71,7 +71,7 @@
 3. ~~契约归属登记 + 强制闸~~ **已完成**（`meta/plugin-contracts.json` + `check:contracts`，33 条）
 4. ~~`skills` / `skillsHttp` 空转服务移除（broker 侧，含清单）~~ **已完成**（2026-11-30）
 5. ~~`caption-map` 拆出“停靠”~~ **已完成**（2026-11-30，新包 `@capyclaw/chat-slot`）；`captionExtra` 经核查保留
-6. **下一轮**：`portal-hud` 的空态墙与 `capyclaw:dock` 死事件——两者都要先定「未来停靠/选择协议」，否则删了没有替代
+6. **已完成**：`capyclaw:dock` 死事件（2026-12-03 删监听 + 契约条目）；`portal-hud` 空态墙待与「未来选择协议」一起设计
 7. ~~两条 workbench 轨道（`document-workbench` vs `suite-kit`）收敛成一条~~ **运行时已收敛**（2026-11-30）：relay 骨架只有一份实现，住 `@capyclaw/suite-kit/src/workbench.mjs`；工作台包里的 `server/workbench-framework.mjs` 退化为构建生成的包身份薄壳（先前是同一份 339 行文件被拷进 8 个包）。`document-workbench` 仍是 ppt/canvas/browser 的业务内核（会话/模型/桥/客户端），与 suite-kit 的「清单+能力词表+挂载脚手架」是两层不同职责，不再重复。
 
 8. ~~embedded 宿主「面」装配（工具/描述符/`__host__`/握手/台账/释放）在生成模板与 browser 手写宿主各一份~~ **已完成**（2026-12-02）：先收敛到 `@capyclaw/suite-kit/workbench-faces` 单一实现，同日再下沉为内核端口 `ctx.os.workbench`（见第 10 条）；`tooling/build/bridge-build.mjs` 生成模板与 `layers/l3-suites/browser/src/server/embedded-host.mjs` 都只声明数据并调用六个 helper，「怎么装配」只有一份代码。

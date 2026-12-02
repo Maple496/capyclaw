@@ -1157,21 +1157,18 @@ test('emitStage：账本顶层面板一变就发 capyclaw:stage（topId/rect/cou
   assert.equal(sent[1].detail.count, 0)
 })
 
-test('onDock：只接 hello 重发舞台；其余状态广播不消费（召回归 chat-dock 自己）', () => {
+test('dock 死契约已清：internals 不再暴露 onDock，capyclaw:dock 事件无人消费', () => {
   const booted = boot({ store: { panels: { [PPT.id]: surfacePanel({ x: 300, y: 90, w: 500, h: 380 }) }, order: [PPT.id], open: false } })
   const sent = []
   globalThis.window.dispatchEvent = (ev) => { sent.push(ev); return true }
   globalThis.CustomEvent = class CustomEvent { constructor(type, init) { this.type = type; this.detail = (init && init.detail) || null } }
 
-  /* chat-dock 晚装载，发 hello ⇒ 本包重发当前舞台。 */
-  booted.internals.onDock({ detail: { hello: true } })
-  assert.equal(sent.length, 1)
-  assert.equal(sent[0].detail.topId, PPT.id)
-
-  /* 副窗状态广播（stowed 等）不再触发任何动作：本包没有 dockState，也不重发舞台。 */
-  booted.internals.onDock({ detail: { open: false, stowed: true, visible: false, rect: null, pinnedId: PPT.id } })
-  assert.equal(sent.length, 1, '非 hello 不重发舞台')
+  /* 2026-12-03：chat-dock 退役后的 dock 死契约已从本包删除——没有 onDock，也没有监听器。 */
+  assert.equal(booted.internals.onDock, undefined, 'internals 不应再暴露 onDock')
   assert.equal(booted.internals.dockState, undefined, 'dockState 整套删了')
+
+  /* 旧对端若仍广播 hello，本包没有监听器、不会重发舞台；winRec 在 teardown 测试里断言「装载不挂监听」。 */
+  assert.equal(sent.length, 0, '没有对端招呼时不应有舞台广播')
 })
 
 test('ensureMainForm 单向幂等：没有表面窗就 false；有窗就重发舞台、照样主区', () => {

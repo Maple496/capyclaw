@@ -169,14 +169,6 @@
       "note": "主区舞台切换；caption-map 据此调整停靠"
     },
     {
-      "kind": "window-event",
-      "name": "capyclaw:dock",
-      "owner": "@capyclaw/portal-hud",
-      "status": "retired",
-      "readers": "@capyclaw/portal-hud（仅监听残留）",
-      "note": "死契约：唯一派发者 @capyclaw/chat-dock 已退役（2026-11-30），现只剩 portal-hud/client/client.js 的监听分支。移除监听或复用一个新派发者之前，不要有第三处订阅它。"
-    },
-    {
       "kind": "prompt-section",
       "name": "capyclaw:session-mode-lock",
       "owner": "@capyclaw/tool-host",

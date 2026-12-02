@@ -8,7 +8,7 @@
  * 「装载后监听仍在」断言专门防这种倒退。
  *
  * 覆盖：
- *   - capyclaw:dock 监听装载挂 / 卸载摘（PH-Leak-1）；
+ *   - capyclaw:dock 死契约已清：装载不挂 dock 监听、internals 不再暴露 onDock（PH-Leak-1 回归）；
  *   - click 链接拦截监听装载挂 / 卸载摘（旧实现 cb 里直接摘 ⇒ 拦截永不生效，已修）；
  *   - 独占全局 __CAPYCLAW_SURFACE_UI__ / __CAPYCLAW_PORTAL_HUD__ 卸载归还，
  *     共享的 __CAPYCLAW_WINDOW_KIT__ 不动；身份校验只滚自己那份（PH-Leak-2）；
@@ -154,14 +154,13 @@ function bootClient() {
   return { ...loaded, ctx, registered }
 }
 
-/* ── PH-Leak-1：dock 监听装载挂、卸载摘；且装载后仍在（防 cb 当场摘）────── */
-test('capyclaw:dock 监听：装载挂上且仍在，卸载摘掉', () => {
+/* ── PH-Leak-1（回归）：dock 死契约已清——装载不挂监听、不再暴露 onDock ────── */
+test('capyclaw:dock 监听：装载不挂、internals 不再暴露 onDock', () => {
   const b = bootClient()
-  const onDock = b.internals.onDock
-  assert.equal(b.winRec.count('capyclaw:dock'), 1, '装载应挂一条 dock 监听')
-  assert.ok(b.winRec.has('capyclaw:dock', onDock), '挂的应是 onDock 本体')
+  assert.equal(b.winRec.count('capyclaw:dock'), 0, '装载不应再挂 dock 监听（死契约已清）')
+  assert.equal(b.internals.onDock, undefined, 'internals 不应再暴露 onDock')
   b.ctx.dispose()
-  assert.equal(b.winRec.count('capyclaw:dock'), 0, '卸载应摘掉 dock 监听（否则旧闭包永驻、hello 重复触发）')
+  assert.equal(b.winRec.count('capyclaw:dock'), 0, '卸载后仍无 dock 监听')
 })
 
 /* ── click 链接拦截：旧实现在 cb 里直接摘 ⇒ 装载当场就没了。修后装载仍在 ── */

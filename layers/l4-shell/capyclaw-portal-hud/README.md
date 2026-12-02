@@ -7,7 +7,7 @@
 > `@capyclaw/caption-map`，2026-11-30 又拆成独立的 `@capyclaw/chat-slot`（CSS 投影，
 > 不消费舞台协议，挂载时立 `__CAPYCLAW_CHAT_DOCK_OWNER__` 让位标记）。
 > 下文凡提到「chat-dock」的地方，读作「当时承担副窗的那个包」——事件契约
-> （`capyclaw:stage` / `capyclaw:dock`）与几何底座（`window-kit`）都没有变。
+> （`capyclaw:stage`）与几何底座（`window-kit`）都没有变；`capyclaw:dock` 已随 chat-dock 退役，于 2026-12-03 从本包删除监听。
 
 - **自动摆窗（按内容）**：装载后看「这个会话有没有内容」（宿主探工作台桥的 `/status` 的
   `has_deck` / `has_content`），有内容才把**当前会话注册的工作台**直接铺满主区；没内容、或一个
@@ -33,7 +33,7 @@
 > `surfaceCount` / `panelGroups` / `hudHost` / 球与清单渲染）。舞台大脑从 `Hud` 改名 `StageDriver`，
 > **无界面**（渲染返回 `null`），只保留轮询 / 内容闸 / 换会话 / 发舞台。产物页与工作台的手动入口
 > 改成通用链接拦截（`onStageLinkClick`）。副窗收起后的召回按钮（历史）由 `@capyclaw/chat-dock` 自己画，
-> 当前停靠件 chat-slot 不画召回按钮；本包不再消费 `capyclaw:dock` 的 `stowed` 状态（只接 `hello`）。宿主半 `/state` 删 `sessions` /
+> 当前停靠件 chat-slot 不画召回按钮；本包已不再监听 `capyclaw:dock`（2026-12-03 删除死契约，装载不再挂 hello 重发）。宿主半 `/state` 删 `sessions` /
 > `updatedAt`，只回 `{ ok, sid, surfaces }`。
 >
 > **0.3.0 拆包（单一真源 · 低耦合 · 高内聚）**：会话副窗从本包拆出去，成了独立的
@@ -52,13 +52,13 @@
 | 方向 | 事件 | 载荷 | 含义 |
 | --- | --- | --- | --- |
 | 主 → 副 | `capyclaw:stage` | `{ topId, rect, count, sid }` | 账本顶层面板一变就发（开窗 / 换页 / `place()` / 收窗 / 轮询末尾）。副窗据此**钉**（有舞台）或**放**（没舞台）。 |
-| 副 → 主 | `capyclaw:dock` | `{ hello: true }`（装载招呼）+ 状态广播 | 本包**只接 `hello`**：历史上 chat-dock 装载时发一声，本包听到就重发当前舞台，谁先装载都能对上。其余状态广播（`stowed` 等）本包不消费——当前 chat-slot 不消费舞台协议、也不画召回按钮，这两条事件保留给未来的停靠实现。 |
+
 
 - **本包发舞台**：`emitStage()` 从账本现读最上面那扇主区窗（`topMainPanel()`），把它的 id 与矩形
   发出去；一扇主区窗都没有就发 `{ topId: null, rect: null, count: 0 }`。`ensureMainForm()`
   （对外仍挂在 `__CAPYCLAW_SURFACE_UI__.swap` / `__CAPYCLAW_PORTAL_HUD__.swap`）= 有舞台就重发一次，
   没有返回 `false` —— **单向幂等**，没有「换回浮窗」那个方向。
-- **本包收副窗招呼**：`onDock()` 只在 `{ hello: true }` 时重发舞台。不再落 `dockState`、不再
+- **本包不收任何副窗招呼**（`capyclaw:dock` 已于 2026-12-03 删除）。不再落 `dockState`、不再
   `store.touch()`（浮标删了，没有要重渲染的清单）。
 - **几何各归其主**：主区页面的落点记在本包账本（`capyclaw.portalHud.v5`）；副窗的停泊位 / 高度偏好
   记在 chat-dock 自己的 `capyclaw.surface.nativeRect.v1`（该包已归档）。**副窗不再把矩形写回本包账本**
@@ -202,7 +202,7 @@ id 与矩形发出去（没有就发空舞台）。副窗（chat-dock）听到�
 
 > **副窗收起后的召回不在本包**：副窗被用户主动关掉（chat-dock 的 `close()`）时，由 chat-dock
 > 自己在右下角画一枚召回按钮（`data-capyclaw-chat-restore`），点它调副窗的 restore()。
-> 本包不再消费 `capyclaw:dock` 的 `stowed` 状态，清单顶部那行「对话窗口 · 已关闭」随浮标一起删了。
+> 本包不再监听 `capyclaw:dock`（2026-12-03 删除死契约），清单顶部那行「对话窗口 · 已关闭」随浮标一起删了。
 
 ### 那一页铺到输入框底下时，输入框底下那道黑底要摘掉
 

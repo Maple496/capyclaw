@@ -19,10 +19,10 @@
  * chat 半拆出；更早的 `@capyclaw/chat-dock` 已于 2026-11-28 退役）。chat-slot 通过 CSS 变量与
  * `data-capyclaw-chat-panel` 属性做 position:fixed 投影，不搬 DOM、不消费舞台协议，挂载时立起
  * `__CAPYCLAW_CHAT_DOCK_OWNER__` 让位标记。几何底座是 `@capyclaw/window-kit`（两包 require
- * 同一份，模块系统保证单实例）。本包与 chat-slot 互不 require，靠 window CustomEvent 协调：
- *   - 本包发 `capyclaw:stage` {topId,rect,count,sid}：账本顶层面板一变就发，这是通用通知，
- *     当前没有消费方（chat-dock 退役后停用），保留是为了新停靠实现能直接接上；
- *   - 对端发 `capyclaw:dock`：本包只在收到 {hello:true} 时重发一次 stage（装载序无关）。
+ * 同一份，模块系统保证单实例）。本包与 chat-slot 互不 require：会话副窗停靠归 chat-slot，
+ * 两包没有事件契约。本包只对外广播 window CustomEvent：
+ *   - `capyclaw:stage` {topId,rect,count,sid}：账本顶层面板一变就发，这是通用通知，
+ *     当前没有消费方（chat-dock 退役后停用），保留是为了新停靠实现能直接接上。
  *
  * 窗口方案照搬 univer-office 的 `uvf_*`：一个 fixed inset:0 z-index:1200 pointer-events:none
  * 的根层，窗口自身 pointer-events:auto；视口顶部让出 --dsh-frame-top-clearance（顶栏高度）。
@@ -1641,14 +1641,10 @@ window.__ModuleLoader__.load({ id: '@capyclaw/portal-hud', factory: (require) =>
     return null
   }
 
-  /* ── 与副窗包（@capyclaw/chat-dock）的契约：发 stage、听 dock 的 hello ──────────
-   * 形态只有一种：页面铺满主区，会话钉成输入框正上方的副窗。但「钉副窗」那半截
-   * 现在住在另一个包（chat-dock）里，本包不 require 它、不碰它的 NATIVE 状态。
-   * 两包只靠 window CustomEvent 协调：
-   *   - 发 capyclaw:stage {topId,rect,count,sid}：账本顶层面板一变就发，副窗据此钉/放；
-   *   - 听 capyclaw:dock：只在 {hello:true}（chat-dock 装载招呼）时重发一次舞台。
-   *     其余 dock 状态本包不再消费 —— 副窗收起后的召回按钮由 chat-dock 自己画。
-   * 几何的真源仍是本包的账本；副窗的高度偏好住在 chat-dock 自己的 NATIVE_KEY。
+  /* ── 对外广播：发 stage（不再有 dock 事件契约）──────────────────────────────
+   * 会话副窗停靠归 chat-slot（更早的 chat-dock 已退役），两包互不 require、无事件契约。
+   * 本包只在账本顶层面板变化时广播 capyclaw:stage {topId,rect,count,sid}，当前无消费方，
+   * 保留这个通用通知是为了将来新停靠实现能直接接上。几何的真源仍是本包的账本。
    */
 
   /* 账本里最上面那扇主区窗（表面窗或产物窗都算）：副窗跟着它存在。 */
@@ -1680,13 +1676,6 @@ window.__ModuleLoader__.load({ id: '@capyclaw/portal-hud', factory: (require) =>
     if (!top) return false
     emitStage()
     return true
-  }
-
-  /* 副→主：只接 chat-dock 装载时的招呼（hello）——它可能晚于本包装载，听到就重发
-   * 当前舞台，谁先谁后都能对上。其余 dock 状态不消费（召回入口归 chat-dock 自己）。 */
-  function onDock(ev) {
-    var detail = (ev && ev.detail) || {}
-    if (detail.hello) emitStage()
   }
 
   /* ── 通用链接拦截：产物页 / 工作台链接 → 主区舞台 ──────────────────
@@ -1805,17 +1794,6 @@ window.__ModuleLoader__.load({ id: '@capyclaw/portal-hud', factory: (require) =>
         { spec: { name: SLOT, id: 'capyclaw-portal-hud', order: 90 }, render: StageDriverWithContext },
         { spec: { name: SLOT, id: 'capyclaw-portal-windows', order: 91 }, render: PortalWindows },
       ])
-      /* 听副窗的 hello；装载末尾发一次当前舞台（chat-dock 若已装载立刻钉上）。
-       * cordis ctx.effect(cb) 会**立即**执行 cb，并把 cb 的**返回值**（函数）登记成卸载清理；
-       * cb 里直接摘监听会在装载当场就摘掉（监听根本没生效）。所以必须 return 一个清理函数。 */
-      try {
-        window.addEventListener('capyclaw:dock', onDock)
-        ctx.effect(function () {
-          return function () {
-            try { window.removeEventListener('capyclaw:dock', onDock) } catch (error) { /* 忽略 */ }
-          }
-        })
-      } catch (error) { /* 忽略 */ }
       /* 通用链接拦截：产物页 / 工作台链接点一下开进主区舞台（捕获阶段，修饰键放行）。
        * 同上：清理放进 return 的函数，否则装载当场就把刚加的 click 监听摘掉、拦截永不生效。 */
       try {
@@ -1903,10 +1881,9 @@ window.__ModuleLoader__.load({ id: '@capyclaw/portal-hud', factory: (require) =>
       PortalWindow: PortalWindow,
       PortalLayer: PortalLayer,
       portalsToBody: !!(ReactDOM && typeof ReactDOM.createPortal === 'function'),
-      /* 单形态的同步：发舞台 / 确保主区（副窗那半截在 chat-dock）。 */
+      /* 单形态的同步：发舞台 / 确保主区。 */
       emitStage: emitStage,
       ensureMainForm: ensureMainForm,
-      onDock: onDock,
       /* 通用链接拦截（产物页 / 工作台 → 主区舞台）。 */
       parseStagePath: parseStagePath,
       matchStageSurface: matchStageSurface,
