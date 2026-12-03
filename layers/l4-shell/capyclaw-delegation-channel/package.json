@@ -1,6 +1,6 @@
 {
   "name": "@capyclaw/delegation-channel",
-  "version": "0.1.1",
+  "version": "0.1.2",
   "description": "Subagent delegation channel for capyclaw mode-locked sessions: an additive system-prompt section that tells a locked session it may dispatch a DSH subagent for the other domains (web capture, mail drafting), a child-session contract (never rewrite the parent's workbench, never perform irreversible/confirm-required actions, only return artifacts), and a global tool guard that hard-denies a child's call into the parent's locked domain because workbench content is session-bound.",
   "type": "module",
   "main": "./index.js",
