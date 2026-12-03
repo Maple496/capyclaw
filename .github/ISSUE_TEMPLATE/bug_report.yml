@@ -1,0 +1,66 @@
+name: Bug 报告
+description: 报告一个可复现的问题
+title: "[bug] "
+labels: ["bug"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        感谢反馈。提交前请先搜索现有 issue。
+
+        **不要粘贴**：凭据 / token、真实邮箱、内网地址、本机绝对路径、完整会话记录。
+        安全问题请走 [私密报告](https://github.com/Maple496/capyclaw/security/advisories/new)。
+
+  - type: textarea
+    id: what
+    attributes:
+      label: 现象
+      description: 发生了什么？你期望发生什么？
+    validations:
+      required: true
+
+  - type: textarea
+    id: steps
+    attributes:
+      label: 复现步骤
+      placeholder: |
+        1. 执行 ...
+        2. 打开 ...
+        3. 看到 ...
+    validations:
+      required: true
+
+  - type: input
+    id: version
+    attributes:
+      label: 版本 / 提交
+      description: 请给出 `git rev-parse --short HEAD` 的输出与 `node -v`
+    validations:
+      required: true
+
+  - type: dropdown
+    id: os
+    attributes:
+      label: 操作系统
+      options:
+        - Windows
+        - macOS
+        - Linux
+        - 其他
+    validations:
+      required: true
+
+  - type: textarea
+    id: logs
+    attributes:
+      label: 日志（已脱敏）
+      description: 只保留关键报错；截断长日志。
+      render: text
+
+  - type: checkboxes
+    id: safe
+    attributes:
+      label: 确认
+      options:
+        - label: 我已删除日志与截图中的 token、邮箱、内网地址与本机路径
+          required: true

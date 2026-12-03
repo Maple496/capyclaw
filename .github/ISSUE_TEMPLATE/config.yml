@@ -1,0 +1,8 @@
+blank_issues_enabled: false
+contact_links:
+  - name: 安全漏洞（私密报告）
+    url: https://github.com/Maple496/capyclaw/security/advisories/new
+    about: 不要用公开 issue 报告可被利用的安全问题或已泄露的凭据
+  - name: 文档
+    url: https://github.com/Maple496/capyclaw/tree/main/docs
+    about: 架构、贡献流程、发布与插件规范都在 docs/ 下

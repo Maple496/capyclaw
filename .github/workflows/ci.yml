@@ -31,8 +31,15 @@ jobs:
       - name: 环境重建（bootstrap）
         run: npm run bootstrap -- --skip-smoke
 
+      - name: 隐私闸（本机路径 / 真实邮箱 / 凭据）
+        run: npm run check:privacy
+
       - name: 交付证据闸（构建 / Host 契约 / 验证器回归 / L1–L5）
         run: npm run verify:delivery
+        env:
+          # 扫描闸依赖 git 索引；CI 里任何降级都必须硬失败，不要退回「全部可见」
+          # 把未跟踪目录扫进闸里。只作用于闸，不影响 test:all 里验证降级路径的单测。
+          DSH_VISIBILITY_STRICT: '1'
 
       - name: 拼装新鲜度闸（dist/suites 不得落后于 B 段产物）
         run: npm run check:assemble

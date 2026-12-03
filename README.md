@@ -1,18 +1,22 @@
 # dsh 插件工程
 
+[![ci](https://github.com/Maple496/capyclaw/actions/workflows/ci.yml/badge.svg)](https://github.com/Maple496/capyclaw/actions/workflows/ci.yml)
+
 **本仓库只做两件事：构建 dsh 插件、生成打包产物。**
 
 不改 dsh 源码。dsh 是 npm 依赖（`@deepseek-ai/dsh`），所有扩展都通过 Cordis 官方扩展点
 （`cordis.patch.yml` 的 `insert`）注入；仓库内全部 patch 操作均为 `insert`，
 没有 `update`/`remove`。
 
-> 测试不在本仓库职责内。npm 发布也不在：由 dsh 内的 **`@capyclaw/version-sync` 插件**
+> npm 发布不在本仓库：由 dsh 内的 **`@capyclaw/version-sync` 插件**
 > （`versionsync_publish`，源在独立仓 `capyclaw-plugins/capyclaw-version-sync`）执行，见
 > [docs/PUBLISHING.md](docs/PUBLISHING.md)。旧的 `@capyclaw/publisher` 已于 2026-11-30 退役，
 > 源码归档在 `archive/official/capyclaw-publisher/`。
 
 > **强制规则：所有插件必须基于 `@capyclaw/foundation` 的接口开发。**
-> 不接受跳过基石层、自行实现插件装配的插件。规则与执行闸见
+> 不接受跳过基石层、自行实现插件装配的插件；唯一例外是 `meta/foundation.allowlist.json`
+> 里**显式登记、带 `until` + `reason`** 的 `grandfathered` 插件（当前仅环境自举 `capyclaw`，
+> 它必须在 foundation 缺席或损坏时仍能激活）。规则与执行闸见
 > [docs/POLICY.md](docs/POLICY.md)，接口规范见 [docs/spec/plugin-abi.md](docs/spec/plugin-abi.md)。
 
 ---
@@ -302,6 +306,14 @@ dsh profile 里链接的包，也就是本仓目录，没有 `root` 参数）。
 <!-- npm-table-end -->
 
 ---
+
+## 贡献与安全
+
+- 贡献流程：[CONTRIBUTING.md](CONTRIBUTING.md)，分层规范与评审细则见 [docs/CONTRIBUTING.md](docs/CONTRIBUTING.md)。
+- 漏洞报告：[SECURITY.md](SECURITY.md)——走私密渠道，**不要**开公开 issue。
+- 隐私闸：`npm run check:privacy` 会拦下本机绝对路径、真实邮箱与凭据；CI 强制执行。
+  不要在提交里放截图、会话记录或 bench 快照，它们应由 `.gitignore` 挡住。
+- 许可证：[MIT](LICENSE)，Copyright (c) 2026 maple496。
 
 ## 更多文档
 

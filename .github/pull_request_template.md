@@ -28,6 +28,7 @@
 - [ ] `npm run test:foundation`（改了 foundation / ABI 时）
 - [ ] `npm run verify:delivery`（完整交付闸）
 - [ ] `npm run verify:standalone`（改了打包 / suite 拼装时）
+- [ ] `npm run check:privacy`（未引入本机路径 / 真实邮箱 / 凭据；CI 会再跑一次）
 
 > 涉及 foundation 或 Host 契约的改动，须追加 `--with-install --with-browser --with-dsh`；
 > 本机无 dsh 时该层显示为「未验证」，不得表述为已通过。
