@@ -71,7 +71,7 @@ const isWrite = (row) => {
   const a = row.args || {}
   if (PPT_WRITE.test(row.name)) return !/^ppt_(task|history|present)$/.test(row.name)
   if (FS_WRITE.has(row.name)) {
-    return /<workspace>|A[\\/]projects[\\/]ppt|suites[\\/]ppt|\.dsh-ppt-bridge|artifacts/.test(String(a.file_path || a.path || ''))
+    return /A[\\/]projects[\\/]ppt|suites[\\/]ppt|\.dsh-ppt-bridge|artifacts/.test(String(a.file_path || a.path || ''))
   }
   if (SHELL.has(row.name)) {
     const cmd = String(a.command || a.cmd || '')
