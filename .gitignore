@@ -108,3 +108,4 @@ layers/l3-suites/browser/bench/tmp/
 /reconcile-*.txt
 /capyclaw-manifest-*.json
 
+/tmp/
