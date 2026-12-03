@@ -1,4 +1,10 @@
-# @capyclaw/portal-hud —— 主区舞台
+# @capyclaw/portal-hud —— 主区舞台（浏览器半）
+
+> **2026-12-03 一包四职拆分**：本包现在只含**浏览器半**（`client/client.js` + 一个声明
+> `client-panel` 的入口壳）。宿主半（登记表/台账读取、`GET /__portal_hud__/state`、内置展示墙
+> `/__portal_hud__/wall/`、`POST /__portal_hud__/claim`）已迁到
+> **`@capyclaw/portal-hud-host`**，由本包 `cordis.patch.yml` 插入同一份模块图；两半之间只有 HTTP，
+> 没有事件契约。下文凡涉及「宿主半」的行为说明，实现位置在宿主包，读作对两半整体的描述。
 
 把工作台 / 会话产物**铺满主区那扇窗**，会话跟着钉成输入框上方的副窗（副窗停靠现在归
 `@capyclaw/chat-slot`）。**没有浮标、没有清单**——这是 0.4.0 的变化：右下角那颗球整套删了。

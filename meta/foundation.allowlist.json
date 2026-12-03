@@ -38,9 +38,9 @@
       "until": "P5",
       "reason": "插件投放面板（拖拽安装），交互全在 client 侧，宿主只落盘"
     },
-    "@capyclaw/portal-hud": {
+    "@capyclaw/portal-hud-host": {
       "until": "P5",
-      "reason": "端口浮标：宿主半只用 ctx.webServer 挂 4 条 HTTP 路由、client 半挂 shell.overlay，没有工具面；用 foundation 反而要为一个装饰件引入整套 ABI"
+      "reason": "主区舞台宿主半（2026-12-03 从 @capyclaw/portal-hud 拆出）：只用 ctx.webServer 挂 3 条 HTTP 路由（state/wall/claim，读 profile 注册表与 work-store），没有工具面；用 foundation 反而要为一个装饰件引入整套 ABI。浏览器半 @capyclaw/portal-hud 已是标准 client-panel 插件"
     },
     "@capyclaw/window-kit": {
       "until": "P5",

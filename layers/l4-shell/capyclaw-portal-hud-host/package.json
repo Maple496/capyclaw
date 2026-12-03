@@ -1,0 +1,55 @@
+{
+  "name": "@capyclaw/portal-hud-host",
+  "version": "0.5.0",
+  "description": "主区舞台的宿主半：登记表/台账读取、GET /__portal_hud__/state、内置展示墙（/__portal_hud__/wall/）与 POST /__portal_hud__/claim。2026-12-03 从 @capyclaw/portal-hud 拆出（一包四职 → 客户端包 + 宿主包）。",
+  "type": "module",
+  "main": "./index.js",
+  "exports": {
+    ".": "./index.js",
+    "./package.json": "./package.json"
+  },
+  "dependencies": {
+    "@capyclaw/foundation": "^0.1.29",
+    "@capyclaw/plugin-kit": "^0.2.15"
+  },
+  "dsh": {
+    "member": true,
+    "category": "ui",
+    "platform": "web"
+  },
+  "meta": {
+    "title": "主区舞台（宿主半）",
+    "description": "只回答「这个会话现在注册了哪些工作台」并服务内置展示墙/认领端点；浏览器半在 @capyclaw/portal-hud。不写任何文件，唯一写入是 claim 委托 work-store。"
+  },
+  "files": [
+    "index.js",
+    "wall/",
+    "README.md",
+    "icon.svg"
+  ],
+  "engines": {
+    "dsh": "^0.2.0-rc.2",
+    "node": ">=18"
+  },
+  "author": {
+    "name": "CapyClaw",
+    "url": "https://github.com/capyclaw",
+    "email": "support@capyclaw.dev"
+  },
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/Maple496/capyclaw.git",
+    "directory": "layers/l4-shell/capyclaw-portal-hud-host"
+  },
+  "bugs": {
+    "url": "https://github.com/Maple496/capyclaw/issues"
+  },
+  "homepage": "https://github.com/capyclaw/dsh-plugins",
+  "license": "MIT",
+  "publishConfig": {
+    "access": "public"
+  },
+  "scripts": {
+    "test": "node --test \"test/*.test.mjs\""
+  }
+}

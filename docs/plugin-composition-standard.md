@@ -108,7 +108,7 @@ export const { name, inject, apply } = createPlugin({
 | --- | --- | --- |
 | `@capyclaw/capyclaw-file-center` | ~~raw@1 + inject webServer~~ ✅ 已迁（2026-12-03） | `own-server`(/capyclaw/files) + `service-provider`(fileCenter) + `native-tools`(file_*) |
 | `@capyclaw/capyclaw-workbench` | ~~raw@1 + inject webServer~~ ✅ 已迁（2026-12-03） | `own-server`(4 条 session-tabs 路由) + `os.sessions` 状态端口 |
-| `@capyclaw/capyclaw-portal-hud` | grandfathered（一包四职） | 拆成 4 个 `client-panel`/`host-event` 插件（或 1 个 bundle 声明内 4 个接口） |
+| `@capyclaw/portal-hud` / `@capyclaw/portal-hud-host` | ~~grandfathered（一包四职）~~ ✅ 已拆（2026-12-03） | 客户端包只声明 `client-panel@1`（标准）；宿主半拆到独立包 `@capyclaw/portal-hud-host`（3 条 HTTP 路由 + 展示墙），由 `portal-hud` 的 cordis patch 一并插入，中间只有 HTTP |
 | `@capyclaw/session-keeper` 等空壳 | grandfathered（空 apply 只为 Loader entry） | `dsh.kind: "client-bundle"`；若需宿主半则 `client-panel` |
 | `@capyclaw/delegation-channel` | grandfathered | `policy-hook@1` |
 | `@local/rsp-agent-win` | grandfathered | `standalone-server@1` |
@@ -122,7 +122,7 @@ export const { name, inject, apply } = createPlugin({
 | B0 | 本标准 + `native-tools@1` + `os.sessions` 状态端口 | ✅ 已完成（commit `6d8375e`；foundation 224/0） |
 | B1 | file-center 迁移（`own-server` + `service-provider` + `native-tools`，allowlist 摘除 raw） | ✅ 已完成（file-center 22/0；`check:foundation` 只剩 capyclaw 外部红；`check:assemble`/`component-versions`/`check:ports` 绿） |
 | B2 | workbench 迁移（`own-server@1` 前缀 + `os.sessions` 状态端口，allowlist 摘除 raw） | ✅ 已完成（workbench 62/0；`check:foundation` 只剩 capyclaw 外部红；`assemble` 8/8、`check:assemble`/`component-versions`/`contracts`/`exports`/`ports`/`child-process` 绿） |
-| B3 | portal-hud 拆分 + 空壳 client 包声明 | 各自测试、e2e L4/L6 |
+| B3 | portal-hud 拆分 | ✅ 已完成（2026-12-03）：拆成 `@capyclaw/portal-hud`（客户端包，`client-panel@1`）+ `@capyclaw/portal-hud-host`（宿主半，`dsh.member`、grandfathered）；旧包测试 132/0、`check:foundation` 只剩 capyclaw 外部红 |
 | B4 | delegation-channel / skin-clean / caption-map | 契约测试 |
 | B5 | rsp-agent-win / ppt-editor / capyclaw bundle；删除 allowlist | 全量 e2e + 宿主重启冒烟 |
 

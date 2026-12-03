@@ -59,7 +59,7 @@
 | `__CAPYCLAW_RENDER_SUSPENDED__` | **只写不读**：ppt / canvas 两条桥各写一份，无消费者 | 真正生效的是各桥自己的 visibility 处理 |
 | ~~`skills` / `skillsHttp` 服务~~ | **已清理**（2026-11-30）：`skillsHttp` 是无读者的假契约面，`skills-service` 是无人消费却常驻的独立进程，两者连同 `@capyclaw/skills-service` 包一并删除 | — |
 | ~~`caption-map` 一包四职~~ | **已拆**（2026-11-30）：聊天窗停靠独立成 `@capyclaw/chat-slot`，caption-map 只留区域映射 + 侧栏定宽 + `captionExtra` 挂载槽 | `captionExtra` 是 caption-map 自己布局里的锚点，拆出去会变成没有 layout owner 的服务，故保留 |
-| `portal-hud` | 一包四职：主区舞台 + 空态墙 + claim 端点 + 活动台账 | 空态墙是「会话尚未认领工作台」的选择入口（`POST /__portal_hud__/claim` + `builtinWallRow`），不是废弃残留，删掉等于删掉用户进入工作台的唯一入口 |
+| `portal-hud` | **一包四职已拆**（2026-12-03）：浏览器半 `@capyclaw/portal-hud`（标准 `client-panel@1`，保留主区舞台）+ 宿主半 `@capyclaw/portal-hud-host`（`/__portal_hud__` 的 state / wall / claim 三条 HTTP 路由 + 活动台账），两包之间只有 HTTP | 空态墙是「会话尚未认领工作台」的选择入口（`POST /__portal_hud__/claim` + `builtinWallRow`），不是废弃残留，删掉等于删掉用户进入工作台的唯一入口 |
 | `caption-map-macos` | 空操作垫片，macOS 已并入主包 | 已登记为 retired；源码已归档到 `archive/official/capyclaw-caption-map-macos`（2026-11-30） |
 
 ---
@@ -71,7 +71,7 @@
 3. ~~契约归属登记 + 强制闸~~ **已完成**（`meta/plugin-contracts.json` + `check:contracts`，33 条）
 4. ~~`skills` / `skillsHttp` 空转服务移除（broker 侧，含清单）~~ **已完成**（2026-11-30）
 5. ~~`caption-map` 拆出“停靠”~~ **已完成**（2026-11-30，新包 `@capyclaw/chat-slot`）；`captionExtra` 经核查保留
-6. **已完成**：`capyclaw:dock` 死事件（2026-12-03 删监听 + 契约条目）；`portal-hud` 空态墙待与「未来选择协议」一起设计
+6. **已完成**：`capyclaw:dock` 死事件（2026-12-03 删监听 + 契约条目）；`portal-hud` 一包四职已拆（2026-12-03：浏览器半 `@capyclaw/portal-hud` + 宿主半 `@capyclaw/portal-hud-host`），空态墙待与「未来选择协议」一起设计
 7. ~~两条 workbench 轨道（`document-workbench` vs `suite-kit`）收敛成一条~~ **运行时已收敛**（2026-11-30）：relay 骨架只有一份实现，住 `@capyclaw/suite-kit/src/workbench.mjs`；工作台包里的 `server/workbench-framework.mjs` 退化为构建生成的包身份薄壳（先前是同一份 339 行文件被拷进 8 个包）。`document-workbench` 仍是 ppt/canvas/browser 的业务内核（会话/模型/桥/客户端），与 suite-kit 的「清单+能力词表+挂载脚手架」是两层不同职责，不再重复。
 
 8. ~~embedded 宿主「面」装配（工具/描述符/`__host__`/握手/台账/释放）在生成模板与 browser 手写宿主各一份~~ **已完成**（2026-12-02）：先收敛到 `@capyclaw/suite-kit/workbench-faces` 单一实现，同日再下沉为内核端口 `ctx.os.workbench`（见第 10 条）；`tooling/build/bridge-build.mjs` 生成模板与 `layers/l3-suites/browser/src/server/embedded-host.mjs` 都只声明数据并调用六个 helper，「怎么装配」只有一份代码。

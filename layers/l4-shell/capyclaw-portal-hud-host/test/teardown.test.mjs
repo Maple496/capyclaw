@@ -26,7 +26,7 @@ import { writeProfile, suiteRows } from './_profile.mjs'
 
 const require_ = createRequire(import.meta.url)
 const HERE = path.dirname(new URL(import.meta.url).pathname.replace(/^\/([A-Za-z]:)/, '$1'))
-const CLIENT = path.join(HERE, '..', 'client', 'client.js')
+const CLIENT = path.join(HERE, '..', '..', 'capyclaw-portal-hud', 'client', 'client.js')
 const KIT_CLIENT = path.join(HERE, '..', '..', '..', '..', 'layers', 'l2-libraries', 'capyclaw-window-kit', 'client', 'client.js')
 const STORE_KEY = 'capyclaw.portalHud.v5'
 

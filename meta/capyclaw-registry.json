@@ -372,9 +372,9 @@
     {
       "id": "portal-hud",
       "name": "@capyclaw/portal-hud",
-      "version": "0.4.9",
-      "title": "主区舞台",
-      "description": "把工作台 / 会话产物铺满主区那扇窗，会话跟着钉成输入框上方的副窗（会话副窗停靠现在归 @capyclaw/chat-slot（2026-11-30 从 caption-map 拆出）；更早的 chat-dock 已退役）。没有浮标、没有清单：装载后按「这个会话有没有内容」自动摆当前注册的工作台；想开别的页，点聊天里的产物链接或工作台地址即可（通用链接拦截，按路径形状认，不为特例单开接口）。本包只广播 capyclaw:stage（dock 事件已随 chat-dock 退役删除），几何底座共用 @capyclaw/window-kit。",
+      "version": "0.5.0",
+      "title": "主区舞台（浏览器半）",
+      "description": "把工作台 / 会话产物铺满主区那扇窗，会话跟着钉成输入框上方的副窗。没有浮标、没有清单：装载后按「这个会话有没有内容」自动摆当前注册的工作台；想开别的页，点聊天里的产物链接或工作台地址即可（通用链接拦截，按路径形状认，不为特例单开接口）。只广播 capyclaw:stage；几何底座共用 @capyclaw/window-kit。宿主半在 @capyclaw/portal-hud-host。",
       "category": "ui",
       "platform": "web",
       "dsh": "^0.2.0-rc.2",
@@ -383,6 +383,22 @@
       "directory": "layers/l4-shell/capyclaw-portal-hud",
       "bundle": true,
       "client": true,
+      "suite": false
+    },
+    {
+      "id": "portal-hud-host",
+      "name": "@capyclaw/portal-hud-host",
+      "version": "0.5.0",
+      "title": "主区舞台（宿主半）",
+      "description": "只回答「这个会话现在注册了哪些工作台」并服务内置展示墙/认领端点；浏览器半在 @capyclaw/portal-hud。不写任何文件，唯一写入是 claim 委托 work-store。",
+      "category": "ui",
+      "platform": "web",
+      "dsh": "^0.2.0-rc.2",
+      "license": "MIT",
+      "path": "layers/l4-shell/capyclaw-portal-hud-host",
+      "directory": "layers/l4-shell/capyclaw-portal-hud-host",
+      "bundle": false,
+      "client": false,
       "suite": false
     },
     {
@@ -645,7 +661,7 @@
   "categories": {
     "services": 22,
     "skills": 9,
-    "ui": 7,
+    "ui": 8,
     "tools": 2
   },
   "author": {
@@ -663,6 +679,6 @@
     "discord": "https://discord.gg/capyclaw",
     "email": "support@capyclaw.dev"
   },
-  "generatedAt": "2026-12-02T23:41:01.025Z",
+  "generatedAt": "2026-12-03T00:12:23.423Z",
   "generatedBy": "scripts/release/gen-registry.mjs"
 }

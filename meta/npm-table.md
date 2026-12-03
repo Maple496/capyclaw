@@ -36,7 +36,8 @@
 | [`@capyclaw/gateway`](https://www.npmjs.com/package/@capyclaw/gateway) | 0.1.8 | 统一入口网关：把本会话产出的静态产物与工作台，挂到 DSH 自带 Web 服务的 |
 | [`@capyclaw/mail-suite`](https://www.npmjs.com/package/@capyclaw/mail-suite) | 0.1.1 | 邮件工作台套件：workbench（本机 Himalaya 引擎 + 三栏页面  |
 | [`@capyclaw/plugin-drop`](https://www.npmjs.com/package/@capyclaw/plugin-drop) | 0.1.8 | 把插件压缩包拖到插件页直接安装：自动解包、校验 package.json 与补丁 |
-| [`@capyclaw/portal-hud`](https://www.npmjs.com/package/@capyclaw/portal-hud) | 0.4.9 | DSH 主区舞台：把工作台 / 会话产物铺满主区那扇窗，会话跟着钉成副窗（会话副 |
+| [`@capyclaw/portal-hud`](https://www.npmjs.com/package/@capyclaw/portal-hud) | 0.5.0 | DSH 主区舞台（浏览器半）：把工作台 / 会话产物铺满主区那扇窗，会话跟着钉成 |
+| [`@capyclaw/portal-hud-host`](https://www.npmjs.com/package/@capyclaw/portal-hud-host) | 0.5.0 | 主区舞台的宿主半：登记表/台账读取、GET /__portal_hud__/st |
 | [`@capyclaw/ppt-editor`](https://www.npmjs.com/package/@capyclaw/ppt-editor) | 1.1.6 | PPT 工作台浏览器界面：PPTist 运行时资产 + 编辑器客户端（可选安装 |
 | [`@capyclaw/ppt-skill-api`](https://www.npmjs.com/package/@capyclaw/ppt-skill-api) | 2.3.10 | PPT skill：PPTist 工具契约、稿件语法、容量、检查审计口径、错误处 |
 | [`@capyclaw/ppt-skill-proposal`](https://www.npmjs.com/package/@capyclaw/ppt-skill-proposal) | 2.4.6 | PPT skill：叙事（SCQA/金字塔/一页一观点）+ 设计基线（单一强调色 |

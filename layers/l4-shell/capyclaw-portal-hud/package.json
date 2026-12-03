@@ -1,7 +1,7 @@
 {
   "name": "@capyclaw/portal-hud",
-  "version": "0.4.9",
-  "description": "DSH 主区舞台：把工作台 / 会话产物铺满主区那扇窗，会话跟着钉成副窗（会话副窗停靠现在归 @capyclaw/chat-slot（2026-11-30 从 caption-map 拆出），更早的 chat-dock 已退役）。无界面浮标——装载后按内容闸自动摆当前会话注册的工作台；手动入口是通用链接拦截：点聊天里发布的产物链接（/s/<会话id>/…）或工作台地址就开进主区。两包彼此不依赖、无事件契约（capyclaw:dock 随 chat-dock 退役，2026-12-03 已从本包删除监听）。几何算式与 DOM 探针都在底座 @capyclaw/window-kit。宿主半只读，不写文件、不开系统窗口。",
+  "version": "0.5.0",
+  "description": "DSH 主区舞台（浏览器半）：把工作台 / 会话产物铺满主区那扇窗，会话跟着钉成副窗（会话副窗停靠现在归 @capyclaw/chat-slot（2026-11-30 从 caption-map 拆出），更早的 chat-dock 已退役）。2026-12-03 一包四职拆分：宿主半（登记表读取 / state 路由 / 内置展示墙 / claim 端点）迁到 @capyclaw/portal-hud-host，由本包 cordis.patch.yml 插入；本包只保留浏览器 bundle。无界面浮标——装载后按内容闸自动摆当前会话注册的工作台；手动入口是通用链接拦截：点聊天里发布的产物链接（/s/<会话id>/…）或工作台地址就开进主区。几何算式与 DOM 探针都在底座 @capyclaw/window-kit。",
   "type": "module",
   "main": "./index.js",
   "exports": {
@@ -24,13 +24,12 @@
     "platform": "web"
   },
   "meta": {
-    "title": "主区舞台",
-    "description": "把工作台 / 会话产物铺满主区那扇窗，会话跟着钉成输入框上方的副窗（会话副窗停靠现在归 @capyclaw/chat-slot（2026-11-30 从 caption-map 拆出）；更早的 chat-dock 已退役）。没有浮标、没有清单：装载后按「这个会话有没有内容」自动摆当前注册的工作台；想开别的页，点聊天里的产物链接或工作台地址即可（通用链接拦截，按路径形状认，不为特例单开接口）。本包只广播 capyclaw:stage（dock 事件已随 chat-dock 退役删除），几何底座共用 @capyclaw/window-kit。"
+    "title": "主区舞台（浏览器半）",
+    "description": "把工作台 / 会话产物铺满主区那扇窗，会话跟着钉成输入框上方的副窗。没有浮标、没有清单：装载后按「这个会话有没有内容」自动摆当前注册的工作台；想开别的页，点聊天里的产物链接或工作台地址即可（通用链接拦截，按路径形状认，不为特例单开接口）。只广播 capyclaw:stage；几何底座共用 @capyclaw/window-kit。宿主半在 @capyclaw/portal-hud-host。"
   },
   "files": [
     "index.js",
     "client/",
-    "wall/",
     "cordis.patch.yml",
     "README.md",
     "icon.svg"
@@ -39,8 +38,8 @@
     "test": "node --test \"test/*.test.mjs\""
   },
   "dependencies": {
-    "@capyclaw/foundation": "^0.1.16",
-    "@capyclaw/plugin-kit": "^0.2.15",
+    "@capyclaw/foundation": "^0.1.29",
+    "@capyclaw/portal-hud-host": "^0.5.0",
     "@capyclaw/window-kit": "^0.1.4"
   },
   "engines": {
