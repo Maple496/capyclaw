@@ -34,7 +34,24 @@ import { computeDependencyClosure, createWorkspaceResolver } from '@capyclaw/plu
 import { CLASS_IDS, classDir, suitesRoot } from '../../tooling/tools/capyclaw-plugin-release/lib/classes.mjs'
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', '..')
-const NPM_CLI = path.join(path.dirname(process.execPath), 'node_modules', 'npm', 'bin', 'npm-cli.js')
+
+/**
+ * 定位 npm CLI，跨平台。
+ * Windows 官方安装器把 npm 放在 node.exe 同级的 node_modules；Linux（GitHub runner、
+ * nvm、apt 等）放在 `<prefix>/lib/node_modules/npm`。两处都找不到时补一个 PATH 上的
+ * `npm` 作为兜底（npm.cmd 在 Windows 上需要 shell）。
+ */
+function resolveNpmCli() {
+  const bin = path.dirname(process.execPath)
+  const candidates = [
+    path.join(bin, 'node_modules', 'npm', 'bin', 'npm-cli.js'),
+    path.join(bin, '..', 'lib', 'node_modules', 'npm', 'bin', 'npm-cli.js'),
+    path.join(bin, '..', 'node_modules', 'npm', 'bin', 'npm-cli.js'),
+  ]
+  return candidates.find((p) => fs.existsSync(p)) || null
+}
+
+const NPM_CLI = resolveNpmCli()
 
 const args = process.argv.slice(2)
 const JSON_OUT = args.includes('--json')
@@ -47,9 +64,15 @@ function readJson(file) {
 
 /** 跑真实 npm pack，返回 tarball 内的文件路径列表。 */
 function packFileList(dir) {
-  const r = spawnSync(process.execPath, [NPM_CLI, 'pack', '--dry-run', '--json'], {
-    cwd: dir, encoding: 'utf8',
-  })
+  const packArgs = ['pack', '--dry-run', '--json']
+  const r = NPM_CLI
+    ? spawnSync(process.execPath, [NPM_CLI, ...packArgs], { cwd: dir, encoding: 'utf8' })
+    : spawnSync('npm', packArgs, {
+        cwd: dir,
+        encoding: 'utf8',
+        // Windows 上 npm 是 npm.cmd，必须经 shell 才能解析。
+        shell: process.platform === 'win32',
+      })
   if (r.status !== 0) throw new Error(`npm pack --dry-run 失败: ${String(r.stderr || r.stdout).trim().slice(0, 300)}`)
   const text = String(r.stdout || '')
   const start = text.indexOf('[')
