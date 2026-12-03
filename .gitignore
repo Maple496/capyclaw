@@ -94,3 +94,17 @@ layers/l3-suites/browser/bench/tmp/
 /.spike-unkernel/
 /capyclaw-0149-backup/
 
+# 开源卫生（2026-12-03）：本机证据、生成物、环境快照不得入库
+# - .shots/：真实桌面/顶栏截图，含用户名与本地目录
+# - *.cpuprofile / bench 快照：内嵌本机绝对路径与机器信息
+# - suite-compose.json：compose 生成报告，含本机绝对路径
+# - reconcile-*.txt：迁移对账日志，含本机路径
+.shots/
+*.cpuprofile
+**/bench/profile.txt
+**/bench/*real*.json
+**/bench/real_run*.json
+**/suite-compose.json
+/reconcile-*.txt
+/capyclaw-manifest-*.json
+
