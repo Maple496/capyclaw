@@ -18,9 +18,9 @@ import {
 // plugin-data/capyclaw/operation-log.json (self-update 0.14.9 -> 0.14.10, 2026-11-25).
 const REAL_EPERM = [
   '[WARN] Moving dsh-mobile-tailcat-win32-x64_tmp_38412_3 to "node_modules\\.ignored\\dsh-mobile-tailcat-win32-x64_tmp_38412_3". It is not in the dependency tree and pnpm has no record of installing it.',
-  '[ERR_PNPM_EPERM] [importPackage <LOCAL_PATH> EPERM, Permission denied: \\\\?\\<LOCAL_PATH> \'\\\\?\\<LOCAL_PATH>'',
+  '[ERR_PNPM_EPERM] [importPackage C:\\Users\\tester\\.dsh\\profiles\\desktop\\node_modules\\dsh-mobile-tailcat-win32-x64] EPERM, Permission denied: \\\\?\\C:\\Users\\tester\\.dsh\\profiles\\desktop\\node_modules\\dsh-mobile-tailcat-win32-x64_tmp_39368_11\\dsh-tailcat-host.exe \'\\\\?\\C:\\Users\\tester\\.dsh\\profiles\\desktop\\node_modules\\dsh-mobile-tailcat-win32-x64_tmp_39368_11\\dsh-tailcat-host.exe\'',
 ].join('\n')
-const PROFILE = '<LOCAL_PATH>'
+const PROFILE = 'C:\\Users\\tester\\.dsh\\profiles\\desktop'
 
 function tmpDir(prefix = 'capyclaw-quarantine-') {
   return fs.mkdtempSync(path.join(os.tmpdir(), prefix))

@@ -6,9 +6,9 @@ import path from 'node:path'
 import { executeEnvironmentPlan, executeSelfUpdate } from '../index.js'
 import { isLockFailure } from '../lib/quarantine.mjs'
 
-// The real diagnostic the desktop profile recorded while a running dsh-tailcat-host.exe held the
-// package open. Kept verbatim: the classifier must keep recognising pnpm's Windows wording.
-const EPERM = '[ERR_PNPM_EPERM] [importPackage <LOCAL_PATH> EPERM, Permission denied: \\\\?\\<LOCAL_PATH>'
+// A real diagnostic shape recorded while a running dsh-tailcat-host.exe held the
+// package open. Username sanitised; pnpm's Windows wording kept verbatim.
+const EPERM = '[ERR_PNPM_EPERM] [importPackage C:\\Users\\tester\\.dsh\\profiles\\desktop\\node_modules\\dsh-mobile-tailcat-win32-x64] EPERM, Permission denied: \\\\?\\C:\\Users\\tester\\.dsh\\profiles\\desktop\\node_modules\\dsh-mobile-tailcat-win32-x64_tmp_39368_11\\dsh-tailcat-host.exe'
 const EBUSY = 'failed to remove existing directory "C:\\p\\node_modules\\.pnpm\\x\\node_modules\\y" prior to swap: 另一个程序正在使用此文件，进程无法访问。 (os error 32)'
 
 function tmpProfile() {

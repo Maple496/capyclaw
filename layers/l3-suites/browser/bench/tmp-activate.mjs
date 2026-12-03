@@ -1,9 +1,9 @@
-import { pathToFileURL } from 'node:url'
+import { fileURLToPath, pathToFileURL } from 'node:url'
 import os from 'node:os'
 import path from 'node:path'
 import fs from 'node:fs'
 
-const dir = '<LOCAL_PATH>'
+const dir = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../../../../artifacts/suites/browser/package/node_modules/@capyclaw/browser-workbench')
 const mod = await import(pathToFileURL(path.join(dir, 'plugin.mjs')).href)
 
 const hostDir = fs.mkdtempSync(path.join(os.tmpdir(), 'act-'))

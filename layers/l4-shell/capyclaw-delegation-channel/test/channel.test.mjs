@@ -439,7 +439,7 @@ const execArgs = (name, s, args) => ({ name, arguments: args, agent: { session: 
 test('派发 prompt 里传本机临时路径 → 硬拒，要求改走 @file', () => {
   const channel = createChannel({ getSessionMode: fakeStore({}).getSessionMode, getDomain: domainOf })
   const blocked = channel.guard(execArgs('subagent', session('plain'), {
-    prompt: '把这些图发出去：<LOCAL_PATH>',
+    prompt: '把这些图发出去：C:\\Users\\tester\\AppData\\Local\\Temp\\deck-final.pptx',
   }))
   assert.ok(blocked, '未锁定会话也要拦：临时路径不是分发入口')
   assert.equal(blocked.info.code, CHANNEL_BLOCKED)
@@ -451,14 +451,14 @@ test('派发 prompt 里传本机临时路径 → 硬拒，要求改走 @file', (
 test('同一份产物改成 @file/<id> 交接 → 放行', () => {
   const channel = createChannel({ getSessionMode: fakeStore({}).getSessionMode, getDomain: domainOf })
   assert.equal(channel.guard(execArgs('subagent', session('plain'), {
-    prompt: '把这批产物发出去：@file/3f2a9c（原 <LOCAL_PATH> 已入库）',
+    prompt: '把这批产物发出去：@file/3f2a9c（原 C:\\Users\\tester\\AppData\\Local\\Temp\\deck-final.pptx 已入库）',
   })), undefined, '提到 @file 时允许同时保留来源路径做追溯')
 })
 
 test('仓库内绝对路径是正常只读定位信息 → 不拦', () => {
   const channel = createChannel({ getSessionMode: fakeStore({}).getSessionMode, getDomain: domainOf })
   assert.equal(channel.guard(execArgs('subagent', session('plain'), {
-    prompt: '在 <LOCAL_PATH> 里只读调研，不要改文件',
+    prompt: '在 C:\\work\\capyclaw 里只读调研，不要改文件',
   })), undefined)
 })
 
@@ -519,7 +519,7 @@ test('真的没传正文 → 报「参数缺失」，且点明参数名（不再
 test('只传了 description（短标签）→ 仍报「参数缺失」，不把它当正文', () => {
   const channel = createChannel({ getSessionMode: fakeStore({ s1: 'ppt' }).getSessionMode, getDomain: domainOf })
   const blocked = channel.guard(execArgs('subagent', session('s1'), {
-    description: '发邮件给 <redacted>',
+    description: '发邮件给 test',
     name: 'mail-sender',
   }))
   assert.ok(blocked)

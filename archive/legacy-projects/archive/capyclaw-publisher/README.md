@@ -12,7 +12,7 @@ npm run test       # 只跑测试（95 个用例，跑的是生成后的成品�
 出分发 zip（统一由通用打包器做，别手工压）：
 
 ```powershell
-cd <LOCAL_PATH>
+cd /path/to/capyclaw
 npm run release-plugin -- capyclaw-publisher
 # → B/dist/capyclaw-publisher-<version>.zip（B 类，自带 node_modules）
 ```

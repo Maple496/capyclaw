@@ -3,7 +3,7 @@
 ## 📁 目录结构
 
 ```
-<workspace>/
+capyclaw/
 ├── A/                                   # 套件类（需要完整流水线）
 │   ├── projects/                        #   产品项目（一个项目一个文件夹）
 │   │   ├── ppt/                         #   src/ + build/ → artifacts/plugin/ 下 10 个生成包

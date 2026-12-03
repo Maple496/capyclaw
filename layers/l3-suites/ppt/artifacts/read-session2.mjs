@@ -1,12 +1,14 @@
 /* 解 append-only 多帧 zstd：逐帧解，拼成一个 jsonl。
  * 用法：node artifacts/read-session2.mjs <sessionDirName> [outName] */
-import { readFileSync, writeFileSync, readdirSync, statSync } from 'node:fs'
-import { join } from 'node:path'
+import { mkdirSync, readFileSync, writeFileSync, readdirSync, statSync } from 'node:fs'
+import { dirname, join } from 'node:path'
+import { homedir } from 'node:os'
 import { zstdDecompressSync } from 'node:zlib'
 
-const SESSIONS = '<LOCAL_PATH>'
+const DSH_HOME = process.env.DSH_HOME || join(homedir(), '.dsh')
+const SESSIONS = join(DSH_HOME, 'sessions')
 const want = process.argv[2]
-const out = process.argv[3] || '<LOCAL_PATH>'
+const out = process.argv[3] || join(process.cwd(), 'artifacts', 'tmp-inspect', 'session.jsonl')
 
 let file = null
 for (const dir of readdirSync(SESSIONS)) {
@@ -29,6 +31,7 @@ for (let k = 0; k < offsets.length; k++) {
   try { parts.push(zstdDecompressSync(slice)); ok++ } catch { bad++ }
 }
 const text = Buffer.concat(parts).toString('utf8')
+mkdirSync(dirname(out), { recursive: true })
 writeFileSync(out, text)
 console.log(`file=${file}`)
 console.log(`frames=${offsets.length} ok=${ok} bad=${bad} bytes=${buf.length} -> ${text.length} chars, ${text.split('\n').length} lines`)

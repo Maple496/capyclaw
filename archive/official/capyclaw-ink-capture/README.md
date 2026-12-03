@@ -42,9 +42,9 @@ node lib/server.mjs --port 39318    # 换端口
 也可以用本机 CLI（桌面版自带，不在 PATH 时用完整路径）：
 
 ```powershell
-& "<LOCAL_PATH> Harness\resources\runtime\cli\bin\dsh.cmd" `
+& (Join-Path $env:LOCALAPPDATA 'Programs\DeepSeek Harness\resources\runtime\cli\bin\dsh.cmd') `
   plugin --profile desktop add `
-  "<LOCAL_PATH>"
+  (Resolve-Path ".\archive\official\capyclaw-ink-capture").Path
 ```
 
 包里的 [`cordis.patch.yml`](./cordis.patch.yml) 只插入一行 `ink-capture`。**不再需要

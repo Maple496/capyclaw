@@ -178,7 +178,7 @@ zip 根 = 包根
 
 参考实现（可直接抄）：
 - Python：`桌前面前端/backend/works_plugins.py`
-- Node：`<workspace>/tools/capyclaw-plugin-release/lib/index.mjs`（`readIndex` / `pickEntry` / `readZipEntryBuffer`）
+- Node：`tools/capyclaw-plugin-release/lib/index.mjs`（`readIndex` / `pickEntry` / `readZipEntryBuffer`）
 
 ### 4.1 注册语义（dsh 侧，三处缺一不生效）
 

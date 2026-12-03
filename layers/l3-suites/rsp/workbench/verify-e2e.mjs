@@ -1,8 +1,8 @@
 // 端到端验证（经宿主代理）：读 /api/screen.h264 同时制造屏幕变化，统计帧率。
-// 用法: RSP_TOKEN=<token> node verify-e2e.mjs [base]
-const base = process.argv[2] || 'http://127.0.0.1:3398/capyclaw/rsp'
+// 用法: RSP_TOKEN=<token> node verify-e2e.mjs [base] [mac]（mac 也可用环境变量 RSP_MAC）
+const base = process.argv[2] || process.env.RSP_BASE || 'http://127.0.0.1:3398/capyclaw/rsp'
 const token = process.env.RSP_TOKEN
-const mac = 'http://127.0.0.1:8765'
+const mac = process.argv[3] || process.env.RSP_MAC || ''
 const res = await fetch(base + '/api/screen.h264')
 console.log('proxy', res.status, res.headers.get('x-rsp-format'))
 if (res.status !== 200) process.exit(1)
@@ -18,7 +18,8 @@ const move = (i) => {
 }
 const t0 = Date.now()
 let i = 0
-const mover = setInterval(() => move(i++), 40)
+const mover = mac ? setInterval(() => move(i++), 40) : null
+if (!mac) console.error('未配置 RSP_MAC，跳过画面变化（只验证拉流）')
 const timer = setTimeout(() => reader.cancel().catch(() => {}), 6000)
 try {
   while (true) {
