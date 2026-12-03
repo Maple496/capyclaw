@@ -151,17 +151,15 @@ test('raw / grandfathered 只剩登记在案的例外，且每条都带 until + 
    *
    * 2026-12-02 收敛：ABI 新增 workbench@1（多面由内核适配器装配），browser/ppt/canvas/wall
    * 四个桥套件、mail/rsp/unkernel 三个直连套件全部迁出；gateway 用 own-server@1 的 mounts
-   * （多前缀）+ tool-provider@1 迁出。raw 只剩 capyclaw 套件宿主（自管标签真源 + 4 条
-   * session-tabs exact 路由，需单独设计）与 capyclaw-file-center（共享 store + HTTP + 工具面）。 */
-  const knownRaw = [
-    '@capyclaw/capyclaw-file-center',
-    '@capyclaw/capyclaw-workbench',
-  ]
+   * （多前缀）+ tool-provider@1 迁出。2026-12-03 再收敛：capyclaw-file-center 迁
+   * own-server@1 + service-provider@1 + native-tools@1，capyclaw-workbench 迁 own-server@1
+   * + os.sessions 状态端口 → raw 清零；capyclaw 自身是待迁大包（唯一 foundation 外部红）。 */
+  const knownRaw = []
   const knownGrandfathered = [
     '@capyclaw/chat-slot',
     '@capyclaw/delegation-channel',
     '@capyclaw/plugin-drop',
-    '@capyclaw/portal-hud',
+    '@capyclaw/portal-hud-host',
     '@capyclaw/ppt-editor',
     '@capyclaw/session-keeper',
     '@capyclaw/session-tabs',
