@@ -21,6 +21,12 @@
  *      reconciler 按真实 running 判定直写真源；HTTP admit 拒客户端提交 running。
  *   白名单因此 = user-open/user-create/agent（客户端可用）+ running（宿主内部专用）。
  *
+ * 2026-12-03 用户授权更新（当前对话确认）：`session-port.mjs` 已在 b7c389d 作为
+ * 「无消费者的会话创建端口」删除（capyclaw_open_session / conductor_spawn_subsession
+ * 工具面 2026-11-25 退休），本文件原本钉的 `admit(sessionId,'agent')` 实现已不存在。
+ * 用户授权把契约更新到现状：白名单不变（agent 仍保留，供宿主侧派发直达真源），
+ * 但不再钉一个已删除的中间层；宿主 HTTP admit 仍只走 tabStore.admit(id, source)。
+ *
  * 运行：node test/rule-contract.cjs
  */
 'use strict'
@@ -42,7 +48,6 @@ const keeperSrc = fs.readFileSync(path.join(keeperDir, 'client', 'client.js'), '
 const tabsSrc = fs.readFileSync(path.join(keeperDir, '..', 'capyclaw-session-tabs', 'client', 'client.js'), 'utf8')
 const workbenchDir = path.join(keeperDir, '..', '..', '..', 'layers', 'l3-suites', 'capyclaw', 'workbench')
 const hostSrc = fs.readFileSync(path.join(workbenchDir, 'lib', 'host.mjs'), 'utf8')
-const portSrc = fs.readFileSync(path.join(workbenchDir, 'lib', 'session-port.mjs'), 'utf8')
 const storeSrc = fs.readFileSync(path.join(workbenchDir, 'lib', 'tab-store.mjs'), 'utf8')
 const runningSrc = fs.readFileSync(path.join(workbenchDir, 'lib', 'running-tabs.mjs'), 'utf8')
 /* 只看代码行，注释里的历史说明不算实现。 */
@@ -50,7 +55,6 @@ const code = src => src.split('\n').filter(l => !/^\s*(\/\/|\*|\/\*)/.test(l)).j
 const keeperCode = code(keeperSrc)
 const tabsCode = code(tabsSrc)
 const hostCode = code(hostSrc)
-const portCode = code(portSrc)
 const storeCode = code(storeSrc)
 const runningCode = code(runningSrc)
 
@@ -69,9 +73,11 @@ const runningCode = code(runningSrc)
     '真源对外只有 list/admit/close/move（无批量替换、无 setIds 之类的第二入口）')
   assert(/TAB_SOURCES\.indexOf\(src\) < 0/.test(storeCode), 'admit 必须校验来源白名单')
   /* 写入动作只经真源；宿主端点只暴露这三个 + 只读 state。 */
-  assert(/for \(const action of \['admit', 'close', 'move'\]\)/.test(hostCode),
+  assert(/const ACTIONS = new Set\(\['admit', 'close', 'move'\]\)/.test(hostCode)
+    && /ACTIONS\.has\(action\)/.test(hostCode),
     'host 端点只暴露 admit/close/move 三个写入动作')
-  assert(/\/capyclaw\/session-tabs\/state/.test(hostCode), 'host 必须提供只读投影端点 state')
+  assert(/suffix === '\/state'/.test(hostCode) && /tabStore\.list\(\)/.test(hostCode),
+    'host 必须提供只读投影端点 state')
   assert(/createTabStore\(/.test(hostCode), 'host 必须装配唯一真源')
 }
 
@@ -110,14 +116,15 @@ const runningCode = code(runningSrc)
   assert(/post\('move'/.test(keeperCode), 'move ⇒ 转交宿主 move')
   /* 不得再有轮询式纳入通道（host/agent pending 都是客户端持集合时代的产物）。 */
   assert(!/host-pending|pollHostTabs|HOST_PENDING/.test(keeperCode + hostCode), '不得有规则④ host 自动纳入通道')
-  assert(!/agent-pending|pollAgentTabs|drainAgentTabs/.test(keeperCode + hostCode + portCode),
+  assert(!/agent-pending|pollAgentTabs|drainAgentTabs/.test(keeperCode + hostCode),
     '不得有 agent-pending 轮询中转（AI 派发由宿主直接写真源）')
   assert(!fs.existsSync(path.join(workbenchDir, 'lib', 'session-watch.mjs')), 'session-watch.mjs 必须不存在')
   assert(!hostCode.split('\n').some(l => /session-watch|createSessionWatch/.test(l)), 'host 不得装配 session-watch')
-  /* AI 派发必须直达真源。 */
-  assert(/admitTab/.test(portCode), 'session-port 必须有直达真源的 admitTab')
-  assert(/admit\(sessionId, 'agent'\)/.test(portCode), 'session-port 创建成功后必须以 agent 来源写真源')
-  assert(/tabStore\.admit\(id, source\)/.test(hostCode), 'host 把 admitTab 接到真源 admit')
+  /* AI 派发（2026-12-03 用户授权更新）：session-port 已于 b7c389d 因「无消费者」删除
+     （capyclaw_open_session / conductor_spawn_subsession 2026-11-25 退休）。agent 来源保留；
+     宿主 admit 端点仍只经 tabStore.admit(id, source) 直达真源，不得新增客户端中转。 */
+  assert(/body\.source/.test(hostCode) && /tabStore\.admit\(body\.id, body\.source\)/.test(hostCode),
+    'host admit 必须把合法来源直达真源 tabStore.admit(body.id, body.source)')
 }
 
 /* ==== 规则三（2026-11-25 用户新增）：正在运行的会话必进顶栏，宿主-only ==== */
@@ -127,8 +134,10 @@ const runningCode = code(runningSrc)
   assert(/createRunningReconcile/.test(hostCode), 'host 必须装配 running reconciler')
   assert(/tabStore\.admit\(id, 'running'\)/.test(hostCode), 'running reconciler 必须以 running 来源直写真源')
   /* reconciler 按真实 running 判定，不是「凡 live 就纳入」（与 session-watch 事故的本质区别）。 */
-  assert(/getSnapshot\(\)/.test(runningCode), 'running 判定必须读 live Session 的 getSnapshot')
-  assert(/snap\.running/.test(runningCode), '必须按真实 running 字段判定')
+  assert(/reg\.get\(id\)/.test(runningCode) && /\.status === 'running'/.test(runningCode),
+    'running 判定必须读 agents 注册表 get(id).status（宿主 Session 没有 getSnapshot）')
+  assert(!/getSnapshot\(\)/.test(runningCode),
+    'running 判定不得回退到 getSnapshot（2026-11-26 曾因此判活恒 false）')
   assert(/record\?\.live === false/.test(runningCode), '冷会话（live===false）必须排除')
   assert(/origin === 'subagent'/.test(runningCode), '子代理必须排除')
   /* 客户端不得提交 running（keeper/tabs 都只发人为来源）。 */

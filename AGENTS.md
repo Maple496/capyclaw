@@ -75,8 +75,10 @@
      （2026-11-25 用户规则：点出来的话题不用再点📌）；点击已有标签也走此来源。
      session-tabs 用 document 委托监听会话树行 `data-row-key="session:<id>"` 翻译显式手势。
   2. `user-create` —— 人为创建（标签栏「+」）；
-  3. `agent` —— AI 经特定接口派发（capyclaw_open_session / conductor_spawn_subsession ⇒
-     宿主 `session-port.createSession` 成功后直接 `tabStore.admit(id,'agent')`）。
+  3. `agent` —— AI 派发专用来源（保留在白名单）。原路径为宿主
+     `session-port.createSession` 成功后直接 `tabStore.admit(id,'agent')`；该端口已于 b7c389d
+     作为「无消费者」删除（capyclaw_open_session / conductor_spawn_subsession 2026-11-25 退休）。
+     将来恢复派发必须由宿主直达 `tabStore.admit(id,'agent')`，不得新增客户端中转。
   4. `running` —— **宿主内部专用**（2026-11-25 用户规则，见规则三）。只由宿主
      `running-tabs.mjs` reconciler 写入；HTTP admit 端点**拒绝客户端提交 running**。
 - 📌「固定当前会话」按钮**已删除**（2026-11-25 用户要求）：侧栏点开即固定，无需再点。
@@ -148,6 +150,11 @@
 - `test/rule-contract.cjs`（session-keeper）是规则契约测试，用源码结构钉死上述不变量。
   **如果你的改动使它失败，禁止修改该测试来迁就改动——停下，向用户说明并请求明确授权。**
   只有用户在当前对话中明确要求修改规则时，才可同步更新规则、实现与契约测试。
+- **2026-12-03 用户授权更新（当前对话确认）**：`session-port.mjs` 已在 b7c389d 作为
+  「无消费者的会话创建端口」删除（capyclaw_open_session / conductor_spawn_subsession 于
+  2026-11-25 退休），`rule-contract.cjs` 里钉该实现的断言随之失效。用户授权把契约更新到现状：
+  白名单不变（`agent` 仍保留，供宿主侧派发直达真源），只删除/改写已不存在的实现形状断言
+  （session-port、`getSnapshot()` 判活、host 路由字面量）。**不是**放宽白名单或恢复客户端纳入。
 - 修改标签相关代码前，先读 `layers/l4-shell/capyclaw-session-keeper/README.md` 的规则节。
 - 工作区成员补登记（workspace-attach）只整理侧栏归属、**不加标签**，与本规则无关，保留。
 - **事故记录（三次复发，同一个形状）**：

@@ -14,8 +14,8 @@
  *   2. 非法/降级等位基因（`unsafe`）——明确放弃某个不变量的方案。它们不进主搜索，
  *      只作为「安全的代价」消融实验对照（见 evolution/ablation.mjs）。
  */
-import { STRATEGY_SPACE } from '../C/packages/capyclaw-asset-service/src/strategy.mjs'
-import { TUNING_SPACE } from '../C/packages/capyclaw-service-host/src/tuning.mjs'
+import { STRATEGY_SPACE } from '../layers/l1-drivers/capyclaw-asset-service/src/strategy.mjs'
+import { TUNING_SPACE } from '../layers/l1-drivers/capyclaw-service-host/src/tuning.mjs'
 
 const KB = 1024
 const MB = 1024 * 1024

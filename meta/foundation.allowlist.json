@@ -30,6 +30,10 @@
     }
   },
   "grandfathered": {
+    "capyclaw": {
+      "until": "P5",
+      "reason": "环境自举/修复工具（依赖管理向导）：必须在当前 profile 的 @capyclaw/core 与 foundation 内核缺席或损坏时仍能激活，否则坏环境无法自我修复。它只 inject 宿主 tools，pluginManager/profileContext 都按需惰性解析并各自降级（index.js:35-39 的显式约束）；改用 createPlugin/raw@1 都会把 os 变成硬依赖，等于让自举工具依赖它要修的东西。待出现不依赖 os 的内核入口（bootstrap-safe ABI）后再迁"
+    },
     "@capyclaw/delegation-channel": {
       "until": "P5",
       "reason": "委派通道是纯策略插件：没有工具面、没有服务面、没有 HTTP 面，只在宿主上下文里给两个底座各挂一条闸（ctx.tools.guard 跨域硬拒 + ctx.systemPrompt.section 出口政策/子代理契约），全部服务 optional，缺席即各自降级。abi@1 的形态是「一次装配一个能力面」，套不上一个「一条策略、两个挂点、都可缺席」的插件。它与 raw@1 的区别是根本不需要 ctx 逃生舱语义（不 register 工具、不 provide 服务、不挂路由），只是暂不 import foundation/abi；故如实登记暂不适用 ABI"
@@ -52,7 +56,7 @@
     },
     "@capyclaw/session-keeper": {
       "until": "P5",
-      "reason": "会话保活台账：心跳判活 + localStorage 受管集合，纯 client 侧状态机 + 只读宿主会话快照；无工具面与服务面"
+      "reason": "会话保活与只读标签投影：对外唯一接口 manage/unmanage/move/subscribe/getState，客户端零集合存储（标签真源在宿主 tab-store），只做心跳判活与投影跟随；无工具面与服务面"
     },
     "@capyclaw/session-tabs": {
       "until": "P5",

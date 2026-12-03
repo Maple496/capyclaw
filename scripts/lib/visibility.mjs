@@ -50,14 +50,43 @@ function gitAvailable(root) {
  * 注意：仓库根与已知的顶层目录（packages / tools / extensions / projects）
  * 自身恒为可见，否则遍历入口会被直接挡掉。
  */
+/** 同一进程内每种降级原因只提示一次，避免每个扫描闸都刷一行。 */
+const warned = new Set()
+
+/**
+ * 降级处理：本地默认「点名 + 继续」，CI 用 `DSH_VISIBILITY_STRICT=1` 把降级直接变成硬失败。
+ * 为什么需要 strict：全量扫描闸依赖 git 索引；索引不可用时退回「全部可见」会让
+ * 包计数与 CI 不一致，历史上有过静默误判。CI 里没有「本地环境」可言，降级就是故障。
+ */
+function failOrWarn(key, message) {
+  if (process.env.DSH_VISIBILITY_STRICT === '1') {
+    throw new Error(message + '（DSH_VISIBILITY_STRICT=1）')
+  }
+  if (!warned.has(key)) {
+    warned.add(key)
+    console.warn(message)
+  }
+}
+
+function degraded(reason) {
+  failOrWarn(
+    reason,
+    `[visibility] ${reason}；本次按磁盘内容扫描，包计数/发现集可能与 CI 不一致。`,
+  )
+  return {
+    enabled: false,
+    reason,
+    isVisible: () => true,
+    /** git 不可用时不提供过滤，调用方保持原行为。 */
+    filter: (entries) => entries,
+  }
+}
+
 export function createVisibility(root) {
   if (!gitAvailable(root)) {
-    return {
-      enabled: false,
-      isVisible: () => true,
-      /** git 不可用时不提供过滤，调用方保持原行为。 */
-      filter: (entries) => entries,
-    }
+    /* 以前这里静默返回「全部可见」：本地沙箱禁用子进程时，check:ports 会扫到
+     * gitignore 的 ink 并误报，而人看不出原因是 git 不可用。降级可以，但必须点名。 */
+    return degraded('git 不可用（或 root 不是工作树根），无法按跟踪状态过滤')
   }
 
   /* 一次性拿到全部跟踪路径。仓内约 1100 个文件，单次调用足够快。 */
@@ -67,7 +96,7 @@ export function createVisibility(root) {
     maxBuffer: 32 * 1024 * 1024,
   })
   if (result.status !== 0) {
-    return { enabled: false, isVisible: () => true, filter: (entries) => entries }
+    return degraded('git ls-files 失败，无法读取跟踪列表')
   }
 
   const tracked = new Set(
@@ -94,8 +123,10 @@ export function createVisibility(root) {
   if (staleIndex) {
     /* 索引不可信时**不要**拿它当过滤依据：否则每个扫描闸都会看到 0 个包，再把
      * 豁免表逐条报成"包不存在"，一屏假红掩掉真问题（2026-11-09 实际踩过）。
-     * 正确做法是退回"全部可见"——扫描的是磁盘事实，同时点名索引需要更新。 */
-    console.warn(
+     * 正确做法是退回"全部可见"——扫描的是磁盘事实，同时点名索引需要更新。
+     * CI 里索引脱节是硬故障（checkout 不会给你一个陈旧索引），strict 下直接失败。 */
+    failOrWarn(
+      'stale-index',
       '[visibility] git 索引已与磁盘脱节（大多数跟踪路径在磁盘上不存在），本次检查改为按磁盘内容扫描；'
       + '提交前请先 `git add -A` 让索引跟上目录重构。',
     )

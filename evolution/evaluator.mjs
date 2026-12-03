@@ -9,7 +9,9 @@
  * 并发度默认留 1 个核给调度与 I/O：评估是 CPU+磁盘混合负载，跑满核数会让所有样本
  * 一起变慢，反而降低不同方案之间的可比性。并发度由 CLI/环境决定，写进报告。
  */
-import { execFile } from 'node:child_process'
+import { spawn } from 'node:child_process'
+import { mkdtempSync, readFileSync, rmSync } from 'node:fs'
+import os from 'node:os'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { genomeEnv } from './genome.mjs'
@@ -28,49 +30,77 @@ const CHILD = path.join(HERE, 'evaluator-child.mjs')
  */
 export function evaluateGenome(genome, { nScale = 1, timeoutMs = 180000, seed = 1 } = {}) {
   const startedAt = Date.now()
+  const dir = mkdtempSync(path.join(os.tmpdir(), 'evo-eval-'))
+  const outFile = path.join(dir, 'out.log')
   const env = {
     ...process.env,
     ...genomeEnv(genome),
     EVO_GENOME: JSON.stringify(genome),
     EVO_NSCALE: String(nScale),
     EVO_SEED: String(seed),
+    EVO_OUT_FILE: outFile,
   }
   return new Promise((resolve) => {
-    execFile(process.execPath, [CHILD], {
-      env,
-      cwd: HERE,
-      timeout: timeoutMs,
-      killSignal: 'SIGKILL',
-      maxBuffer: 32 * 1024 * 1024,
-      windowsHide: true,
-    }, (error, stdout, stderr) => {
+    let settled = false
+    let timedOut = false
+    let timer = null
+    let child = null
+    const finish = (outcome) => {
+      if (settled) return
+      settled = true
+      if (timer) clearTimeout(timer)
+      try { rmSync(dir, { recursive: true, force: true }) } catch { /* 清理失败不影响结论 */ }
+      resolve(outcome)
+    }
+    const readOut = () => {
+      try { return readFileSync(outFile, 'utf8') } catch { return '' }
+    }
+    timer = setTimeout(() => {
+      timedOut = true
+      try { if (child) child.kill('SIGKILL') } catch { /* 已退出 */ }
+    }, timeoutMs)
+    try {
+      child = spawn(process.execPath, [CHILD], {
+        env,
+        cwd: HERE,
+        stdio: 'ignore', /* 无管道：结果走 EVO_OUT_FILE，受限沙箱也能跑 */
+        windowsHide: true,
+      })
+    } catch (error) {
+      finish({ ok: false, wallMs: Date.now() - startedAt, error: { phase: 'exec', message: String(error.message).slice(0, 500) }, stderrTail: '' })
+      return
+    }
+    child.on('error', (error) => {
+      finish({ ok: false, wallMs: Date.now() - startedAt, error: { phase: 'exec', message: String(error.message).slice(0, 500) }, stderrTail: '' })
+    })
+    child.on('close', (code, signal) => {
       const wallMs = Date.now() - startedAt
-      const resultLine = String(stdout || '').split(/\r?\n/).find((line) => line.startsWith('EVO_RESULT '))
+      const text = readOut()
+      const resultLine = text.split(/\r?\n/).find((line) => line.startsWith('EVO_RESULT '))
       if (resultLine) {
         try {
           const result = JSON.parse(resultLine.slice('EVO_RESULT '.length))
-          resolve({ ok: true, result, wallMs, stderrTail: tail(stderr) })
+          finish({ ok: true, result, wallMs, stderrTail: '' })
           return
         } catch (parseError) {
-          resolve({ ok: false, wallMs, error: { phase: 'parse', message: String(parseError.message) }, stderrTail: tail(stderr) })
+          finish({ ok: false, wallMs, error: { phase: 'parse', message: String(parseError.message) }, stderrTail: '' })
           return
         }
       }
-      const errorLine = String(stdout || '').split(/\r?\n/).find((line) => line.startsWith('EVO_ERROR '))
+      const errorLine = text.split(/\r?\n/).find((line) => line.startsWith('EVO_ERROR '))
       if (errorLine) {
         try {
-          resolve({ ok: false, wallMs, error: JSON.parse(errorLine.slice('EVO_ERROR '.length)), stderrTail: tail(stderr) })
+          finish({ ok: false, wallMs, error: JSON.parse(errorLine.slice('EVO_ERROR '.length)), stderrTail: '' })
           return
         } catch { /* 落到下面统一失败分支 */ }
       }
-      resolve({
+      const reason = timedOut ? 'timeout' : 'exec'
+      const detail = tail(text, 4, 600) || `child exited ${code === null ? signal : code}`
+      finish({
         ok: false,
         wallMs,
-        error: {
-          phase: error && error.killed ? 'timeout' : 'exec',
-          message: String(error && error.message ? error.message : (stderr || stdout || 'no output')).slice(0, 500),
-        },
-        stderrTail: tail(stderr),
+        error: { phase: reason, message: detail.slice(0, 500) },
+        stderrTail: '',
       })
     })
   })

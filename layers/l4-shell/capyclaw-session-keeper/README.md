@@ -26,7 +26,7 @@ DSH Web shell 的**顶栏标签只读投影 + 会话保活 + 心跳判活**—�
 |---|---|---|
 | `user-open` | 人为点开 | **侧栏点击会话行（含 Enter/Space）即默认固定**；点击已有标签 |
 | `user-create` | 人为创建 | 标签栏「+」新建会话 |
-| `agent` | AI 经特定接口派发 | 宿主 `session-port.createSession` 成功后直接 `admit(id,'agent')`（原 capyclaw_open_session / conductor_spawn_subsession 工具面已于 2026-11-25 退休） |
+| `agent` | AI 派发专用来源（保留在白名单） | 原为宿主 `session-port.createSession` 成功后 `admit(id,'agent')`；该端口已于 b7c389d 因「无消费者」删除（capyclaw_open_session / conductor_spawn_subsession 2026-11-25 退休）。恢复派发必须由宿主直达 `tabStore.admit(id,'agent')`，不得新增客户端中转 |
 | `running` | 运行中会话必进顶栏（宿主-only） | 宿主 `running-tabs.mjs` reconciler 按真实 running `admit(id,'running')`；客户端不可提交 |
 
 - **客户端没有任何纳入口径**：心跳只判活，不纳入；不推断用户手势（侧栏固定靠行 DOM 的显式点击，
@@ -35,7 +35,9 @@ DSH Web shell 的**顶栏标签只读投影 + 会话保活 + 心跳判活**—�
 
 **规则三：正在运行的会话一定要出现在顶栏（2026-11-25 用户新增）。**
 - 宿主 `layers/l3-suites/capyclaw/workbench/lib/running-tabs.mjs` reconciler 每 5s 把 live、非子代理、
-  真实 running（`getSnapshot().running`）的会话 `admit(id,'running')`（幂等）；冷会话/子代理排除。
+  真实 running（`agents.get(id)?.status === 'running'`，AgentStatus 只有 idle/running）的会话
+  `admit(id,'running')`（幂等）；冷会话/子代理排除。**不得用 `getSnapshot()` 判活**（宿主 Session
+  没有该方法，2026-11-26 曾因此规则三静默失效）。
 - 宿主-only：无客户端轮询通道，HTTP 拒客户端 running。与 2026-11-24 移除的 `host`/session-watch 事故
   不同（那次「凡 live 就纳入」且经客户端队列；本次按真实 running、宿主直写真源、用户明确授权）。
 - 停止后不再纳入；标签只人为关（关运行中标签先 cancel 再 close，停止后不会被重新纳入）。
@@ -107,12 +109,12 @@ DSH Web shell 的**顶栏标签只读投影 + 会话保活 + 心跳判活**—�
 
 ## 验证边界
 隔离浏览器无法通过宿主鉴权（root 401），故无运行截图；视觉确认请在已鉴权 GUI 刷新（Ctrl+R）。
-- `node test/rule-contract.cjs`：**67 断言**（结构约束：真源在宿主且只有 list/admit/close/move；
+- `node test/rule-contract.cjs`：**65 断言**（结构约束：真源在宿主且只有 list/admit/close/move；
   白名单恰好四个（user-open/user-create/agent 客户端可用 + running 宿主-only）；客户端不得出现
   localStorage/storage 监听/合并/手势/startSession 包装；`state.ids` 只有一处赋值且在 adopt 内；
-  tick/beat 不得纳入；无 host-pending/agent-pending/session-watch；session-port 必须
-  `admit(sessionId,'agent')`；tabs 只用两种 user 来源、📌已删、必须有侧栏行委托；
-  规则三：host admit 拒客户端 running、running reconciler 按真实 running 判定且排除冷/子代理；
+  tick/beat 不得纳入；无 host-pending/agent-pending/session-watch；agent 来源保留但不再钉已删除的
+  session-port 中间层，host admit 直达真源；tabs 只用两种 user 来源、📌已删、必须有侧栏行委托；
+  规则三：host admit 拒客户端 running、running reconciler 按 `agents.get().status` 判定且排除冷/子代理；
   规则三扩展：reconciler 沿 parentSession 上卷（`origin !== 'subagent'` 祖先）+ `getActivity`、
   host state 附 `activity: runningReconcile.getActivity()`、keeper 合并 subagents、tabs 画 cst-sub 徽标）。
 - `node test/regression.cjs`：**67 断言**（宿主真源替身 + fetch 桩 + 只记账的 localStorage 桩：

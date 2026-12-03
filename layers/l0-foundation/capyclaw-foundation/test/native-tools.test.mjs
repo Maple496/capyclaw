@@ -5,7 +5,7 @@ import { ERROR_CODES, createLoader, definePlugin, nativeTools } from '../abi/ind
 import { createNativeToolsAdapter } from '../lib/adapters/native-tools.mjs'
 import { detectDshCapabilities } from '../lib/host/caps.mjs'
 
-/** 把测试用的普通对象 ctx 包成 Host 接口（native-tools 适配器只直接读 context.ctx.tools）。 */
+/** 把测试用的普通对象 ctx 包成 Host 接口（native-tools 适配器经 getService 解析 ctx.tools）。 */
 function makeLoader(ctx = {}) {
   const adapter = createNativeToolsAdapter({ log: null })
   return createLoader({
@@ -129,6 +129,44 @@ test('native-tools：能力声明缺失时挂载前就报 E_CAP_MISSING', () => 
     assert.equal(error.code, ERROR_CODES.E_CAP_MISSING)
     return true
   })
+})
+
+/* 生产形状回归（2026-12-03 桌面宿主启动 fatal）：
+ * 真实 Cordis ctx 是 Proxy，读取未 inject 的服务会抛 `cannot get property "x" without inject`。
+ * 旧实现直接 `context.ctx.tools`，在测试的普通对象 ctx 上通过、在真宿主上必炸。
+ * 这里用真 Proxy 钉死「适配器必须经 getService 解析，不得直接读 ctx 服务属性」。 */
+function cordisLikeCtx(store) {
+  const ctx = new Proxy({ get: (name) => store[name] }, {
+    get(target, property, receiver) {
+      if (property in target) return Reflect.get(target, property, receiver)
+      if (typeof property === 'string') throw new Error(`cannot get property "${property}" without inject`)
+      return undefined
+    },
+  })
+  return ctx
+}
+
+test('native-tools：未 inject 的 Cordis Proxy ctx 上也能注册（不得直接读 ctx.tools）', () => {
+  const registered = []
+  const ctx = cordisLikeCtx({
+    tools: {
+      register(tool) {
+        registered.push(tool.name)
+        return () => {}
+      },
+    },
+  })
+  assert.throws(() => ctx.tools, /without inject/, '前提：直接读 ctx.tools 必须抛错')
+
+  const loader = makeLoader()
+  const spec = definePlugin({
+    name: 'demo-native-proxy',
+    requires: ['os.native-tools@^1'],
+    implements: [nativeTools({ provide: () => [{ name: 'file_put' }, { name: 'file_list' }] })],
+  })
+  const handle = loader.mount(spec, {}, { ctx })
+  assert.deepEqual(registered, ['file_put', 'file_list'])
+  handle.dispose()
 })
 
 test('caps：有 tools.register 才宣告 os.native-tools', () => {

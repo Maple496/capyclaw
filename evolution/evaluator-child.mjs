@@ -10,9 +10,19 @@
  *   输出：stdout 一行 `EVO_RESULT {json}`；失败时 `EVO_ERROR {json}` 并以非零码退出。
  *   只看带前缀的行：即使子进程意外打了别的日志，父进程也不会解析错。
  */
+import { writeFileSync } from 'node:fs'
 import { runBattery } from './battery.mjs'
 
 const MARK = 'EVO_RESULT '
+
+/* 父进程可能用文件而不是管道收结果（受限沙箱不允许建管道）。两条路都写，协议不变。 */
+function emit(line) {
+  process.stdout.write(line + '\n')
+  const file = process.env.EVO_OUT_FILE
+  if (file) {
+    try { writeFileSync(file, line + '\n') } catch { /* 文件写失败仍以 stdout 为准 */ }
+  }
+}
 
 function readGenome() {
   const raw = process.env.EVO_GENOME
@@ -32,20 +42,20 @@ async function main() {
   const result = await runBattery({ expectedGenome, nScale, seed })
   /* 注入没落地就明确失败：宁可丢掉这个基因组，也不要拿错的数据参与排名。 */
   if (Array.isArray(result.injectionMismatch) && result.injectionMismatch.length > 0) {
-    process.stdout.write('EVO_ERROR ' + JSON.stringify({
+    emit('EVO_ERROR ' + JSON.stringify({
       phase: 'injection',
       mismatches: result.injectionMismatch,
       requested: expectedGenome,
       effective: result.effectiveGenome,
-    }) + '\n')
+    }))
     process.exitCode = 2
     return
   }
-  process.stdout.write(MARK + JSON.stringify(result) + '\n')
+  emit(MARK + JSON.stringify(result))
 }
 
 main().catch((error) => {
-  process.stdout.write('EVO_ERROR ' + JSON.stringify({
+  emit('EVO_ERROR ' + JSON.stringify({
     phase: 'battery',
     message: String(error && error.message ? error.message : error),
     stack: String(error && error.stack ? error.stack : '').split('\n').slice(0, 6).join('\n'),

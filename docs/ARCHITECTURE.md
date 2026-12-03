@@ -51,10 +51,10 @@ npm 发布不在仓内：由 dsh 内的 `@capyclaw/version-sync` 插件（源在
 
 | 目录 | 职责 |
 |---|---|
-| `layers/l3-suites/` | 产品项目（8 个）：四桥 `ppt/` `canvas/` `browser/` `wall/`（走统一流水线）+ 新套件 `capyclaw/` `rsp/`（手写宿主）+ `ink/`（占位）+ `rsp-agent-win/`（被控端代理）。桥项目内部固定 `src/`（手写）· `build/`（本项目构建期代码）· `artifacts/`（纯生成物）· `assets/` |
+| `layers/l3-suites/` | 产品套件（10 个目录）：四桥 `ppt/` `canvas/` `browser/` `wall/`（走统一流水线）+ `capyclaw/`（文件中心与标签宿主）+ 手写工作台 `mail/` `rsp/` `unkernel/` + 被控端代理 `rsp-agent-win/` + `ink/`（本地占位，gitignored，不入库）。桥式套件内部固定 `src/`（手写）· `build/`（本项目构建期代码）· `artifacts/`（纯生成物；因 check 闸先于构建运行而随库入库，diff 以 linguist-generated 折叠）· `assets/` |
 | `tooling/build/` | 构建期基建：四桥共用流水线 `bridge-build.mjs`、项目清单 `bridges.mjs`、基建供应表 `supply.manifest.json`、快照同步 `sync-shared.mjs`、共享 lint |
 | `layers/` | 运行时基建（13 包）：五服务驱动（foundation / tool-host / service-host / asset-service / service-broker / editor-host）+ gateway / portal / window-kit + 构建库 plugin-kit / suite-kit / host-shell / document-workbench |
-| `layers/l4-shell/` | 独立插件本体（8 个在册：产品插件 + GUI 底座 + 准基建 plugin-drop / session-keeper 等；退役件源码在 `archive/official/`） |
+| `layers/l4-shell/` | 独立插件本体（10 个在册：环境自举 `capyclaw`、GUI 底座 `caption-map` / `chat-slot` / `portal-hud` / `portal-hud-host` / `skin-clean`、标签 `session-keeper` / `session-tabs`、准基建 `plugin-drop` / `delegation-channel`；退役件源码在 `archive/official/`） |
 | `archive/b-suites/` | 私有组合入口（当前无在册套件；`launch-engine-suite` / `works-suite` 已随产品线归档到 `archive/b-suites/archive/`） |
 | `tooling/tools/` | plugin-generator（脚手架）、plugin-validator（校验）、plugin-release（打包/发布闸）、desktop-icon |
 | `mirror/` | 公共基础组件分发镜像：六服务提供者 + `@capyclaw/core` 聚合包，从 `layers` 逐字节同步（`d:sync` / `d:check`）；对外唯一声明者是 core |
@@ -137,7 +137,10 @@ D 二次打包（tooling/tools/capyclaw-plugin-release）
 - **embedded（DSH profile 默认）**：`server/embedded-host.mjs` 作为宿主进程内插件，入口
   `plugin.mjs` 以标准插件声明 `workbench@1`（browser/ppt/canvas/wall 四个桥套件工作台，
   2026-12-02 起；同日 mail、rsp、unkernel 三个直连套件也迁入；capyclaw 一个直连套件
-  仍是 `raw@1` 并登记于基石准入闸），`inject: ['os']` 后拿内核门面——挂 `/capyclaw/<ns>`
+  因自举约束按 `grandfathered` 登记在 `meta/foundation.allowlist.json`——它必须在当前
+  profile 的 `@capyclaw/core`/foundation 缺席或损坏时仍能激活，只能 inject 宿主 `tools`；
+  迁 `raw@1` 需要 foundation 先加载，迁标准插件会强制 `inject: ['os']`，两者都会让自举工具
+  依赖它要修的内核，破坏“坏环境自我修复”），`inject: ['os']` 后拿内核门面——挂 `/capyclaw/<ns>`
   路由、工具经 `registerWithDsh` 注册进 `ctx.tools`，无独立端口、无 relay 子进程。
 - **standalone（独立开发态）**：`node server/relay.mjs --port --dir` 起独立进程，由
   workbench-framework 提供端口复用 / 单实例锁 / MCP 装配；`src/server/relay.mjs` 保留业务装配钩子。

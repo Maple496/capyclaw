@@ -10,17 +10,16 @@
 # 生成物标记（linguist-generated）
 #
 # 哪些是生成物：B 段（build/bridge-build.mjs）写出的全部包外壳与拷贝件，
-# 落在 projects/<id>/artifacts/plugin/**。判据是构建期白名单闸：
+# 落在 layers/l3-suites/<id>/artifacts/plugin/**。判据是构建期白名单闸：
 # 产物目录里出现构建不产出的文件即失败，因此这里的每一行都**必然**可重生。
-# 验证方式：node projects/<id>/build/build-plugin.mjs --check 零漂移。
+# 验证方式：node layers/l3-suites/<id>/build/build-plugin.mjs --check 零漂移。
 #
-# 为什么标记：这些文件占版本库近 400 个、7.5MB，且每次构建都会重写。
-# 不标记时，PR 里 artifacts 的巨量 diff 会淹没 A 段（projects/<id>/src 与
-# build/）的真实改动，review 成本被生成物吃掉。
-#
-# 注意 linguist-generated 只是**展示层**标记：文件依然入库、依然参与
-# check --check 漂移闸、依然会被 npm 分发。它不会让文件从 git 消失。
-projects/*/artifacts/** linguist-generated=true linguist-vendored=false
+# 历史（2026-12-03）：仓库按层重构后本文件仍是 projects/* 旧路径，导致 439 个
+# 生成物失去 linguist-generated 标记，PR 被生成物 diff 淹没。这些文件仍随库入库：
+# CI 的 `npm run check` 在构建之前运行，bridge 清单/可见性闸需要它们存在
+# （bridge-build --check 在产物缺失时直接报「文件集不是最新」）。
+# 因而这里继续用显示层标记折叠 diff；彻底解耦需把构建步骤提前到 check 之前。
+layers/l3-suites/*/artifacts/** linguist-generated=true linguist-vendored=false
 
 # 由脚本生成、禁止手改的清单（gen-registry / gen-npm-table 维护）
 meta/capyclaw-registry.json linguist-generated=true

@@ -22,13 +22,13 @@ import crypto from 'node:crypto'
 import {
   createFileAssetStore,
   createAssetRoutes,
-} from '../C/packages/capyclaw-asset-service/src/index.mjs'
-import { resolveStrategy, resetStrategy, setStrategy } from '../C/packages/capyclaw-asset-service/src/strategy.mjs'
+} from '../layers/l1-drivers/capyclaw-asset-service/src/index.mjs'
+import { resolveStrategy, resetStrategy, setStrategy } from '../layers/l1-drivers/capyclaw-asset-service/src/strategy.mjs'
 import {
   createServiceApp,
   createSharedHost,
-} from '../C/packages/capyclaw-service-host/src/index.mjs'
-import { tuning, resetTuning, setTuning } from '../C/packages/capyclaw-service-host/src/tuning.mjs'
+} from '../layers/l1-drivers/capyclaw-service-host/src/index.mjs'
+import { tuning, resetTuning, setTuning } from '../layers/l1-drivers/capyclaw-service-host/src/tuning.mjs'
 import { GENE_KEYS, GENE_GROUP } from './spec.mjs'
 import { genomeSignature } from './genome.mjs'
 
