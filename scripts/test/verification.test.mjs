@@ -190,16 +190,13 @@ test('real dsh CLI discovery never falls back when explicit carrier is missing',
   assert.throws(() => cliCommand('C:/%bad%/dsh.cmd', [], 'win32'), /Unsupported/)
 })
 
-test('missing requested dsh CLI fails with durable evidence without initializing any user profile', async (t) => {
+test('missing requested dsh CLI is reported before any evidence or profile exists', async (t) => {
   const root = temporary(t)
-  const result = await verifyDsh({ root, env: { DSH_CLI: path.join(root, 'missing-dsh.cmd') } })
-  assert.equal(result.exitCode, 1)
-  assert.equal(result.coverage.realCordisActivation, false)
-  const summary = JSON.parse(fs.readFileSync(result.summaryPath, 'utf8'))
-  assert.equal(summary.status, 'failed')
-  assert.match(summary.error, /DSH_CLI does not exist/)
-  assert.ok(summary.home.startsWith(root))
-  assert.equal(fs.existsSync(summary.profile), false)
+  const missing = path.join(root, 'missing-dsh.cmd')
+  // Discovery precedes evidence creation, so a missing carrier is a reported configuration
+  // answer — no half-written summary, no profile, no fabricated run.
+  await assert.rejects(() => verifyDsh({ root, env: { DSH_CLI: missing } }), /DSH_CLI does not exist/)
+  assert.equal(fs.existsSync(path.join(root, 'dist')), false, 'a missing carrier must not create evidence')
 })
 
 const stage = (id, source) => ({ id, name: id, layer: 'fixture', command: process.execPath, args: ['-e', source] })

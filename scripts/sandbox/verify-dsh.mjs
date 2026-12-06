@@ -85,6 +85,10 @@ async function waitFor(check, timeout = 90000) {
   throw new Error(`Timed out after ${timeout}ms`)
 }
 export async function verifyDsh({ root = ROOT, env = process.env, timeout = 120000 } = {}) {
+  // Discovery runs before any evidence file is written: a missing carrier is a
+  // configuration answer, not a run. Keeping it ahead of the `try` below is what
+  // lets a caller see the throw instead of silently getting a fabricated failure.
+  const cli = discoverDshCli(env)
   const base = path.join(root, 'dist', 'verification')
   fs.mkdirSync(base, { recursive: true })
   const runDir = fs.mkdtempSync(path.join(base, 'real-dsh-'))
@@ -127,7 +131,6 @@ export async function verifyDsh({ root = ROOT, env = process.env, timeout = 1200
   try {
     const holdMs = probeHoldMs(env)
     summary.holdMs = holdMs
-    const cli = discoverDshCli(env)
     summary.cli = cli
     const cliStep = (label, args) => {
       const command = cliCommand(cli, args)
