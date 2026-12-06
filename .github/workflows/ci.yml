@@ -64,6 +64,8 @@ jobs:
       - name: 当前源码安装与模块导入验证（不等同 dsh 激活）
         run: npm run verify:install
 
+      # 保留交付检查证据：失败时 actions 页可直接下载，但 summary.json 只写日志的绝对路径，
+      # 下一个 job 上这些路径已不存在；所以同一 job 里再打印一份 stage 日志。
       - name: 保留交付检查证据
         if: always()
         uses: actions/upload-artifact@v4
@@ -71,3 +73,36 @@ jobs:
           name: verification-${{ matrix.os }}
           path: dist/verification/
           if-no-files-found: warn
+
+      - name: 交付闸红时打印 stage 日志（delivery-gate-red-log）
+        if: failure()
+        shell: bash
+        run: |
+          node --input-type=module -e '
+            import fs from "node:fs"
+            import path from "node:path"
+            const base = path.join("dist", "verification")
+            const runs = fs.existsSync(base)
+              ? fs.readdirSync(base, { withFileTypes: true }).filter((e) => e.isDirectory()).map((e) => e.name).sort()
+              : []
+            if (!runs.length) {
+              console.log("::warning::dist/verification 为空，交付闸可能在留下证据前就失败了，完整输出见本步骤之前的日志")
+              process.exit(0)
+            }
+            const runDir = path.join(base, runs.at(-1))
+            console.log(`证据目录: ${runDir}`)
+            const summary = JSON.parse(fs.readFileSync(path.join(runDir, "summary.json"), "utf8"))
+            const failed = summary.stages.filter((stage) => stage.ok !== true)
+            console.log(`${summary.stages.filter((stage) => stage.ok).length}/${summary.stages.length} 通过，未通过: ${failed.map((stage) => stage.id).join(", ") || "无（闸在 stage 之外失败）"}`)
+            const tail = (file) => {
+              if (!fs.existsSync(file)) return
+              const lines = fs.readFileSync(file, "utf8").split("\n")
+              console.log(`----- ${path.relative(runDir, file)} -----`)
+              console.log(lines.slice(-200).join("\n"))
+            }
+            const targets = failed.length ? failed : summary.stages.slice(-1)
+            for (const stage of targets) {
+              for (const log of fs.readdirSync(runDir).filter((name) => name.includes(`-${stage.id}.`)).sort()) tail(path.join(runDir, log))
+            }
+            for (const stage of failed) console.log(`::error title=${stage.id}::交付闸 stage ${stage.id} 未通过（${stage.exitCode ?? stage.status}），日志已在上方打印`)
+          '

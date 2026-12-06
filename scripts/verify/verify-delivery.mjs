@@ -16,9 +16,13 @@ const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', '.
 const NPM_CLI = path.join(path.dirname(process.execPath), 'node_modules', 'npm', 'bin', 'npm-cli.js')
 
 export function parseOptions(args) {
-  const unknown = args.filter((arg) => !['--with-install', '--with-browser', '--with-dsh'].includes(arg))
+  const keep = args.filter((arg) => arg.startsWith('--keep-evidence='))
+  const unknown = args.filter((arg) => !['--with-install', '--with-browser', '--with-dsh'].includes(arg) && !arg.startsWith('--keep-evidence='))
   if (unknown.length) throw new Error(`Unsupported arguments: ${unknown.join(' ')}. Select the real dsh CLI with DSH_CLI.`)
-  return { withInstall: args.includes('--with-install'), withBrowser: args.includes('--with-browser'), withDsh: args.includes('--with-dsh') }
+  if (keep.length > 1) throw new Error('Pass --keep-evidence=N at most once.')
+  const keepEvidence = keep.length ? Number(keep[0].slice('--keep-evidence='.length)) : DEFAULT_KEEP_EVIDENCE
+  if (!Number.isInteger(keepEvidence) || keepEvidence < 1) throw new Error('--keep-evidence must be a positive integer.')
+  return { withInstall: args.includes('--with-install'), withBrowser: args.includes('--with-browser'), withDsh: args.includes('--with-dsh'), keepEvidence }
 }
 
 export function deliveryStages({ withInstall = false, withBrowser = false, withDsh = false } = {}) {
@@ -119,11 +123,62 @@ export async function runDelivery({ options = {}, root = ROOT, logBase = path.jo
   summary.ok = summary.stages.length > 0 && summary.failed === 0
   summary.status = summary.ok ? 'passed' : 'failed'
   const dshStage = summary.stages.find((stage) => stage.id === 'dsh')
+  /* A stage that never executed has no verdict: `not-requested`, not `failed`. */
   summary.scope.realDshActivation = dshStage ? (dshStage.ok ? 'passed' : 'failed') : 'not-requested'
+  /* A red checkout is exactly when someone wants these logs, and neither the console output nor
+   * the job annotation names the failing stage. Failures outrank greens; the run in flight is
+   * never pruned by itself. */
+  pruneEvidence(logBase, options.keepEvidence ?? DEFAULT_KEEP_EVIDENCE)
   persist()
   console.log(`\nDelivery gate: ${summary.passed}/${summary.stages.length} passed. Real dsh activation: ${summary.scope.realDshActivation}. Full browser UI is not implied by activation.`)
   console.log(`JSON summary: ${summaryPath}`)
   return { ...summary, summaryPath, exitCode: summary.ok ? 0 : 1 }
+}
+
+/**
+ * Which evidence buckets survive the next run.
+ *
+ * The bucket is the only place that names WHICH stage failed: the delivery gate exits with a bare
+ * `1` and the console prints nothing when a red job is inspected afterwards (log download needs
+ * admin rights on this repo). Retention therefore has to be a rule, not "whatever is newest":
+ *
+ *  - a bucket whose summary still has a failed stage is kept, oldest first, up to `keep` tours;
+ *  - anything else (all-green, never finished, unreadable) is pruned, oldest first.
+ *
+ * Pruning only reaches buckets this runner created: entries that are not those run directories are
+ * left alone, so a stray file under dist/verification is never deleted.
+ */
+export const DEFAULT_KEEP_EVIDENCE = 10
+
+const BUCKET_RE = /^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}-[0-9]{2}-[0-9]{2}-[0-9]{3}[A-Z]-[A-Za-z0-9_-]{6}$/
+
+export function classifyEvidenceBucket(dir) {
+  try {
+    const summary = JSON.parse(fs.readFileSync(path.join(dir, 'summary.json'), 'utf8'))
+    return Array.isArray(summary.stages) && summary.stages.some((stage) => stage && stage.ok === false) ? 'failed' : 'green'
+  } catch {
+    return 'unfinished'
+  }
+}
+
+export function planEvidencePrune(logBase, keep) {
+  const entries = fs.existsSync(logBase) ? fs.readdirSync(logBase, { withFileTypes: true }) : []
+  const buckets = entries
+    .filter((entry) => entry.isDirectory() && BUCKET_RE.test(entry.name))
+    .map((entry) => ({ dir: path.join(logBase, entry.name), name: entry.name }))
+    .sort((a, b) => a.name.localeCompare(b.name))
+  // The newest `keep` failures are untouchable; the newest green/unfinished one is the run in flight.
+  const failures = buckets.filter((bucket) => classifyEvidenceBucket(bucket.dir) === 'failed')
+  const keepNames = new Set(failures.slice(-keep).map((bucket) => bucket.name))
+  const newest = buckets.at(-1)
+  if (newest && !keepNames.has(newest.name) && classifyEvidenceBucket(newest.dir) !== 'failed') keepNames.add(newest.name)
+  return buckets.filter((bucket) => !keepNames.has(bucket.name))
+}
+
+export function pruneEvidence(logBase, keep) {
+  const doomed = planEvidencePrune(logBase, keep)
+  for (const bucket of doomed) fs.rmSync(bucket.dir, { recursive: true, force: true })
+  return doomed.map((bucket) => bucket.name)
 }
 
 export async function main(args = process.argv.slice(2)) {

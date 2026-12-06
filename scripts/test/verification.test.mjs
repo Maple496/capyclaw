@@ -6,7 +6,7 @@ import path from 'node:path'
 import { fileURLToPath } from 'node:url'
 import test from 'node:test'
 import { dependencyTreeOk, expectedPlugins, inspectInstalledPlugins, installCurrentArtifacts } from '../sandbox/verify-install.mjs'
-import { deliveryStages, parseOptions, runDelivery } from '../verify/verify-delivery.mjs'
+import { DEFAULT_KEEP_EVIDENCE, deliveryStages, parseOptions, runDelivery } from '../verify/verify-delivery.mjs'
 import { discoverDshCli, cliCommand, verifyDsh, probeHoldMs, probeUiHtml, assertCleanStartupDiagnostics } from '../sandbox/verify-dsh.mjs'
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..')
@@ -225,6 +225,37 @@ test('delivery persists full stdout/stderr, continues after failures and records
   assert.equal(JSON.parse(fs.readFileSync(result.summaryPath)).status, 'failed')
 })
 
+test('failed delivery runs keep their evidence; green and half-written ones are pruned', async (t) => {
+  const root = temporary(t)
+  const logBase = path.join(root, 'dist', 'verification')
+  const stamp = (n) => `2026-01-01T00-00-${String(n).padStart(2, '0')}-000Z-abcdef`
+  // The red run away from the newest one is exactly what a re-run would otherwise overwrite.
+  assert.equal((await runDelivery({ root, logBase, stages: [stage('red', 'process.exitCode = 3')] })).exitCode, 1)
+  const red = fs.readdirSync(logBase).filter((name) => name.endsWith('-abcdef'))
+  assert.equal(red.length, 1)
+  const redDirectory = path.join(logBase, red[0])
+  const redSummary = JSON.parse(fs.readFileSync(path.join(redDirectory, 'summary.json'), 'utf8'))
+  redSummary.failed = 1
+  fs.writeFileSync(path.join(redDirectory, 'summary.json'), JSON.stringify(redSummary))
+  const halfWritten = path.join(logBase, stamp(1))
+  fs.mkdirSync(halfWritten, { recursive: true })
+  fs.writeFileSync(path.join(halfWritten, 'summary.json'), `{"status":"running","stages":[{"ok":false,"status":"running"}]`)
+  const stray = path.join(logBase, 'notes.txt')
+  fs.writeFileSync(stray, 'not a run directory')
+  for (let n = 2; n <= 4; n += 1) {
+    const green = path.join(logBase, stamp(n))
+    fs.mkdirSync(green)
+    fs.writeFileSync(path.join(green, 'summary.json'), JSON.stringify({ status: 'passed', stages: [{ ok: true }] }))
+  }
+  await runDelivery({ root, logBase, stages: [stage('pass', '')] })
+  const names = fs.readdirSync(logBase)
+  assert.ok(names.includes(red[0]), 'a failed run keeps its logs for the next debugging round')
+  assert.ok(fs.existsSync(path.join(logBase, names.at(-1), '01-pass.stdout.log')))
+  assert.equal(names.includes(stamp(2)), false)
+  assert.equal(names.includes(stamp(3)), false)
+  assert.ok(fs.existsSync(stray), 'retention only touches run directories this runner created')
+})
+
 test('delivery logs exceed the default spawn buffer without truncation', (t) => {
   const root = temporary(t)
   const moduleUrl = new URL('../verify/verify-delivery.mjs', import.meta.url).href
@@ -265,4 +296,12 @@ test('timeouts and an empty stage set cannot pass', async (t) => {
   assert.equal(result.exitCode, 1)
   assert.equal(result.stages[0].error.code, 'ETIMEDOUT')
   assert.equal((await runDelivery({ root, stages: [] })).exitCode, 1)
+})
+
+test('keep-evidence accepts only one positive integer switch', () => {
+  assert.equal(parseOptions(['--with-dsh']).keepEvidence, DEFAULT_KEEP_EVIDENCE)
+  assert.equal(parseOptions(['--keep-evidence=3']).keepEvidence, 3)
+  for (const args of [['--keep-evidence=0'], ['--keep-evidence=x'], ['--keep-evidence=1.5'], ['--keep-evidence=2', '--keep-evidence=3']]) {
+    assert.throws(() => parseOptions(args), /keep-evidence/)
+  }
 })
