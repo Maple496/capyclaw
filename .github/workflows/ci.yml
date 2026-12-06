@@ -53,7 +53,9 @@ jobs:
         run: npm run d:check
 
       - name: 包内单测（基建 + 三个工作台 + HUD，此前 CI 从没跑过）
-        run: npm run test:all
+        # 逐段跑并落日志：`npm run test:all` 是一条 && 长链，任何一段红都只剩
+        # `Process completed with exit code 1.`，哪一段、为什么全被吞掉。
+        run: npm run test:all:report
 
       - name: 独立运行闸（每个二次打包的 zip 解压后可校验/加载/起服务）
         run: npm run verify:standalone
