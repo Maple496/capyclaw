@@ -276,7 +276,7 @@
     {
       "id": "delegation-channel",
       "name": "@capyclaw/delegation-channel",
-      "version": "0.1.1",
+      "version": "0.1.2",
       "title": "子代理委派通道",
       "description": "锁定工作模式的会话向外借能力：用 DSH subagent（独立会话、不继承父锁）做网采/查资料/邮件草拟，结果回传父会话。三道闸：①锁定会话的出口政策（别新开会话、别退回 shell）②子代理契约（不代写父工作台、不做发送/删除等需确认动作、只回传素材结论与文件路径、一点一次）③全局 toolGuard 硬拒子代理调用父会话锁定领域的工具（工作台内容随会话绑定，写了父会话看不到）。零配置、零新传输、不改 routing card。",
       "category": "service",
@@ -644,7 +644,7 @@
     {
       "id": "capyclaw",
       "name": "capyclaw",
-      "version": "0.14.33",
+      "version": "0.14.34",
       "title": "CapyClaw environment manager",
       "description": "Detects Windows, macOS, or Linux and previews or applies a portable DSH profile environment. Supports export, import, platform-specific packages, profile backup, and post-install verification.",
       "category": "tool",
@@ -679,6 +679,6 @@
     "discord": "https://discord.gg/capyclaw",
     "email": "support@capyclaw.dev"
   },
-  "generatedAt": "2026-12-03T00:12:23.423Z",
+  "generatedAt": "2026-12-06T09:24:09.741Z",
   "generatedBy": "scripts/release/gen-registry.mjs"
 }
