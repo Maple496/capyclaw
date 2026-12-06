@@ -230,8 +230,10 @@ test('failed delivery runs keep their evidence; green and half-written ones are 
   const logBase = path.join(root, 'dist', 'verification')
   const stamp = (n) => `2026-01-01T00-00-${String(n).padStart(2, '0')}-000Z-abcdef`
   // The red run away from the newest one is exactly what a re-run would otherwise overwrite.
-  assert.equal((await runDelivery({ root, logBase, stages: [stage('red', 'process.exitCode = 3')] })).exitCode, 1)
-  const red = fs.readdirSync(logBase).filter((name) => name.endsWith('-abcdef'))
+  const firstRun = await runDelivery({ root, logBase, stages: [stage('red', 'process.exitCode = 3')] })
+  assert.equal(firstRun.exitCode, 1)
+  // mkdtemp 的六位后缀是随机生成的，不能按固定字面量筛目录——用 runner 自己回报的 runDir。
+  const red = [path.basename(firstRun.runDir)]
   assert.equal(red.length, 1)
   const redDirectory = path.join(logBase, red[0])
   const redSummary = JSON.parse(fs.readFileSync(path.join(redDirectory, 'summary.json'), 'utf8'))
@@ -247,10 +249,10 @@ test('failed delivery runs keep their evidence; green and half-written ones are 
     fs.mkdirSync(green)
     fs.writeFileSync(path.join(green, 'summary.json'), JSON.stringify({ status: 'passed', stages: [{ ok: true }] }))
   }
-  await runDelivery({ root, logBase, stages: [stage('pass', '')] })
+  const greenRun = await runDelivery({ root, logBase, stages: [stage('pass', '')] })
   const names = fs.readdirSync(logBase)
   assert.ok(names.includes(red[0]), 'a failed run keeps its logs for the next debugging round')
-  assert.ok(fs.existsSync(path.join(logBase, names.at(-1), '01-pass.stdout.log')))
+  assert.ok(fs.existsSync(path.join(greenRun.runDir, '01-pass.stdout.log')))
   assert.equal(names.includes(stamp(2)), false)
   assert.equal(names.includes(stamp(3)), false)
   assert.ok(fs.existsSync(stray), 'retention only touches run directories this runner created')

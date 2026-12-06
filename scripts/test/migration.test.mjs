@@ -165,6 +165,10 @@ test('raw / grandfathered 只剩登记在案的例外，且每条都带 until + 
     '@capyclaw/session-tabs',
     '@capyclaw/window-kit',
     '@local/rsp-agent-win',
+    /* 环境自举工具（layers/l4-shell/capyclaw）仍只 inject ['tools']，是靠豁免表活着的
+       bootstrap-safe 件——上面第 155 行的注已经写了「capyclaw 自身是待迁大包」，名单里
+       漏登记而已；漏了就是 CI 红，不是它不该在这。 */
+    'capyclaw',
   ]
   assert.deepEqual(Object.keys(allowlist.raw).sort(), knownRaw)
   assert.deepEqual(Object.keys(allowlist.grandfathered).sort(), knownGrandfathered)
