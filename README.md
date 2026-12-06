@@ -66,6 +66,7 @@ tooling/            构建、打包、校验、生成工具（build / tools / sc
 mirror/             公共基础组件成品（六组件 + 聚合包 core），自带 index.json 与 dist/
 artifacts/          分发产物与拼装中间产物：dist / publish / publish-c / suites / verify / snapshots（gitignored）
 archive/            归档：旧 B 段套件与项目、退役插件
+research/           第三方研究快照（只读，不参与构建/发布；来源与许可证见 research/README.md）
 index.json          源索引：file 指向 artifacts/dist/...、artifacts/publish/...、artifacts/publish-c/...（gitignored）
 dist/               只放跨类产物：source/（整源包）、verification/、runtime/（gitignored）
 docs/               文档（ARCHITECTURE / POLICY / guides / reference …），入口 docs/README.md，仓库布局见 docs/repo-layout.md

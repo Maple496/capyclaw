@@ -37,6 +37,7 @@ artifacts/              分发产物与拼装中间产物（gitignored）
 
 dist/                   跨类产物：source/（整源包）、verification/、runtime/（gitignored）
 archive/                归档：legacy-projects/、b-suites/、official/（退役插件）
+research/               第三方研究快照（只读，不参与构建/发布；来源与许可证见 research/README.md）
 docs/  meta/  scripts/  文档、生成清单与准入表、运维入口
 ```
 
@@ -115,3 +116,14 @@ profile 链接重指），随后跑 `npm run check` / `npm run test:scripts` / `
 - 新**外壳插件**（只摆位置、不持业务数据）→ `layers/l4-shell/`。
 - 改完跑：`npm run check`（含 `check:foundation` / `check:apps` / `check:assemble`）
   + 对应包测试 + `npm run assemble`。
+
+## 七、research（第三方研究快照）
+
+`research/` 保存对照分析用的第三方源码/文档快照（约 61 MB），与构建无关：
+不参与 `build / assemble / release`，不进 `index.json`，`layers/` 与 `mirror/`
+不得引用。清单、上游地址与许可证（MIT / GPL-3.0-only / LGPL-3.0）见
+[`research/README.md`](../research/README.md)。
+
+- GPL/LGPL 材料只读：借思路、不复制代码、不链接；`crossdesk*`、`minirtc` 属此类。
+- MIT 材料可复用，但保留上游版权与许可声明；`billd-desk*` 属此类。
+- 新增/删除快照时同步更新该 README 的清单。
