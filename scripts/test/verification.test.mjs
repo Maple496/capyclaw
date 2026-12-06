@@ -6,7 +6,7 @@ import path from 'node:path'
 import { fileURLToPath } from 'node:url'
 import test from 'node:test'
 import { dependencyTreeOk, expectedPlugins, inspectInstalledPlugins, installCurrentArtifacts } from '../sandbox/verify-install.mjs'
-import { DEFAULT_KEEP_EVIDENCE, deliveryStages, parseOptions, runDelivery } from '../verify/verify-delivery.mjs'
+import { DEFAULT_KEEP_EVIDENCE, failureTail, deliveryStages, parseOptions, printFailedStages, runDelivery } from '../verify/verify-delivery.mjs'
 import { discoverDshCli, cliCommand, verifyDsh, probeHoldMs, probeUiHtml, assertCleanStartupDiagnostics } from '../sandbox/verify-dsh.mjs'
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..')
@@ -254,6 +254,28 @@ test('failed delivery runs keep their evidence; green and half-written ones are 
   assert.equal(names.includes(stamp(2)), false)
   assert.equal(names.includes(stamp(3)), false)
   assert.ok(fs.existsSync(stray), 'retention only touches run directories this runner created')
+})
+
+test('red gate ends with a failure digest that names each failed stage and its tail', async (t) => {
+  const root = temporary(t)
+  const logBase = path.join(root, 'dist', 'verification')
+  const result = await runDelivery({ root, logBase, stages: [
+    stage('verification-tests', 'console.error("not ok 3 - the real assertion"); process.exitCode = 1'),
+    stage('pass', 'console.log("green")'),
+  ] })
+  assert.equal(result.exitCode, 1)
+  const lines = []
+  assert.deepEqual(printFailedStages(result, (line) => lines.push(line)), ['verification-tests'])
+  const text = lines.join('\n')
+  assert.match(text, /失败 stage 摘要（1\/2）/)
+  assert.match(text, /✗ verification-tests .*exit 1/)
+  assert.match(text, /\| not ok 3 - the real assertion/, 'the digest carries the assertion, not just the stage id')
+  assert.equal(lines.filter((line) => line.includes('green')).length, 0, 'green stages are not replayed')
+  assert.deepEqual(printFailedStages({ stages: [{ id: 'a', ok: true }] }, () => assert.fail('nothing to print')), [])
+  const tailFile = path.join(root, 'tail.log')
+  fs.writeFileSync(tailFile, Array.from({ length: 60 }, (_, index) => `line-${index}`).join('\n'))
+  assert.deepEqual(failureTail(tailFile, 3), ['line-57', 'line-58', 'line-59'])
+  assert.deepEqual(failureTail(path.join(root, 'absent.log')), [])
 })
 
 test('delivery logs exceed the default spawn buffer without truncation', (t) => {

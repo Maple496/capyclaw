@@ -130,9 +130,34 @@ export async function runDelivery({ options = {}, root = ROOT, logBase = path.jo
    * never pruned by itself. */
   pruneEvidence(logBase, options.keepEvidence ?? DEFAULT_KEEP_EVIDENCE)
   persist()
+  /* The replay above is the only place each failing stage's output appeared, and it runs in the
+   * middle of the stream, where group folding and the job length cap can swallow it. A red gate
+   * must end with the answer: every failed stage and the tail of what it printed. */
+  printFailedStages(summary)
   console.log(`\nDelivery gate: ${summary.passed}/${summary.stages.length} passed. Real dsh activation: ${summary.scope.realDshActivation}. Full browser UI is not implied by activation.`)
   console.log(`JSON summary: ${summaryPath}`)
   return { ...summary, summaryPath, exitCode: summary.ok ? 0 : 1 }
+}
+
+const FAILURE_TAIL_LINES = 40
+
+export function failureTail(file, lines = FAILURE_TAIL_LINES) {
+  if (!fs.existsSync(file)) return []
+  const text = fs.readFileSync(file, 'utf8').trimEnd()
+  return text ? text.split(/\r?\n/).slice(-lines) : []
+}
+
+export function printFailedStages(summary, write = (line) => console.log(line)) {
+  const failed = (summary.stages || []).filter((stage) => stage && stage.ok === false)
+  if (!failed.length) return []
+  write(`\n失败 stage 摘要（${failed.length}/${summary.stages.length}）:`)
+  for (const stage of failed) {
+    const how = stage.error ? `runner error: ${stage.error.message}` : `exit ${stage.exitCode}${stage.signal ? ` signal ${stage.signal}` : ''}`
+    write(`  ✗ ${stage.id} — ${stage.name || ''} (${how})`)
+    const tail = failureTail(stage.stderrLog).concat(failureTail(stage.stdoutLog))
+    for (const line of tail.slice(-FAILURE_TAIL_LINES)) write(`    | ${line}`)
+  }
+  return failed.map((stage) => stage.id)
 }
 
 /**
