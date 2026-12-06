@@ -11,6 +11,7 @@
  * 注册失败时先回收已注册的工具再抛出，避免半挂载。
  */
 import { AbiError, ERROR_CODES } from '../../abi/errors.mjs'
+import { getService } from '../ctx-service.mjs'
 
 export const kind = 'native-tools@1'
 
@@ -24,7 +25,12 @@ export function createNativeToolsAdapter({ log }) {
   return {
     kind,
     compile(impl, { spec, config, context }) {
-      const tools = context?.ctx?.tools
+      /* 必须走 getService，不能直接读 context.ctx.tools：Cordis 的 ctx 是 Proxy，
+       * 未写进 inject 的服务属性访问会直接抛 `cannot get property "tools" without inject`。
+       * 标准插件只 inject 'os'（宿主服务名不外泄是 ABI 的设计），所以 ctx.tools 在生产
+       * 宿主里必然抛错——2026-12-03 桌面宿主启动即 fatal 就是这一行。
+       * getService 走 ctx.get/reflect.get/store 扫描，三种读法都不要求 inject。 */
+      const tools = getService(context?.ctx, 'tools')
       if (!tools || typeof tools.register !== 'function') {
         throw new AbiError(ERROR_CODES.E_CAP_MISSING,
           'ctx.tools 不可用：无法注册原生工具', { plugin: spec.name, capability: 'os.native-tools' })
