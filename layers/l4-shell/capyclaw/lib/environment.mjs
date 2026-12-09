@@ -27,12 +27,16 @@ export function normalizeEnvironmentManifest(raw) {
     }
     // `required` is display-only (nothing is ever skipped because of it). `optional` is the real
     // opt-in switch: a package absent from a profile is skipped, not downloaded. See manifest.js.
+    // `provider` marks a bundle that carries other listed packages INSIDE itself (the environment
+    // framework). Its member list is never repeated here: it is read from the installed provider
+    // (dsh.framework.members), so there is exactly one declaration of what the framework ships.
     return {
       name: item.name,
       spec: item.spec,
       platforms: [...new Set(platforms)],
       required: item.required !== false,
       optional: item.optional === true,
+      provider: item.provider === true,
     }
   })
   const removeRaw = raw.remove === undefined ? [] : raw.remove
@@ -118,7 +122,7 @@ export function compareVersions(a, b) {
   return 0
 }
 
-export function planEnvironment({ manifest, platform = detectPlatform(), installed = {}, local = {}, dshVersion, allowUpgrade = false, allowDowngrade = false }) {
+export function planEnvironment({ manifest, platform = detectPlatform(), installed = {}, local = {}, provided = new Map(), dshVersion, allowUpgrade = false, allowDowngrade = false }) {
   const normalized = normalizeEnvironmentManifest(manifest)
   const actions = []
   const skipped = []
@@ -134,6 +138,25 @@ export function planEnvironment({ manifest, platform = detectPlatform(), install
       continue
     }
     const current = installed[item.name]
+    // A provider bundle (the environment framework) may already carry this member nested inside
+    // itself. It IS installed then — installing a second top-level copy would run the same
+    // plugins twice (two tool-host / service-host registries), and "repairing" it is just as
+    // wrong. So a provided member is kept, never installed, never version-changed, never
+    // removed. If a top-level copy also exists the profile has two copies; report that as a
+    // duplicate instead of silently picking one (there is no safe automatic fix: the user has
+    // to decide whether to drop the standalone install or the framework).
+    const provider = provided.get(item.name)
+    if (provider) {
+      actions.push({
+        ...item,
+        current: current ?? null,
+        action: 'keep',
+        provided: provider,
+        duplicate: current != null,
+        destructive: false,
+      })
+      continue
+    }
     // Optional dependencies are managed when present and simply not installed when absent: a
     // fresh profile must not download a package the user can live without. An already-installed
     // one keeps flowing through the normal keep / enable / version-sync path below, so an opt-in
@@ -223,7 +246,45 @@ export function createEnvironmentManifest({ name, dshVersion, packages, bundles 
       platforms: p.platforms || ['windows', 'macos', 'linux'],
       required: p.required !== false,
       optional: p.optional === true,
+      // Exporting a profile must not turn "the framework already ships this" into "install it
+      // again": the provider flag survives the round trip.
+      provider: p.provider === true,
     })),
     bundles,
   })
+}
+
+/**
+ * Which manifest members an installed provider bundle already carries.
+ *
+ * A provider (the environment framework) declares its own payload in its package.json:
+ * `dsh.framework.members`. That declaration — not a second list in this manifest — is the truth
+ * about what it ships, so the manager can never drift from the framework and a member added to
+ * the framework is automatically understood as provided.
+ *
+ * `installed` is the profile's declared dependency map (name -> spec, as read from package.json);
+ * a provider that is declared but not on disk contributes nothing, and a member whose package is
+ * still installed top-level is reported by the planner as a duplicate.
+ */
+export function providedMembers({ packages = [], installed = {}, readPackage } = {}) {
+  const provided = new Map()
+  for (const item of packages) {
+    if (item.provider !== true) continue
+    if (!Object.prototype.hasOwnProperty.call(installed, item.name)) continue
+    if (installed[item.name] == null) continue
+    let pkg = null
+    try {
+      pkg = readPackage ? readPackage(item.name) : null
+    } catch {
+      pkg = null
+    }
+    const members = pkg?.dsh?.framework?.members
+    if (!Array.isArray(members)) continue
+    for (const member of members) {
+      if (typeof member !== 'string') continue
+      const name = member.trim()
+      if (name && !provided.has(name)) provided.set(name, item.name)
+    }
+  }
+  return provided
 }

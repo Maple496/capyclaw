@@ -58,6 +58,8 @@ window.__ModuleLoader__.load({
         activatingTitle: '正在拉起插件…', activateDone: '拉起完成', activateFailed: '部分插件未能拉起',
         livenessUnverified: '运行状态未能验证（插件管理器不可用），“运行中”仅表示已启用。',
         optionalHint: '以下可选组件未安装（不是故障，按需再装）：',
+        providedHint: '以下组件由环境框架自带（已安装并随框架运行，无需再装）：',
+        duplicateHint: '以下组件同时存在两份（框架自带的 + 顶层单独安装的），同一插件被加载了两次。请只保留一种安装方式：删掉顶层那份，或卸载框架：',
         noEntryHint: '该依赖没有可拉起的运行条目，需完全退出并重新打开 DSH。', failedStart: '启动失败',
         selfNewAvailable: '发现新版本', selfUpdateNow: '立即更新',
         selfUpdatingTitle: '正在更新管理器…', selfUpdateDone: '管理器更新完成', selfUpdateFailed: '管理器更新失败',
@@ -120,6 +122,8 @@ window.__ModuleLoader__.load({
         activatingTitle: 'Starting plugins…', activateDone: 'Start complete', activateFailed: 'Some plugins could not be started',
         livenessUnverified: 'Liveness could not be verified (plugin manager unavailable); "running" only means enabled.',
         optionalHint: 'These optional components are not installed (not a fault — install them when you need them):',
+        providedHint: 'These components come inside the environment framework (already installed and running with it — do not install them again):',
+        duplicateHint: 'These components exist twice (bundled in the framework AND installed at top level), so the same plugin is loaded twice. Keep only one: remove the top-level copy, or uninstall the framework:',
         noEntryHint: 'This dependency has no live entry to start; fully quit and reopen DSH.', failedStart: 'Failed to start',
         selfNewAvailable: 'New version available', selfUpdateNow: 'Update now',
         selfUpdatingTitle: 'Updating manager…', selfUpdateDone: 'Manager update complete', selfUpdateFailed: 'Manager update failed',
@@ -551,6 +555,8 @@ window.__ModuleLoader__.load({
         const pending = health?.pending || []
         const blocked = health?.blocked || []
         const optionalMissing = health?.optionalNotInstalled || []
+        const providedMembers = health?.provided || []
+        const duplicates = health?.duplicates || []
         const runningCount = (health?.running || []).length
         const itemByName = {}
         for (const it of (health?.items || [])) itemByName[it.name] = it
@@ -570,6 +576,8 @@ window.__ModuleLoader__.load({
               h('div', { className: 'cenv-note' }, t.running + ': ' + runningCount + ' · ' + t.pendingLabel + ': ' + pending.length + ' · ' + t.notEnabled + ': ' + disabled.length + ' · ' + t.notInstalled + ': ' + missing.length + ' · ' + t.mismatch + ': ' + mismatch.length + (orphans.length ? ' · ' + t.orphanLabel + ': ' + orphans.length : '')),
               health.livenessVerified === false ? h('div', { className: 'cenv-note' }, t.livenessUnverified) : null,
               optionalMissing.length ? h('div', { className: 'cenv-note' }, t.optionalHint + ' ' + optionalMissing.join(', ')) : null,
+              duplicates.length ? h('div', { className: 'cenv-block' }, t.duplicateHint + ' ' + duplicates.join(', ')) : null,
+              providedMembers.length ? h('div', { className: 'cenv-note' }, t.providedHint + ' ' + providedMembers.join(', ')) : null,
               !needsRepair && !needsActivate ? h('div', { className: 'cenv-note' }, t.allRunning) : null,
               orphans.length ? h('div', { className: 'cenv-hint', style: { margin: '10px 0 6px' } }, t.orphanHint) : null,
               orphans.map((n) => h('div', { className: 'cenv-row', key: 'o-' + n },

@@ -2,7 +2,7 @@ import fs from 'node:fs'
 import path from 'node:path'
 import { execFile } from 'node:child_process'
 import { MANIFEST } from './manifest.js'
-import { compareVersions, createEnvironmentManifest, detectPlatform, normalizeEnvironmentManifest, planEnvironment } from './lib/environment.mjs'
+import { compareVersions, createEnvironmentManifest, detectPlatform, normalizeEnvironmentManifest, planEnvironment, providedMembers } from './lib/environment.mjs'
 import { createJobEngine } from './lib/jobs.mjs'
 import { createOpLog } from './lib/oplog.mjs'
 import { createQuarantine, isLockFailure, lockedPathOf, packageNameFromPath, readQuarantineMarker, resolveOwners, restoreQuarantine } from './lib/quarantine.mjs'
@@ -129,6 +129,20 @@ function readImport(file) {
   if (!file || typeof file !== 'string') throw new TypeError('manifestPath must be a file path')
   const absolute = path.resolve(file)
   return { absolute, manifest: normalizeEnvironmentManifest(JSON.parse(fs.readFileSync(absolute, 'utf8'))) }
+}
+
+// Members an installed provider bundle already carries. The member list comes from the installed
+// package's own declaration (dsh.framework.members) — never from a second list in the manifest, so
+// the manager cannot drift from what the framework actually ships. A provider that is declared
+// but not on disk contributes nothing: a fresh profile still installs the members normally.
+function readProvided(ctx, packages, installed) {
+  const dir = profileDirectory(ctx)
+  if (!dir) return new Map()
+  return providedMembers({
+    packages,
+    installed,
+    readPackage: (name) => readJson(path.join(dir, 'node_modules', name, 'package.json')),
+  })
 }
 
 // ---------------------------------------------------------------------------
@@ -264,11 +278,14 @@ async function scopeFor(ctx, { manifestNames, installed, local, deps }) {
 
 async function inspect(ctx, manifest = MANIFEST, options = {}) {
   const { installed, bundles, local } = await readInstalled(ctx)
+  const normalized = normalizeEnvironmentManifest(manifest)
+  const provided = readProvided(ctx, normalized.packages, installed)
   let plan = planEnvironment({
-    manifest,
+    manifest: normalized,
     platform: options.platform || detectPlatform(),
     installed,
     local,
+    provided,
     dshVersion: dshVersion(ctx),
     allowUpgrade: options.allowUpgrade === true,
   })
@@ -279,7 +296,7 @@ async function inspect(ctx, manifest = MANIFEST, options = {}) {
     const scope = await scopeFor(ctx, { manifestNames, installed, local, deps: installed })
     plan = withOutOfScope(plan, scope)
   } catch { /* a scan failure never blocks the manifest plan */ }
-  return { ...plan, installedBundles: bundles.map(({ name, enabled }) => ({ name, enabled })) }
+  return { ...plan, provided: [...provided].map(([name, by]) => ({ name, providedBy: by })), installedBundles: bundles.map(({ name, enabled }) => ({ name, enabled })) }
 }
 
 const API_PREFIX = '/capyclaw/environment/api/'
@@ -371,7 +388,7 @@ async function readLiveness(ctx) {
 // not merely that its enabled flag is set. Read-only and defensive; an unavailable inventory
 // yields a clean error, never a false all-clear.
 export async function inspectHealth(ctx) {
-  const empty = { ok: false, total: 0, running: [], disabled: [], missing: [], mismatch: [], pending: [], local: [], blocked: [], orphans: [], items: [], bundles: [], optionalNotInstalled: [] }
+  const empty = { ok: false, total: 0, running: [], disabled: [], missing: [], mismatch: [], pending: [], local: [], blocked: [], orphans: [], provided: [], duplicates: [], items: [], bundles: [], optionalNotInstalled: [] }
   const platform = detectPlatform()
   let installed = {}; let local = {}
   try { ({ installed, local } = await readInstalled(ctx)) } catch (error) { return { ...empty, error: String(error?.message || error), source: 'manifest' } }
@@ -381,7 +398,9 @@ export async function inspectHealth(ctx) {
   try { liveness = await readLiveness(ctx) } catch { liveness = { map: new Map(), verified: false } }
   let plan
   try {
-    plan = planEnvironment({ manifest: MANIFEST, platform, installed, local, dshVersion: dshVersion(ctx), allowUpgrade: true })
+    const normalized = normalizeEnvironmentManifest(MANIFEST)
+    const provided = readProvided(ctx, normalized.packages, installed)
+    plan = planEnvironment({ manifest: normalized, platform, installed, local, provided, dshVersion: dshVersion(ctx), allowUpgrade: true })
   } catch (error) { return { ...empty, error: String(error?.message || error), source: 'manifest' } }
   try {
     const manifestNames = new Set(plan.manifest.packages.map((p) => p.name))
@@ -389,6 +408,7 @@ export async function inspectHealth(ctx) {
     plan = withOutOfScope(plan, scope)
   } catch { /* the manifest plan stands on its own */ }
   const running = []; const disabled = []; const missing = []; const mismatch = []; const pending = []; const localList = []; const blocked = []; const orphans = []
+  const providedList = []; const duplicates = []
   const items = []
   for (const a of plan.actions) {
     if (a.action === 'remove' && !a.outOfScope) continue
@@ -398,7 +418,18 @@ export async function inspectHealth(ctx) {
     let live = null; let fiberPhase = null; let diagnostic = null; let entryIds = []
     if (a.local) localList.push(a.name)
     if (a.outOfScope) { state = 'orphan'; orphans.push(a.name) }
-    else if (a.action === 'install') { state = 'missing'; missing.push(a.name) }
+    // A member carried by a provider bundle is installed — the framework brings it up inside its
+    // own fiber, so its standalone bundle row is usually absent and must NOT be read as
+    // "disabled" or "pending": that would make "Fix all" install a second copy and fight itself.
+    // A top-level copy alongside the provider is reported as a duplicate: two copies are live at
+    // the same time and no automatic fix is safe (the user must drop one of them).
+    else if (a.duplicate) {
+      state = 'duplicate'; duplicates.push(a.name)
+      if (info) { live = info.live; fiberPhase = info.phase; entryIds = info.entryIds }
+    } else if (a.provided) {
+      state = 'provided'; providedList.push(a.name)
+      if (info) { live = info.live; fiberPhase = info.phase; entryIds = info.entryIds }
+    } else if (a.action === 'install') { state = 'missing'; missing.push(a.name) }
     else if (a.action === 'version-change') { state = 'mismatch'; mismatch.push(a.name) }
     else if (!enabled) { state = 'disabled'; disabled.push(a.name) }
     else if (liveness.verified && info) {
@@ -414,6 +445,7 @@ export async function inspectHealth(ctx) {
       name: a.name, spec: a.spec, expected: a.spec, current: a.current ?? null, state, enabled,
       local: Boolean(a.local), direction: a.direction || null, newerThanPin: Boolean(a.newerThanPin), required: a.required !== false,
       optional: Boolean(a.optional),
+      provided: a.provided || null, duplicate: Boolean(a.duplicate),
       live, fiberPhase, diagnostic, entryIds,
     })
   }
@@ -422,7 +454,7 @@ export async function inspectHealth(ctx) {
   const optionalNotInstalled = (plan.skipped || []).filter((s) => s.reason === 'optional').map((s) => s.name)
   const bundles = items.map((i) => ({
     name: i.name, version: i.current, installed: i.state !== 'missing', enabled: i.enabled,
-    availability: 'profile', optional: Boolean(i.optional), readOnlyReason: null,
+    availability: 'profile', optional: Boolean(i.optional), providedBy: i.provided || null, readOnlyReason: null,
   }))
   const installedCount = items.filter((i) => i.state !== 'missing').length
   // Honest wording, not just honest numbers. A profile where nothing has been installed yet is
@@ -434,11 +466,14 @@ export async function inspectHealth(ctx) {
   return {
     ok: true, platform, source: 'manifest', version: selfVersion(), total: items.length, livenessVerified: liveness.verified,
     running, disabled, missing, mismatch, pending, local: localList, blocked, orphans, items, bundles,
-    optionalNotInstalled,
+    optionalNotInstalled, provided: providedList, duplicates,
     // What the ownership sweep deliberately left alone, with the reason — so "not managed" is
     // never confused with "unknown" or with a silent skip.
     outOfScope: plan.outOfScope || [],
-    installed: installedCount, firstRun, needsAttention: mismatch.length + disabled.length + blocked.length > 0,
+    installed: installedCount, firstRun,
+    // A duplicate (standalone copy next to the framework's own) is a real problem but NOT a
+    // "repair" one: no automatic action is safe, so it drives attention, not needsRepair.
+    needsAttention: mismatch.length + disabled.length + blocked.length + duplicates.length > 0,
     // 一键修复 = 全部同步版本 + 全部启用: missing, wrong versions AND disabled manifest deps
     // all count as needing repair — including disabled machine-local dev links, which are
     // enabled/started exactly like registry deps (only their install spec is never replaced).

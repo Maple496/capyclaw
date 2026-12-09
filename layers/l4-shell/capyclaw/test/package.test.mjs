@@ -34,6 +34,11 @@ test('starter manifest is exactly the user-authoritative bundle scope', async ()
     '@capyclaw/capyclaw-suite',
     '@capyclaw/session-keeper', '@capyclaw/session-tabs', '@capyclaw/window-kit', '@capyclaw/portal-hud',
     '@capyclaw/wall-suite', '@capyclaw/caption-map', '@capyclaw/skin-clean', '@capyclaw/framework',
+    // App suites registered on 2026-12-09. They were installed in real profiles (and one of them
+    // published) but missing here, which made the ownership sweep report them as leftovers to
+    // delete. They stay optional because they cannot all be auto-installed yet: mail-suite's
+    // member @capyclaw/mail-workbench is not published, unkernel/demo are private.
+    '@capyclaw/mail-suite', '@capyclaw/unkernel-suite', '@capyclaw/demo-suite',
   ]
   for (const name of expected) assert.ok(byName[name], `manifest must include ${name}`)
   assert.equal(MANIFEST.packages.length, expected.length, 'manifest must contain exactly the authoritative scope')
@@ -70,13 +75,26 @@ test('starter manifest is exactly the user-authoritative bundle scope', async ()
   // demand, never pushed onto every user's profile (it would also drag plugin-validator in).
   assert.equal(byName['@capyclaw/publisher'], undefined, 'author-only publisher must not be a starter install target')
   // `optional: true` is the real "do not download this for a new user" switch (required:false
-  // is display-only). Three qualify: the standalone empty-state wall (portal-hud already ships a
-  // complete built-in one), the CapyClaw brand skin, and the environment framework (2026-12-09
+  // is display-only). Six qualify: the standalone empty-state wall (portal-hud already ships a
+  // complete built-in one), the CapyClaw brand skin, the environment framework (2026-12-09
   // user-authorized registration: it compiles the member rows above into one bundle, so a fresh
   // profile keeps installing the members individually; a profile that adopts the framework keeps
-  // it managed instead of being reported as an out-of-scope package). All stay managed once present.
+  // it managed instead of being reported as an out-of-scope package), and the three app suites
+  // that cannot be installed from a clean registry yet (see the expected list above). All stay
+  // managed once present.
   const optional = MANIFEST.packages.filter((p) => p.optional === true).map((p) => p.name).sort()
-  assert.deepEqual(optional, ['@capyclaw/framework', '@capyclaw/skin-clean', '@capyclaw/wall-suite'])
+  assert.deepEqual(optional, [
+    '@capyclaw/demo-suite', '@capyclaw/framework', '@capyclaw/mail-suite',
+    '@capyclaw/skin-clean', '@capyclaw/unkernel-suite', '@capyclaw/wall-suite',
+  ])
+  // Exactly one provider declares "my members are already inside me". A second provider would
+  // make the plan ambiguous (two owners for the same member), so it is a contract, not a habit.
+  const providers = MANIFEST.packages.filter((p) => p.provider === true).map((p) => p.name)
+  assert.deepEqual(providers, ['@capyclaw/framework'])
+  for (const item of MANIFEST.packages) {
+    if (item.provider) assert.equal(item.optional, true, 'the provider is opted into, never forced on a fresh profile')
+    else assert.equal(item.provider, undefined, `${item.name} must not claim to provide other listed packages`)
+  }
   for (const item of MANIFEST.packages) if (item.optional) assert.equal(item.required, false, `${item.name} is optional, so it cannot also be required`)
   // The installer never lists itself (avoids replacing the running plugin mid-apply).
   assert.equal(byName['capyclaw'], undefined)

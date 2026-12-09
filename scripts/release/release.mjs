@@ -21,6 +21,10 @@ import path from 'node:path'
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', '..')
 
 const STEPS = [
+  // Before anything is packed: move manifest pins forward to what is actually on the registry.
+  // Only a same-major bump is applied automatically (a major jump is a decision); a pin newer
+  // than the registry is kept, so a version bumped locally in this release is never pinned back.
+  ['refresh-manifest-pins', '按 registry 前移清单 pin（只进不退，跨大版本只报告）', ['node', ['scripts/release/refresh-manifest-pins.mjs', '--apply']]],
   ['build', '构建全部插件产物', ['npm', ['run', 'build']]],
   ['lint', 'skill lint', ['npm', ['run', 'lint']]],
   ['validate-all', '全部插件结构校验', ['npm', ['run', 'validate-all']]],

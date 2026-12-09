@@ -45,24 +45,34 @@ export const MANIFEST = {
   dsh: {},
   bundles: [],
   packages: [
-    { name: 'billion-context', spec: 'billion-context@0.1.218', platforms: ['windows','macos','linux'], required: false },
+    { name: 'billion-context', spec: 'billion-context@0.1.219', platforms: ['windows','macos','linux'], required: false },
     { name: '@capyclaw/core', spec: '@capyclaw/core@0.1.19', platforms: ['windows','macos','linux'], required: false },
     { name: '@capyclaw/browser-suite', spec: '@capyclaw/browser-suite@0.2.51', platforms: ['windows','macos','linux'], required: false },
     { name: '@capyclaw/ppt-suite', spec: '@capyclaw/ppt-suite@2.5.82', platforms: ['windows','macos','linux'], required: false },
     { name: '@capyclaw/canvas-suite', spec: '@capyclaw/canvas-suite@0.3.54', platforms: ['windows','macos','linux'], required: false },
     { name: '@capyclaw/rsp-suite', spec: '@capyclaw/rsp-suite@0.1.8', platforms: ['windows','macos','linux'], required: false },
-    { name: '@capyclaw/capyclaw-suite', spec: '@capyclaw/capyclaw-suite@0.1.8', platforms: ['windows','macos','linux'], required: false },
+    { name: '@capyclaw/capyclaw-suite', spec: '@capyclaw/capyclaw-suite@0.1.10', platforms: ['windows','macos','linux'], required: false },
     { name: '@capyclaw/session-keeper', spec: '@capyclaw/session-keeper@0.8.1', platforms: ['windows','macos','linux'], required: false },
     { name: '@capyclaw/session-tabs', spec: '@capyclaw/session-tabs@0.10.1', platforms: ['windows','macos','linux'], required: false },
     { name: '@capyclaw/window-kit', spec: '@capyclaw/window-kit@0.1.6', platforms: ['windows','macos','linux'], required: false },
-    { name: '@capyclaw/portal-hud', spec: '@capyclaw/portal-hud@0.4.9', platforms: ['windows','macos','linux'], required: false },
+    { name: '@capyclaw/portal-hud', spec: '@capyclaw/portal-hud@0.5.0', platforms: ['windows','macos','linux'], required: false },
     { name: '@capyclaw/wall-suite', spec: '@capyclaw/wall-suite@0.1.6', platforms: ['windows','macos','linux'], required: false, optional: true },
     { name: '@capyclaw/caption-map', spec: '@capyclaw/caption-map@0.4.9', platforms: ['windows','macos','linux'], required: false },
     // 环境框架（2026-12-09 用户授权登记）：把上面的 core / session-keeper / session-tabs /
     // window-kit / portal-hud / caption-map / skin-clean / chat-slot / delegation-channel / gateway
     // 与 capyclaw 汇总成一行，成员行由框架统一声明。与上面的成员条目互斥——fresh profile 仍装成员，
     // 不下载框架；已经启用框架的 profile 由框架统一管理，不会被当成清单之外的包建议移除。
-    { name: '@capyclaw/framework', spec: '@capyclaw/framework@0.1.2', platforms: ['windows','macos','linux'], required: false, optional: true },
+    // `provider: true` 告诉规划器：框架已经把这些成员装在它自己内部，成员因此「已安装」，绝不能再
+    // 装一份顶层副本（两份 core = 两套 tool-host/service-host）。成员名单不在这里重复，而是读已装
+    // 框架包自己声明的 dsh.framework.members——框架是唯一真源，管理器不可能与它漂移。
+    { name: '@capyclaw/framework', spec: '@capyclaw/framework@0.1.2', platforms: ['windows','macos','linux'], required: false, optional: true, provider: true },
     { name: '@capyclaw/skin-clean', spec: '@capyclaw/skin-clean@0.2.7', platforms: ['windows','macos','linux'], required: false, optional: true },
+    // 已发布但暂时不能自动装（2026-12-09）：mail-suite 0.1.1 在 registry 上，但它依赖的
+    // @capyclaw/mail-workbench 还没发布，fresh profile 自动安装会解析失败。等成员发布后把
+    // optional 去掉即可。unkernel-suite / demo-suite 目前是 private（registry 查不到），只能由
+    // 用户本地 link/套件包带进来；登记它们是为了「已有时照管、不会当残留删掉」，新机器不下载。
+    { name: '@capyclaw/mail-suite', spec: '@capyclaw/mail-suite@0.1.1', platforms: ['windows','macos','linux'], required: false, optional: true },
+    { name: '@capyclaw/unkernel-suite', spec: '@capyclaw/unkernel-suite@0.1.0', platforms: ['windows','macos','linux'], required: false, optional: true },
+    { name: '@capyclaw/demo-suite', spec: '@capyclaw/demo-suite@0.1.0', platforms: ['windows','macos','linux'], required: false, optional: true },
   ],
 }

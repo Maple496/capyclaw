@@ -116,7 +116,9 @@
     "check:selfcontained": "node scripts/checks/check-self-contained.mjs",
     "check:repro": "node scripts/checks/check-repro.mjs",
     "check:repro:pins": "node scripts/checks/check-repro.mjs --no-build",
-    "check:locks": "node scripts/checks/check-suite-locks.mjs"
+    "check:locks": "node scripts/checks/check-suite-locks.mjs",
+    "manifest:pins": "node scripts/release/refresh-manifest-pins.mjs",
+    "manifest:pins:apply": "node scripts/release/refresh-manifest-pins.mjs --apply"
   },
   "workspaces": [
     "layers/l0-foundation/*",

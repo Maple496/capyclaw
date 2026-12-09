@@ -45,6 +45,23 @@ dsh plugin add @capyclaw/version-sync
 支撑库（`scripts/lib/publish-set.mjs` 的 `SUPPORT_LIBS`，共 5 项）：
 plugin-kit / suite-kit / document-workbench / host-shell / portal。它们先于功能包发布。
 
+## 环境清单 pin：发版时自动前移
+
+`capyclaw` 管理器装什么，由 `layers/l4-shell/capyclaw/manifest.js` 每行 `spec` 的 pin 决定；
+pin 停在旧版本时，装新 profile 的机器拿到的还是旧包。`npm run release` 因此把
+`refresh-manifest-pins` 放在第一步（`scripts/release/release.mjs` 的 `STEPS[0]`）：
+
+```bash
+npm run manifest:pins          # 只报告：registry 上有更新的行 + 差值
+npm run manifest:pins:apply    # 前移 pin（release 自动跑这一步）
+```
+
+- **只进不退**：pin 已比 registry 新（本次发版刚 bump）时保持不动；跨大版本只报告、不改写
+  （大版本跳变是决策，不是自动动作）。
+- 查不到的行（private 包 / 未发布）打印 `skip: not on registry`，不视为失败。
+- 查到的版本按 semver 同主版本号前移，写入 `manifest.js` 后由既有单测
+  （`layers/l4-shell/capyclaw/test/package.test.mjs`）守住「pin 与 optional/provider 契约」。
+
 ## 发布内容：suite 发已拼装产物，其它包按 `files` 原样发
 
 `npm publish` 会剥离 `node_modules`，所以「发出去的东西必须自带依赖」是第一条约束：
