@@ -21,6 +21,9 @@
     <button id="btn-term-open" type="button" class="sr-only">打开终端</button>
     <button id="btn-term-close" type="button" class="sr-only">关闭终端</button>
 
+    <!-- 表面可见性订阅器由内核呈现面提供（<mountPath>/visibility.js）；app.js 先判空再 attach，
+         独立进程模式没有这个脚本也不会报错。 -->
+    <script src="visibility.js"></script>
     <script src="app.js"></script>
   </body>
 </html>

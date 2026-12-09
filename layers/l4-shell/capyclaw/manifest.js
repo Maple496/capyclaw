@@ -58,6 +58,11 @@ export const MANIFEST = {
     { name: '@capyclaw/portal-hud', spec: '@capyclaw/portal-hud@0.4.9', platforms: ['windows','macos','linux'], required: false },
     { name: '@capyclaw/wall-suite', spec: '@capyclaw/wall-suite@0.1.6', platforms: ['windows','macos','linux'], required: false, optional: true },
     { name: '@capyclaw/caption-map', spec: '@capyclaw/caption-map@0.4.9', platforms: ['windows','macos','linux'], required: false },
+    // 环境框架（2026-12-09 用户授权登记）：把上面的 core / session-keeper / session-tabs /
+    // window-kit / portal-hud / caption-map / skin-clean / chat-slot / delegation-channel / gateway
+    // 与 capyclaw 汇总成一行，成员行由框架统一声明。与上面的成员条目互斥——fresh profile 仍装成员，
+    // 不下载框架；已经启用框架的 profile 由框架统一管理，不会被当成清单之外的包建议移除。
+    { name: '@capyclaw/framework', spec: '@capyclaw/framework@0.1.2', platforms: ['windows','macos','linux'], required: false, optional: true },
     { name: '@capyclaw/skin-clean', spec: '@capyclaw/skin-clean@0.2.7', platforms: ['windows','macos','linux'], required: false, optional: true },
   ],
 }

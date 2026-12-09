@@ -6,14 +6,14 @@
 
 ### ✅ 已实现
 
-- **17 个 `browser_*` MCP 工具**（`/mcp`，streamable-http）：
-  导航 / 快照 / 点击 / 填写 / 按键 / 下拉选择 / 滚动 / 批量连做 / 拖拽 / 标签页 / 截图 / 等待 / 历史 / 状态 / 关闭 / 契约探测 / 页面脚本（门控）
+- **18 个 `browser_*` 工具**（套件态是宿主原生工具；standalone 形态走 `/mcp`，streamable-http）：
+  导航 / 快照 / 点击 / 填写 / 按键 / 下拉选择 / 文件上传 / 滚动 / 批量连做 / 拖拽 / 标签页 / 截图 / 等待 / 历史 / 状态 / 关闭 / 契约探测 / 页面脚本（门控）
 - **snapshot + ref 交互**（借鉴 Playwright MCP）：每次观察返回带 `ref=eN` 的元素快照树，动作只引用 ref，不猜 CSS 选择器；ref 过期报 `STALE_SNAPSHOT`，重新快照即可
 - **Playwright 引擎，懒启动 + 探测链**：playwright chromium 缓存 → Edge → Chrome；第一次导航才拉起浏览器
 - **有头可见 + 登录态持久化**（默认 `headless:false`）：看得见它在互联网上点击/打字；profile 落 `<hostDir>/profile`，cookie/登录跨任务保留
 - **可视化工作台**（套件形态挂 `/capyclaw/browser`，同源相对路径；独立调试时地址见启动日志）：**可交互实时画面**、标签页切换、动作日志、元素快照查看、内置离线演示页
 - **可嵌进 DSH 右侧边栏**：工作台自带 `GET /api/live`（CDP screencast → SSE 帧流）+ `POST /api/input`（鼠标/滚轮/键盘回放），所以在侧栏里点画面、打字、滚动都是**真的作用到页面上**，不需要外部浏览器窗口；配合 `POST /api/control {action:'headless'}` 一键切无头，连窗口都不会弹
-- **服务契约**：`/healthz`（诚实能力标志）、`/metrics`（Prometheus）、只监听 `127.0.0.1`、单实例锁、优雅关闭（先关浏览器再关 HTTP）
+- **服务契约**：`/healthz`（诚实能力标志）、`/metrics`（Prometheus）、只监听 `127.0.0.1`、单实例锁、优雅关闭（先关浏览器再关 HTTP）——这三项是 **standalone 形态的契约**；套件态是宿主进程内插件，不监听端口
 
 ### 🔒 安全默认与诚实边界
 
@@ -33,7 +33,7 @@ node server/relay.mjs [--dir <hostDir>]
 dsh plugin --profile web add @capyclaw/browser-suite
 ```
 
-dsh 里工具名为 `mcp__browser__browser_*`；AI 侧先调 `browser_capabilities` 探测契约。
+dsh 里工具名就是 `browser_*`（宿主原生工具）；AI 侧先调 `browser_capabilities` 探测契约。
 
 ### 在 DSH 右侧边栏里用（不弹外部浏览器）
 
@@ -71,7 +71,8 @@ dsh 里工具名为 `mcp__browser__browser_*`；AI 侧先调 `browser_capabiliti
 
 ```
 capyclaw-browser-workbench/
-├── lib/host.mjs            # cordis 兼容入口（生产路径：broker 按清单拉起 relay）
+├── plugin.mjs              # workbench@1 入口声明（唯一插件定义点）
+├── lib/host.mjs            # 兼容转发：仅一行 `export { name, inject, apply } from '../plugin.mjs'`（不拉起 relay；套件 `services.json` 为空）
 ├── server/
 │   ├── relay.mjs           # 组合根：/mcp + 工作台静态页 + /api + 引擎生命周期
 │   ├── engine.mjs          # Playwright 控制器（懒启动/探测链/ref 注册表/动作互斥）

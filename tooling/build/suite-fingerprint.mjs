@@ -21,9 +21,16 @@ const INFRA_DIR = join(REPO_ROOT, 'layers')
 /** 运行时状态与依赖目录不属于源内容。 */
 const SKIP_DIRS = new Set(['node_modules', 'data', '.host', '.git', 'coverage', 'dist', '__pycache__', '.cache'])
 
+/**
+ * 工作区元数据不属于套件内容：`capyclaw.app.json` 只描述「目录 → app」的映射。
+ * 不剔除它的话，改一处纯展示字段（如 order）就会让全部 direct app 的源指纹变化、
+ * `check:assemble` 变红、被迫重拼——而产物其实一个字节都没变。
+ */
+const SKIP_FILES = new Set(['capyclaw.app.json'])
+
 function walk(dir, base, out) {
   for (const entry of readdirSync(dir, { withFileTypes: true })) {
-    if (SKIP_DIRS.has(entry.name)) continue
+    if (SKIP_DIRS.has(entry.name) || SKIP_FILES.has(entry.name)) continue
     const full = join(dir, entry.name)
     const rel = full.slice(base.length + 1).split('\\').join('/')
     if (entry.isDirectory()) walk(full, base, out)

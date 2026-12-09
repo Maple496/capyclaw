@@ -1,9 +1,12 @@
 # 发布到 npm
 
-**本仓库不发布任何东西。** 仓库职责到 `dist/` 产物为止；npm 发布由 dsh 内的
+**本仓库默认不发布任何东西。** 仓库职责到 `dist/` 产物为止；npm 发布由 dsh 内的
 **`@capyclaw/version-sync` 插件**执行（`versionsync_*` 工具面，源在独立仓
 `capyclaw-plugins/capyclaw-version-sync`）。旧的 `@capyclaw/publisher` 已于 2026-11-30 退役，
 源码归档在 `archive/official/capyclaw-publisher/`，不再作为发布路径。
+
+唯一例外是环境框架包 `@capyclaw/framework`：它必须从拼装产物直接 `npm publish`
+（否则 `bundledDependencies` 会被剥掉），用 `npm run release:framework`，见「框架包」一节。
 
 ## 前置条件
 
@@ -62,9 +65,33 @@ UTF-8 合法、无密钥/绝对路径泄漏、依赖不得残留 `file:`/本地 
 - 支撑库（plugin-kit / suite-kit / document-workbench / host-shell / portal）必须先于功能包发，
   version-sync 按拓扑排序，被依赖者先发。
 
-仓内 zip 分发件（`artifacts/dist`）另有一道自包含闸：`node scripts/checks/check-self-contained.mjs`
+## 框架包：`npm run release:framework`（唯一不经 version-sync 的发布路径）
+
+`@capyclaw/framework` 把成员与底座依赖闭包全部内联，靠 `bundledDependencies` 进 tarball；
+version-sync 的 staging 会 `copyTree` 掉 `node_modules`（与 0.1.9 套件空壳同一形状），
+所以框架必须从 `artifacts/framework/package` 直接发：
+
+```bash
+npm run release:framework                          # 装配 → 漂移检查 → pack → 自包含闸 → 真机三阶段（干跑）
+npm run release:framework -- --fast                # 跳过真机验证（CI / 无网）
+npm run release:framework -- --publish --confirm   # 真发布；同版本已在 registry 上则中止
+```
+
+- 证据：`dist/release/framework-<版本>-<时间戳>.json`（sourceHash、tarball sha256、自包含与真机结果）。
+- 发布是幂等的：`--publish --confirm` 遇到「同版本已在 registry 上」不会直接失败——先比对
+  `dist.integrity`，字节一致就按「已经发过」跳过并照样落证据，不一致才拒绝覆盖（请先升版本）。
+- npm 的 PUT 返回 202 后，新版本还要经过异步传播才可见（实测十几分钟）。脚本会轮询到可见为止
+  （`CAPYCLAW_PUBLISH_GRACE_MS`，默认 15 分钟），可见后再核对 registry 的 `dist.integrity` 与本地
+  tarball 完全一致，才算发布成功；超时只说明「还没传播完」，证据里记 `pendingPropagation`，
+  稍后用 `npm view @capyclaw/framework@<版本> version` 复核即可，**不要**当成发布失败重发。
+- 真机验证可单独跑：`node scripts/sandbox/verify-framework-dsh.mjs --tarball <tgz>`；它用干净
+  `DSH_HOME` + `dsh --from-default-profile web` 默认底座，三阶段（仅框架 / 框架 + 7 套件 / 卸一个套件）。
+- `sourceHash` 覆盖成员**文件内容**：只改代码不升版本，`npm run check:assemble:framework` 也会红。
+- 自包含闸对框架同样生效：`node scripts/checks/check-self-contained.mjs --framework`。
+
+仓内分发件（`artifacts/dist` 的 zip 与 `artifacts/framework/package`）另有一道自包含闸：`node scripts/checks/check-self-contained.mjs`
 用真实 `npm pack --dry-run` 断言直接依赖与传递闭包都在 tarball 内（`npm run release` 的第 4 步
-就是它；`npm run check` 不含这一步）。
+就是它；`npm run check` 不含这一步）。框架包可用 `--framework` 只查它，`--suites` 会把两者一起查。
 
 ## 版本管理
 
@@ -83,7 +110,8 @@ node scripts/release/bump.mjs --sync-refs --write    # 把各 dsh-suite.json 的
 - bump 落盘后：`npm run build`（重生成 lock/契约快照）→ `npm run gen-registry`。
 - PPT skill 包的 version/files/publishConfig 由 `build-plugin.mjs` 生成，不要手改
   （版本经 bump 工具改表行，不直接改产物）。
-- `@capyclaw/ppt-workbench` 等三个 workbench 的版本必须与各自 `src/mcp/contract.mjs`
+- `@capyclaw/ppt-workbench` 等四个 workbench（ppt / canvas / browser / wall，
+  `layers/l3-suites/{ppt,canvas,browser,wall}/src/mcp/contract.mjs`）的版本必须与各自 `src/mcp/contract.mjs`
   的 `PACKAGE_VERSION` 一致（构建脚本强校验，bump 工具会同步更新）。
 
 ## 常见问题

@@ -29,6 +29,49 @@ function assertRegistry(registry) {
 }
 
 /**
+ * 给 registry 套一层「调用守卫」，返回注册表视图（不是拷贝）。
+ *
+ * 为什么是视图：MCP 装配只认 registry 形态（活引用）——tools/list 每次读 registry.TOOLS，
+ * registerTool 之后立刻可见；若在这里复制一份 TOOLS / TOOL_IMPL，活引用就断了，
+ * 等于又回到 `{ tools, callTool }` 旧形态。所以视图只拦一件事：TOOL_IMPL 上「取函数」，
+ * 取到后包一层 guard；其余原样透传。
+ *   - TOOLS：原数组引用（活引用原样保留）；
+ *   - TOOL_IMPL：Proxy 包装——取到函数时返回 `(args, context) => { guard(name); return fn(args, context) }`，
+ *     guard 抛错即拒绝调用（guard 只在**调用**那一刻跑，不在读取时跑）；取到非函数值原样返回；
+ *     只包自有属性——原型链上的 toString / hasOwnProperty 这类探测不包，否则会被守卫误伤；
+ *   - CAPABILITIES / ROUTING / exemptTool / registerTool 等其余键：读的是原 registry，
+ *     之后挂上去的键同样可见。
+ * 零依赖；除 guard 自己抛错外没有别的副作用。
+ *
+ * @param {object} registry 工具注册表（tool-host 形态：{ TOOLS, TOOL_IMPL, ... }）
+ * @param {(name: string) => void} guard 调用守卫：拒绝时抛错
+ * @returns {object} registry 的守卫视图
+ */
+export function guardRegistry(registry, guard) {
+  if (!isPlainObject(registry) || !isPlainObject(registry.TOOL_IMPL)) {
+    throw new TypeError('guardRegistry: 需要 tool-host 的 registry（{ TOOLS, TOOL_IMPL }）')
+  }
+  if (typeof guard !== 'function') throw new TypeError('guardRegistry: 需要 guard 函数')
+  const guardedImpl = new Proxy(registry.TOOL_IMPL, {
+    get(target, prop) {
+      const value = Reflect.get(target, prop)
+      if (typeof value !== 'function' || !Object.prototype.hasOwnProperty.call(target, prop)) return value
+      const name = String(prop)
+      return (args, context) => {
+        guard(name)
+        return value(args, context)
+      }
+    },
+  })
+  return new Proxy(registry, {
+    get(target, prop) {
+      if (prop === 'TOOL_IMPL') return guardedImpl
+      return Reflect.get(target, prop)
+    },
+  })
+}
+
+/**
  * 构建说明文案：结构体交给 toolHost.buildInstructions（能力表自动填 registry.CAPABILITIES），
  * 字符串原样透传（桥套件的 instructions 由各自业务模块生成）。
  */

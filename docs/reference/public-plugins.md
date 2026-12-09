@@ -10,7 +10,7 @@
   ├─ lib/host.mjs（生命周期）
   └─ server/relay.mjs（业务装配，~60-80 行）
         │
-        ├─ 同进程：ctx.serviceHost / ctx.toolHost / ctx.state / ctx.assets / ctx.editorHost
+        ├─ 同进程：ctx.serviceHost / ctx.toolHost / ctx.assets / ctx.editorHost
         └─ 独立分发：server/shared/* 零拷贝转发（export * from '@capyclaw/...'）
               │
               └─ @capyclaw/plugin-kit（底层协议/传输/存储算法）
@@ -128,7 +128,7 @@ assertServiceApi(ctx.serviceHost, { name: 'serviceHost', major: 1 })
 
 - 公共插件 `package.json` 声明 `@capyclaw/plugin-kit` 依赖，源码使用包名 import。
 - 本地开发执行仓库根的 `npm install` 建立 workspace 链接；发布时由 npm 正常安装。
-- `@capyclaw/ppt-suite` 版本 `2.5.63`，`composition.lock.json` 记录实际解析到的包版本和 apiVersion。
+- `@capyclaw/ppt-suite` 的版本以 `artifacts/dist/` 里实际产出的 zip 文件名为准（源码侧见 `layers/l3-suites/ppt/src/mcp/contract.mjs` 的 `PACKAGE_VERSION`），`composition.lock.json` 记录实际解析到的包版本和 apiVersion。
 
 ## PPT 的两种运行形态
 
@@ -175,16 +175,20 @@ assertServiceApi(ctx.serviceHost, { name: 'serviceHost', major: 1 })
 npm run build
 # 装到 profile
 dsh plugin --profile <profile> install layers/l3-suites/ppt/artifacts/plugin/capyclaw-ppt-suite
-# 或装打包产物（dist/A 下的 zip）
-dsh plugin --profile <profile> install dist/A/capyclaw-ppt-suite-<version>.zip
+# 或装打包产物（artifacts/dist 下的 zip）
+dsh plugin --profile <profile> install artifacts/dist/capyclaw-ppt-suite-<version>.zip
 ```
 
 ## 单模块演化探针
 
 > `scripts/module-probe.mjs` 已删除。要单独看某个公共包的影响面，直接跑它自己的测试
-> （注意 asset-service / tool-host / service-broker 目前没有 `test` script）：
+> （现状补记 2026-12-09：asset-service / tool-host / service-broker 现在都有 `test` script，
+> 一并列入下方示例）：
 
 ```bash
+npm --prefix layers/l1-drivers/capyclaw-asset-service test
+npm --prefix layers/l1-drivers/capyclaw-tool-host test
+npm --prefix layers/l1-drivers/capyclaw-service-broker test
 npm --prefix layers/l1-drivers/capyclaw-service-host test
 npm --prefix layers/l1-drivers/capyclaw-editor-host test
 npm --prefix layers/l0-foundation/capyclaw-plugin-kit test

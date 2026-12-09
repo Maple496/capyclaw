@@ -129,11 +129,12 @@ toolHost.declareRouting('my-domain', ROUTING)   // 直通 modeGate
 | ppt | `layers/l3-suites/ppt/src/mcp/tools/index.mjs` | 30 | ppt_capabilities → ppt_outline → ppt_write |
 | canvas | `layers/l3-suites/canvas/src/mcp/tools/index.mjs` | 40 | canvas_capabilities → canvas_read → canvas_write_document |
 | unkernel | `layers/l3-suites/unkernel/workbench/lib/tools.mjs` | 50 | linux_term_exec |
+| demo | `layers/l3-suites/demo/workbench/lib/routing.mjs` | 500 | demo_text_stats |
 
 不在表里的领域，分两种：
 
 - **没有工具面**：`wall`（纯 UI，不注册 MCP 工具）。不适用本规范，无需卡。
-- **有工具面但不走领域路由**：`capyclaw`（`capyclaw_*`，由宿主 capyclaw 环境管理器提供，源码不在本仓）、
+- **有工具面但不走领域路由**：`capyclaw`（`capyclaw_*`，由宿主 capyclaw 环境管理器 `layers/l4-shell/capyclaw/` 提供，源码在本仓）、
   文件中心（`file_*`，`layers/l3-suites/capyclaw/file-center/lib/host.mjs`）都是直接
   `ctx.tools.register(...)`，不经 `tool-host` 的 `createRegistry` / `registerWithDsh`，
   因此没有领域归属、也不会被模式锁过滤。它们属于**跨领域基础设施**（环境自检、文件入库），

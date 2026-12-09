@@ -21,7 +21,7 @@
   },
   "scripts": {
     "suite:validate": "node ../../../layers/l2-libraries/capyclaw-suite-kit/bin/dsh-suite.mjs validate .",
-    "suite:compose": "node ../../../layers/l2-libraries/capyclaw-suite-kit/bin/dsh-suite.mjs compose . --out .",
+    "suite:compose": "node ../../../tooling/build/compose-suite.mjs .",
     "test": "npm --prefix workbench test"
   },
   "files": [

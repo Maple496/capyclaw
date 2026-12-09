@@ -41,6 +41,9 @@ import {
   renderWorkbenchEntry,
   renderWorkbenchHost,
   renderWorkbenchPackage,
+  resolveControlMode,
+  runBridgeBuild,
+  trimLogTail,
   workspacePackageDir,
 } from '../../tooling/build/bridge-build.mjs'
 
@@ -50,12 +53,15 @@ function tempDir(t) {
   return dir
 }
 
-/** 生成物必须是**可解析**的 JS：把文本落到临时 .mjs 再跑 node --check。 */
+/** 生成物必须是**可解析**的 JS：把文本落到临时 .mjs 再跑 node --check。
+ *  子进程不带管道（stdio: 'ignore'）：带管道的子进程在受限沙箱里会 EPERM，
+ *  退出码为 null 与「语法错误」的非 0 区分不开，所以 null 单独报。 */
 function assertParsesAsModule(t, source, label) {
   const file = path.join(tempDir(t), `${label}.mjs`)
   fs.writeFileSync(file, source)
-  const result = spawnSync(process.execPath, ['--check', file], { encoding: 'utf8' })
-  assert.equal(result.status, 0, `${label} 不是合法模块:\n${result.stderr || result.stdout}`)
+  const result = spawnSync(process.execPath, ['--check', file], { stdio: 'ignore' })
+  assert.notEqual(result.status, null, `${label}：node --check 没跑起来（${result.error || '无退出码'}）`)
+  assert.equal(result.status, 0, `${label} 不是合法模块（node --check 退出码 ${result.status}）`)
 }
 
 /** 一个典型的 PPT 侧 cfg（字段名与 projects/ppt/build/build-plugin.mjs 的声明一致）。 */
@@ -143,39 +149,375 @@ test('renderWorkbenchEntry：foundation ABI raw@1 wrapper，业务入口不碰�
   assertParsesAsModule(t, src, 'workbench-entry')
 })
 
-test('renderWorkbenchHost：默认挂宿主路由（webServer + mountPath），端口只是开发兜底', (t) => {
-  const src = renderWorkbenchHost({ ...WORKBENCH_CFG, ns: 'ppt', mountPath: '/capyclaw/ppt' })
-
-  assert.match(src, /export const name = 'ppt-workbench-host'/)
-  assert.match(src, /export const inject = \['webServer'\]/, '依赖倒置：等宿主的路由，不等端口')
-  assert.match(src, /const webServer = safeGet\(ctx, 'webServer'\)/)
-  assert.match(src, /if \(webServer\) \{/, '有 webServer 时必须走 embedded 分支')
-  assert.match(src, /relayOptions\.webServer = webServer/)
-  assert.match(src, /relayOptions\.mountPrefix = mountPath/)
-  assert.match(src, /faces\.attachToolFace\(\{/, '工具面必须交给内核装配器（唯一实现）')
-  /* 工具注册细节（output { schema, render }、单工具失败隔离）住在装配器里：
-     模板再写一份就是第二真源。 */
-  assert.doesNotMatch(src, /tools\.register\(\{|OUTPUT_SCHEMA|schema: OUTPUT_SCHEMA/, '模板不得再自带注册循环/工具 schema')
-  assert.match(src, /faces\.attachHostProbe\(\{/, '自检端点必须交给装配器')
-  assert.doesNotMatch(src, /\bundefined\b/, '生成模板不得出现 undefined 字面量（assertRendered 禁止标记）')
-  assertParsesAsModule(t, src, 'workbench-host')
+/* ── controlMode（2026-12-08）─────────────────────────────────────────────────
+ * 事故：桥入口模板把 controlMode 默认成 app 名（canvas/ppt），描述符注册表只认 interface|browser，
+ * 54 条能力描述符在宿主上整批被拒且只 warn。模板现在：词表取自 foundation abi/control-mode.mjs，
+ * 缺省 'interface'，显式写了词表外的值在构建期就抛；setup 返回值不再重复 controlMode。 */
+test('resolveControlMode：缺省 interface，显式值必须在词表内，词表外构建期抛错', () => {
+  assert.equal(resolveControlMode('workbench'), 'interface')
+  assert.equal(resolveControlMode({ mode: 'workbench' }), 'interface')
+  assert.equal(resolveControlMode({ mode: 'workbench', controlMode: 'browser' }), 'browser')
+  assert.throws(
+    () => resolveControlMode({ mode: 'workbench', controlMode: 'canvas' }, { ns: 'canvas' }),
+    (error) => /canvas 的 workbenchAbi\.controlMode 非法/.test(error.message)
+      && /只能是 interface \| browser，收到 'canvas'/.test(error.message) && /build-plugin\.mjs/.test(error.message),
+  )
 })
 
-test('renderWorkbenchHost：headless 分支只在声明 editorPackage 时织入（canvas/browser 字节等价）', (t) => {
-  /* 不声明 editorPackage（canvas/browser 形态）：不得出现拆包 headless 逻辑，
-   * 保证共享模板改动不影响其它 bridge 的产物字节。 */
-  const plain = renderWorkbenchHost({ ...WORKBENCH_CFG, ns: 'canvas' })
-  assert.doesNotMatch(plain, /editorAvailable/, '未拆包的 bridge 不得出现 editorAvailable')
-  assert.match(plain, /void faces\.recordWorkbenchActivity\(\{/, '未拆包时台账由装配器无条件记录')
+test('renderWorkbenchEntry（workbench@1）：controlMode 只声明一处且是合法字面量；宿主模板不再重复', (t) => {
+  const cfg = { ...WORKBENCH_CFG, ns: 'canvas', mountPath: '/capyclaw/canvas', workbenchAbi: 'workbench' }
+  const doc = renderWorkbenchEntry({ cfg })
+  assert.match(doc, /import \{ createPlugin, workbench \} from '@capyclaw\/foundation\/abi'/)
+  assert.match(doc, /controlMode: 'interface'/, '文档类工作台缺省 interface（不再是 app 名）')
+  assert.equal(doc.match(/\bcontrolMode:/g)?.length, 1, '入口只声明一处')
+  assert.doesNotMatch(doc, /controlMode: 'canvas'/, '不得再出现 app 名当控制面')
+  assertParsesAsModule(t, doc, 'workbench-entry-interface')
+
+  const web = renderWorkbenchEntry({ cfg: { ...cfg, ns: 'browser', mountPath: '/capyclaw/browser', workbenchAbi: { mode: 'workbench', controlMode: 'browser' } } })
+  assert.match(web, /controlMode: 'browser'/)
+  assert.throws(() => renderWorkbenchEntry({ cfg: { ...cfg, workbenchAbi: { mode: 'workbench', controlMode: 'ppt' } } }), /controlMode 非法/)
+
+  const host = renderWorkbenchHost({ ...cfg, journalFile: WORKBENCH_CFG.journalFile, envHome: WORKBENCH_CFG.envHome })
+  assert.doesNotMatch(host, /controlMode\s*:/, 'setup 返回值不再重复 controlMode（适配器按 impl.controlMode 装配）')
+  assert.doesNotMatch(host, /\bundefined\b/)
+  assertParsesAsModule(t, host, 'workbench-host')
+})
+
+// ---------------------------------------------------------------------------
+// 宿主模板的承载形态（document / service）与可配置语义表，2026-12-08
+// ---------------------------------------------------------------------------
+
+/* service 形态的最小合法配置 = browser 的真实形状（wall 再多一个 hasTools: false）。 */
+const SERVICE_CFG = {
+  pkgName: '@capyclaw/browser-workbench',
+  ns: 'browser',
+  nsLabel: 'Browser',
+  envHome: 'BROWSER_BRIDGE_HOME',
+  homeDefault: '.dsh-browser-bridge',
+  layout: 'service',
+  workbenchAbi: 'workbench',
+}
+const DOCUMENT_CFG = { ...WORKBENCH_CFG, workbenchAbi: 'workbench', journalFile: 'ppt-state.json' }
+
+/* 文档内核的东西（取自 document 模板的 import 与局部变量名），service 宿主里一个都不许出现。 */
+const DOCUMENT_KERNEL = /runtimeContextFromConfig|WorkspaceBackend|createWorkspaceAssetStore|journal|editorHost|\bbackend\b|checkpointProject/
+/* 文档内核之外的「手写装配残留」：面装配属于内核适配器，两种形态都不许出现。 */
+const NO_HAND_ASSEMBLY = /createPlugin\(|rawPlugin\(|tools\.register\(\{|OUTPUT_SCHEMA/
+
+/** 抠出生成宿主里 relayOptions 的键序列（用来钉「与手写宿主逐字段等价」）。 */
+function relayOptionKeys(source) {
+  const block = source.slice(source.indexOf('const relayOptions = {'))
+  const body = block.slice(0, block.indexOf('\n  }'))
+  return [...body.matchAll(/^    (\w+)(?::|,)/gm)].map((match) => match[1])
+}
+
+/** 把生成宿主里的语义表那段源码跑起来，拿到真正的 semanticsFor（不停留在比文本）。 */
+function evalSemanticsFor(source) {
+  const block = source.match(/const (?:TOOL_SEMANTICS|DOMAIN_ARTIFACT)[\s\S]*?function semanticsFor\(name\) \{[^\n]*\}/)
+  assert.ok(block, '生成宿主必须带语义表与 semanticsFor')
+  return new Function(`${block[0]}\nreturn semanticsFor`)()
+}
+
+test('renderWorkbenchHost：不写 layout（或写 document）就是 document 形态，ppt / canvas 的内核装配不变', (t) => {
+  for (const [label, cfg] of [['缺省', DOCUMENT_CFG], ['显式', { ...DOCUMENT_CFG, layout: 'document' }], ['null', { ...DOCUMENT_CFG, layout: null }]]) {
+    const src = renderWorkbenchHost(cfg)
+    assert.match(src, /export async function setup\(/, `${label}：workbench@1 的 setup 入口不变`)
+    assert.match(src, /WorkspaceBackend/, `${label}：document 形态仍自建工作区后端`)
+    assert.match(src, /editorHost/, `${label}：document 形态仍自建编辑器宿主`)
+    /* 嵌入式守卫（webServer 必在）两种形态都有；区分形态的是头注释与 setup 的 service 语义。 */
+  assert.doesNotMatch(src, /service 形态/, `${label}：不得混进 service 形态的模板`)
+    assert.doesNotMatch(src, NO_HAND_ASSEMBLY, `${label}：面装配属于内核适配器`)
+    assertParsesAsModule(t, src, `workbench-host-document-${label}`)
+  }
+  assert.equal(relayOptionKeys(renderWorkbenchHost(DOCUMENT_CFG)).includes('journalFile'), false)
+})
+
+test('renderWorkbenchHost：service 形态只起 relay 并交回工具面，不带文档内核（browser）', (t) => {
+  const src = renderWorkbenchHost({ ...SERVICE_CFG, titleDefault: '浏览器工作台' })
+  assertParsesAsModule(t, src, 'workbench-host-service')
+  assert.doesNotMatch(src, /\bundefined\b|\[object Object\]/, '不得有插值残留')
+  assert.doesNotMatch(src, DOCUMENT_KERNEL, 'service 形态不得引用 runtime context / 工作区后端 / 资产仓库工厂 / journal / editorHost')
+  assert.doesNotMatch(src, /activity\s*:/, 'service 形态不返回 activity（台账走适配器的默认条目）')
+  assert.doesNotMatch(src, NO_HAND_ASSEMBLY, '面装配属于内核适配器')
+
+  /* 必填字段里没有 journalFile；宿主目录三级回退。 */
+  assert.match(
+    src,
+    /\(config && config\.hostDir\)\s*\|\|\s*process\.env\.BROWSER_BRIDGE_HOME\s*\|\|\s*path\.join\(os\.homedir\(\), '\.dsh-browser-bridge'\)/,
+    '宿主目录：config.hostDir → BROWSER_BRIDGE_HOME → ~/.dsh-browser-bridge',
+  )
+  /* relay 选项：与 browser 手写宿主逐字段、同顺序等价。 */
+  assert.deepEqual(relayOptionKeys(src), [
+    'packageDir', 'hostDir', 'assetStore', 'assetService', 'engineConfig', 'exec', 'serviceHost', 'toolHost',
+    'strictPort', 'allowReuse', 'getWorkStore', 'webServer', 'mountPrefix',
+  ])
+  assert.match(src, /requireApi\(host\.serviceHost, 'serviceHost'\)/)
+  assert.match(src, /requireApi\(host\.toolHost, 'toolHost'\)/)
+  assert.match(src, /requireApi\(host\.assets, 'assets'\)/)
+  assert.match(src, /assetService\.createFileStore\(\{ dir: path\.join\(hostDir, 'assets'\) \}\)/, '资产：资产服务的文件仓库，落在宿主目录 assets/')
+  assert.match(src, /const engineConfig = \(config && config\.engine\) \|\| null/)
+  assert.match(src, /const exec = osPort\?\.exec \|\| null/)
+  assert.match(src, /strictPort: config\?\.strictPort != null \? !!config\.strictPort : false/)
+  assert.match(src, /allowReuse: config\?\.allowReuse != null \? !!config\.allowReuse : true/)
+  assert.match(src, /getWorkStore: \(\) => sessionState\(\)/)
+  assert.match(src, /import \{ sessionState \} from '\.\/shared\/kit\/store\/session-state\.mjs'/)
+  assert.match(src, /\(config && config\.mountPath\) \|\| '\/capyclaw\/browser'/, '承载前缀缺省 /capyclaw/<ns>')
+  assert.match(src, /await import\('\.\/relay\.mjs'\)/)
+
+  /* 返回值：不返回 activity。 */
+  assert.match(src, /registry: relay\.tools,/)
+  assert.match(src, /editorUrl: relay\.editorUrl,/)
+  assert.match(
+    src,
+    /selfCheck: \(\) => \(\{\s*mode: relay\.mode,\s*reused: relay\.reused === true,\s*editorAvailable: Boolean\(relay\.editorUrl\),\s*hasToolsService: Boolean\(host\.tools\),?\s*\}\)/,
+  )
+
+  /* 标题缺省与日志文案沿用 browser 手写宿主。 */
+  assert.match(src, /const title = \(config && config\.title\) \|\| '浏览器工作台'/)
+  assert.match(src, /`\[browser-workbench\] 复用已运行的桥: \$\{relay\.url\}`/)
+  assert.match(src, /: `\[browser-workbench\] 桥已就绪: \$\{relay\.url\}`/)
+  assert.match(
+    src,
+    /`\[browser-workbench\] 工作台: \$\{relay\.editorUrl\}（\$\{relay\.mode === 'embedded' \? '挂在宿主路由，无端口' : '独立端口'\}）`/,
+  )
+  assert.match(src, /console\.log\('\[browser-workbench\] 桥已停止'\)/)
+
+  /* 没配语义表：空表 + 空缺省，不出现 DOMAIN_ARTIFACT；跑起来也确实如此。 */
+  assert.match(src, /const TOOL_SEMANTICS = \{\}\nconst DEFAULT_SEMANTICS = \{ produces: \[\], consumes: \[\] \}\nfunction semanticsFor\(name\) \{ return TOOL_SEMANTICS\[name\] \|\| DEFAULT_SEMANTICS \}/)
+  assert.doesNotMatch(src, /DOMAIN_ARTIFACT/)
+  const semanticsFor = evalSemanticsFor(src)
+  assert.deepEqual(semanticsFor('browser_navigate'), { produces: [], consumes: [] })
+  assert.deepEqual(semanticsFor('no-such-tool'), { produces: [], consumes: [] })
+})
+
+test('renderWorkbenchHost：service 形态的标题缺省——没有 titleDefault 就是「<nsLabel> 工作台」', () => {
+  assert.match(renderWorkbenchHost({ ...SERVICE_CFG, ns: 'demo', nsLabel: 'Demo' }), /\|\| 'Demo 工作台'\n/)
+  assert.match(renderWorkbenchHost({ ...SERVICE_CFG, ns: 'demo', nsLabel: '' }), /\|\| 'demo 工作台'\n/)
+  assert.match(renderWorkbenchHost({ ...SERVICE_CFG, titleDefault: '' }), /\|\| 'Browser 工作台'\n/)
+})
+
+test('renderWorkbenchHost：service 形态 hasTools: false（wall）——空注册表，不碰 toolHost / assets / 引擎 / exec', (t) => {
+  const src = renderWorkbenchHost({
+    ...SERVICE_CFG,
+    pkgName: '@capyclaw/wall-workbench',
+    ns: 'wall',
+    nsLabel: 'Wall',
+    envHome: 'WALL_BRIDGE_HOME',
+    homeDefault: '.dsh-wall-bridge',
+    hasTools: false,
+    titleDefault: '展示墙',
+    logNoun: '墙',
+    pageLogLabel: '展示墙',
+  })
+  assertParsesAsModule(t, src, 'workbench-host-service-notools')
+  assert.doesNotMatch(src, /\bundefined\b|\[object Object\]/)
+  assert.doesNotMatch(src, DOCUMENT_KERNEL)
+  assert.doesNotMatch(src, /activity\s*:/)
+  assert.doesNotMatch(src, /\btoolHost\b|assets|assetStore|assetService|engineConfig|\bexec\b|\bosPort\b/, '零工具工作台不碰工具宿主 / 资产 / 引擎配置 / 进程端口')
+  assert.match(src, /export async function setup\(\{ config = \{\}, host = \{\} \}\) \{$/m, '签名里没有 os 端口')
+  assert.deepEqual(relayOptionKeys(src), ['packageDir', 'hostDir', 'serviceHost', 'strictPort', 'allowReuse', 'getWorkStore', 'webServer', 'mountPrefix'])
+  assert.match(src, /registry: \{ TOOLS: \[\], TOOL_IMPL: \{\} \},/)
+  assert.match(src, /editorAvailable: true,\s*hasToolsService: false,/, '自检口径沿用 wall 手写宿主')
+  assert.match(src, /\(config && config\.mountPath\) \|\| '\/capyclaw\/wall'/)
+  assert.match(src, /\|\| '展示墙'\n/)
+  assert.match(src, /`\[wall-workbench\] 复用已运行的墙: \$\{relay\.url\}`/)
+  assert.match(src, /: `\[wall-workbench\] 墙已就绪: \$\{relay\.url\}`/)
+  assert.match(src, /`\[wall-workbench\] 展示墙: \$\{relay\.editorUrl\}（\$\{relay\.mode === 'embedded' \? '挂在宿主路由，无端口' : '独立端口'\}）`/)
+  assert.match(src, /console\.log\('\[wall-workbench\] 墙已停止'\)/)
+})
+
+test('renderWorkbenchHost：layout 非法 / service 缺必填字段，构建期就抛错', () => {
+  assert.throws(
+    () => renderWorkbenchHost({ ...SERVICE_CFG, layout: 'sever' }),
+    /browser 的 host\.layout 非法：只能是 'document' \| 'service'，收到 "sever"（在 build-plugin\.mjs 的 host: \{ layout \} 里改；不写 = 'document'）/,
+  )
+  assert.throws(() => renderWorkbenchHost({ ...SERVICE_CFG, envHome: undefined }), /service host 配置 缺少字段：envHome/)
+  assert.throws(() => renderWorkbenchHost({ ...SERVICE_CFG, homeDefault: '' }), /service host 配置 缺少字段：homeDefault/)
+})
+
+/* ── workbenchAbi 必填（2026-12-09）：raw@1 宿主模板已删除，workbench@1 是唯一形态 ──────────
+ * 缺省或别的值在两种形态（document / service）下都在构建期抛错，报错点名 build-plugin.mjs 的写法。 */
+const ABI_REQUIRED = /workbenchAbi 必填且只能是 'workbench'（或 \{ mode: 'workbench', controlMode\? \}），收到 .*——在 build-plugin\.mjs 里写 workbenchAbi: 'workbench'/
+
+test('renderWorkbenchHost：workbenchAbi 缺失或非法 → 构建期抛错（不再有 raw@1 缺省形态）', () => {
+  for (const [label, cfg] of [['document', WORKBENCH_CFG], ['service', SERVICE_CFG]]) {
+    const { workbenchAbi: _dropped, ...rest } = cfg
+    for (const [how, override] of [['缺失', {}], ['raw', { workbenchAbi: 'raw' }], ['mode:raw', { workbenchAbi: { mode: 'raw' } }], ['空串', { workbenchAbi: '' }]]) {
+      assert.throws(
+        () => renderWorkbenchHost({ ...rest, ...override }),
+        (error) => ABI_REQUIRED.test(error.message) && error.message.startsWith(`${cfg.ns}：`),
+        `${label} / ${how}`,
+      )
+    }
+  }
+  /* 两种合法写法照常出模板。 */
+  assert.match(renderWorkbenchHost(DOCUMENT_CFG), /export async function setup\(/)
+})
+
+test('runBridgeBuild：workbenchAbi 缺失或非法 → 写盘前抛错，并点名 build-plugin.mjs 的写法', async (t) => {
+  const root = tempDir(t)
+  const config = {
+    ns: 'demo', nsLabel: 'Demo', contractFile: 'demo-contract.json',
+    workbenchDir: 'capyclaw-demo-workbench', suiteDir: 'capyclaw-demo-suite',
+    workbench: { pkgName: '@capyclaw/demo-workbench' },
+    host: { pkgName: '@capyclaw/demo-workbench', ns: 'demo', envHome: 'DEMO_HOME', homeDefault: '.dsh-demo', journalFile: 'demo.json' },
+  }
+  await assert.rejects(
+    () => runBridgeBuild({ root, config, checkOnly: false }),
+    (error) => error instanceof Error && ABI_REQUIRED.test(error.message) && error.message.startsWith('demo：'),
+  )
+  await assert.rejects(
+    () => runBridgeBuild({ root, config: { ...config, workbenchAbi: 'raw' }, checkOnly: false }),
+    /demo：workbenchAbi 必填/,
+  )
+  /* 写盘前就抛：临时目录里不得出现任何产物。 */
+  assert.deepEqual(fs.readdirSync(root), [], '必填闸先于一切 ctx.writeChecked')
+})
+
+test('renderWorkbenchHost：产物只剩 workbench@1 形态——不含已删除 raw@1 宿主模板的装配片段（golden）', () => {
+  /* 标识符取自已删除的 raw@1 宿主模板：面装配兜底 resolveWorkbenchFaces / safeGet(ctx)、
+   * portal 扫描 loadPortal、写死的旧语义表 renderToolSemanticsLegacy、手写面装配循环。
+   * 三种形态（document / service / service 无工具）的产物里一个都不许再出现。 */
+  const RAW_HOST_MARKERS = /resolveWorkbenchFaces|renderToolSemanticsLegacy|loadPortal|faces\.attachToolFace|faces\.attachHostProbe|safeGet\(ctx/
+  const shapes = [
+    ['document', DOCUMENT_CFG],
+    ['document(headless)', { ...DOCUMENT_CFG, editorPackage: { dir: 'capyclaw-ppt-editor', pkgName: '@capyclaw/ppt-editor' } }],
+    ['service', SERVICE_CFG],
+    ['service(hasTools: false)', { ...SERVICE_CFG, hasTools: false }],
+  ]
+  for (const [label, cfg] of shapes) {
+    const src = renderWorkbenchHost(cfg)
+    assert.doesNotMatch(src, RAW_HOST_MARKERS, '`${label}：不得残留 raw@1 宿主装配片段`')
+    assert.doesNotMatch(src, /export const (name|inject) =/, '`${label}：宿主不再自带插件声明（在入口 plugin.mjs）`')
+    assert.doesNotMatch(src, /ppt-suite|canvas-suite|browser-suite/, '`${label}：不得残留写死的套件名`')
+  }
+  /* 模板源码本身也不得再有套件名条件判断。 */
+  const template = fs.readFileSync(path.join(REPO_ROOT, 'tooling/build/bridge-build.mjs'), 'utf8')
+  assert.doesNotMatch(template, /ns === '(ppt|canvas|browser|wall)'|=== '(ppt|canvas|browser|wall)'/, '模板与 helper 不得按套件名特判')
+})
+
+test('renderWorkbenchHost：headless 分支只在声明 editorPackage 时织入（workbench@1 形态）', (t) => {
+  /* 不声明 editorPackage：不得出现拆包 headless 逻辑，保证共享模板改动不影响其它 bridge 的产物字节
+   * （自检里的 editorAvailable 恒为 true 字面量，不读 relay）。 */
+  const plain = renderWorkbenchHost({ ...DOCUMENT_CFG, ns: 'canvas' })
+  assert.doesNotMatch(plain, /editorAvailable === false|relay\.editorAvailable/, '未拆包的 bridge 不得读 relay.editorAvailable')
+  assert.match(plain, /editorAvailable: true,/, '未拆包时自检恒报编辑器可用')
   assertParsesAsModule(t, plain, 'workbench-host-plain')
 
-  /* 声明 editorPackage（ppt 形态）：headless 分支织入。 */
-  const split = renderWorkbenchHost({ ...WORKBENCH_CFG, ns: 'ppt', editorPackage: { dir: 'capyclaw-ppt-editor', pkgName: '@capyclaw/ppt-editor' } })
-  assert.match(split, /editorAvailable: relay\.editorAvailable !== false/, '__host__ 自检要报 editorAvailable')
-  assert.match(split, /relay\.editorAvailable === false \? null : await loadPortal\(\)/, 'headless 时不记台账')
+  /* 声明 editorPackage（ppt 形态）：headless 分支织入自检与日志。 */
+  const split = renderWorkbenchHost({ ...DOCUMENT_CFG, editorPackage: { dir: 'capyclaw-ppt-editor', pkgName: '@capyclaw/ppt-editor' } })
+  assert.match(split, /editorAvailable: relay\.editorAvailable !== false/, '自检要报 editorAvailable')
   assert.match(split, /未安装编辑器成员包（headless）/, 'headless 日志要有提示')
   assert.doesNotMatch(split, /\bundefined\b/)
   assertParsesAsModule(t, split, 'workbench-host-split')
+})
+
+test('renderWorkbenchHost：语义表由 cfg.toolSemantics 决定（模板不再内置任何套件的表）', (t) => {
+  const src = renderWorkbenchHost({
+    ...SERVICE_CFG,
+    toolSemantics: {
+      domainArtifact: 'artifact:deck',
+      groups: [
+        { comment: '产物导出 / 截图', tools: { deck_export: { produces: ['artifact:file/pptx'], consumes: ['artifact:deck'] } } },
+        { tools: { deck_task: { produces: ['result:status'], consumes: [] } } },
+      ],
+      tools: { deck_history: { produces: ["it's"], consumes: ['a\\b'] } },
+    },
+  })
+  assert.match(
+    src,
+    /const DOMAIN_ARTIFACT = 'artifact:deck'\nconst TOOL_SEMANTICS = \{\n  \/\* 产物导出 \/ 截图 \*\/\n  deck_export: \{ produces: \['artifact:file\/pptx'\], consumes: \['artifact:deck'\] \},\n  deck_task: \{ produces: \['result:status'\], consumes: \[\] \},\n  deck_history: \{ produces: \['it\\'s'\], consumes: \['a\\\\b'\] \},\n\}\nconst DEFAULT_SEMANTICS = \{ produces: \['result:status'\], consumes: \[DOMAIN_ARTIFACT\] \}\nfunction semanticsFor\(name\) \{ return TOOL_SEMANTICS\[name\] \|\| DEFAULT_SEMANTICS \}/,
+  )
+  assertParsesAsModule(t, src, 'workbench-host-semantics')
+  const semanticsFor = evalSemanticsFor(src)
+  assert.deepEqual(semanticsFor('deck_export'), { produces: ['artifact:file/pptx'], consumes: ['artifact:deck'] })
+  assert.deepEqual(semanticsFor('deck_history'), { produces: ["it's"], consumes: ['a\\b'] }, '字符串字面量转义后语义不变')
+  assert.deepEqual(semanticsFor('deck_task'), { produces: ['result:status'], consumes: [] })
+  assert.deepEqual(semanticsFor('no-such-tool'), { produces: ['result:status'], consumes: ['artifact:deck'] }, '未登记的工具落缺省条目')
+
+  /* 只给 tools（不给 groups / domainArtifact）也合法：平铺表，无 DOMAIN_ARTIFACT。 */
+  const flat = renderWorkbenchHost({ ...DOCUMENT_CFG, toolSemantics: { tools: { deck_task: { produces: ['result:status'], consumes: [] } } } })
+  assert.match(flat, /const TOOL_SEMANTICS = \{\n  deck_task: \{ produces: \['result:status'\], consumes: \[\] \},\n\}\nconst DEFAULT_SEMANTICS = \{ produces: \[\], consumes: \[\] \}/)
+  assert.doesNotMatch(flat, /DOMAIN_ARTIFACT/)
+})
+
+test('renderWorkbenchHost：toolSemantics 形状非法即构建期抛错，错误点名套件与字段', () => {
+  const entry = { produces: ['result:status'], consumes: [] }
+  const bad = [
+    [{ toolSemantics: [] }, /browser 的 host\.toolSemantics 必须是对象/],
+    [{ toolSemantics: 'deck' }, /browser 的 host\.toolSemantics 必须是对象/],
+    [{ toolSemantics: { nope: 1 } }, /browser 的 host\.toolSemantics 含未知字段：nope（只认 domainArtifact \/ groups \/ tools）/],
+    [{ toolSemantics: { domainArtifact: '' } }, /host\.toolSemantics\.domainArtifact 必须是非空字符串/],
+    [{ toolSemantics: { domainArtifact: 7 } }, /host\.toolSemantics\.domainArtifact 必须是非空字符串/],
+    [{ toolSemantics: { groups: {} } }, /host\.toolSemantics\.groups 必须是数组/],
+    [{ toolSemantics: { groups: [{ tools: entry }] } }, /host\.toolSemantics\.groups\[0\]\.tools 必须是对象/],
+    [{ toolSemantics: { groups: [{ tools: {}, extra: true }] } }, /host\.toolSemantics\.groups\[0\] 含未知字段：extra/],
+    [{ toolSemantics: { groups: [{ comment: 'a */ b', tools: {} }] } }, /groups\[0\]\.comment 必须是单行字符串且不含 '\*\/'/],
+    [{ toolSemantics: { groups: [{ comment: '两\n行', tools: {} }] } }, /groups\[0\]\.comment 必须是单行字符串且不含 '\*\/'/],
+    [{ toolSemantics: { tools: [] } }, /host\.toolSemantics\.tools 必须是对象/],
+    [{ toolSemantics: { tools: { deck_task: null } } }, /host\.toolSemantics\.tools\.deck_task 必须是对象/],
+    [{ toolSemantics: { tools: { 'not a name': entry } } }, /不是合法标识符/],
+    [{ toolSemantics: { tools: { deck_task: { produces: 'result:status', consumes: [] } } } }, /deck_task\.produces 必须是字符串数组/],
+    [{ toolSemantics: { tools: { deck_task: { produces: [], consumes: [1] } } } }, /deck_task\.consumes 必须是字符串数组/],
+    [{ toolSemantics: { tools: { deck_task: { produces: [], consumes: [], note: 'x' } } } }, /deck_task 含未知字段：note（只认 produces \/ consumes）/],
+    [{ toolSemantics: { groups: [{ tools: { deck_task: entry } }], tools: { deck_task: entry } } }, /重复登记了工具 deck_task/],
+  ]
+  for (const [override, pattern] of bad) {
+    assert.throws(() => renderWorkbenchHost({ ...SERVICE_CFG, ...override }), pattern, JSON.stringify(override))
+  }
+})
+
+test('trimLogTail：只在超长时截，截完第一行必是整条日志的开头', () => {
+  const line = (n) => Buffer.from(`[2026-12-08T00:00:${String(n % 60).padStart(2, '0')}.000Z] entry ${String(n).padStart(3, '0')} ${'x'.repeat(40)}\n`)
+  const log = (count) => Buffer.concat(Array.from({ length: count }, (_, i) => line(i)))
+
+  /* 不超长：原样返回（同一引用）。 */
+  const small = log(3)
+  assert.equal(trimLogTail(small, small.length), small)
+  assert.equal(trimLogTail(small, small.length + 1), small)
+
+  /* 超长：不超过 maxBytes，首字符是整行的开头（不留半行），尾行完整，且是原日志的尾部。 */
+  const big = log(200)
+  const trimmed = trimLogTail(big, 1024)
+  assert.ok(trimmed.length > 0 && trimmed.length <= 1024, `截后长度 ${trimmed.length}`)
+  assert.equal(trimmed.toString().startsWith('['), true, '截后不得留半行')
+  assert.equal(trimmed.toString().endsWith('\n'), true, '尾行必须完整')
+  assert.equal(big.toString().endsWith(trimmed.toString()), true, '必须保留尾部')
+
+  /* 截点恰好落在行首：一个字节都不多丢。 */
+  const two = Buffer.concat([line(1), line(2)])
+  assert.equal(trimLogTail(two, line(1).length).toString(), line(2).toString())
+
+  /* 整段没有换行：原样返回（宁可多留，不写空日志）。 */
+  const noNewline = Buffer.alloc(4096, 0x61)
+  assert.equal(trimLogTail(noNewline, 1024), noNewline)
+  /* 截点之后只剩半行、没有可落地的换行：原样返回。 */
+  const halfTail = Buffer.concat([line(1), Buffer.from('half line without newline')])
+  assert.equal(trimLogTail(halfTail, 8), halfTail)
+})
+
+test('两种宿主形态内嵌同一份 trimLogTail：源码逐字等于导出函数，且内嵌的那份真的能跑', () => {
+  const source = trimLogTail.toString()
+  const shapes = [
+    ['document', DOCUMENT_CFG],
+    ['service', SERVICE_CFG],
+    ['service(hasTools: false)', { ...SERVICE_CFG, hasTools: false }],
+  ]
+  for (const [label, cfg] of shapes) {
+    const src = renderWorkbenchHost(cfg)
+    assert.ok(src.includes(source), `${label} 宿主必须内嵌 trimLogTail 原文`)
+    assert.match(src, /fs\.writeFileSync\(file, trimLogTail\(fs\.readFileSync\(file\), 128 \* 1024\)\)/, `${label}：诊断日志超过 256KB 时按整行截到 128KB`)
+    assert.match(src, /fs\.statSync\(file\)\.size > 256 \* 1024/, `${label}：256KB 触发线不变`)
+    assert.doesNotMatch(src, /subarray\(buf\.length - 128 \* 1024\)/, `${label}：旧的按字节截断（会留半行）必须消失`)
+  }
+  /* 把内嵌的那份抠出来执行，与导出函数行为一致（防「文本相同但语义漂移」的盲目信任）。 */
+  const service = renderWorkbenchHost(SERVICE_CFG)
+  const embedded = service.slice(service.indexOf('function trimLogTail('), service.indexOf('\n}\n', service.indexOf('function trimLogTail(')) + 3)
+  const embeddedFn = new Function(`return ${embedded}`)()
+  const big = Buffer.concat(Array.from({ length: 400 }, (_, i) => Buffer.from(`[entry ${i}] ${'y'.repeat(60)}\n`)))
+  for (const maxBytes of [0, 1, 61, 1024, 4000, big.length, big.length + 1]) {
+    assert.deepEqual(Buffer.from(embeddedFn(big, maxBytes)), Buffer.from(trimLogTail(big, maxBytes)), `maxBytes=${maxBytes}`)
+  }
 })
 
 // ---------------------------------------------------------------------------

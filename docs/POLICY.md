@@ -27,7 +27,8 @@ export const { name, inject, apply } = createPlugin({
 | 接口 | 用途 |
 |---|---|
 | `skill-provider@1` | 注册 SKILL.md |
-| `tool-provider@1` | 注册工具面 |
+| `tool-provider@1` | 注册工具面（MCP / 工具面注册表） |
+| `native-tools@1` | 把一组 DSH 原生工具（`ctx.tools.register`）注册进宿主；与 `tool-provider@1` 不要混用 |
 | `runtime-driver@1` | 拉起长驻进程 |
 | `http-router@1` | 挂 HTTP 路由 |
 | `ui-panel@1` | 挂静态界面 |
@@ -36,6 +37,10 @@ export const { name, inject, apply } = createPlugin({
 | `client-panel@1` | 页面开机全局变量 + 可选静态面板 |
 | `own-server@1` | 托管独立 loopback origin（凭据中转/代理） |
 | `service-provider@1` | 向宿主 ctx 提供具名服务 |
+| `workbench@1` | 工作台复合接口：声明 `id` / `mountPath` / `domain` / `setup`，工具面 / 描述符面 / 自检 / 表面握手 / 活动台账的装配由内核适配器完成 |
+
+（共 12 个标准接口；第 13 种形状是 `raw@1` 逃生舱，见 §1.2。完整清单以
+`layers/l0-foundation/capyclaw-foundation/abi/kinds.mjs` 的 `INTERFACE_KINDS` 为准。）
 
 ### 1.2 应用 raw 逃生舱（受控例外）
 
@@ -135,7 +140,7 @@ export const { name, inject, apply } = defineDriver({
 分类与计数以 `npm run check:foundation` 的**实时输出为准**。扫描范围已扩到
 layers + layers/l4-shell + layers/l3-suites + archive/b-suites（审查 H1：套件宿主此前游离闸外）；
 mirror/official 是 layers 的逐字节镜像，由 `npm run d:check` 校验，不在此重复统计。
-整改后的稳定输出：
+整改后的稳定输出（**样例，2026-11 整改当时的历史快照；现状见下方表格与 `npm run check:foundation` 实时输出**）：
 
 ```text
 43 个插件，标准迁移 25，raw 2，driver 6，豁免 9（阶段 P0），跳过 suite 10
@@ -146,7 +151,7 @@ mirror/official 是 layers 的逐字节镜像，由 `npm run d:check` 校验，�
 | 标准接口 | 27 | 11 个套件 skill 包（`createPlugin`+`skillProvider`）+ 已迁 ABI 的独立插件 + 四个桥套件工作台（browser/ppt/canvas/wall，`workbench@1`）+ 三个直连套件宿主（mail/rsp/unkernel，`workbench@1`）+ 网关（gateway，`own-server@1` 多前缀 + `tool-provider@1`）+ 文件中心（file-center，`own-server@1`+`service-provider@1`+`native-tools@1`）+ 顶栏标签宿主（capyclaw-workbench，`own-server@1`+`os.sessions`）（明细以 `npm run check:foundation` 为准） |
 | raw 逃生舱 | 0 | 2026-12-03 已清空：capyclaw-file-center 迁 `own-server@1` 多前缀 + `service-provider@1` + `native-tools@1`；capyclaw-workbench 迁 `own-server@1` 前缀 + `os.sessions` 状态端口（publisher 已归档移出；gateway 已于 2026-12-02 迁出；browser/ppt/canvas/wall 与直连 mail/rsp/unkernel 均已迁 `workbench@1`） |
 | driver 驱动层 | 5 | asset-service、editor-host、service-broker、service-host、tool-host |
-| 登记豁免 | 9 | 见 allowlist 的 grandfathered 段（均带 until + reason） |
+| 登记豁免 | 10 | 见 allowlist 的 grandfathered 段（均带 until + reason；2026-12-03 拆出 portal-hud-host 后由 9 变 10） |
 
 要点：
 

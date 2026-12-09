@@ -36,7 +36,7 @@ A 业务代码 → B 打包（产物零手写） → C 拼装（成员 + 依赖�
 
 | 类 | 目录 | 判据 | 例子 |
 |---|---|---|---|
-| A 套件 | `artifacts/dist/` | 自己带 suite 清单且清单里有成员 | ppt-suite、canvas-suite、browser-suite |
+| A 套件 | `artifacts/dist/` | 自己带 suite 清单且清单里有成员 | ppt-suite、canvas-suite、browser-suite、wall-suite，以及 capyclaw / rsp / mail 等带 suite 清单的 app 套件 |
 | B 独立 | `artifacts/publish/` | 既不是套件、也不被套件引用 | launchpad、plugin-drop、skin-clean |
 | C 组件 | `artifacts/publish-c/` | 被任一 suite 清单列为成员 | workbench、skill、foundation、service-host |
 

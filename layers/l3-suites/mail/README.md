@@ -6,7 +6,7 @@
 
 ## 形态
 
-- 新套件轨道（源码即产物）：`workbench/`（raw@1 宿主插件 + suite-kit 脚手架）、`skill/`（skill provider）、`dsh-suite.json`。
+- 新套件轨道（源码即产物）：`workbench/`（workbench@1 宿主插件 + suite-kit 脚手架）、`skill/`（skill provider）、`dsh-suite.json`。
 - 工具（12 个，`mail_read` 带附件清单、`mail_status` 带邮箱清单，不重复开口）：
   `mail_status`、`mail_list`、`mail_search`、`mail_read`、`mail_save_attachment`、
   `mail_compose`、`mail_send_draft`、`mail_reply`、`mail_forward`、`mail_flag`、`mail_move`、`mail_delete`。

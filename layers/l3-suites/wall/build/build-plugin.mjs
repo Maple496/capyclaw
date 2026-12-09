@@ -8,8 +8,9 @@
  *
  * 流水线实现在 build/bridge-build.mjs 的 runBridgeBuild（各 bridge 共用）；
  * 本文件只保留展示墙侧差异配置。展示墙是最精简的工作台实例：无编辑器打包、
- * 无技能包、无 MCP 工具面；embedded-host.mjs 来自 src/server（手写精简版，
- * 照 browser 先例），lib/host.mjs 由流水线统一生成。产物目录不允许手写文件（白名单闸）。
+ * 无技能包、无 MCP 工具面；embedded-host.mjs 与 lib/host.mjs 都由流水线的宿主模板生成
+ * （host.layout = 'service' + hasTools: false：零工具的服务类工作台）。
+ * 产物目录不允许手写文件（白名单闸）。
  */
 import { resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
@@ -47,8 +48,8 @@ await runBridgeBuild({
     ns: 'wall',
     nsLabel: 'Wall',
     /* 工作台形态：workbench@1 标准接口（不是 raw@1）。展示墙零工具，但仍是
-     * 一个工作台：入口 plugin.mjs 声明工作台 id/domain，业务启动在
-     * src/server/embedded-host.mjs 的 setup，面装配由内核适配器完成。 */
+     * 一个工作台：入口 plugin.mjs 声明工作台 id/domain，业务启动在宿主模板生成的
+     * server/embedded-host.mjs 的 setup，面装配由内核适配器完成。 */
     workbenchAbi: 'workbench',
     /* 展示墙是桥，但不提供文档模型（它是选择器，不是编辑器）。 */
     bridge: { model: null },
@@ -72,7 +73,19 @@ await runBridgeBuild({
     contractCapabilitiesSource: 'raw',
     workbenchDir: 'capyclaw-wall-workbench',
     suiteDir: 'capyclaw-wall-suite',
-    host: null,
+    /* 宿主模板：service 形态（与 browser 共用一份）。展示墙零工具（hasTools: false → 空注册表），
+     * 不碰 toolHost / assets / 引擎配置 / exec；标题与日志称呼沿用展示墙过去的说法。 */
+    host: {
+      pkgName: '@capyclaw/wall-workbench',
+      ns: 'wall',
+      layout: 'service',
+      envHome: 'WALL_BRIDGE_HOME',
+      homeDefault: '.dsh-wall-bridge',
+      hasTools: false,
+      titleDefault: '展示墙',
+      logNoun: '墙',
+      pageLogLabel: '展示墙',
+    },
     workbench: {
       pkgName: '@capyclaw/wall-workbench',
       envHome: 'WALL_BRIDGE_HOME',
@@ -104,6 +117,8 @@ await runBridgeBuild({
     copies: COPIES,
     /* 选择器页是业务静态资产，源码住在 src/ 下，构建整目录同步进产物。 */
     copyDirs: [['src/ui', 'ui']],
+    /* 宿主收进模板后，旧的有界日志模块不再随包发布：清掉历史产物里的孤儿副本。 */
+    legacyDirs: ['server/activate-log.mjs'],
     kitInfra: ['http', 'tuning'],
     required,
   },

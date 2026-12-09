@@ -33,7 +33,7 @@ test('starter manifest is exactly the user-authoritative bundle scope', async ()
     '@capyclaw/browser-suite', '@capyclaw/ppt-suite', '@capyclaw/canvas-suite', '@capyclaw/rsp-suite',
     '@capyclaw/capyclaw-suite',
     '@capyclaw/session-keeper', '@capyclaw/session-tabs', '@capyclaw/window-kit', '@capyclaw/portal-hud',
-    '@capyclaw/wall-suite', '@capyclaw/caption-map', '@capyclaw/skin-clean',
+    '@capyclaw/wall-suite', '@capyclaw/caption-map', '@capyclaw/skin-clean', '@capyclaw/framework',
   ]
   for (const name of expected) assert.ok(byName[name], `manifest must include ${name}`)
   assert.equal(MANIFEST.packages.length, expected.length, 'manifest must contain exactly the authoritative scope')
@@ -70,10 +70,13 @@ test('starter manifest is exactly the user-authoritative bundle scope', async ()
   // demand, never pushed onto every user's profile (it would also drag plugin-validator in).
   assert.equal(byName['@capyclaw/publisher'], undefined, 'author-only publisher must not be a starter install target')
   // `optional: true` is the real "do not download this for a new user" switch (required:false
-  // is display-only). Exactly two qualify: the standalone empty-state wall (portal-hud already
-  // ships a complete built-in one) and the CapyClaw brand skin. Both stay managed once present.
+  // is display-only). Three qualify: the standalone empty-state wall (portal-hud already ships a
+  // complete built-in one), the CapyClaw brand skin, and the environment framework (2026-12-09
+  // user-authorized registration: it compiles the member rows above into one bundle, so a fresh
+  // profile keeps installing the members individually; a profile that adopts the framework keeps
+  // it managed instead of being reported as an out-of-scope package). All stay managed once present.
   const optional = MANIFEST.packages.filter((p) => p.optional === true).map((p) => p.name).sort()
-  assert.deepEqual(optional, ['@capyclaw/skin-clean', '@capyclaw/wall-suite'])
+  assert.deepEqual(optional, ['@capyclaw/framework', '@capyclaw/skin-clean', '@capyclaw/wall-suite'])
   for (const item of MANIFEST.packages) if (item.optional) assert.equal(item.required, false, `${item.name} is optional, so it cannot also be required`)
   // The installer never lists itself (avoids replacing the running plugin mid-apply).
   assert.equal(byName['capyclaw'], undefined)

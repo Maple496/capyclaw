@@ -8,7 +8,8 @@
 > **快照说明（2026-11-09 那次跑批的实测值，不要当现状读）**：本文里的工具数（ppt 27 / canvas 22）、
 > 包数（28）、services.json 形态（canvas 单服务 + ppt 双服务）都是当时的数字。此后端口与生命周期
 > 解耦（工作台改宿主进程内插件）、ppt 工具增至 32、`layers/l3-suites/ppt` 补了 13 个自有单测，
-> 现有口径请以 `A/README.md`、各项目 README 与 `npm run check` 的实际输出为准。
+> 现有口径请以 `layers/l3-suites/README.md`、各套件目录下的 README 与 `npm run check` 的实际输出为准
+> （原 `A/README.md` 已随 2026-12-02 布局迁移搬走，新旧对照见 `docs/repo-layout.md`）。
 
 ## 一、端到端验证矩阵（六层 65 项，全绿）
 

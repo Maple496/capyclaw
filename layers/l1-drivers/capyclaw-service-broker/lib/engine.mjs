@@ -749,7 +749,9 @@ export class ServiceEngine {
     return true
   }
 
-  /* ---------- 端口活动（基建能力，业务插件零代码） ---------- */
+  /* ---------- 端口活动（基建能力，业务插件零代码） ----------
+   * 分层例外：broker 是独立进程、没有 ctx 可注入 portal，记账/关窗用动态 import；
+   * 已登记在 meta/architecture.json 的 exceptions（until P1 平台服务改造）。 */
 
   /**
    * 把自己的服务记进「端口活动台账」——**不开窗**。

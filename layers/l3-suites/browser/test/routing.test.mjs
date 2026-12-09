@@ -46,7 +46,9 @@ test('browser 路由卡内容完整，且明确覆盖「打开网站」、把桌
 })
 
 test('入口以 workbench@1 标准插件声明工作台，domain=browser（路由卡必被声明）', () => {
-  const src = fs.readFileSync(path.join(ROOT, 'src', 'server', 'embedded-host.mjs'), 'utf8')
+  /* 宿主自 2026-12-08 起由 build-plugin.mjs 的 host 配置经模板生成（tooling/build/bridge-build.mjs，
+   * service 形态），所以读产物而不是 src；断言不变。 */
+  const src = fs.readFileSync(path.join(ROOT, 'artifacts', 'plugin', 'capyclaw-browser-workbench', 'server', 'embedded-host.mjs'), 'utf8')
   const entry = fs.readFileSync(path.join(ROOT, 'artifacts', 'plugin', 'capyclaw-browser-workbench', 'plugin.mjs'), 'utf8')
   /* 标准接口：入口声明插件（ABI 校验点），宿主只提供身份数据 + setup。 */
   assert.match(entry, /from '@capyclaw\/foundation\/abi'/, '入口必须走 foundation ABI（标准插件，不是手写装配）')
@@ -54,6 +56,9 @@ test('入口以 workbench@1 标准插件声明工作台，domain=browser（路�
   assert.match(entry, /implements:\s*\[\s*workbench\(\{[\s\S]*?domain:\s*'browser'/, "入口必须声明 workbench({ domain: 'browser' })，领域归属只此一处")
   assert.match(entry, /requires:\s*\[\s*'os\.workbench@\^1'\s*\]/, '必须声明 os.workbench 能力依赖（依赖倒置：端口由内核提供）')
   assert.doesNotMatch(entry, /rawPlugin\(/, '工作台不得再走 raw@1 逃生舱')
+  /* 生成的 service 宿主必须把 relay 的注册表（卡挂在它上面）原样交回内核，domain 绑定 browser。 */
+  assert.match(src, /registry: relay\.tools,/, '宿主必须交回 relay.tools（registry.ROUTING 在它上面），卡才能随注册表进路由表')
+  assert.match(src, /domain: 'browser'/, '宿主句柄的 domain 必须是 browser')
   assert.doesNotMatch(src, /tools\.register\(/, '装配细节属于内核适配器：宿主内不得再手写 tools.register')
   assert.doesNotMatch(src, /@capyclaw\/suite-kit/, '应用层不得依赖装配库：面装配唯一实现在 foundation/lib/workbench/faces.mjs')
   assert.doesNotMatch(src, /createPlugin\(/, '插件声明在入口，宿主不做 ABI 声明')

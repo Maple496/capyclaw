@@ -15,7 +15,7 @@ export const { name, inject, apply } = createPlugin({
     domain: 'wall',
     title: '展示墙工作台运行时',
     suite: 'wall',
-    controlMode: 'wall',
+    controlMode: 'interface',
     setup: activate,
   })],
 }, import.meta.url)

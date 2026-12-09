@@ -5,7 +5,7 @@
 | 文件 | 作用 | npm 入口 |
 |---|---|---|
 | `bootstrap.mjs` | 干净环境重建（安装 → 构建 → 冒烟） | `npm run bootstrap` |
-| `build-all.mjs` | 并行构建三个 bridge（调 `tooling/build`） | `npm run build` |
+| `build-all.mjs` | 并行构建四个 bridge（ppt/canvas/browser/wall，调 `tooling/build`） | `npm run build` |
 | `e2e-all.mjs` | 八层 e2e 入口（L1–L8） | `npm run test:e2e` / `npm run verify:delivery` |
 
 ## 子目录
@@ -19,10 +19,21 @@ verify/        verify-delivery（交付证据全链）、verify-standalone（每
 e2e/           L1–L8 各层实现 + harness（L1 套件清单按 tooling/build 的新装配管线
                expandBasePackages + composeSuites 校验，不再调旧 suite:compose CLI）
 sandbox/       隔离环境验证（真实 dsh 激活、安装契约）
-test/          scripts 自身的单元测试
+test/          scripts 自身的单元测试（workbench-conformance.test.mjs：每个 app 的真实工作台入口
+               经内核挂载后逐面自检——路由 / 原生工具 / 路由卡 / HTTP / MCP / 描述符 / 释放 七面，
+               与 npm run check:conformance 共用同一探针 tooling/build/lib/workbench-probe.mjs；
+               已接进 npm run test:build）
+gates/        MCP / UI 两条契约线的验收闸（gate:mcp、gate:ui）与契约基线（contract-baseline/<id>.json）；
+               contract-surface.mjs 做契约面投影与基线 diff，npm run contract:baseline 重新生成基线
+perf/         客户端成本基准：client-boot-cost（每个 client/*.js 的解析 + 注册启动成本）、
+               client-poll-cost（portal-hud 空闲轮询的单拍耗时）
 lib/           共享库（publish-set、visibility 等）
 bench/         性能基准
 ```
+
+`npm run check` 链里与工作台相关的两道闸实现在 `tooling/build/`，不在 `scripts/checks/`：
+`check:apps`（`tooling/build/check-app-standard.mjs`，App 标准十条规则）与
+`check:conformance`（`tooling/build/check-workbench-conformance.mjs`，上面的七面自检）。
 
 ## 进程闸（`checks/check-child-process.mjs`）
 
@@ -76,6 +87,6 @@ npm run verify:runtime        # check:profile + check:drift
 
 - 新增闸放 `checks/`，新增发布步骤放 `release/`，别放顶层；
 - 顶层只允许「用户会直接敲」的入口脚本；
-- 所有脚本从自身位置推算仓库根时要按目录深度写 `'..'`（`checks/`、`release/`、`verify/`、
-  `maintenance/` 都是两层，用 `'..', '..'`）；
+- 所有脚本从自身位置推算仓库根时要按目录深度写 `'..'`（`checks/`、`release/`、`verify/`、`gates/`、
+  `perf/`、`e2e/`、`sandbox/`、`test/`、`lib/` 都是两层，用 `'..', '..'`）；
 - 脚本里引用其他脚本用相对导入，不写死仓库绝对路径。

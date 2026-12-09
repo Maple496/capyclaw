@@ -35,6 +35,8 @@
     source: null,
     name: 'default',
     offset: 0,
+    opened: false,
+    visibility: 'foreground',
     decoder: new TextDecoder('utf-8'),
     lines: [''],
     col: 0,
@@ -218,6 +220,42 @@
     source.onopen = () => setTermState('已连接', 'ok')
   }
 
+  /* ---------- 表面生命周期（标准：只有渲染面响应可见性） ----------
+   * 这个页面唯一的渲染面就是那条 SSE 终端流：
+   *   suspendRender  hidden/detached —— 关掉 SSE（渲染面全停）；pty 在服务端继续跑，
+   *                  隐藏期间的输出留在 term 缓冲区，不算丢掉，也不触发 close。
+   *   resumeRender    foreground/background —— 用 since=term.offset 重连，把漏掉的字节补回来。
+   *   rehydrate       foreground —— 重画一次（宿主可能回收过 iframe 内容）。
+   * 工具面（linux_*）与 pty 数据面始终在线，AI 的无头观察不受影响（清单 headlessObservation 的依据）。
+   */
+  const surface = { suspended: false }
+
+  function suspendRender() {
+    if (surface.suspended) return
+    surface.suspended = true
+    closeSource()
+  }
+
+  function resumeRender() {
+    if (!surface.suspended) return
+    surface.suspended = false
+    if (!term.source && term.opened) connectStream()
+  }
+
+  function rehydrate() {
+    if (!term.source && term.opened) connectStream()
+    render()
+  }
+
+  if (window.CapyclawVisibility) {
+    window.CapyclawVisibility.attach({
+      onVisibility: (state) => { term.visibility = state },
+      suspendRender: suspendRender,
+      resumeRender: resumeRender,
+      rehydrate: rehydrate,
+    })
+  }
+
   async function sendInput(data) {
     try {
       await request('api/term/input', { method: 'POST', body: JSON.stringify({ name: term.name, data }) })
@@ -233,13 +271,15 @@
     term.rows = size.rows
     try {
       await request('api/term/open', { method: 'POST', body: JSON.stringify({ name: term.name, cols: term.cols, rows: term.rows }) })
+      term.opened = true
       term.offset = 0
       term.reauto = 0
       term.lines = ['']
       term.col = 0
       term.pending = ''
       term.screen.textContent = ''
-      connectStream()
+      /* 隐藏期间只开 pty、不拉渲染流；回前台由 resumeRender 补连（since=0）。 */
+      if (!surface.suspended) connectStream()
       await syncSize(true) // 已有终端可能是别的尺寸（比如 AI 先开的），对齐到当前窗口
       term.box.focus()
     } catch (error) {
@@ -250,6 +290,7 @@
   }
 
   async function closeTerminal() {
+    term.opened = false
     closeSource()
     try {
       await request('api/term/close', { method: 'POST', body: JSON.stringify({ name: term.name }) })

@@ -31,8 +31,8 @@
 layers/l0-foundation/   基石层：foundation（ABI/内核）、plugin-kit
 layers/l1-drivers/      驱动层：service-host / tool-host / asset-service / editor-host / service-broker / gateway
 layers/l2-libraries/    库层：suite-kit / document-workbench / host-shell / window-kit
-layers/l3-suites/       套件层：ppt / canvas / browser / wall / mail / rsp / unkernel / capyclaw …
-layers/l4-shell/        外壳层：portal-hud / session-keeper / session-tabs / caption-map / chat-slot / skin-clean / plugin-drop
+layers/l3-suites/       套件层：ppt / canvas / browser / wall / mail / rsp / unkernel / capyclaw / demo …
+layers/l4-shell/        外壳层：portal-hud / portal-hud-host / session-keeper / session-tabs / caption-map / chat-slot / skin-clean / plugin-drop / delegation-channel / capyclaw
 
 tooling/build/          唯一构建与拼装实现（bridge-build / assemble-app / app-scaffold / base 登记）
 tooling/tools/          打包 / 校验 / 生成工具（plugin-release、plugin-generator、check 脚本库）
@@ -54,7 +54,7 @@ docs/ meta/ scripts/    文档、生成清单与准入表、运维入口（scrip
 
 `mirror/` 只装共用的基础组件，功能包留在 `layers/` 原地（只删掉 patch 里的公共行）。公共基建行只在 `@capyclaw/core` 里插一次，因此任一功能包都能单独卸载，不会再撞 `bundle-in-use`。代价是每个功能包都要求同一 profile 里启用 core（DSH 的 bundle manifest 没有依赖字段，无法自动带装）；`core` 的 zip 已把六个组件实体化，装一个包即基建齐备。`mirror/index.json` **不进**仓根 `index.json`，也不进整源包。
 
-改组件或改 core 之后跑 `npm run d:sync`（同步 `layers/` → `mirror/`、重建 core、逐字节自检、出 zip、重建 mirror 索引）；提交前用 `npm run d:check`。三个 workbench 是**成员包**（`dsh.member: true`，不带 `cordis.patch.yml`），`mcp-*` 行只由各自 suite 声明——这样套件与 workbench 同装也不会互相锁死卸载。
+改组件或改 core 之后跑 `npm run d:sync`（同步 `layers/` → `mirror/`、重建 core、逐字节自检、出 zip、重建 mirror 索引）；提交前用 `npm run d:check`。workbench 是**成员包**（`dsh.member: true`，不带 `cordis.patch.yml`），`mcp-*` 行只由各自 suite 声明——这样套件与 workbench 同装也不会互相锁死卸载。
 
 跨层的东西留在仓根：`index.json`（源索引）、`dist/`（整源包、验证证据、运行时）、`scripts/`、`docs/`、`meta/capyclaw-registry.json`。
 
@@ -82,7 +82,7 @@ package-lock.json   依赖锁
 .gitignore / .gitattributes
 
 meta/capyclaw-registry.json      可发布插件清单（npm run gen-registry 生成）
-meta/foundation.allowlist.json   基石层 raw@1 插件白名单（准入闸读取）
+meta/foundation.allowlist.json   基石层准入表：raw 逃生舱（当前为空）/ drivers 驱动层 / grandfathered 登记豁免（npm run check:foundation 读取）
 meta/npm-table.md                npm 包清单（npm run gen-npm-table 生成，README 内嵌同源）
 ```
 
@@ -110,13 +110,16 @@ layers/l3-suites/*/src    →   artifacts/suites/<bridge>/package  →  artifact
   `artifacts/publish-c` 组件（供套件流水线拼装，不直接安装）；源索引是仓库根的 `index.json`。
 
 ```bash
-npm install                     # 建立 workspace 链接
+npm ci                          # 按 package-lock.json 安装（node 版本见 .nvmrc、npm 版本见 packageManager；
+                                # 新增/变更依赖时才用 npm install，并提交锁文件）
 
-npm run build                   # 构建三个 bridge 的插件包（→ layers/l3-suites/<id>/artifacts/plugin/）
+npm run build                   # 构建四个 bridge（ppt/canvas/browser/wall）的插件包（→ layers/l3-suites/<id>/artifacts/plugin/）
+npm run check:repro             # 可复现闸：工具链钉死（.nvmrc/packageManager/lockfile）+ 两次干净构建产物指纹一致（CI 另在三套 OS 上对拍）
 npm run check                   # 构建漂移（含未登记文件） + 结构/导出/patch/输出位置与新鲜度/registry 一致性
 npm run validate-all            # 校验全部插件结构
 npm run assemble                # 拼装全部 app → artifacts/suites/<app>/package/（标准见 docs/APP-STANDARD.md）
 npm run check:assemble          # 拼装产物是否落后于源码（CI 常态闸）
+npm run check:locks             # 组合锁闸：composition.lock.json 与拼装产物逐个成员一致
 npm run check:apps              # App 标准闸：身份/单一职责/能力闭包/面唯一/版本/导入内聚
 
 npm run release                 # 一键：build→lint→校验→assemble→zip→index→整源包→源校验→独立运行闸→registry
@@ -124,7 +127,7 @@ npm run release-all             # 只打包全部可发布插件 → artifacts/{
 npm run release-index           # 只重建 index.json
 npm run release-source          # 只生成整源包 → dist/source/（默认保留最新 1 份）
 npm run verify:standalone       # 打包运行闸：每个 zip 解压后可独立校验/加载/启动
-npm run compose:suites          # 三个 suite 组合预览 → artifacts/suites/<bridge>/
+npm run compose:suites          # 三个 suite 组合预览 → artifacts/suites/<bridge>/（ppt/canvas/browser；wall 没有 suite 组合）
 
 npm run check-registry          # registry 一致性检查
 npm run clean                   # dist 回收计划（dry-run）；clean:apply 执行
@@ -158,28 +161,37 @@ npm run validate-plugin -- ./my-plugins/dsh-my-plugin/plugin/dsh-my-plugin
 
 ```
 layers/l3-suites/     产品项目（每个项目自带 src / build / artifacts / assets）
-  ppt/        PPTist 工作台：workbench + 8 个 skill + suite（10 个包）
-  canvas/     Canvas 文档工作台：workbench + 4 个 skill + suite（6 个包）
-  browser/    浏览器操控工作台：workbench + 3 个 skill + suite（5 个包）
-  说明见 layers/l3-suites/README.md
+  ppt/        PPTist 工作台（bridge）：workbench + editor + 2 个 skill + suite（5 个包）
+  canvas/     Canvas 文档工作台（bridge）：workbench + 4 个 skill + suite（6 个包）
+  browser/    浏览器操控工作台（bridge）：workbench + 3 个 skill + suite（5 个包）
+  wall/       展示墙（bridge）：workbench + suite（2 个包，零工具）
+  capyclaw/   CapyClaw 顶栏会话标签宿主 + 文件中心（direct）：workbench + file-center
+  rsp/        RSP/1 远程屏幕操控工作台（direct）：workbench + skill
+  mail/       邮件工作台（direct）：workbench + skill
+  unkernel/   Linux 沙箱工作台（direct）：workbench + skill
+  demo/       演示工作台（direct，脚手架样例）：workbench + skill
+  说明见 layers/l3-suites/README.md；新增 app 见 docs/APP-STANDARD.md §5 与 tooling/build/app-scaffold.mjs
 
-tooling/build/        构建期基建（三项目共用，唯一实现）
-  bridge-build.mjs       流水线：契约快照 / 共享快照 / 编辑器打包 / skill 包 / 组合锁
-  bridges.mjs            项目清单（build-all、e2e、suite 对账都从这里取）
-  supply.manifest.json   基建供应表（公共插件快照 + kit 拼接文件）
+tooling/build/        构建期基建（四个 bridge 项目共用，唯一实现）
+  bridge-build.mjs            流水线：契约快照 / 共享快照 / 编辑器打包 / skill 包 / 组合锁
+  apps.mjs                    App 注册表：扫描各 app 目录的 capyclaw.app.json，派生 APPS
+  bridges.mjs                 桥套件视图：从 APPS 里取 kind=bridge 的项目（build-all、e2e、suite 对账都从这里取）
+  lib/app-shape.mjs           App 形状读取器：闸与脚手架共用的只读口径（清单占用 / 表面入口 / workbench 字面量核对）
+  app-scaffold.mjs            App 脚手架：一步生成接入即合规的 direct app 骨架
+  check-app-standard.mjs      App 标准闸（npm run check:apps）：身份 / 单一职责 / 能力闭包 / 面唯一 / 版本等十条规则
+  lib/workbench-probe.mjs     真实内核挂载探针：把真实插件入口挂进 foundation 内核逐面自检（闸与测试共用）
+  check-workbench-conformance.mjs   工作台一致性闸（npm run check:conformance）：七面自检
+  supply.manifest.json        基建供应表（公共插件快照 + kit 拼接文件）
   sync-shared.mjs        公共插件快照生成
   lint-skills-core.mjs   技能 lint 公共核
   check-suite-drift.mjs  suite 元数据一致性闸
 
-layers/     运行时基建
-  ├─ 构建库（不加载进 dsh）
-  │    @capyclaw/plugin-kit     插件 SDK：HTTP/MCP、校验、打包（pack/zip）、技能 provider
-  │    @capyclaw/suite-kit      suite/domain 清单校验与组合（validate/compose/profile）
-  └─ 基建级插件（发布产品）
-       service-host / tool-host / asset-service / editor-host / service-broker
-       skills-service    （独立技能服务，ppt-suite 依赖）
-       （@capyclaw/*，均在 registry）
-       document-workbench （workbench 的运行时依赖）
+layers/     运行时基建（五层，依赖单向向下；只列各层实际存在的包）
+  l0-foundation/   基石层：@capyclaw/foundation（ABI/内核）、@capyclaw/plugin-kit（插件 SDK：HTTP/MCP、校验、打包、技能 provider）
+  l1-drivers/      驱动层：service-host / tool-host / asset-service / editor-host / service-broker / gateway
+  l2-libraries/    库层：suite-kit（suite/domain 清单校验与组合）、document-workbench（workbench 的运行时依赖）、host-shell、portal、window-kit
+  l3-suites/       套件层：上方目录表里的各 app（另有被控端代理 rsp-agent-win，见 layers/l3-suites/README.md）
+  l4-shell/        外壳层：独立插件，见下方
 
 tooling/tools/        插件工具链
   plugin-generator   脚手架（create-plugin）
@@ -187,8 +199,8 @@ tooling/tools/        插件工具链
   plugin-release     zip / index / 整源包打包与发布闸
 
 layers/l4-shell/   独立插件（发布产品，解压即装）
-  plugin-drop、portal-hud、chat-slot、caption-map、session-keeper、session-tabs、
-  skin-clean、delegation-channel；archive/ 保源码的退役件
+  plugin-drop、portal-hud、portal-hud-host、chat-slot、caption-map、session-keeper、session-tabs、
+  skin-clean、delegation-channel、capyclaw；archive/ 保源码的退役件
 archive/b-suites/     私有组合入口（当前无在册套件；archive/ 存已归档组合）
 
 scripts/      仓库运维入口（build-all、校验、registry 生成、发布、e2e）
@@ -276,6 +288,7 @@ dsh profile 里链接的包，也就是本仓目录，没有 `root` 参数）。
 | [`@capyclaw/delegation-channel`](https://www.npmjs.com/package/@capyclaw/delegation-channel) | 0.1.2 | Subagent delegation channel for capyclaw |
 | [`@capyclaw/editor-host`](https://www.npmjs.com/package/@capyclaw/editor-host) | 0.1.12 | DSH 公共编辑器宿主插件：静态托管、租约仲裁、心跳与连接状态，向插件提供 ct |
 | [`@capyclaw/foundation`](https://www.npmjs.com/package/@capyclaw/foundation) | 0.1.29 | dsh 插件基石层：接口 ABI、插件加载器与内核服务 ctx.os |
+| [`@capyclaw/framework`](https://www.npmjs.com/package/@capyclaw/framework) | 0.1.0 | CapyClaw 环境框架：一个包提供全部非 app 环境（基建服务 + 桌面外 |
 | [`@capyclaw/gateway`](https://www.npmjs.com/package/@capyclaw/gateway) | 0.1.8 | 统一入口网关：把本会话产出的静态产物与工作台，挂到 DSH 自带 Web 服务的 |
 | [`@capyclaw/mail-suite`](https://www.npmjs.com/package/@capyclaw/mail-suite) | 0.1.1 | 邮件工作台套件：workbench（本机 Himalaya 引擎 + 三栏页面  |
 | [`@capyclaw/plugin-drop`](https://www.npmjs.com/package/@capyclaw/plugin-drop) | 0.1.8 | 把插件压缩包拖到插件页直接安装：自动解包、校验 package.json 与补丁 |
@@ -296,7 +309,7 @@ dsh profile 里链接的包，也就是本仓目录，没有 `root` 参数）。
 | [`@capyclaw/wall-suite`](https://www.npmjs.com/package/@capyclaw/wall-suite) | 0.1.6 | 主区空态选择器（挂在 dsh 的 /capyclaw/wall，路由与端口由基建 |
 | [`@capyclaw/wall-workbench`](https://www.npmjs.com/package/@capyclaw/wall-workbench) | 0.1.7 | 展示墙工作台运行时：主区空态选择器（列出已注册工作台类型，点选显式认领会话模式） |
 | [`@capyclaw/window-kit`](https://www.npmjs.com/package/@capyclaw/window-kit) | 0.1.6 | 窗口几何与 dsh DOM 探针的唯一底座：fitRect 夹算式、frameL |
-| [`capyclaw`](https://www.npmjs.com/package/capyclaw) | 0.14.34 | Portable DSH environment setup and profi |
+| [`capyclaw`](https://www.npmjs.com/package/capyclaw) | 0.15.0 | Portable DSH environment setup and profi |
 
 ### 工具链(tooling/tools/)
 

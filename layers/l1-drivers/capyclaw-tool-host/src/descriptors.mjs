@@ -11,9 +11,16 @@
  *    validateCapabilityDescriptor）；本模块只做最小结构兜底，保持零依赖、可单测。
  *  - baseUrl 是套件的调用入口（service-host 的 app.url，embedded 模式也有值），
  *    编排器据此走 HTTP MCP tools/call，而不是 ctx.tools.execute（后者需要 Agent scope，太重）。
+ *
+ * controlMode 词表不在本文件定义：单一真源是 foundation abi/control-mode.mjs（经
+ * `@capyclaw/foundation/abi` 导出，tool-host/src 已依赖该包），本模块 import 后再转出，
+ * 供构建闸与测试取用。2026-12-08 事故：桥模板自带第二份词表并把 app 名写成 controlMode，
+ * canvas/ppt 54 条描述符整批被拒——词表只留一份，写错在构建期/挂载期就报。
  */
+import { CONTROL_MODES } from '@capyclaw/foundation/abi'
 
-const CONTROL_MODES = new Set(['interface', 'browser'])
+export { CONTROL_MODES }
+
 const KINDS = new Set(['read', 'write', 'control'])
 
 /** 结尾 `/*` 前缀通配：`artifact:image/*` 命中 `artifact:image/png`。 */
@@ -51,7 +58,7 @@ function structuralCheck(descriptor) {
   if (!descriptor.name || typeof descriptor.name !== 'string') errors.push('缺少 name')
   if (!descriptor.suite || typeof descriptor.suite !== 'string') errors.push('缺少 suite')
   if (!descriptor.capability || typeof descriptor.capability !== 'string') errors.push('缺少 capability（能力语义）')
-  if (!CONTROL_MODES.has(descriptor.controlMode)) errors.push(`controlMode 必须是 interface|browser，收到 ${descriptor.controlMode}`)
+  if (!CONTROL_MODES.includes(descriptor.controlMode)) errors.push(`controlMode 必须是 ${CONTROL_MODES.join('|')}，收到 ${descriptor.controlMode}`)
   if (!KINDS.has(descriptor.kind)) errors.push(`kind 必须是 read|write|control，收到 ${descriptor.kind}`)
   return errors
 }

@@ -4695,9 +4695,13 @@ endobj
     return el;
   }
 
+  // layers/l0-foundation/capyclaw-foundation/abi/control-mode.mjs
+  var CONTROL_MODES = Object.freeze(["interface", "browser"]);
+
   // layers/l0-foundation/capyclaw-foundation/abi/kinds.mjs
   var nonEmpty = { type: "string", minLength: 1 };
   var kebab = { type: "string", pattern: "^[a-z0-9]+(?:-[a-z0-9]+)*$" };
+  var controlModeSchema = { type: "string", enum: [...CONTROL_MODES] };
   var INTERFACE_KINDS = Object.freeze({
     "skill-provider@1": Object.freeze({
       kind: "skill-provider@1",
@@ -4992,7 +4996,7 @@ endobj
           domain: kebab,
           title: nonEmpty,
           suite: nonEmpty,
-          controlMode: nonEmpty,
+          controlMode: controlModeSchema,
           setup: { type: "function" }
         }
       })

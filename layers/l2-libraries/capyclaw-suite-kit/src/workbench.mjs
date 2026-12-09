@@ -12,7 +12,9 @@
  * 框架职责（A 不再考虑）：
  *   - serviceHost / 内置 createServiceApp 的选择与降级
  *   - 端口复用、单实例锁、优雅关闭、请求超时
- *   - MCP Streamable HTTP handler 装配与契约拒绝
+ *   - embedded 挂载前缀冲突探测（与骨架 A host.mjs 同款：被占即 bail——回收资源、
+ *     写 bail-prefix-taken 台账、抛 code 'prefix-taken'）
+ *   - MCP Streamable HTTP handler 装配（registry 形态，与骨架 A mcp.mjs 同形）与契约拒绝
  *   - 对象仓库（/assets）兜底
  *   - bridge.json 发现文件写入与清理
  *   - 独立运行入口（node server/relay.mjs --port --dir）
@@ -32,6 +34,10 @@ import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
+
+import { appendLedger, ledgerFileFor } from '@capyclaw/plugin-kit/ledger'
+
+import { guardRegistry } from './mcp.mjs'
 
 /* 2026-11-30 收敛：本模块的原实现是 tooling/build/framework/workbench-framework.mjs，
  * 由构建脚本原样拷进每个工作台包（8 份副本）。现在它只存在于本包，工作台侧由
@@ -99,7 +105,6 @@ export function createWorkbench(spec) {
         : path.join(os.homedir(), spec.defaultHome || `.dsh-${spec.id}`))
 
     const { createServiceApp } = await import('@capyclaw/service-host/src')
-    const { createMcpHandler } = await import('@capyclaw/plugin-kit/service/mcp-http')
 
     const contractState = spec.contract
       ? spec.contract.inspect(packageDir, spec.contract.version)
@@ -186,6 +191,30 @@ export function createWorkbench(spec) {
     for (const route of spec.routes(ctx) || []) app.use(route)
 
     const tuning = spec.getTuning ? spec.getTuning() : {}
+
+    /* 前缀冲突与骨架 A（host.mjs）同款探测：先占一下 mountPrefix 再立即释放，被占即 bail。
+     * service-host 的 listen 自带「重复前缀 → 降级挂载 + 重试」的阶梯，但那是给「旧实例
+     * 正在释放」准备的；前缀真被别的插件占了时，悄悄降级挂载只会让本套件的路由全部 404
+     * 而 healthz 照样绿——与骨架 A 一样选择不挂载、写台账、明确报错。 */
+    if (embeddable && !probeMountPrefix(webServer, mountPrefix)) {
+      await closeCreatedResources('路由前缀被占用')
+      const message = `${spec.id}: 路由前缀 ${mountPrefix} 已被占用，本条目不挂载（不影响其它插件）`
+      appendLedger({
+        source: 'suite-kit',
+        name: spec.id,
+        phase: 'activate',
+        action: 'bail-prefix-taken',
+        ok: false,
+        mountPath: mountPrefix,
+        code: 'prefix-taken',
+        message: `路由前缀 ${mountPrefix} 已被占用`,
+      }, { file: ledgerFileFor(ctx.profileContext?.dir || process.env.DSH_PROFILE_DIR || null) })
+      console.error(`[${spec.id}] ${message}`)
+      const error = new Error(message)
+      error.code = 'prefix-taken'
+      throw error
+    }
+
     let info
     try {
       info = embeddable
@@ -276,19 +305,19 @@ export function createWorkbench(spec) {
         const TOOLS = registry.TOOLS || []
         ctx.tools = TOOLS
         ctx.toolsRegistry = registry
-        const mcpHandler = createMcpHandler({
-          tools: TOOLS,
-          callTool: (name, args) => {
-            if (!contractState.ok && !registry.exemptTool?.(name)) {
-              throw new Error(
-                `契约快照与运行时 major 不一致，已拒绝 ${name}：` +
-                  `${spec.contract.describe?.(contractState) || ''}。请重装/升级对应 suite 后重试。`,
-              )
-            }
-            const impl = registry.TOOL_IMPL[name]
-            if (!impl) throw new Error('未知工具: ' + name)
-            return impl(args)
-          },
+        /* MCP 装配与骨架 A（mcp.mjs createWorkbenchMcp）同形：registry 形态（活引用），
+         * 不再手写 { tools, callTool } 分发。契约守卫套在 registry 的 TOOL_IMPL 视图上：
+         * registerTool 之后 tools/list 立刻可见，且守卫对每条调用路径都生效
+         * （含宿主 toolHost 自己的 callTool）。工具实现会收到第二个参数 context（{ req }）。 */
+        const guarded = guardRegistry(registry, (name) => {
+          if (!contractState.ok && !registry.exemptTool?.(name)) {
+            throw new Error(
+              `契约快照与运行时 major 不一致，已拒绝 ${name}：` +
+                `${spec.contract.describe?.(contractState) || ''}。请重装/升级对应 suite 后重试。`,
+            )
+          }
+        })
+        const mcpHandler = await assembleMcpHandler(ctx.toolHost, guarded, {
           serverInfo: { name: spec.id, version: spec.packageVersion },
           instructions: spec.instructions ? spec.instructions(ctx) : undefined,
           maxBodyBytes: Number(tuning.bodyLimitBytes) || 12 * 1024 * 1024,
@@ -322,6 +351,47 @@ export function createWorkbench(spec) {
       try { await info.stop() } catch { /* 忽略 */ }
       throw error
     }
+  }
+}
+
+/**
+ * MCP 装配（桥骨架里唯一一处判断）。
+ * 宿主注入的 toolHost 带 createMcpHandler → 走它（registry 形态，与骨架 A 同一条路）；
+ * 否则降级到 plugin-kit 的底层 createMcpHandler，用「tools 活引用 + callTool 读 TOOL_IMPL」
+ * 表达同一份 registry——这正是 @capyclaw/tool-host 的 createMcpHandler 对 plugin-kit 的包装
+ * （其实现即 tools = () => registry.TOOLS、按 registry.TOOL_IMPL[name] 分发），所以是同义
+ * 降级而不是第二套语义。本包 package.json 未声明 @capyclaw/tool-host 依赖，不直接 import 它。
+ */
+async function assembleMcpHandler(toolHost, registry, { serverInfo, instructions, maxBodyBytes, maxBatch }) {
+  if (toolHost && typeof toolHost.createMcpHandler === 'function') {
+    return toolHost.createMcpHandler({ registry, serverInfo, instructions, maxBodyBytes, maxBatch })
+  }
+  const { createMcpHandler } = await import('@capyclaw/plugin-kit/service/mcp-http')
+  return createMcpHandler({
+    tools: () => registry.TOOLS,
+    callTool: (name, args, context) => {
+      const fn = registry.TOOL_IMPL[name]
+      if (!fn) throw new Error(`未知工具: ${name}`)
+      return fn(args, context)
+    },
+    serverInfo,
+    instructions,
+    maxBodyBytes,
+    maxBatch,
+  })
+}
+
+/**
+ * 探测挂载前缀是否空闲（与 host.mjs 骨架 A 同款）：register 返回释放函数就立即调用释放。
+ * 返回 true = 空闲；register 抛错 = 已被占用。随后 app.listen 同步重新注册同一前缀。
+ */
+function probeMountPrefix(webServer, mountPrefix) {
+  try {
+    const release = webServer.register({ kind: 'prefix', path: mountPrefix, handler: () => {} })
+    if (typeof release === 'function') release()
+    return true
+  } catch {
+    return false
   }
 }
 

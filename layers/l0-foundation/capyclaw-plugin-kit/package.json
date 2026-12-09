@@ -20,6 +20,7 @@
     "./editor/shadow": "./src/editor/shadow.mjs",
     "./store/journal-store": "./src/store/journal-store.mjs",
     "./store/session-state": "./src/store/session-state.mjs",
+    "./store/session-mode": "./src/store/session-mode.mjs",
     "./store/blob-store": "./src/store/blob-store.mjs",
     "./store/content-store": "./src/store/content-store.mjs",
     "./workspace/manager": "./src/workspace/manager.mjs",

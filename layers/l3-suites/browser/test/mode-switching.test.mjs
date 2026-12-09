@@ -24,7 +24,7 @@ import path from 'node:path'
 
 import { openSessionState } from '@capyclaw/plugin-kit/store/session-state'
 import { createSessionModeRegistry, bindToolsToSessionMode } from '@capyclaw/document-workbench/session-mode'
-import { bindToolsToCallerSession } from '@capyclaw/document-workbench/session-context'
+import { bindToolsToCallerSession, currentSession } from '@capyclaw/document-workbench/session-context'
 import { TOOL_META, TOOL_IMPL } from '../src/mcp/tools/index.mjs'
 import { createSessionEngines } from '../src/server/session-engines.mjs'
 
@@ -54,7 +54,7 @@ async function rig(t) {
   const calls = []
   const browserReg = { TOOL_META, TOOL_IMPL: {} }
   for (const name of Object.keys(TOOL_IMPL)) browserReg.TOOL_IMPL[name] = async () => { calls.push(name) }
-  bindToolsToSessionMode(browserReg, { kind: 'browser', modeRegistry })
+  bindToolsToSessionMode(browserReg, { kind: 'browser', modeRegistry, currentSession })
   bindToolsToCallerSession(browserReg)
 
   /* ppt/canvas：真实桥路由 + 每会话 store + 会话分发，各挂一个真 HTTP 端口。 */

@@ -1,0 +1,67 @@
+{
+  "$schema": "../../l2-libraries/capyclaw-suite-kit/suite.schema.json",
+  "title": "演示工作台套件",
+  "description": "演示工作台：一个 app（= 一个可安装套件），底座按名引用、随拼装展开。",
+  "base": [
+    "@capyclaw/tool-host",
+    "@capyclaw/service-host"
+  ],
+  "packages": {
+    "@capyclaw/demo-workbench": {
+      "role": "runtime",
+      "version": "0.1.0",
+      "path": "./workbench",
+      "requires": {
+        "capabilities": {
+          "host.http": "^1.0.0",
+          "tools.registry": "^1.0.0",
+          "tools.descriptors": "^1.1.0"
+        }
+      },
+      "provides": {
+        "tools": [
+          "demo_*"
+        ],
+        "capabilities": {
+          "demo.surfaceLifecycle": "1.0.0"
+        }
+      },
+      "surfaceLifecycle": {
+        "hooks": [
+          "onVisibility",
+          "suspendRender",
+          "resumeRender",
+          "rehydrate"
+        ],
+        "headlessObservation": true
+      }
+    },
+    "@capyclaw/demo-skill-demo-guide": {
+      "role": "skills",
+      "version": "0.1.0",
+      "path": "./skill",
+      "requires": {
+        "@capyclaw/demo-workbench": "^0.1.0"
+      },
+      "provides": {
+        "skills": [
+          "demo-guide"
+        ]
+      }
+    }
+  },
+  "rows": [
+    {
+      "id": "demo-workbench",
+      "name": "@capyclaw/demo-workbench",
+      "config": {
+        "mountPath": "/capyclaw/demo"
+      }
+    },
+    {
+      "id": "demo-skill-demo-guide",
+      "name": "@capyclaw/demo-skill-demo-guide"
+    }
+  ],
+  "checks": []
+}

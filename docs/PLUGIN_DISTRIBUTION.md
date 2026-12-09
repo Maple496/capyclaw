@@ -12,15 +12,15 @@
 | 产物 | 生成命令 | 用途 |
 |---|---|---|
 | npm 包 | dsh 内 `versionsync_publish`（见 [PUBLISHING.md](PUBLISHING.md)） | 用户 `dsh plugin add @capyclaw/xxx` 安装 |
-| zip 产物 | `npm run release-all` → `<A\|B\|C>/dist/<name>-<version>.zip` | 离线分发 / 私有镜像（按消费形态分三类，见下） |
+| zip 产物 | `npm run release-all` → `artifacts/{dist,publish,publish-c}/<name>-<version>.zip` | 离线分发 / 私有镜像（按消费形态分三类，见下） |
 | 索引 | `npm run release-index` → `index.json` | zip 目录索引（schema 1，条目带 `class`） |
-| 整源包 | `npm run release-source` → `dist/source/dsh-plugin-source-*.zip` | 按 plugin-source/1 标准的整源交付 |
+| 整源包 | `npm run release-source` → 仓库根 `dist/source/dsh-plugin-source-*.zip`（不是 `artifacts/dist`） | 按 plugin-source/1 标准的整源交付 |
 
 `npm run release` 会一次跑完 zip → 索引 → 整源包 → 源标准校验，三条产物始终同一代。
 
 ## 三类分发物：A / B / C
 
-代码与产物放在同一个大目录里：`release-all` 按消费形态把 zip 写进 `<类>/dist`，
+`release-all` 按消费形态把 zip 写进 `artifacts/` 下的 `dist/` / `publish/` / `publish-c/`（类 → 目录的对应见下表；旧叫法「`<类>/dist`」的新旧对照见 [repo-layout.md](repo-layout.md)），
 仓库根的 `index.json` 用 `file` 指向 `artifacts/dist/xxx.zip` 这样的路径，并带 `class` 字段：
 
 | 类 | 目录 | 是什么 | 谁装 | 判定 |
@@ -29,7 +29,11 @@
 | **B 独立类** | `artifacts/publish/` | 单插件：解压即装、独立运行，不依赖任何套件 | 终端用户按需选装 | 既不是套件、也不被任何套件组合 |
 | **C 组件类** | `artifacts/publish-c/` | 零件：被套件清单引用，供 A 类流水线拼装；单独装没有意义 | **不装**，只给流水线当输入 | 被任一 suite 清单列为成员 |
 
-当前对应关系：A = ppt-suite / canvas-suite / browser-suite；B = 独立插件（plugin-drop /
+当前对应关系（现状补记 2026-12-09）：A = 四桥的 ppt-suite / canvas-suite / browser-suite / wall-suite，
+以及声明式 app 的套件——`layers/l3-suites/*/capyclaw.app.json` 共 9 个目录
+（ppt / canvas / browser / wall / capyclaw / rsp / mail / unkernel / demo），其中带 `dsh-suite.json`
+的是 capyclaw / rsp / mail / unkernel / demo（`artifacts/dist/` 里有 capyclaw-suite、rsp-suite、mail-suite 的 zip）；
+B = 独立插件（plugin-drop /
 session-keeper / session-tabs / portal-hud / chat-slot / caption-map / skin-clean /
 delegation-channel 等，完整清单见 `artifacts/publish`）；C = 各 workbench、skill、
 foundation、service-host / tool-host / asset-service / editor-host、service-broker。
@@ -47,6 +51,11 @@ foundation、service-host / tool-host / asset-service / editor-host、service-br
 ## 输出位置约定（源根 = 仓库根）
 
 产物按「谁消费」放在各组里，跨类的东西留在仓库根：
+
+> **历史布局（已迁移）**：下树的 `A/`、`B/`、`C/` 三段自 2026-12-02 起已不存在，新旧目录对照见
+> [repo-layout.md](repo-layout.md)（套件源码 → `layers/l3-suites/`，独立插件 → `layers/l4-shell/`，
+> 组件与工具 → `layers/` + `tooling/tools/`）；树中 `index.json` 与根 `dist/` 两段仍是现状。
+> zip 的落盘位置以本文上方表格为准：`artifacts/dist`、`artifacts/publish`、`artifacts/publish-c`。
 
 ```
 A/                                   # 套件类：代码 + 产物
@@ -110,7 +119,7 @@ zip 在 `artifacts/dist`、`artifacts/publish`、`artifacts/publish-c`。
 
 衔接点：
 
-- `tooling/build/assemble-app.mjs`（C 段，唯一拼装实现 = `tooling/build/lib/app-assemble.mjs`）：拼装完调用 `makeSelfContained`；
+- `tooling/build/assemble-app.mjs`（拼装阶段，唯一拼装实现 = `tooling/build/lib/app-assemble.mjs`）：拼装完调用 `makeSelfContained`；
 - `tooling/tools/capyclaw-plugin-release`（发布 zip）：`beforeZip` 里调用同一个函数，薄包一并补齐；
 - `@capyclaw/version-sync`（发布 npm）：suite 从 `artifacts/suites/<bridge>/package` 发布；
   其它包按 `files` 原样发（依赖经 registry 解析）。它的 staging 只做 manifest 版本改写与

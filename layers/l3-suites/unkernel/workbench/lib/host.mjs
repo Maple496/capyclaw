@@ -81,6 +81,9 @@ export async function setup({ host, os: osPort, log, config = {} } = {}) {
     suite: 'unkernel',
     mountPath: '/capyclaw/linux',
     title: 'Linux 沙箱',
+    /* 会话写闸：非 read 工具执行前把调用者会话认领为 unkernel（plugin-kit 标准写闸，经 suite-kit
+     * 在工具注册到 DSH 之前绑定）；没有 exec（MCP/HTTP 形态）不认领、不报错。 */
+    bindSessionMode: true,
     createWorkbench: ({ toolHost, serviceHost, config: merged, mountPath, log: workbenchLog }) => {
       const { dir: dataDir, source: dataDirSource } = resolveDataDir({ config: merged, host })
       return createLinuxWorkbench({
@@ -107,10 +110,15 @@ export async function setup({ host, os: osPort, log, config = {} } = {}) {
     suite: 'unkernel',
     title: 'Linux 沙箱',
     controlMode: 'interface',
-    /* 描述符面保持 contract/capabilities.json 原形状；names 交给适配器统一注销。 */
-    publishDescriptors({ baseUrl } = {}) {
-      const registered = workbench.publishDescriptors(baseUrl, {})
-      return { registered: registered.length, names: LINUX_DESCRIPTORS.map((descriptor) => descriptor.name) }
+    /* 描述符面保持 contract/capabilities.json 原形状；names 交给适配器统一注销。
+     * workbench.publishDescriptors 是 async（lib/workbench.mjs），这里必须 await：
+     * 2026-12-08 前漏了 await，registered 恒为 undefined → __host__ 的 descriptors.registered 显示 0。 */
+    async publishDescriptors({ baseUrl } = {}) {
+      const registered = await workbench.publishDescriptors(baseUrl, {})
+      return {
+        registered: Array.isArray(registered) ? registered.length : (Number(registered) || 0),
+        names: LINUX_DESCRIPTORS.map((descriptor) => descriptor.name),
+      }
     },
     afterFaces() {
       /* 工具面就位后再登记释放：先 dispose pool，再关 app（close 内部已吞掉重复 close 异常）。 */

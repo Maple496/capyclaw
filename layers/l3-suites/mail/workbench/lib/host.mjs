@@ -24,6 +24,9 @@ export async function setup({ host, os, log, config = {} }) {
     suite: 'mail',
     mountPath: '/capyclaw/mail',
     title: '邮件工作台',
+    /* 会话写闸：非 read 工具执行前把调用者会话认领为 mail（plugin-kit 标准写闸，经 suite-kit
+     * 在工具注册到 DSH 之前绑定）；没有 exec（MCP/HTTP 形态）不认领、不报错。 */
+    bindSessionMode: true,
     createWorkbench: ({ toolHost, serviceHost, config: merged, mountPath }) => createMailWorkbench({
       toolHost,
       serviceHost,

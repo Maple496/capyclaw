@@ -220,7 +220,7 @@ apply(ctx, {
 ```pwsh
 cd layers/l4-shell/capyclaw-delegation-channel
 node --test --test-isolation=none test/*.test.mjs
-# 或 npm test（同上）；根仓库 npm run test:delegation-channel
+# 或 npm test（同上）；或在根仓库跑 npm --prefix layers/l4-shell/capyclaw-delegation-channel test（已含在 test:all 里）
 ```
 
 `test/channel.test.mjs` 钉策略不变量（出口政策必须给出 subagent 这条路、三条红线、硬闸只拦

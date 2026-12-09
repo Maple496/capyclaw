@@ -19,6 +19,8 @@ import { dirname, join, relative } from 'node:path'
 import { pathToFileURL, fileURLToPath } from 'node:url'
 import { loadSuiteManifest } from '@capyclaw/suite-kit'
 import { satisfies } from '../../layers/l0-foundation/capyclaw-foundation/abi/version.mjs'
+/* controlMode 词表单一真源（foundation abi/control-mode.mjs）：桥模板不再自带词表，也不再默认取 app 名。 */
+import { CONTROL_MODES, DEFAULT_CONTROL_MODE, controlModeHint } from '../../layers/l0-foundation/capyclaw-foundation/abi/control-mode.mjs'
 import {
   bridgeCapabilities, declareBridge, DOC_MODEL_VERSION,
 } from '../../layers/l0-foundation/capyclaw-foundation/abi/bridge.mjs'
@@ -458,332 +460,140 @@ export function verifySkillPackages(skillPackages, { pluginRoot, ctx, contractFi
  * 才退回落环端口，且端口写 0 交给操作系统分配。业务包不声明端口，也不拉 relay
  * 子进程（server/relay.mjs 仍是 standalone 调试入口，由脚本直接调用）。
  *
- * cfg:
- *   pkgName    '@capyclaw/ppt-workbench' | '@capyclaw/canvas-workbench'
- *   ns         'ppt' | 'canvas'（服务名/日志前缀 <ns>-workbench）
- *   journalFile 'ppt-journal.jsonl' | 'canvas-journal.jsonl'
- *   envHome     'PPT_BRIDGE_HOME' | 'CANVAS_BRIDGE_HOME'
- *   homeDefault '.dsh-ppt-bridge' | '.dsh-canvas-bridge'
+ * cfg 即 build-plugin.mjs 的 `host` 配置：
+ *   pkgName / ns           包名与服务名（日志前缀 <ns>-workbench）
+ *   envHome / homeDefault  宿主目录的环境变量与缺省值（~/.dsh-<ns>-bridge）
+ *   layout                 'document'（缺省）| 'service'，见 resolveHostLayout
+ *   journalFile            document 形态必填：journal 文件名
+ *   document 形态另有 editorPackage / checkpointProject；service 形态另有
+ *   titleDefault / hasTools / logNoun / pageLogLabel（见 renderWorkbenchHostService）；
+ *   workbench@1 形态可带 toolSemantics（语义表，见 renderToolSemantics）。
  */
 export function renderWorkbenchHost(cfg) {
-  /* 配置缺字段会让模板插出 undefined-* 的非法代码，构建期先拦。 */
-  assertFields(cfg, ['pkgName', 'ns', 'journalFile', 'envHome', 'homeDefault'], 'workbench host 配置')
-  /* 工作台形态：入口声明 workbench@1，多面装配交给内核适配器；宿主只导出业务 setup/activate。 */
-  if (isWorkbenchAbi(cfg.workbenchAbi)) return renderWorkbenchHostWorkbench(cfg)
-  const tag = `[${cfg.ns}-workbench]`
-  const mountDefault = `/capyclaw/${cfg.ns}`
-  /* 拆包工作台的 headless 分支（editor 在可选成员包里）只在 cfg.editorPackage
-   * 声明时织入模板；canvas/browser 不声明 → 生成的宿主与拆包前逐字节一致。 */
-  const headless = !!cfg.editorPackage
-  const hostEditorUrl = headless ? "relay.editorAvailable === false ? '' : relay.editorUrl" : 'relay.editorUrl'
-  const hostEditorAvailableLine = headless ? '\n          editorAvailable: relay.editorAvailable !== false,' : ''
-  const portalExpr = headless ? 'relay.editorAvailable === false ? null : await loadPortal()' : 'await loadPortal()'
-  const portalCommentExtra = headless
-    ? '\n   * editorAvailable === false 是拆包工作台的 headless 形态（编辑器在可选成员包里，\n   * 没装）：没有可开的界面，不记账。'
-    : ''
-  const editorLogExpr = headless
-    ? "relay.editorAvailable === false ? '未安装编辑器成员包（headless）' : relay.editorUrl + '（' + (relay.mode === 'embedded' ? '挂在宿主路由，无端口' : '独立端口') + '）'"
-    : "relay.editorUrl}（${relay.mode === 'embedded' ? '挂在宿主路由，无端口' : '独立端口'"
-  /* 非 headless 形态保留原模板的插值结构：${url}（${mode}）——右括号在插值外。 */
-  const editorLogSuffix = headless ? '' : '）'
-  return `/**
- * ${cfg.pkgName} 宿主插件（cordis 入口，loader 经包名加载本模块）。
- *
- * 承载形态由**基建**决定，业务插件不选端口：
- *   - 有 ctx.webServer（生产）：应用挂到宿主 HTTP 路由前缀下，不监听任何端口，
- *     生命周期随 DSH 启停；前缀由基建给（默认 ${mountDefault}）。
- *   - 没有 webServer（开发/测试）：才退回独立 loopback 端口。
- * 工具面也在这里注册：relay 的工具注册表直接进 ctx.tools，不再经过 MCP 桥。
+  assertWorkbenchAbi(cfg.workbenchAbi, cfg.ns)
+  if (resolveHostLayout(cfg) === 'service') {
+    /* 服务类工作台没有文档内核，也就没有 journal。 */
+    assertFields(cfg, ['pkgName', 'ns', 'envHome', 'homeDefault'], 'service host 配置')
+    return renderWorkbenchHostService(cfg)
+  }
+  /* 配置缺字段会让模板插出 undefined-* 的非法代码，构建期先拦（renderWorkbenchHostWorkbench）。 */
+  return renderWorkbenchHostWorkbench(cfg)
+}
+/**
+ * 宿主模板的承载形态：build-plugin.mjs 在 `host: { layout }` 里选。
+ *   'document'  文档类工作台（ppt / canvas）：宿主自己建运行时上下文、工作区后端、
+ *               文档资产仓库与 journal，再起 relay 和编辑器宿主。
+ *   'service'   服务类工作台（browser / wall）：没有文档内核，只起 relay 并把工具
+ *               注册表交回内核适配器。
+ * 缺省 'document'。两种形态都只有 workbench@1 一种 ABI（workbenchAbi 必填，见 assertWorkbenchAbi）。
  */
-import os from 'node:os'
-import path from 'node:path'
-import fs from 'node:fs'
-import { fileURLToPath, pathToFileURL } from 'node:url'
-import { runtimeContextFromConfig, createRuntimeStoreClient } from './infra/runtime/context.mjs'
-import { WorkspaceBackend } from './infra/workspace/manager.mjs'
-import { createWorkspaceAssetStore } from './shared/asset-service.mjs'
-import { assertServiceApi } from './shared/kit/service/api.mjs'
-
-export const name = '${cfg.ns}-workbench-host'
-/* 依赖倒置：业务等的是「宿主给的 HTTP 路由」，不是端口。宿主没有 webServer
- * 时不加载本插件（standalone 只在脚本里直接调 relay，不经过 cordis）。 */
-export const inject = ['webServer']
-
-/* P1-8 描述符语义（互联标准 §B.6 词表，校验器 @capyclaw/suite-kit/capability）：
- * 每个工具的真实 produces/consumes。未列出的工具用领域默认（操作本套件作品、返回
- * 状态回执）。
- * 只用词表合法类型（artifact:file/*、artifact:image/*、artifact:deck/canvas、
- * result:status/url、meta:capabilities 等），通配仅结尾 /*。 */
-${renderToolSemantics(cfg)}
-
-function safeGet(ctx, serviceName) {
-  // 原生插件里 ctx.get(name) 只对已 inject 的服务放行；可选依赖用 reflect.get
-  // 才不会因为「没在 inject 列表里」被拒绝（core 也是这么取依赖的）。
-  try {
-    if (ctx && ctx.reflect && typeof ctx.reflect.get === 'function') return ctx.reflect.get(serviceName)
-    return ctx?.get ? ctx.get(serviceName) : null
-  } catch { return null }
+function resolveHostLayout(cfg) {
+  const layout = cfg.layout ?? 'document'
+  if (layout === 'document' || layout === 'service') return layout
+  throw new Error(
+    `${cfg.ns || 'workbench'} 的 host.layout 非法：只能是 'document' | 'service'，收到 ${JSON.stringify(cfg.layout)}`
+    + '（在 build-plugin.mjs 的 host: { layout } 里改；不写 = \'document\'）',
+  )
 }
 
-function requireApi(service, name) {
-  if (service) assertServiceApi(service, { name, major: 1 })
-  return service
+/**
+ * 工具语义字典（workbench@1 形态）：语义表是套件自己的业务数据，模板不认识任何套件——
+ * 由 build-plugin.mjs 把 `host.toolSemantics` 传进来（真源：各套件 build/tool-semantics.mjs）：
+ *   domainArtifact  域产物，如 'artifact:deck'；不写则不声明 DOMAIN_ARTIFACT
+ *   groups          [{ comment?, tools }]：分组表，注释行原样织进生成源
+ *   tools           { <tool>: { produces: string[], consumes: string[] } }：平铺表，排在 groups 之后
+ * 没有配置 → 空表：未登记的工具一律 { produces: [], consumes: [] }。
+ * 形状不对在构建期就抛错（见 resolveToolSemantics）。
+ * 模板不内置任何套件的表（2026-12-09：raw@1 逃生舱及其写死的旧表已删除）。
+ */
+function renderToolSemantics(cfg) {
+  const { domainArtifact, entries } = resolveToolSemantics(cfg)
+  const renderedEntries = []
+  for (const entry of entries) {
+    if (entry.comment) {
+      renderedEntries.push(`  /* ${entry.comment} */`)
+      continue
+    }
+    renderedEntries.push(`  ${entry.name}: { produces: ${semanticList(entry.produces)}, consumes: ${semanticList(entry.consumes)} },`)
+  }
+  const lines = []
+  if (domainArtifact) lines.push(`const DOMAIN_ARTIFACT = '${domainArtifact}'`)
+  if (entries.length === 0) lines.push('const TOOL_SEMANTICS = {}')
+  else lines.push('const TOOL_SEMANTICS = {', ...renderedEntries, '}')
+  lines.push(domainArtifact
+    ? 'const DEFAULT_SEMANTICS = { produces: [\'result:status\'], consumes: [DOMAIN_ARTIFACT] }'
+    : 'const DEFAULT_SEMANTICS = { produces: [], consumes: [] }')
+  lines.push('function semanticsFor(name) { return TOOL_SEMANTICS[name] || DEFAULT_SEMANTICS }')
+  return lines.join('\n') + '\n'
 }
 
-/* 工作台「面」装配只有一个实现：内核把它绑成 ctx.os.workbench（foundation 的
- * lib/workbench/faces.mjs）。应用（本宿主）只依赖 ABI，不 import 任何装配库；
- * 独立运行/单测时内核不在，退回 suite-kit 的兼容 re-export（仍是同一份代码）。 */
-async function resolveWorkbenchFaces(ctx) {
-  const osPort = safeGet(ctx, 'os')
-  if (osPort && osPort.workbench) return osPort.workbench
-  return await import('@capyclaw/suite-kit/workbench-faces')
-}
-
-/** 基建依赖（@capyclaw/portal）不保证在工作台包的依赖树里，按约定位置兜底解析。 */
-async function loadPortal() {
-  try {
-    return await import('@capyclaw/portal')
-  } catch { /* 落到 profile 扫描 */ }
-  const home = process.env.DSH_HOME || path.join(os.homedir(), '.dsh')
-  const roots = []
-  try {
-    for (const name of fs.readdirSync(path.join(home, 'profiles'))) roots.push(path.join(home, 'profiles', name, 'node_modules'))
-  } catch { /* 没有 profiles 目录 */ }
-  for (const root of roots) {
-    for (const scope of ['core', 'ppt-suite', 'canvas-suite', 'browser-suite']) {
-      const file = path.join(root, '@capyclaw', scope, 'node_modules', '@capyclaw', 'portal', 'lib', 'index.mjs')
-      if (!fs.existsSync(file)) continue
-      try {
-        return await import(pathToFileURL(file).href)
-      } catch { /* 试下一个 */ }
+/** 语义表的形状校验 + 摊平成渲染序列；非法即抛错，错误点名套件与字段。 */
+function resolveToolSemantics(cfg) {
+  const spec = cfg.toolSemantics
+  const where = `${cfg.ns || 'workbench'} 的 host.toolSemantics`
+  if (spec == null) return { domainArtifact: null, entries: [] }
+  if (typeof spec !== 'object' || Array.isArray(spec)) {
+    throw new Error(`${where} 必须是对象 { domainArtifact?, groups?, tools? }，实际：${Array.isArray(spec) ? '数组' : typeof spec}`)
+  }
+  assertAllowedKeys(spec, ['domainArtifact', 'groups', 'tools'], where)
+  const { domainArtifact = null, groups = [], tools = {} } = spec
+  if (domainArtifact !== null && (typeof domainArtifact !== 'string' || !domainArtifact.trim())) {
+    throw new Error(`${where}.domainArtifact 必须是非空字符串（如 'artifact:deck'）`)
+  }
+  if (!Array.isArray(groups)) throw new Error(`${where}.groups 必须是数组 [{ comment?, tools }]`)
+  const entries = []
+  const seen = new Set()
+  const pushTools = (table, at, comment = '') => {
+    if (!table || typeof table !== 'object' || Array.isArray(table)) {
+      throw new Error(`${at} 必须是对象 { <tool>: { produces: string[], consumes: string[] } }`)
+    }
+    /* 把一个工具条目（produces / consumes）直接放进了 tools：点名写法，别让它落成「produces 必须是对象」这种绕弯的报错。 */
+    const keys = Object.keys(table)
+    if (keys.length && keys.every((key) => key === 'produces' || key === 'consumes')) {
+      throw new Error(`${at} 必须是对象 { <tool>: { produces, consumes } }——收到的是一个工具条目（produces / consumes 要挂在工具名下面，如 tools: { ppt_task: { … } }）`)
+    }
+    /* comment 是 group 的字段，报错点名到 group（at 此刻是 `<group>.tools`，去掉这一截）。 */
+    const commentAt = comment === '' ? `${at}.comment` : at.replace(/\.tools$/, '.comment')
+    if (typeof comment !== 'string' || comment.includes('*/') || comment.includes('\n')) {
+      throw new Error(`${commentAt} 必须是单行字符串且不含 '*/'（它会原样织成注释行）`)
+    }
+    if (comment) entries.push({ comment })
+    for (const [name, entry] of Object.entries(table)) {
+      const field = `${at}.${name}`
+      if (!/^[A-Za-z_$][\w$]*$/.test(name)) throw new Error(`${at} 的工具名 ${JSON.stringify(name)} 不是合法标识符`)
+      if (seen.has(name)) throw new Error(`${where} 重复登记了工具 ${name}`)
+      seen.add(name)
+      if (!entry || typeof entry !== 'object' || Array.isArray(entry)) {
+        throw new Error(`${field} 必须是对象 { produces: string[], consumes: string[] }`)
+      }
+      assertAllowedKeys(entry, ['produces', 'consumes'], field)
+      for (const key of ['produces', 'consumes']) {
+        const list = entry[key]
+        if (!Array.isArray(list) || list.some((item) => typeof item !== 'string' || !item.trim())) {
+          throw new Error(`${field}.${key} 必须是字符串数组（可为空）`)
+        }
+      }
+      entries.push({ name, produces: entry.produces, consumes: entry.consumes })
     }
   }
-  return null
+  groups.forEach((group, index) => {
+    const at = `${where}.groups[${index}]`
+    if (!group || typeof group !== 'object' || Array.isArray(group)) throw new Error(`${at} 必须是对象 { comment?, tools }`)
+    assertAllowedKeys(group, ['comment', 'tools'], at)
+    pushTools(group.tools, `${at}.tools`, group.comment)
+  })
+  pushTools(tools, `${where}.tools`)
+  return { domainArtifact, entries }
 }
 
-export async function apply(ctx, config) {
-  const packageDir = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..')
-  const { startRelay } = await import('./relay.mjs')
-  const runtime = runtimeContextFromConfig(config || {})
-  const workId = (config && config.workId) || runtime?.workId || 'main'
-  /* 进程内若提供 workspace 服务，优先使用它的 scoped client；
-   * 没有时保留 runtime context fallback，保证独立运行。 */
-  const workspaceService = safeGet(ctx, 'workspace')
-  const storeClient = workspaceService?.getWork
-    ? workspaceService.getWork(workId)
-    : (runtime ? createRuntimeStoreClient(runtime, { workId }) : null)
-  const journalPath = runtime ? path.join(runtime.paths.logs, '${cfg.journalFile}') : null
-  /* M5 checkpoint 列表投影（形状声明）：内核 WorkspaceBackend 只产出通用信封
-   * （name/seq/appliedSeq/pending/title/createdAt/meta），业务字段（PPT 的 slides、
-   * canvas 的页数）由套件适配层的 project(payload, base) 叠加。形状模块在 server/store/
-   * （src/server/store/ 逐字拷入），命名导出经 cfg.checkpointProject 注入；dw session
-   * 无参调 backend.listCheckpoints()，投影必须来自构造期 project。通用桥（browser/wall）
-   * 不声明 → project=null 纯信封，不含任何业务名词。 */
-  const checkpointProject = ${cfg.checkpointProject ? `(await import('${cfg.checkpointProject.from}')).${cfg.checkpointProject.name}` : 'null'}
-  /* 投影适配（宿主边界）：套件 projector（store/shape.mjs）按 document-workbench
-   * projectCheckpoint 约定只返回「扩展字段」（sessionCheckpointFields + 业务字段 slides），
-   * 不含 name/createdAt/meta；而 plugin-kit WorkspaceBackend.listCheckpoints 直接采用
-   * project(payload, base) 的返回值（不像 FileStateBackend 那样 {...base, ...extra} 合并）。
-   * 这里把通用信封 base 与扩展字段合并后再交给 backend，保证 name/createdAt/meta 不丢、
-   * 业务字段叠加；若内核日后改为合并语义，此适配幂等兼容。通用桥无 projector → null 纯信封。 */
-  const backend = storeClient ? new WorkspaceBackend({
-    client: storeClient, workId, journalPath,
-    project: checkpointProject ? (payload, base) => ({ ...base, ...checkpointProject(payload, base) }) : null,
-  }) : null
-  const hostDir = (config && config.hostDir)
-    || runtime?.paths?.contentState
-    || process.env.${cfg.envHome}
-    || path.join(os.homedir(), '${cfg.homeDefault}')
-  /* 公共插件 API 契约：存在则校验 major，避免静默不兼容。 */
-  const serviceHost = requireApi(safeGet(ctx, 'serviceHost'), 'serviceHost')
-  const toolHost = requireApi(safeGet(ctx, 'toolHost'), 'toolHost')
-  const editorHost = requireApi(safeGet(ctx, 'editorHost'), 'editorHost')
-  /* 图片等二进制资源只进对象仓库；文档里只保存 /assets/<sha256> 引用。 */
-  const assetService = requireApi(safeGet(ctx, 'assets'), 'assets')
-  const assetStore = storeClient
-    ? (assetService?.createStore
-        ? assetService.createStore({ storeClient, workId })
-        : createWorkspaceAssetStore({ storeClient, workId }))
-    : (assetService?.createFileStore
-        ? assetService.createFileStore({ dir: path.join(hostDir, 'assets') })
-        : null)
-
-  /* 承载形态：宿主给路由就挂路由（无端口），否则才退回独立端口。 */
-  const webServer = safeGet(ctx, 'webServer')
-  /* 会话模式锁的存储真源（2026-12-01）：拆掉 work-store 底座后，锁落在插件包的
-   * 会话状态文件里（@capyclaw/plugin-kit/store/session-state，一 JSON 文件、加锁写、
-   * 每次读盘，多份模块拷贝同进程也安全）。旧宿主仍注入 ctx.workStore 时优先用它。
-   * 都拿不到 → 解析器返回 null，业务侧按 skipped 降级（不静默丢锁、也不报错）。 */
-  let sessionStateStore = () => null
-  try {
-    const mod = await import('@capyclaw/plugin-kit/store/session-state')
-    if (typeof mod.sessionState === 'function') sessionStateStore = mod.sessionState
-  } catch { /* 没有 plugin-kit：保持降级 */ }
-  const mountPath = (config && config.mountPath) || '${mountDefault}'
-  const relayOptions = {
-    packageDir,
-    hostDir,
-    backend,
-    assetStore,
-    assetService,
-    workId,
-    capabilities: (config && config.capabilities) || null,
-    serviceHost,
-    toolHost,
-    editorHost,
-    /* 会话模式锁的存储真源：优先宿主注入的 ctx.workStore（旧底座），否则用插件包
-     * 的会话状态文件 sessionState()（2026-12-01 拆掉 work-store 后的唯一真源）。
-     * 懒解析——首个请求/首次写工具时宿主必已就绪，避开装载顺序问题。 */
-    getWorkStore: () => safeGet(ctx, 'workStore') || sessionStateStore(),
-    /* 进程执行端口（基石层 os.exec）：离线渲染/系统 curl 兜底等一次性子进程唯一入口。 */
-    exec: safeGet(ctx, 'os')?.exec || null,
-    strictPort: config?.strictPort != null ? !!config.strictPort : !!runtime,
-    allowReuse: config?.allowReuse != null ? !!config.allowReuse : !runtime,
-    lockFile: (config && config.lockFile) || path.join(hostDir, '.relay-instance.lock'),
-  }
-  if (webServer) {
-    relayOptions.webServer = webServer
-    relayOptions.mountPrefix = mountPath
-  } else {
-    /* 仅开发/测试：没有宿主路由时才自己听一个 loopback 端口。
-       端口写 0 = 交给操作系统分配；真实地址由 relay listen 之后给出。 */
-    relayOptions.port = (config && Number(config.port)) || runtime?.ports?.content || 0
-  }
-  const relay = await startRelay(relayOptions)
-
-  /* 工具面 / 描述符面 / 自检 / 表面握手 / 活动台账统一走内核端口
-   * （ctx.os.workbench，唯一实现在 @capyclaw/foundation）：与手写宿主（browser）
-   * 共用一份装配代码，逻辑不再随套件复制。工具面优先 registerWithDsh（服务级自动
-   * 注入 modeGate），老宿主降级 modeGate + 逐个 tools.register，两路都在装配器里。 */
-  const faces = await resolveWorkbenchFaces(ctx)
-  const disposers = faces.createDisposerStack()
-  const registry = relay.tools
-  const facesLog = {
-    warn: (...args) => console.warn('${tag}', ...args),
-    info: (...args) => console.log('${tag}', ...args),
-  }
-  const toolState = faces.attachToolFace({
-    ctx,
-    toolHost,
-    registry,
-    tools: safeGet(ctx, 'tools'),
-    domain: '${cfg.ns}',
-    push: (dispose) => disposers.push(dispose),
-    log: facesLog,
-  })
-  if (!toolState.hasTools && registry) {
-    console.log('${tag} 提示：宿主没有 tools 服务，工具面未注册（只提供编辑器页面）')
-  }
-
-  /* 能力描述符（互联标准 v0.3 单一真源）：工具面带 surface 注册进 tool-host 的同一个
-   * 描述符注册表——展示墙 / 编排器 / AI 读的是同一份；老宿主没有描述符面时优雅降级。 */
-  const descriptorState = faces.attachCapabilityFace({
-    toolHost,
-    registry,
-    baseUrl: relay.url,
-    suite: '${cfg.ns}',
-    semanticsFor,
-    title: (config && config.title) || '${cfg.nsLabel || cfg.ns} 工作台',
-    mountPath,
-    push: (dispose) => disposers.push(dispose),
-    log: facesLog,
-  })
-
-  /* 自检端点：GET <前缀>/__host__ 直接看工具/描述符注册结果，不用翻宿主日志。 */
-  faces.attachHostProbe({
-    webServer,
-    mountPath,
-    payload: () => ({
-      workbench: '${cfg.ns}',
-      mode: relay.mode,
-      url: relay.url,
-      editorUrl: ${hostEditorUrl},${hostEditorAvailableLine}
-      mountPath,
-      tools: toolState,
-      descriptors: descriptorState,
-    }),
-    push: (dispose) => disposers.push(dispose),
-  })
-
-  /* 表面握手（P1-5）：描述符声明 embeddable/embedPath，宿主就真实提供 GET <前缀>/embed.js
-   * 与 GET <前缀>/api/surface；握手协议实现在 foundation，不在套件里复制。
-   * 仅 embedded 形态（有 webServer）可挂；standalone 的 app 由框架内部持有。 */
-  faces.attachSurfaceFace({
-    webServer,
-    mountPath,
-    suite: '${cfg.ns}',
-    push: (dispose) => disposers.push(dispose),
-    log: facesLog,
-  })
-
-  /* 活动台账：embedded 形态没有端口，记 url 即可。台账只供主区舞台
-   * （@capyclaw/portal-hud）补标题/最近使用时间，开不开窗由舞台的内容闸决定。${portalCommentExtra} */
-  void faces.recordWorkbenchActivity({
-    loadPortal: async () => ${portalExpr},
-    entry: {
-      id: '${cfg.ns}-workbench',
-      url: relay.editorUrl,
-      title: (config && config.title) || '${cfg.nsLabel || cfg.ns} 工作台',
-      kind: 'service',
-    },
-    log: facesLog,
-  })
-
-  console.log(\`${tag} \${relay.reused ? '复用已运行的桥' : '桥已就绪'}: \${relay.url}\`)
-  console.log(\`${tag} 编辑器: \${${editorLogExpr}}${editorLogSuffix}\`)
-  if (runtime) console.log(\`${tag} runtime=\${runtime.runtimeId} work=\${workId}\`)
-
-  return async () => {
-    disposers.release()
-    await relay.stop()
-    console.log('${tag} 桥已停止')
-  }
-}
-`
+function assertAllowedKeys(object, allowed, where) {
+  const unknown = Object.keys(object).filter((key) => !allowed.includes(key))
+  if (unknown.length) throw new Error(`${where} 含未知字段：${unknown.join(', ')}（只认 ${allowed.join(' / ')}）`)
 }
 
-/* 工具语义字典：raw 形态与 workbench@1 形态共用同一份生成源（业务数据只有一份）。 */
-function renderToolSemantics(cfg) {
-  const domainArtifact = cfg.ns === 'ppt' ? 'artifact:deck' : 'artifact:canvas'
-  return `const DOMAIN_ARTIFACT = '${domainArtifact}'
-const TOOL_SEMANTICS = {
-  /* 产物导出 / 截图 */
-  ppt_export_pptx: { produces: ['artifact:file/pptx'], consumes: ['artifact:deck'] },
-  canvas_export: { produces: ['artifact:file/html'], consumes: ['artifact:canvas'] },
-  ppt_screenshot: { produces: ['artifact:image/png', 'artifact:image/jpeg'], consumes: ['artifact:deck'] },
-  canvas_screenshot: { produces: ['artifact:image/png'], consumes: ['artifact:canvas'] },
-  /* 素材输入 / 文件导入 / 素材搜索 */
-  ppt_image: { produces: ['result:status'], consumes: ['artifact:image/*'] },
-  canvas_insert_image: { produces: ['result:status'], consumes: ['artifact:image/*'] },
-  ppt_import_pptx: { produces: ['artifact:deck'], consumes: ['artifact:file/pptx'] },
-  ppt_images: { produces: ['result:url'], consumes: [] },
-  /* 读取 / 检查 / 元信息 */
-  ppt_capabilities: { produces: ['meta:capabilities'], consumes: [] },
-  canvas_capabilities: { produces: ['meta:capabilities'], consumes: [] },
-  ppt_get_deck: { produces: ['artifact:deck'], consumes: ['artifact:deck'] },
-  ppt_outline: { produces: ['artifact:deck'], consumes: ['artifact:deck'] },
-  canvas_read: { produces: ['artifact:canvas'], consumes: ['artifact:canvas'] },
-  ppt_check: { produces: ['result:status'], consumes: ['artifact:deck'] },
-  ppt_audit: { produces: ['result:status'], consumes: ['artifact:deck'] },
-  ppt_inspect: { produces: ['result:status'], consumes: ['artifact:deck'] },
-  canvas_audit: { produces: ['result:status'], consumes: ['artifact:canvas'] },
-  canvas_search: { produces: ['result:status'], consumes: ['artifact:canvas'] },
-  /* 成稿 / 写入（从文本源生成作品） */
-  ppt_write: { produces: ['artifact:deck'], consumes: ['artifact:text/markdown'] },
-  ppt_deck: { produces: ['artifact:deck'], consumes: ['artifact:text/markdown'] },
-  canvas_write_document: { produces: ['artifact:canvas'], consumes: ['artifact:text/markdown'] },
-  canvas_append_blocks: { produces: ['artifact:canvas'], consumes: ['artifact:canvas'] },
-  /* 会话级工具（不消费作品） */
-  ppt_task: { produces: ['result:status'], consumes: [] },
-  canvas_task: { produces: ['result:status'], consumes: [] },
-  canvas_checkpoint: { produces: ['result:status'], consumes: [] },
-  canvas_commands: { produces: ['meta:capabilities'], consumes: [] },
-  ppt_history: { produces: ['result:status'], consumes: ['artifact:deck'] },
-  canvas_history: { produces: ['result:status'], consumes: ['artifact:canvas'] },
-}
-const DEFAULT_SEMANTICS = { produces: ['result:status'], consumes: [DOMAIN_ARTIFACT] }
-function semanticsFor(name) { return TOOL_SEMANTICS[name] || DEFAULT_SEMANTICS }
-`
+/** 语义值字面量：单引号、逗号后留空格——与历史产物字节一致。 */
+function semanticList(list) {
+  return `[${list.map((item) => `'${item.replace(/\\/g, '\\\\').replace(/'/g, "\\'")}'`).join(', ')}]`
 }
 
 /**
@@ -834,7 +644,7 @@ function requireApi(service, name) {
   return service
 }
 
-/** 宿主目录：与 raw 形态完全一致的解析顺序（config.hostDir → runtime → env → home）。 */
+/** 宿主目录的解析顺序（config.hostDir → runtime → env → home）。 */
 function resolveHostDir(config) {
   const runtime = runtimeContextFromConfig(config || {})
   return (config && config.hostDir)
@@ -843,24 +653,15 @@ function resolveHostDir(config) {
     || path.join(os.homedir(), '${cfg.homeDefault}')
 }
 
-/** 启动失败留一份有界诊断日志（最近 128KB），再把原始错误抛回适配器。 */
-function recordActivateError(error, config) {
-  try {
-    const dir = resolveHostDir(config)
-    fs.mkdirSync(dir, { recursive: true })
-    const file = path.join(dir, 'activate-error.log')
-    fs.appendFileSync(file, '[' + new Date().toISOString() + '] ' + (error && error.stack ? error.stack : String(error)) + '\\n')
-    if (fs.statSync(file).size > 256 * 1024) {
-      const buf = fs.readFileSync(file)
-      fs.writeFileSync(file, buf.subarray(buf.length - 128 * 1024))
-    }
-  } catch { /* 诊断日志失败不覆盖启动错误 */ }
-}
+${trimLogTail.toString()}
 
+${renderRecordActivateError()}
 /**
  * 业务启动。返回的工作台句柄里 registry 必填，其余字段可选：
- * url/editorUrl/mountPath/domain/suite/controlMode/title/semanticsFor/selfCheck/
+ * url/editorUrl/mountPath/domain/suite/title/semanticsFor/selfCheck/
  * activity/dispose —— 适配器据此装配并归还生命周期。
+ * controlMode 不在这里返回：它只在入口 plugin.mjs 的 workbench({ … }) 声明一处
+ * （由 resolveControlMode 按词表解析），适配器按 impl.controlMode 装配描述符面。
  */
 export async function setup({ config = {}, host = {}, os: osPort = null }) {
   const packageDir = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..')
@@ -874,7 +675,7 @@ export async function setup({ config = {}, host = {}, os: osPort = null }) {
     ? workspaceService.getWork(workId)
     : (runtime ? createRuntimeStoreClient(runtime, { workId }) : null)
   const journalPath = runtime ? path.join(runtime.paths.logs, '${cfg.journalFile}') : null
-  /* M5 checkpoint 列表投影（形状声明）：同 raw 形态，业务字段由套件 projector 叠加。 */
+  /* M5 checkpoint 列表投影（形状声明）：业务字段由套件 projector 叠加。 */
   const checkpointProject = ${checkpointProjectExpr}
   const backend = storeClient ? new WorkspaceBackend({
     client: storeClient, workId, journalPath,
@@ -938,7 +739,6 @@ export async function setup({ config = {}, host = {}, os: osPort = null }) {
     mountPath,
     domain: '${cfg.ns}',
     suite: '${cfg.ns}',
-    controlMode: '${cfg.ns}',
     title,
     semanticsFor,
     selfCheck: () => ({
@@ -956,6 +756,217 @@ export async function setup({ config = {}, host = {}, os: osPort = null }) {
     dispose: async () => {
       await relay.stop()
       console.log(TAG + ' 桥已停止')
+    },
+  }
+}
+
+/* 适配器只关心启动成功/失败：失败留诊断日志后把原始错误抛回。 */
+export async function activate(args) {
+  try {
+    return await setup(args || {})
+  } catch (error) {
+    recordActivateError(error, (args || {}).config)
+    throw error
+  }
+}
+`
+}
+
+/**
+ * 有界诊断日志的截断规则，document / service 两种宿主形态共用这一份实现：生成宿主时把本函数
+ * 原样内嵌进去（`${trimLogTail.toString()}`），所以它必须自包含——不引用模块级标识符、不 import、
+ * 函数体里不出现 'undefined' 字样（产物自检 assertRendered 会把它当插值残留拦下）。
+ * 改这个函数 = 改所有宿主。
+ *
+ * 返回 buf 末尾不超过 maxBytes 的一段，且第一行必须是完整的一行（不留半行）：
+ *   - buf 不超长 → 原样；
+ *   - 尾部正好起于行首（前一个字节就是换行）→ 直接取尾部；
+ *   - 尾部首行是半行 → 丢到首个换行符之后；
+ *   - 整段没有换行，或丢掉半行就什么都不剩 → 原样返回：宁可多留一段，也不写出空日志或半行。
+ */
+export function trimLogTail(buf, maxBytes) {
+  if (buf.length <= maxBytes) return buf
+  const start = buf.length - maxBytes
+  if (buf[start - 1] === 10) return buf.subarray(start)
+  const lineEnd = buf.indexOf(10, start)
+  if (lineEnd === -1 || lineEnd === buf.length - 1) return buf
+  return buf.subarray(lineEnd + 1)
+}
+
+/**
+ * 启动失败诊断日志（document / service 两种形态共用这一份生成源）：宿主里只留最近 128KB，
+ * 截断按整条落（trimLogTail，不留半行）；诊断写盘失败不覆盖真正的激活错误。
+ * recordActivateError 调用各形态自己的 resolveHostDir，所以两种宿主的目录口径不变。
+ */
+function renderRecordActivateError() {
+  return `/** 启动失败留一份有界诊断日志（最近 128KB，不留半行），再把原始错误抛回适配器。 */
+function recordActivateError(error, config) {
+  try {
+    const dir = resolveHostDir(config)
+    fs.mkdirSync(dir, { recursive: true })
+    const file = path.join(dir, 'activate-error.log')
+    fs.appendFileSync(file, '[' + new Date().toISOString() + '] ' + (error && error.stack ? error.stack : String(error)) + '\\n')
+    if (fs.statSync(file).size > 256 * 1024) {
+      fs.writeFileSync(file, trimLogTail(fs.readFileSync(file), 128 * 1024))
+    }
+  } catch { /* 诊断日志失败不覆盖启动错误 */ }
+}
+`
+}
+
+/** 会织进生成源字符串里的宿主文案项：只接受干净的非空字符串（不带引号 / 反引号 / '$' / 换行）。 */
+function hostText(value, name, cfg) {
+  if (typeof value !== 'string' || !value.trim() || /['\\`$\r\n]/.test(value)) {
+    throw new Error(
+      `${cfg.ns || 'workbench'} 的 host.${name} 必须是不含引号、反引号、'$'、换行的非空字符串，收到 ${JSON.stringify(value)}`,
+    )
+  }
+  return value
+}
+
+/**
+ * service 形态的宿主模板（browser / wall 这类服务类工作台）：没有文档内核，也就不建
+ * 运行时上下文 / 工作区后端 / 文档资产仓库 / journal / 编辑器宿主——只起 relay（挂宿主
+ * 路由前缀）并把工具注册表交回内核适配器。多面装配与 document 形态一样全在适配器里。
+ *
+ * cfg 专属项（其余同 renderWorkbenchHost）：
+ *   titleDefault   工作台标题缺省值；没有则 '<nsLabel || ns> 工作台'
+ *   hasTools       false = 零工具工作台（wall）：registry 是空注册表，不碰 toolHost /
+ *                  assets / engineConfig / exec。缺省 true
+ *   logNoun        日志里对 relay 的称呼（「复用已运行的<logNoun>: 」「<logNoun>已就绪: 」
+ *                  「<logNoun>已停止」），缺省 '桥'
+ *   pageLogLabel   工作台地址那一行的标签，缺省 '工作台'
+ */
+function renderWorkbenchHostService(cfg) {
+  const tag = `[${cfg.ns}-workbench]`
+  const hasTools = cfg.hasTools !== false
+  const titleDefault = hostText(cfg.titleDefault || `${cfg.nsLabel || cfg.ns} 工作台`, 'titleDefault', cfg)
+  const logNoun = hostText(cfg.logNoun || '桥', 'logNoun', cfg)
+  const pageLogLabel = hostText(cfg.pageLogLabel || '工作台', 'pageLogLabel', cfg)
+  const toolFace = hasTools ? `  const toolHost = requireApi(host.toolHost, 'toolHost')
+  /* 资产仓库：有资产服务就用它的文件仓库，落在宿主目录的 assets/ 下。 */
+  const assetService = requireApi(host.assets, 'assets')
+  let assetStore = null
+  if (assetService?.createFileStore) {
+    assetStore = assetService.createFileStore({ dir: path.join(hostDir, 'assets') })
+  }
+` : ''
+  const engineIo = hasTools ? `  /* 透传给 relay 的引擎配置项；环境变量与默认值由 relay 内部兜底。 */
+  const engineConfig = (config && config.engine) || null
+  /* 进程执行端口（基石层 os.exec）：子进程清理 / 内核安装类操作的唯一入口。 */
+  const exec = osPort?.exec || null
+` : ''
+  const relayOptions = hasTools ? `    assetStore,
+    assetService,
+    engineConfig,
+    exec,
+    serviceHost,
+    toolHost,
+` : `    serviceHost,
+`
+  const registry = hasTools
+    ? `    /* 工具面：relay 的工具注册表直接交内核（registerWithDsh 规范路径）。 */
+    registry: relay.tools,`
+    : `    /* 零工具工作台：registry 是空注册表（形状仍要满足 toolRegistry 契约）。 */
+    registry: { TOOLS: [], TOOL_IMPL: {} },`
+  const selfCheck = hasTools
+    ? `      editorAvailable: Boolean(relay.editorUrl),
+      hasToolsService: Boolean(host.tools),`
+    : `      editorAvailable: true,
+      hasToolsService: false,`
+  return `/**
+ * ${cfg.pkgName} 宿主业务启动（工作台标准接口 workbench@1 的 setup，service 形态）。
+ *
+ * 服务类工作台没有文档内核：不建运行时上下文 / 工作区后端 / 文档存储 / 编辑器宿主，
+ * 只起 relay（挂宿主路由前缀，默认 /capyclaw/${cfg.ns}）并把工具注册表交回内核。
+ * 工具面 / 能力描述符 / 自检端点 / 表面握手 / 活动台账 / 释放栈由内核适配器
+ * （foundation/lib/adapters/workbench.mjs）统一装配，这里一行都不写。
+ *
+ * 本文件由 build/bridge-build.mjs 的 service 形态模板生成（build-plugin.mjs 的
+ * host.layout = 'service'），不要手改产物。
+ *
+ * 形态：embedded（workbench@1 适配器保证宿主 webServer 必在）。
+ * standalone 开发态直接用 server/relay.mjs，不经过本文件。
+ */
+import os from 'node:os'
+import path from 'node:path'
+import fs from 'node:fs'
+import { fileURLToPath } from 'node:url'
+import { assertServiceApi } from './shared/kit/service/api.mjs'
+import { sessionState } from './shared/kit/store/session-state.mjs'
+
+${renderToolSemantics(cfg)}
+function requireApi(service, name) {
+  if (service) assertServiceApi(service, { name, major: 1 })
+  return service
+}
+
+/** 宿主目录：config.hostDir → 环境变量 → home 下的缺省目录。 */
+function resolveHostDir(config) {
+  return (config && config.hostDir)
+    || process.env.${cfg.envHome}
+    || path.join(os.homedir(), '${cfg.homeDefault}')
+}
+
+${trimLogTail.toString()}
+
+${renderRecordActivateError()}
+/**
+ * workbench@1 的 setup：只拿配置与窄宿主服务包（不含原生 ctx），拉起 relay 并把工具
+ * 注册表交回内核装配。返回的工作台句柄里 registry 必填，其余字段可选：url/editorUrl/
+ * mountPath/domain/suite/title/semanticsFor/selfCheck/dispose——适配器据此装配并归还
+ * 生命周期；不返回 activity，台账走适配器的默认条目。controlMode 不在这里返回：它只在
+ * 入口 plugin.mjs 的 workbench({ … }) 声明一处（由 resolveControlMode 按词表解析）。
+ */
+export async function setup({ config = {}, host = {}${hasTools ? ', os: osPort = null' : ''} }) {
+  const packageDir = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..')
+  const { startRelay } = await import('./relay.mjs')
+  const hostDir = resolveHostDir(config)
+  /* 公共插件 API 契约：存在则校验 major，避免静默不兼容。 */
+  const serviceHost = requireApi(host.serviceHost, 'serviceHost')
+${toolFace}  /* workbench@1 适配器保证嵌入式形态：宿主必须有 webServer，没有就不是工作台
+   * 运行环境（standalone 开发态直接用 server/relay.mjs，不经过本文件）。 */
+  const webServer = host.webServer || null
+  if (!webServer) {
+    throw new Error('${cfg.ns} 工作台是嵌入式宿主：需要宿主 webServer（standalone 请直接用 server/relay.mjs）')
+  }
+  const mountPath = (config && config.mountPath) || '/capyclaw/${cfg.ns}'
+  const title = (config && config.title) || '${titleDefault}'
+${engineIo}
+  const relayOptions = {
+    packageDir,
+    hostDir,
+${relayOptions}    strictPort: config?.strictPort != null ? !!config.strictPort : false,
+    allowReuse: config?.allowReuse != null ? !!config.allowReuse : true,
+    /* 会话模式锁的底座懒解析器（会话状态单一真源）；底座缺席时守卫自动跳过。 */
+    getWorkStore: () => sessionState(),
+    webServer,
+    mountPrefix: mountPath,
+  }
+  const relay = await startRelay(relayOptions)
+
+  console.log(relay.reused
+    ? \`${tag} 复用已运行的${logNoun}: \${relay.url}\`
+    : \`${tag} ${logNoun}已就绪: \${relay.url}\`)
+  console.log(\`${tag} ${pageLogLabel}: \${relay.editorUrl}（\${relay.mode === 'embedded' ? '挂在宿主路由，无端口' : '独立端口'}）\`)
+
+  return {
+${registry}
+    url: relay.url,
+    editorUrl: relay.editorUrl,
+    mountPath,
+    domain: '${cfg.ns}',
+    suite: '${cfg.ns}',
+    title,
+    semanticsFor,
+    selfCheck: () => ({
+      mode: relay.mode,
+      reused: relay.reused === true,
+${selfCheck}
+    }),
+    dispose: async () => {
+      await relay.stop()
+      console.log('${tag} ${logNoun}已停止')
     },
   }
 }
@@ -1072,19 +1083,58 @@ export function renderWorkbenchPackage({ cfg, pkgDir, version }) {
  * 本入口只做 ABI 包装，不碰端口/装配知识。embedded-host 的 name/inject/apply 导出
  * 保持不变（lib/host.mjs 的薄转发也照旧）。
  */
-/** `workbenchAbi` 的两种合法写法：'workbench'，或 { mode:'workbench', controlMode?, title? }。 */
+/**
+ * `workbenchAbi` 的两种合法写法：'workbench'，或 { mode:'workbench', controlMode?, title? }。
+ */
 export function isWorkbenchAbi(value) {
   return value === 'workbench' || (Boolean(value) && value.mode === 'workbench')
+}
+
+/**
+ * workbenchAbi 必填校验（runBridgeBuild 写盘前与 renderWorkbenchHost 共用）。
+ * 宿主模板只剩 workbench@1 一种形态：raw@1 宿主模板已删除（2026-12-09），缺省或别的值
+ * 没有宿主可生成，必须在构建期报错并点名改法。合法写法：'workbench' 或
+ * { mode: 'workbench', controlMode?, title? }（browser 用后者显式写 controlMode: 'browser'）。
+ */
+function assertWorkbenchAbi(workbenchAbi, ns) {
+  if (!isWorkbenchAbi(workbenchAbi)) {
+    throw new Error(
+      `${ns || 'workbench'}：workbenchAbi 必填且只能是 'workbench'（或 { mode: 'workbench', controlMode? }），`
+      + `收到 ${JSON.stringify(workbenchAbi) ?? 'undefined'}——在 build-plugin.mjs 里写 workbenchAbi: 'workbench'`
+      + '（raw@1 宿主模板已于 2026-12-09 删除，不再有缺省形态）',
+    )
+  }
+}
+
+/**
+ * 桥的工作台 controlMode 解析（入口模板与宿主模板共用这一处）：
+ *   - workbenchAbi 为对象且写了 controlMode → 必须在词表内，否则构建直接抛错（不留到挂载期）；
+ *   - 未写 → DEFAULT_CONTROL_MODE（'interface'，文档类工作台）。
+ * 2026-12-08 事故：这里过去默认取 cfg.ns（app 名），canvas/ppt 的 54 条能力描述符在宿主上
+ * 全部被描述符注册表拒收（controlMode 必须是 interface|browser），而且只体现在 __host__ 与 warn 里。
+ * 浏览器工作台必须在 build-plugin.mjs 显式写 { mode:'workbench', controlMode:'browser' }。
+ */
+export function resolveControlMode(workbenchAbi, { ns = '' } = {}) {
+  const declared = workbenchAbi && typeof workbenchAbi === 'object' ? workbenchAbi.controlMode : undefined
+  if (declared === undefined || declared === null || declared === '') return DEFAULT_CONTROL_MODE
+  if (!CONTROL_MODES.includes(declared)) {
+    throw new Error(
+      `${ns || 'bridge'} 的 workbenchAbi.controlMode 非法：${controlModeHint()}，收到 '${declared}'`
+      + `（build-plugin.mjs：文档类工作台写 workbenchAbi: 'workbench' 或 { mode: 'workbench', controlMode: 'interface' }，浏览器工作台写 { mode: 'workbench', controlMode: 'browser' }）`,
+    )
+  }
+  return declared
 }
 
 export function renderWorkbenchEntry({ cfg = {} } = {}) {
   /* workbench@1 标准接口：入口声明插件（ABI 校验点在此，准入闸只看入口附近两三层），
    * 应用侧只提供 identity + setup，多面装配由内核适配器经 ctx.os.workbench 完成。
-   * embedded-host 不再 createPlugin，也不再 import 装配库。 */
+   * embedded-host 不再 createPlugin，也不再 import 装配库。
+   * controlMode 只在这里声明一处（setup 返回值不再重复），字面量供准入闸 R9 核对词表。 */
   if (isWorkbenchAbi(cfg.workbenchAbi)) {
     const mountPath = cfg.mountPath || `/capyclaw/${cfg.ns}`
     const title = cfg.meta?.title || cfg.pkgName || cfg.ns
-    const controlMode = cfg.workbenchAbi?.controlMode || cfg.ns
+    const controlMode = resolveControlMode(cfg.workbenchAbi, { ns: cfg.ns })
     return `/**
  * foundation ABI workbench@1：工作台是标准接口，不是逃生舱。
  * 多面装配（工具/描述符/自检/表面/台账/释放）由内核适配器经 os.workbench 端口完成；
@@ -1548,7 +1598,10 @@ export const INFRA_KIT_FILES = JSON.parse(
  *   providerPrefix / noteSkipExpr / noteExpr
  *                                  skill 包生成参数与契约形态（原 SKILL_CFG）
  *   workbenchDir / suiteDir        plugin/ 下的两个目录名
- *   host                           renderWorkbenchHost 参数；null = 手写 host.mjs
+ *   workbenchAbi                   必填：'workbench' 或 { mode: 'workbench', controlMode?, title? }；
+ *                                  缺失/其它值在写盘前抛错（宿主模板只剩 workbench@1 一种形态）
+ *   host                           renderWorkbenchHost 参数（host.layout 选 'document' | 'service'）；
+ *                                  null = 手写 embedded-host.mjs（经 serverSource 拷入）
  *   packageReadme                  工作台包 README 的源文件（相对项目根）；
  *                                  默认 'README.package.md'，null = 不生成
  *   suiteReadme                    suite 包 README 的源文件（相对项目根）；
@@ -1578,6 +1631,10 @@ export async function runBridgeBuild({ root, config, checkOnly = process.argv.in
     toolContractSkills = [], required = [],
   } = config
 
+  /* 写盘前的第一道闸：workbenchAbi 必填且只认 workbench@1（四个桥套件的 build-plugin.mjs
+   * 都已声明）。缺了就不该产出一个没有宿主形态的插件，所以先于任何 ctx.writeChecked。 */
+  assertWorkbenchAbi(config.workbenchAbi, config.ns)
+
   const PLUGIN_ROOT = join(root, 'artifacts', 'plugin')
   const KIT_ROOT = join(REPO_ROOT, 'layers', 'l0-foundation', 'capyclaw-plugin-kit')
   const WORKBENCH = join(PLUGIN_ROOT, workbenchDir)
@@ -1585,6 +1642,15 @@ export async function runBridgeBuild({ root, config, checkOnly = process.argv.in
   /* editor 成员包目录（可选）：声明后编辑器静态资产全部落这里，workbench 不再带 editor/。 */
   const EDITOR_PKG = editorPackage ? join(PLUGIN_ROOT, editorPackage.dir) : null
   const ctx = createCheckedFs(checkOnly)
+  /* 防回潮：宿主已走模板（host 配置在），源码树里就不该再有手写的 embedded-host.mjs。
+   * copyTree 对目标文件是无条件覆盖：留着它只会有两种结局——悄悄盖掉模板生成物，或 --check 时
+   * 报「不是最新」把人引去重建。所以在任何写盘之前直接报错点名删除。 */
+  if (host && serverSource && existsSync(join(root, serverSource, 'embedded-host.mjs'))) {
+    throw new Error(
+      `${join(root, serverSource, 'embedded-host.mjs')} 是手写宿主残留：本套件的宿主已由 build-plugin.mjs 的 host 配置经模板生成，请删除该文件`
+      + `（需要随包发布的其它手写文件仍放在 ${serverSource}/ 下，照常拷入）`,
+    )
+  }
   const skillCfg = { ns: config.ns, nsLabel, contractFile, providerPrefix, noteSkipExpr, noteExpr }
 
   /* 0. 公共插件快照（必须在 import tools.mjs 之前生成）。
@@ -1685,9 +1751,8 @@ export async function runBridgeBuild({ root, config, checkOnly = process.argv.in
       ...workbench,
       ns: config.ns,
       nsLabel,
-      /* 迁移标记：workbenchAbi='workbench' 的工作台入口走标准 ABI（手写 embedded-host
-       * 自己 createPlugin），不再生成 raw@1 wrapper。 */
-      ...(config.workbenchAbi ? { workbenchAbi: config.workbenchAbi } : {}),
+      /* 入口走标准 ABI workbench@1（workbenchAbi 已在函数开头校验为必填）。 */
+      workbenchAbi: config.workbenchAbi,
       /* 端口不再进壳：工作台要么挂宿主路由（无端口），要么由基建/OS 分配。
        * 只在开发时允许显式传一个（写进日志用，不进产物）。 */
       ...(Number(config.port) > 0 ? { port: Number(config.port) } : {}),
@@ -1721,15 +1786,12 @@ export async function runBridgeBuild({ root, config, checkOnly = process.argv.in
     copyMcpEntries(editorPackage.copies || [], { root, workbench: EDITOR_PKG, ctx })
   }
 
-  /* 2. host.mjs：三 bridge 同形，固定为对 embedded-host.mjs 的转出入口，无条件生成。
-   *    embedded-host.mjs 仅在有 host 模板配置时生成；browser 的为手写源码
-   *    （projects/browser/src/server/embedded-host.mjs，经 serverSource 拷入）。 */
-  /* 入口形态决定 lib/host 从哪里转出：workbench@1 的插件定义在 plugin.mjs，
-   * 手写/模板宿主在 server/embedded-host.mjs。workbench@1 额外转出 inject（标准插件注入面）。 */
-  const workbenchAbiHost = isWorkbenchAbi(config.workbenchAbi)
-  const hostReexport = workbenchAbiHost ? '../plugin.mjs' : '../server/embedded-host.mjs'
-  const hostExports = workbenchAbiHost ? 'name, inject, apply' : 'name, apply'
-  ctx.writeChecked(join(WORKBENCH, 'lib', 'host.mjs'), `export { ${hostExports} } from '${hostReexport}'
+  /* 2. host.mjs：各 bridge 同形，固定为对 embedded-host.mjs 的转出入口，无条件生成。
+   *    embedded-host.mjs 仅在有 host 模板配置时生成（document / service 两种形态见
+   *    renderWorkbenchHost）；配了 host 还留着 src/server/embedded-host.mjs 的，已在
+   *    构建开头被防回潮闸拦下，不会被 serverSource 悄悄拷入覆盖。 */
+  /* 插件定义只在 plugin.mjs（workbench@1，唯一形态）；host.mjs 转出 name/inject/apply。 */
+  ctx.writeChecked(join(WORKBENCH, 'lib', 'host.mjs'), `export { name, inject, apply } from '../plugin.mjs'
 `, `${workbenchDir}/lib/host.mjs`)
   /* 2.2 运行时框架：实现只有一份，住在 @capyclaw/suite-kit/src/workbench.mjs。
    *   这里生成的是「包身份适配」薄壳：工作台包知道自己在磁盘哪里（import.meta.url），
@@ -1759,12 +1821,9 @@ export function createWorkbench(spec) {
    *     内容闸与链接拦截决定，业务侧不声明窗口几何。 */
   if (host) {
     const hostSource = renderWorkbenchHost({ ...host, nsLabel, editorPackage, workbenchAbi: config.workbenchAbi })
-    /* 产物自检：模板插值不能残留 undefined；raw 形态必须导出 name，
-     * workbench@1 形态导出业务 setup/activate（插件声明在入口 plugin.mjs）。 */
-    const required = workbenchAbiHost
-      ? ['export async function setup', 'export async function activate']
-      : ['export const name']
-    assertRendered(hostSource, { required, label: `${host.ns || 'workbench'} host.mjs` })
+    /* 产物自检：模板插值不能残留 undefined；宿主导出业务 setup/activate
+     * （插件的 name/inject/apply 声明在入口 plugin.mjs）。 */
+    assertRendered(hostSource, { required: ['export async function setup', 'export async function activate'], label: `${host.ns || 'workbench'} host.mjs` })
     ctx.writeChecked(join(WORKBENCH, 'server', 'embedded-host.mjs'), hostSource, `${workbenchDir}/server/embedded-host.mjs`)
   }
 

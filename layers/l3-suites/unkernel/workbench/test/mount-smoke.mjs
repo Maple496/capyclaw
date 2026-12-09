@@ -48,7 +48,7 @@ const host = {
 const app = await setup({ host, os: osPort, log, config: { mountPath: '/capyclaw/linux' } })
 /* 模拟内核 workbench@1 适配器的两步面装配 */
 const releaseTools = toolHost.registerWithDsh({ tools }, app.registry, { domain: 'unkernel' })
-const descriptors = app.publishDescriptors({ baseUrl: app.url })
+const descriptors = await app.publishDescriptors({ baseUrl: app.url })
 await new Promise((resolve) => setTimeout(resolve, 100))
 
 const names = [...registered.keys()]

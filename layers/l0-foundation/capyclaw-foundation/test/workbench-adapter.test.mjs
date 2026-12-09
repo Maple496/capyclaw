@@ -5,13 +5,16 @@
  *   1. 接口已进入 ABI（kinds/builder/入口导出），且是 unique-by-id；
  *   2. 适配器只把「窄宿主服务包」交给 setup，应用拿不到原生 ctx；
  *   3. setup 返回的工具注册表被装配成标准面（工具 / 描述符 / 自检 / 表面 / 台账）；
- *   4. 释放顺序 = 先释放面（路由/工具/描述符）再停业务运行时。
+ *   4. 释放顺序 = 先释放面（路由/工具/描述符）再停业务运行时；
+ *   5. setup 返回值按字段校验、有效 controlMode 词表外挂载失败（E_PLUGIN_SHAPE）、
+ *      publishDescriptors 同步/异步都兼容、__host__ 带 ok（2026-12-08 canvas/ppt 描述符整批被拒后收紧）。
  */
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import * as abi from '../abi/index.mjs'
+import { CONTROL_MODES, isControlMode, resolveControlMode } from '../abi/control-mode.mjs'
 import { INTERFACE_KIND_NAMES, getInterfaceKind } from '../abi/kinds.mjs'
-import { createWorkbenchAdapter } from '../lib/adapters/workbench.mjs'
+import { assertWorkbenchSetup, createWorkbenchAdapter, effectiveControlMode } from '../lib/adapters/workbench.mjs'
 import { createWorkbenchFaces } from '../lib/workbench/faces.mjs'
 
 function registry() {
@@ -32,7 +35,7 @@ function mockResponse() {
   }
 }
 
-function fixture({ setup, mountPath = '/capyclaw/demo', webServer = true } = {}) {
+function fixture({ setup, mountPath = '/capyclaw/demo', webServer = true, controlMode, implPatch } = {}) {
   const routes = []
   const registered = []
   const registeredDescriptors = []
@@ -67,12 +70,13 @@ function fixture({ setup, mountPath = '/capyclaw/demo', webServer = true } = {})
   }
   const ctx = { get: (name) => services[name] || undefined }
   const adapter = createWorkbenchAdapter({ log: null })
-  const impl = abi.workbench({
+  const built = abi.workbench({
     id: 'demo-workbench',
     mountPath,
     domain: 'demo',
     title: '演示工作台',
     suite: 'demo',
+    ...(controlMode ? { controlMode } : {}),
     setup: setup || (async ({ host, config }) => {
       activity.push({ setupSeenWebServer: !!host.webServer, config })
       return {
@@ -85,6 +89,8 @@ function fixture({ setup, mountPath = '/capyclaw/demo', webServer = true } = {})
       }
     }),
   })
+  /* implPatch：模拟绕过 builder 校验的坏 impl（真实内核 loader 也会在 mount 时按 schema 拦）。 */
+  const impl = implPatch ? { ...built, ...implPatch } : built
   const instance = adapter.compile(impl, {
     spec: { name: 'demo-workbench-host' },
     config: { flag: 1 },
@@ -300,3 +306,123 @@ test('afterFaces 抛错：挂载失败并释放面与业务运行时（不泄漏
   assert.ok(fx.disposed.includes('runtime'), '钩子失败必须释放业务运行时')
   assert.ok(fx.registeredDescriptors.length > 0, '前置面曾就位')
 })
+
+/* ── 契约收紧（2026-12-08）：setup 返回值与 controlMode ──────────────────────────
+ * 事故：canvas/ppt 的入口 controlMode 是 app 名，描述符注册表只认 interface|browser，
+ * 22 + 32 条描述符在宿主上逐条被拒、只 warn，工具「注册成功」但能力发现为空。
+ * 适配器现在：setup 返回值按字段校验；有效 controlMode 词表外直接挂载失败（E_PLUGIN_SHAPE）。 */
+const base = () => ({ registry: registry(), url: 'http://127.0.0.1:1/demo' })
+
+test('assertWorkbenchSetup：registry 形状不对 → E_PLUGIN_SHAPE，信息说清字段与实际值', () => {
+  const valid = { ...base(), editorUrl: 'x', mountPath: '/capyclaw/demo', domain: 'demo', suite: 'demo', title: 'T', controlMode: 'browser',
+    semanticsFor: () => ({}), surfaceFor: () => ({}), selfCheck: () => ({}), hostInfo: () => ({}), dispose: () => {},
+    publishDescriptors: () => ({}), afterFaces: () => {}, surface: { suite: 'demo' }, activity: { id: 'a' } }
+  assert.equal(assertWorkbenchSetup(valid, { id: 'w' }), valid)
+
+  const check = (app, pattern, field) => {
+    assert.throws(() => assertWorkbenchSetup(app, { plugin: 'p', id: 'w' }), (error) => {
+      assert.equal(error.code, 'E_PLUGIN_SHAPE')
+      assert.equal(error.detail.plugin, 'p')
+      assert.equal(error.detail.id, 'w')
+      assert.match(error.message, pattern)
+      if (field) assert.equal(error.detail.field, field)
+      return true
+    })
+  }
+  check({ ...base(), registry: null }, /必须返回 toolRegistry/, null)
+  check({ ...base(), registry: { TOOLS: 'x', TOOL_IMPL: {} } }, /TOOLS string 'x'，TOOL_IMPL object \{\}/, null)
+  check({ ...base(), registry: { TOOLS: [], TOOL_IMPL: [] } }, /TOOL_IMPL Array\(0\)/, null)
+  check({ ...base(), url: 42 }, /url 必须是字符串.*实际：number/, 'url')
+  check({ ...base(), title: [] }, /title 必须是字符串.*实际：Array\(0\)/, 'title')
+  check({ ...base(), selfCheck: 'nope' }, /selfCheck 必须是函数.*实际：string 'nope'/, 'selfCheck')
+  check({ ...base(), publishDescriptors: {} }, /publishDescriptors 必须是函数.*实际：object \{\}/, 'publishDescriptors')
+  check({ ...base(), surface: [] }, /surface 必须是普通对象.*实际：Array\(0\)/, 'surface')
+  check({ ...base(), activity: 'x' }, /activity 必须是对象.*实际：string 'x'/, 'activity')
+  check([], /必须返回对象.*实际：Array\(0\)/)
+  check(undefined, /必须返回对象.*实际：undefined/)
+})
+
+test('effectiveControlMode：缺省 interface，app 覆盖 impl，词表外 → E_PLUGIN_SHAPE 并指向入口声明', () => {
+  const impl = { id: 'w' }
+  assert.equal(effectiveControlMode({}, impl), 'interface')
+  assert.equal(effectiveControlMode({}, { id: 'w', controlMode: 'browser' }), 'browser')
+  assert.equal(effectiveControlMode({ controlMode: 'interface' }, { id: 'w', controlMode: 'browser' }), 'interface')
+  assert.throws(() => effectiveControlMode({ controlMode: 'canvas' }, impl), (error) => {
+    assert.equal(error.code, 'E_PLUGIN_SHAPE')
+    assert.equal(error.detail.controlMode, 'canvas')
+    assert.equal(error.detail.id, 'w')
+    assert.match(error.message, /workbench w 的 controlMode 非法：只能是 interface \| browser，收到 'canvas'/)
+    assert.match(error.message, /workbench\(\{ id: 'w'/)
+    return true
+  })
+  assert.throws(() => effectiveControlMode({}, { id: 'ppt', controlMode: 'ppt' }), /收到 'ppt'/)
+  /* 词表就是 tool-host 描述符注册表用的那份（单一真源），两边不得各写一套。 */
+  assert.deepEqual([...CONTROL_MODES], ['interface', 'browser'])
+  assert.equal(isControlMode('interface'), true)
+  assert.equal(isControlMode('ppt'), false)
+  assert.equal(resolveControlMode(undefined, { fallback: 'browser' }), 'browser')
+  assert.throws(() => resolveControlMode('wall', { label: 'wall' }), (error) => error.code === 'CONTROL_MODE_INVALID' && /wall 非法/.test(error.message))
+})
+
+test('挂载期：setup 返回词表外的 controlMode → 挂载失败 E_PLUGIN_SHAPE，且已拉起的业务运行时被释放', async () => {
+  const fx = fixture({ setup: async () => ({ ...base(), controlMode: 'canvas', dispose: async () => { fx.disposed.push('runtime') } }) })
+  await assert.rejects(() => fx.instance.start(), (error) => error.code === 'E_PLUGIN_SHAPE' && /收到 'canvas'/.test(error.message))
+  assert.ok(fx.disposed.includes('runtime'), '校验失败必须释放 setup 拉起的运行时')
+  assert.equal(fx.registered.length, 0, '不得先装配工具面再静默丢描述符')
+})
+
+test('挂载期：入口 workbench({ controlMode }) 词表外同样挂载失败；合法值进描述符与 __host__', async () => {
+  /* builder 先拦（kinds schema enum），绕过 builder 的坏 impl 由适配器在挂载期拦——两道都在。 */
+  assert.throws(() => abi.workbench({ id: 'demo', mountPath: '/capyclaw/demo', domain: 'demo', controlMode: 'ppt', setup: () => ({}) }),
+    (error) => error.code === 'E_SCHEMA' && /controlMode 必须是 interface \| browser 之一/.test(error.message))
+  const bad = fixture({ implPatch: { controlMode: 'ppt' } })
+  await assert.rejects(() => bad.instance.start(), (error) => error.code === 'E_PLUGIN_SHAPE' && /workbench\(\{ id: 'demo-workbench'/.test(error.message))
+
+  const fx = fixture({ controlMode: 'browser' })
+  const info = await fx.instance.start()
+  assert.equal(info.controlMode, 'browser')
+  assert.ok(fx.registeredDescriptors.length > 0)
+  assert.equal(fx.registeredDescriptors[0].controlMode, 'browser', '描述符按有效控制面装配')
+
+  const probe = fx.routes.find((route) => route.path === '/capyclaw/demo/__host__')
+  const payload = await callRoute(probe)
+  assert.equal(payload.controlMode, 'browser')
+  assert.equal(payload.ok, true, 'tools.errors 与 descriptors.errors 都为空才 ok')
+})
+
+test('__host__.ok：描述符注册出错时为 false；publishDescriptors 异步/返回数组都兼容', async () => {
+  const fx = fixture({
+    setup: async () => ({
+      ...base(),
+      publishDescriptors: async () => ({ registered: 2, names: ['linux_a', 'linux_b'] }),
+    }),
+  })
+  await fx.instance.start()
+  const payload = await callRoute(fx.routes.find((route) => route.path === '/capyclaw/demo/__host__'))
+  assert.equal(payload.descriptors.registered, 2)
+  assert.equal(payload.descriptors.custom, true)
+  assert.equal(payload.ok, true)
+  await fx.instance.dispose()
+  assert.deepEqual(fx.unregisteredDescriptors.sort(), ['linux_a', 'linux_b'], 'names 由适配器统一注销')
+
+  /* 注册表拒收（词表外 controlMode 的工具）→ errors 非空 → ok:false，而不是静默 */
+  const broken = fixture({
+    setup: async () => ({
+      ...base(),
+      publishDescriptors: () => { throw new Error('publish failed') },
+    }),
+  })
+  await broken.instance.start()
+  const failed = await callRoute(broken.routes.find((route) => route.path === '/capyclaw/demo/__host__'))
+  assert.deepEqual(failed.descriptors.errors, ['publish failed'])
+  assert.equal(failed.ok, false)
+})
+
+/** 直接调自检路由（绕过 webServer），拿 JSON 载荷。端点内部用 Promise 链回写，等一个宏任务。 */
+async function callRoute(route) {
+  const res = mockResponse()
+  route.handler({}, res)
+  await new Promise((resolve) => setImmediate(resolve))
+  assert.equal(res.statusCode, 200)
+  return JSON.parse(res.body)
+}

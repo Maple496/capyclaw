@@ -18,8 +18,9 @@
 └─ @capyclaw/ppt-skill-proposal     方案架构（叙事 + 设计 + 证据分析卡）
 ```
 
-安装后这 4 个公共插件会作为独立 row 出现在 profile 中；`@capyclaw/ppt-suite` 通过
-`components` 引用它们自己的 suite manifest，不再复制 layers/rows。`capyclaw-ppt-workbench` 优先通过
+安装后这些公共插件作为独立 row 出现在 profile 中，但行由 `@capyclaw/core` 声明：本套件
+`dsh-suite.json` 只在 `base` 里引用它们，`rows` 只有 workbench 与 skill 包，不复制行。
+`capyclaw-ppt-workbench` 优先通过
 `ctx.serviceHost` / `ctx.toolHost` / `ctx.assets` / `ctx.editorHost`
 使用它们，独立运行时再回退到 `server/shared/`（零拷贝转发，实现仍在 npm 依赖里）。
 
@@ -45,7 +46,7 @@ dsh plugin --profile <profile> install layers/l3-suites/ppt/artifacts/plugin/cap
 
 安装后：
 
-- MCP 工具组 `mcp__ppt__*` 出现；
+- 原生工具组 `ppt_*` 出现；
 - 工作台挂在 dsh 自己的 HTTP 端口下（默认前缀 `/capyclaw/ppt`），**不占用独立端口**；
 - 打开该前缀即为实时编辑器（`@capyclaw/ppt-editor` 成员提供静态资产，运行时自动解析挂载）；
 - 会话 skill 目录出现 2 个 PPT skill（`pptist-api` / `pptmaster-proposal`）。

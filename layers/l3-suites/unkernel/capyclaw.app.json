@@ -1,0 +1,10 @@
+{
+  "$schema": "../../../tooling/build/app-declaration.schema.json",
+  "kind": "direct",
+  "title": "Linux 沙箱",
+  "surface": "@capyclaw/unkernel-workbench",
+  "order": 40,
+  "lifecycle": {
+    "dataDirs": [{ "scope": "profile", "path": "plugin-data/unkernel" }]
+  }
+}

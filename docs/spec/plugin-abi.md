@@ -221,19 +221,37 @@ loopback origin（凭据中转等必须独立 origin 的场景）：
 | `domain` | kebab | ✓ | 工具路由域；适配器用它调用 `toolHost.registerWithDsh(..., { domain })` |
 | `title` | string | | 默认展示名 |
 | `suite` | string | | 能力描述符的套件名，默认取 `domain` |
-| `controlMode` | string | | 能力描述符的 controlMode，默认取 `suite` |
+| `controlMode` | `'interface'` \| `'browser'` | ✓ 显式 | 能力描述符的控制面。**词表只有这两个值，单一真源 `layers/l0-foundation/capyclaw-foundation/abi/control-mode.mjs`**（`CONTROL_MODES`，tool-host 入口与 suite-kit 只转出）。必须显式写出：准入闸 R9 缺失即报；词表外的值 builder（`abi.workbench()`）直接 `E_SCHEMA`，绕过 builder 的坏 impl 在挂载期由适配器报 `E_PLUGIN_SHAPE`。适配器的有效值是 `app.controlMode \|\| impl.controlMode \|\| 'interface'`，所以 `setup` 返回值里不要再写它（只在入口 `workbench({ … })` 声明一处）。2026-12-08 事故：canvas/ppt 的桥入口被模板写成 `controlMode:'canvas'/'ppt'`，描述符注册表逐条拒收 22 + 32 条、只 warn |
 | `setup` | function | ✓ | `({ config, host, os, log }) => Promise<workbench>`；**拿不到原生 ctx** |
 
-`setup` 的返回值（workbench 对象）至少包含 `registry`（工具注册表），可选
-`url/editorUrl/mountPath/domain/suite/controlMode/title/semanticsFor/selfCheck/activity/dispose`：
+`setup` 的返回值（workbench 对象）契约（2026-12-08 起适配器按字段校验，不合法一律 `E_PLUGIN_SHAPE`，
+报错写清字段、期望、实际，并在抛之前先 `dispose()` 已拉起的业务运行时）：
 
-- 适配器用 `registry` 调 `ctx.os.workbench.attachToolFace` 装配工具面，
-  用 `semanticsFor` + `url` 装配能力描述符；
-- `selfCheck()` 的返回值会合并进 `GET <mountPath>/__host__` 的自检快照；
-- 适配器在 `<mountPath>/__host__` 挂自检、在 `<mountPath>/embed.js` 与
-  `<mountPath>/api/surface` 挂表面协议（来自 `lib/workbench/surface.mjs`）；
-- 适配器用 `activity` 或 `{ id, url, title }` 记活动台账；
+| 字段 | 类型 | 必填 | 适配器怎么用 |
+|---|---|---|---|
+| `registry` | `{ TOOLS: Tool[], TOOL_IMPL: Record<string, fn> }` | ✓ | `attachToolFace` 装配工具面（`TOOLS` 必须是数组、`TOOL_IMPL` 必须是非数组对象） |
+| `url` / `editorUrl` / `mountPath` / `domain` / `suite` / `title` | string | | 页面地址与有效身份；`mountPath` 以 `/` 开头才覆盖入口值 |
+| `semanticsFor` / `surfaceFor` | function | | 装配能力描述符与表面握手 |
+| `selfCheck` | `() => object` | | 返回值合并进 `GET <mountPath>/__host__` |
+| `hostInfo` | `() => object` | | 业务字段并入 `__host__`（不覆盖面字段） |
+| `activity` | `{ id, url, title, kind? }` 或返回它的 function | | 活动台账 |
+| `surface` | plain object `{ suite?, mountPath? }` | | 覆盖描述符套件名 / 表面握手路径 |
+| `publishDescriptors` | `({ baseUrl }) => { registered, names }` 同步或异步 | | **自定义描述符面**（有它就不再按工具逐个注册）：保留各套件 `contract/capabilities.json` 原形状；`registered` 是条数、`names` 由适配器统一注销 |
+| `afterFaces` | `() => Promise` | | 工具面/描述符面就位之后、自检与表面握手之前调用（rsp 守卫/常驻启动、unkernel pool）；抛错 = 挂载失败并释放面与运行时 |
+| `dispose` | `() => Promise` | | 卸载时调用，「先释放面、再 dispose」且幂等 |
+
+- 能力描述符面：没有 `publishDescriptors` 时适配器用 `registry` 调 `attachCapabilityFace` 逐工具注册
+  （`controlMode: tool.controlMode || 有效 controlMode`）；注册失败只记进 `__host__.descriptors.errors`
+  并 warn，**所以 `__host__.ok` 才是一眼判定**（见下）。
+- `selfCheck()` / `hostInfo()` 的返回值合并进 `GET <mountPath>/__host__` 的自检快照；载荷顶层新增
+  `controlMode`（有效值）与 `ok`（`tools.errors` 与 `descriptors.errors` 都为空才 `true`，只加不改）；
+- 适配器在 `<mountPath>/__host__` 挂自检、在 `<mountPath>/embed.js`、`<mountPath>/visibility.js` 与
+  `<mountPath>/api/surface` 挂表面协议（来自 `lib/workbench/surface.mjs`；`visibility.js` 是表面
+  可见性协议脚本 `window.CapyclawVisibility`，2026-12-09 起）；工作台自己不得再占这三条路径；
+- 适配器用 `activity` 记活动台账；
 - `dispose()` 在工作台卸载时调用，适配器保证「先释放面、再调 dispose」且幂等。
+- 真实内核挂载探针：`node tooling/build/check-workbench-conformance.mjs` 把每个工作台的真实入口经本适配器
+  挂进测试内核并打印 `__host__`（工具数 / 描述符数 / errors / ok），任一不 ok 退出码 1。
 - **宿主 webServer 就绪等待（2026-12-02）**：适配器在 `start()` 开头对注入的
   `getService(ctx, 'webServer')` 做有界轮询（250ms 粒度，最多 8s），再读窄宿主服务包。
   原因：dsh 的 `webServer` 是 Cordis `Service`，晚于 bundle 行就绪；旧 raw 入口靠
@@ -424,11 +442,11 @@ dispose 幂等；纯同步 disposer 的副作用立即执行；异步回收必�
 | skill 包 | 15 | 用 `skillProvider` 替换 `lib/index.mjs` + `lib/provider.mjs`，约 6 行 |
 | workbench | 3 | `tool-provider` + `runtime-driver` + `ui-panel`；适配器随 P1 |
 | suite | 3 | **不是插件**：只是分发清单（`dsh-suite.json`），不产出描述符 |
-| official 插件 | 8 | 按接口归类；无对应接口者用 `raw@1` 并登记 |
+| official 插件 | 8 | 按接口归类；`raw@1` 已清零（2026-12-03，见 `docs/POLICY.md` 与 foundation `README.md`），新增 raw 须登记 allowlist（`reason` + `until`）并过 `check:foundation`，不走「默认用 raw」 |
 
 迁移闸（可直接入 CI）：
 
-1. `grep -r "export function apply" B/` 为空（`raw@1` 豁免除外）。
+1. 应用插件入口不手写 `apply`：`B/` 目录已不存在，改查 `layers/l4-shell/*/index.js`（壳插件入口）、`layers/l3-suites/*/workbench/plugin.mjs`、`layers/l1-drivers/capyclaw-gateway/plugin.mjs` 里没有裸 `export function apply`（入口的 `apply` 只能由 `createPlugin` 解构导出；`raw@1` 豁免除外，现为 0 条）。
 2. 每个包的 `requires` 与其代码中访问的 `ctx.os.*` 一致。
 3. 15 个 skill 包的 `lib/` 下只剩 `plugin.mjs`。
 4. `ctx.os.report().failures` 为空。

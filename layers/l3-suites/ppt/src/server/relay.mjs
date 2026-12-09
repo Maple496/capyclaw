@@ -27,8 +27,8 @@ import { createImportRoutes } from './routes/import.mjs'
 import { createManuscriptRoutes } from './routes/manuscript.mjs'
 import { createBridgeRoutes } from './routes/bridge.mjs'
 import { createSessionRoutes } from './routes/session.mjs'
-import { createSessionDispatch, bindToolsToCallerSession } from './session-context.mjs'
-import { createSessionModeRegistry, bindToolsToSessionMode } from '@capyclaw/document-workbench/session-mode'
+import { createSessionDispatch, bindToolsToCallerSession, currentSession } from './session-context.mjs'
+import { createSessionModeRegistry, bindToolsToSessionMode } from '@capyclaw/plugin-kit/store/session-mode'
 import { isOwnerLive, isShadowOwner } from '@capyclaw/document-workbench/session'
 import { createShadowManager } from '@capyclaw/plugin-kit/editor/shadow'
 import { SessionStores, createSessionStoreFacade, DEFAULT_SESSION } from './store/sessions.mjs'
@@ -166,8 +166,8 @@ export const startRelay = createWorkbench({
        * 挂上后 tool-host 注册工具面时即声明给 modeGate → 未锁定会话的系统提示路由表。 */
       if (tools.ROUTING) registry.ROUTING = tools.ROUTING
       /* F：工具写闸——非 read 工具执行前认领本会话为 ppt（已固化为别的工作台则硬拒）。
-       * 必须在会话缝入之前包：那样守卫跑在调用者会话的 ALS 上下文里。 */
-      bindToolsToSessionMode(registry, { kind: 'ppt', modeRegistry: createSessionModeRegistry(ctx.getWorkStore) })
+       * 必须在会话缝入之前包：那样守卫跑在调用者会话的 ALS 上下文里（currentSession 由本装配处注入）。 */
+      bindToolsToSessionMode(registry, { kind: 'ppt', modeRegistry: createSessionModeRegistry(ctx.getWorkStore), currentSession })
       /* 工具调用不经过 HTTP：会话身份从执行上下文（exec.agent.session.id）来，
        * 这样会话 A 的工具只会改 A 的那份 deck，不受「谁在最前面」影响。 */
       return bindToolsToCallerSession(registry)

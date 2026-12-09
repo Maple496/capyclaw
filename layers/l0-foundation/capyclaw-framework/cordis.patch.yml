@@ -1,0 +1,45 @@
+# 由 tooling/build/assemble-framework.mjs 生成，不要手改：
+# 行的唯一来源是每个成员包自己的 cordis.patch.yml，本文件只是汇总。
+# 改成员或换行请改 package.json 的 dsh.framework.members / 成员包本身，然后重跑 npm run assemble:framework。
+
+- insert:
+    - id: capyclaw-foundation
+      name: "@capyclaw/foundation"
+    - id: tool-host
+      name: "@capyclaw/tool-host"
+    - id: service-host
+      name: "@capyclaw/service-host"
+    - id: asset-service
+      name: "@capyclaw/asset-service"
+    - id: service-broker
+      name: "@capyclaw/service-broker"
+      config: {"discover":"suites"}
+    - id: editor-host
+      name: "@capyclaw/editor-host"
+    - id: capyclaw-core
+      name: "@capyclaw/core"
+    - id: window-kit
+      name: "@capyclaw/window-kit"
+    - id: gateway
+      name: "@capyclaw/gateway"
+    - id: session-keeper
+      name: "@capyclaw/session-keeper"
+    - id: session-tabs
+      name: "@capyclaw/session-tabs"
+    - id: capyclaw-caption-map
+      name: "@capyclaw/caption-map"
+      config: {"fixedSidebarWidth":true}
+    - id: portal-hud
+      name: "@capyclaw/portal-hud"
+    - id: portal-hud-host
+      name: "@capyclaw/portal-hud-host"
+    - id: capyclaw-skin-clean
+      name: "@capyclaw/skin-clean"
+      config: {"brand":"CapyClaw.com","headline":"CapyClaw"}
+    - id: capyclaw-chat-slot
+      name: "@capyclaw/chat-slot"
+    - id: delegation-channel
+      name: "@capyclaw/delegation-channel"
+    - id: capyclaw
+      name: "capyclaw"
+      config: {}

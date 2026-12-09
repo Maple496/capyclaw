@@ -10,8 +10,12 @@
  * - 破坏性变更 = 新 kind（@2）+ 旧 kind 至少并存一个大版本。
  */
 
+import { CONTROL_MODES } from './control-mode.mjs'
+
 const nonEmpty = { type: 'string', minLength: 1 }
 const kebab = { type: 'string', pattern: '^[a-z0-9]+(?:-[a-z0-9]+)*$' }
+/* controlMode 词表只在 control-mode.mjs 定义；入口写了词表外的值在 mount 期即 E_SCHEMA。 */
+const controlModeSchema = { type: 'string', enum: [...CONTROL_MODES] }
 
 export const ABI_MAJOR = 1
 
@@ -320,7 +324,7 @@ export const INTERFACE_KINDS = Object.freeze({
         domain: kebab,
         title: nonEmpty,
         suite: nonEmpty,
-        controlMode: nonEmpty,
+        controlMode: controlModeSchema,
         setup: { type: 'function' },
       },
     }),

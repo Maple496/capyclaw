@@ -12,15 +12,33 @@
 |---|---|
 | `service/http` | 安全响应头、JSON/text 响应、body 上限、query 解析、loopback 监听（可挂 handler） |
 | `service/mcp-http` | 通用 MCP Streamable HTTP 处理器（initialize/ping/tools/list/tools/call） |
+| `service/server` | 独立 HTTP 服务通用启动器：loopback bind、标准 healthz、HTTP 超时与关停 |
+| `service/api` | `createServiceApi(name, version, capabilities)`：公共服务 API 契约（插件之间只通过这份描述判断兼容性） |
+| `service/static` | 静态文件服务公共核心（路径穿越防护 / 挂载前缀归一 / 相对路径解码等纯函数），service-host 与 editor-host 共用 |
 | `tools/validate` | inputSchema 子集校验（required/type/enum/maxLength/maxItems/additionalProperties） |
+| `tools/result` | 工具结果归一化：MCP 面与 DSH 原生面共用，把 handler 的各种返回形态统一成 MCP content 块（保留空串、不伪造 'ok'） |
 | `skills/provider` | 扫描 `skills/*/SKILL.md`，按需加载，自动 frontmatter 校验 |
 | `editor/transport` | 浏览器 → 本机服务的 fetch/JSON 封装 |
 | `editor/lease` | “显示即连接”的编辑器租约与自动挂接 |
 | `editor/heartbeat-worker.js` | 不受标签页节流的心跳 Worker |
+| `editor/heartbeat` | 编辑器「在场租约」心跳节奏常量的单一真源（如 `HEARTBEAT_INTERVAL_MS`），browser-safe |
+| `editor/shadow` | 影子显示器（shadow display）：有插件但没有真实窗口时自动拉起无头 Chromium 附加编辑器渲染像素 |
 | `store/journal-store` | 原子 JSON 状态、append-only journal、命名 checkpoint |
+| `store/session-mode` | 会话模式写闸的唯一标准实现（2026-12-08 收敛），套件不得各持副本：`createSessionModeRegistry` / `claimSessionMode` / `claimOnActivate` / `assertSessionMode` / `bindToolsToSessionMode` / `sessionModeMessage`；锁终生固化，不提供 unlock/release |
+| `store/session-state` | 会话状态模块：一个 JSON 文件（`<DSH_HOME>/capyclaw/session-state.json`）、两个命名空间，没有数据库、没有服务 |
 | `store/blob-store` | 纯内容仓库：按 sha256 存不可变对象，不关心文件关系 |
+| `store/content-store` | 旧 `content-store` 名称到新职责分层的兼容导出（`BlobStore` / `ContentStore` / `ContentStoreClient` / `ContentStoreBackend`） |
 | `workspace/manager` | 中间层：work manifest、文件归属、版本 CAS、catalog、生命周期 |
 | `runtime/context` | 读取当前 runtime 的端口、目录、namespace，并创建 scoped WorkspaceClient |
+| `ledger` | capyclaw 全插件统一操作/状态台账（append-only JSONL，每 profile 一份 `plugin-data/capyclaw/plugin-log.jsonl`） |
+| `config` | 插件配置解析统一入口：ctx config → 环境变量 → defaults 的优先级链 |
+| `tuning` | 运行时调优层：默认值与进化搜索 founder 基线一致，可用 `DSH_TUNING_JSON`（按包名分组）或 `setTuning` 覆盖 |
+| `cli` | CLI 脚手架（纯函数）：bin 脚本只写命令表 + 用法文本 + 业务逻辑，参数解析/导入守卫/失败退出归这里 |
+| `util/fs-lock` | 同步文件锁：给 registry / workspace manifest 这类元数据用 |
+| `util/http` | HTTP 小工具唯一实现：MIME 表、HTML 转义、loopback 判定、常量时间比较 |
+| `packaging/pack` | 插件打包：按 package.json `files` 收集文件、自检（含 manifest 语义校验）、写 ZIP |
+| `packaging/zip` | 极简跨平台 ZIP 读写（无外部依赖），store 写、store + deflate 读 |
+| `packaging/self-contained` | 自包含打包（vendoring）全流水线唯一实现，统一 zip 与 npm 两条分发通道的自包含语义 |
 
 ## 职责边界
 

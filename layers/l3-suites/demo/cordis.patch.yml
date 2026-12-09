@@ -1,0 +1,8 @@
+# 由 @capyclaw/suite-kit 生成；改 dsh-suite.json 后重跑 compose。
+
+- insert:
+    - id: demo-workbench
+      name: "@capyclaw/demo-workbench"
+      config: {"mountPath":"/capyclaw/demo"}
+    - id: demo-skill-demo-guide
+      name: "@capyclaw/demo-skill-demo-guide"

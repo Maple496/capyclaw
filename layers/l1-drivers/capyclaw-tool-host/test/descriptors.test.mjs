@@ -1,7 +1,8 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
+import * as foundationAbi from '@capyclaw/foundation/abi'
 import { createDescriptorRegistry } from '../src/descriptors.mjs'
-import { createToolHost } from '../src/index.mjs'
+import { CONTROL_MODES, createToolHost } from '../src/index.mjs'
 
 const base = {
   name: 'capyclaw.session.open',
@@ -113,4 +114,20 @@ test('createToolHost 暴露 listSurfaces（墙/编排器同源）', () => {
   const rows = host.listSurfaces()
   assert.equal(rows.length, 1)
   assert.equal(rows[0].path, '/capyclaw/capyclaw/')
+})
+
+/* controlMode 词表单一真源（2026-12-08）：tool-host 入口转出 foundation abi/control-mode.mjs 的那份，
+ * 准入闸（check-app-standard R9）、桥模板、workbench@1 适配器、suite-kit capability 都用同一份；
+ * 不得再各写一套（canvas/ppt 入口写成 controlMode:'canvas'/'ppt'，54 条描述符整批被拒且只 warn）。 */
+test('CONTROL_MODES：入口导出的词表与 foundation abi 同一份，注册表拒收词表外值', () => {
+  assert.deepEqual([...CONTROL_MODES], ['interface', 'browser'])
+  assert.equal(CONTROL_MODES, foundationAbi.CONTROL_MODES, '必须是同一个对象（import 转出，不是复制）')
+  const registry = createDescriptorRegistry()
+  assert.throws(() => registry.register({ ...base, controlMode: 'canvas' }), (error) => {
+    assert.equal(error.code, 'DESCRIPTOR_INVALID')
+    assert.match(error.message, /controlMode 必须是 interface\|browser，收到 canvas/)
+    return true
+  })
+  registry.register({ ...base, controlMode: 'browser' })
+  assert.equal(registry.size, 1)
 })

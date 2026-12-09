@@ -15,7 +15,7 @@ export const { name, inject, apply } = createPlugin({
     domain: 'ppt',
     title: 'PPT 工作台运行时',
     suite: 'ppt',
-    controlMode: 'ppt',
+    controlMode: 'interface',
     setup: activate,
   })],
 }, import.meta.url)

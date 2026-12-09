@@ -1,0 +1,5 @@
+# @capyclaw/demo-skill-demo-guide bundle patch：只注册 demo-guide 一个 skill provider。
+
+- insert:
+    - id: demo-skill-demo-guide
+      name: "@capyclaw/demo-skill-demo-guide"

@@ -15,9 +15,10 @@
 capyclaw/
   dsh-suite.json / cordis.patch.yml / package.json   # bundle 清单（row 无 mountPath ⇒ 激活插件但不注册工作台）
   workbench/                                          # 成员包 @capyclaw/capyclaw-workbench
-    plugin.mjs → lib/host.mjs                         # DSH 插件入口（inject webServer，lean apply）
-    lib/tab-store.mjs / running-tabs.mjs              # 标签真源 + 规则三 reconciler
-    lib/session-port.mjs / workspace-attach.mjs       # 会话端口（reconciler 判活）+ 工作区补登记
+    plugin.mjs                               # DSH 插件入口（own-server@1 声明，前缀形态挂载；不再 inject webServer）
+    lib/host.mjs                             # createWorkbenchHost：标签端点 + reconciler
+    lib/tab-store.mjs / running-tabs.mjs     # 标签真源 + 规则三 reconciler
+    lib/workspace-attach.mjs                 # 工作区补登记
     test/                                             # node --test --test-isolation=none
 ```
 

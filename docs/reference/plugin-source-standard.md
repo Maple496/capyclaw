@@ -231,9 +231,9 @@ npm run verify-source -- <源目录或URL>        # 按本标准校验任意源
 
 | 类 | 目录 | 含义 |
 |---|---|---|
-| A | `A/` | 套件：成员与依赖已内嵌，需 build → assemble → 打包 |
-| B | `B/` | 独立插件：解压即装、独立运行 |
-| C | `C/` | 组件：被套件清单引用，供 A 类流水线拼装，不直接安装 |
+| A | `artifacts/dist/` | 套件：成员与依赖已内嵌，需 build → assemble → 打包 |
+| B | `artifacts/publish/` | 独立插件：解压即装、独立运行 |
+| C | `artifacts/publish-c/` | 组件：被套件清单引用，供 A 类流水线拼装，不直接安装 |
 
 判定与分类实现见 [PLUGIN_DISTRIBUTION.md](../PLUGIN_DISTRIBUTION.md#三类分发物-a--b--c)。
 

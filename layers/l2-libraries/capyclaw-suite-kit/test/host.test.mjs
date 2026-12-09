@@ -210,3 +210,128 @@ test('host 包模式：createWorkbench 抛错时释放已入栈资源并重新�
 test('host 包模式：spec 缺字段直接报错（不静默挂空壳）', () => {
   assert.throws(() => setupSuiteWorkbenchHost({ host: {}, os: null, log: makeLogger() }, {}, { ns: 'x' }), /spec 需要 ns\/suite\/mountPath\/title\/createWorkbench/)
 })
+
+/* ---------- bindSessionMode：会话写闸（可选钩子；kind=spec.suite，claimedBy=<kind>-workbench） ---------- */
+
+/** 与 plugin-kit claimSessionMode 同语义的内存替身——测试绝不碰真实 session-state 文件。 */
+function fakeModeStore() {
+  const modes = new Map()
+  const claims = []
+  return {
+    claims,
+    claimSessionMode(sid, kind, claimedBy = '') {
+      claims.push([sid, kind, claimedBy])
+      const cur = modes.get(sid)
+      if (cur && cur !== kind) return { ok: false, kind, lockedTo: cur, claimedAt: 1 }
+      modes.set(sid, kind)
+      return { ok: true, kind, fresh: cur === undefined, explicit: false }
+    },
+    getSessionMode: (sid) => (modes.has(sid) ? { kind: modes.get(sid) } : null),
+  }
+}
+
+function gatedRegistry() {
+  return {
+    TOOL_META: { demo_ping: { kind: 'read' }, demo_write: { kind: 'write' } },
+    TOOL_IMPL: {
+      demo_ping: async () => 'pong',
+      demo_write: async () => 'written',
+    },
+  }
+}
+
+const execFor = (sid) => ({ agent: { session: { id: sid } } })
+
+test('bindSessionMode：createWorkbench 之后、listen 之前绑好写闸；带 exec 的写工具认领本会话为 spec.suite', async () => {
+  const store = fakeModeStore()
+  const registry = gatedRegistry()
+  const app = makeApp()
+  const boundAtListen = []
+  const rawListen = app.listen.bind(app)
+  app.listen = (opts) => { boundAtListen.push(registry.TOOL_IMPL.demo_write.__modeBound === true); return rawListen(opts) }
+  const r = hostBagRig({
+    app,
+    specPatches: {
+      bindSessionMode: { getWorkStore: () => store },
+      createWorkbench: () => ({ app, registry }),
+    },
+  })
+  assert.equal(r.handle.bail, undefined)
+  assert.deepEqual(boundAtListen, [true], 'listen 之前写闸已就位')
+  assert.equal(registry.TOOL_IMPL.demo_write.__modeBound, true, '非 read 工具被包')
+  assert.equal(registry.TOOL_IMPL.demo_ping.__modeBound, undefined, 'read 工具不包')
+  /* 带 exec：认领调用者会话为本 domain（kind=spec.suite，claimedBy=<kind>-workbench） */
+  assert.equal(await registry.TOOL_IMPL.demo_write({}, execFor('sess-1')), 'written')
+  assert.deepEqual(store.claims, [['sess-1', 'demo', 'demo-workbench']])
+  /* 无 exec（MCP/HTTP 形态）：不认领、不报错 */
+  assert.equal(await registry.TOOL_IMPL.demo_write({}, {}), 'written')
+  assert.equal(await registry.TOOL_IMPL.demo_ping({}, {}), 'pong')
+  assert.equal(store.claims.length, 1)
+  /* read 工具即便带 exec 也不认领 */
+  await registry.TOOL_IMPL.demo_ping({}, execFor('sess-2'))
+  assert.equal(store.claims.length, 1)
+  r.handle.release()
+})
+
+test('bindSessionMode：可覆盖 kind / claimedBy（domain 与套件名不同的宿主）', async () => {
+  const store = fakeModeStore()
+  const registry = gatedRegistry()
+  hostBagRig({
+    specPatches: {
+      bindSessionMode: { kind: 'linux', claimedBy: 'unkernel-workbench', getWorkStore: () => store },
+      createWorkbench: () => ({ app: makeApp(), registry }),
+    },
+  })
+  await registry.TOOL_IMPL.demo_write({}, execFor('sess-7'))
+  assert.deepEqual(store.claims, [['sess-7', 'linux', 'unkernel-workbench']])
+})
+
+test('bindSessionMode：会话已固化为异种类时写工具拒绝（SESSION_MODE_LOCKED + lockedTo），read 照常', async () => {
+  const store = fakeModeStore()
+  store.claimSessionMode('sess-9', 'ppt', 'ppt-workbench')
+  const registry = gatedRegistry()
+  hostBagRig({
+    specPatches: {
+      bindSessionMode: { getWorkStore: () => store },
+      createWorkbench: () => ({ app: makeApp(), registry }),
+    },
+  })
+  await assert.rejects(
+    () => registry.TOOL_IMPL.demo_write({}, execFor('sess-9')),
+    (err) => err.code === 'SESSION_MODE_LOCKED' && err.lockedTo === 'ppt',
+  )
+  assert.equal(await registry.TOOL_IMPL.demo_ping({}, execFor('sess-9')), 'pong')
+})
+
+test('bindSessionMode：存储异常不阻断（getWorkStore 抛错 → 视为 skipped、照常执行）', async () => {
+  const registry = gatedRegistry()
+  hostBagRig({
+    specPatches: {
+      bindSessionMode: { getWorkStore: () => { throw new Error('works.db busy') } },
+      createWorkbench: () => ({ app: makeApp(), registry }),
+    },
+  })
+  assert.equal(await registry.TOOL_IMPL.demo_write({}, execFor('sess-3')), 'written')
+})
+
+test('bindSessionMode：true 走默认 store（plugin-kit 共享会话状态）；无 exec 的调用在任何存储解析之前就 skipped', async () => {
+  const registry = gatedRegistry()
+  hostBagRig({
+    specPatches: { bindSessionMode: true, createWorkbench: () => ({ app: makeApp(), registry }) },
+  })
+  assert.equal(registry.TOOL_IMPL.demo_write.__modeBound, true)
+  assert.equal(await registry.TOOL_IMPL.demo_write({}, {}), 'written')
+})
+
+test('bindSessionMode：registry 形状不适配（没有 TOOL_IMPL）时原样返回、不硬改形状', () => {
+  const r = hostBagRig({ specPatches: { bindSessionMode: { getWorkStore: () => fakeModeStore() } } })
+  assert.equal(r.handle.workbench.registry.id, 'reg')
+  assert.deepEqual(Object.keys(r.handle.workbench.registry), ['id'])
+})
+
+test('bindSessionMode：不声明就不绑（registry 原样）', () => {
+  const registry = gatedRegistry()
+  const r = hostBagRig({ specPatches: { createWorkbench: () => ({ app: makeApp(), registry }) } })
+  assert.equal(r.handle.workbench.registry, registry)
+  assert.equal(registry.TOOL_IMPL.demo_write.__modeBound, undefined)
+})

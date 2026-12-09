@@ -7,9 +7,10 @@
  *
  * 用法：node build/build-plugin.mjs [--check]
  *
- * 流水线实现在 build/bridge-build.mjs 的 runBridgeBuild（三 bridge 共用）；
- * 本文件只保留 Browser 侧差异配置。Browser 无编辑器打包，embedded-host.mjs 来自
- * src/server（手写），lib/host.mjs 由流水线统一生成。产物目录里不允许手写文件（白名单闸）。
+ * 流水线实现在 build/bridge-build.mjs 的 runBridgeBuild（各 bridge 共用）；
+ * 本文件只保留 Browser 侧差异配置。Browser 无编辑器打包；embedded-host.mjs 与
+ * lib/host.mjs 都由流水线的宿主模板生成（host.layout = 'service'：服务类工作台，只有
+ * relay + 工具面，没有文档内核）。产物目录里不允许手写文件（白名单闸）。
  */
 import { resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
@@ -92,10 +93,22 @@ await runBridgeBuild({
     workbenchDir: 'capyclaw-browser-workbench',
     suiteDir: 'capyclaw-browser-suite',
     mcp: { id: 'mcp-browser', serverName: 'browser' },
-    host: null,
+    /* 宿主模板：service 形态（browser / wall 共用一份）——不建运行时上下文 / 工作区后端 /
+     * journal / 编辑器宿主，只起 relay 并把工具注册表交回内核适配器（日志前缀 browser-workbench）。 */
+    host: {
+      pkgName: '@capyclaw/browser-workbench',
+      ns: 'browser',
+      layout: 'service',
+      envHome: 'BROWSER_BRIDGE_HOME',
+      homeDefault: '.dsh-browser-bridge',
+      titleDefault: '浏览器工作台',
+    },
     /* 工作台形态：workbench@1 标准接口（不是 raw@1）。
-     * 多面装配由内核适配器经 ctx.os.workbench 完成，入口/宿主不再 import 装配库。 */
-    workbenchAbi: 'workbench',
+     * 多面装配由内核适配器经 ctx.os.workbench 完成，入口/宿主不再 import 装配库。
+     * controlMode 必须显式写：浏览器工作台是 'browser'（词表 interface | browser 的单一真源在
+     * foundation abi/control-mode.mjs；缺省是 'interface'）。入口 plugin.mjs 的 workbench({ … })
+     * 是唯一声明处，setup 返回值不再重复。 */
+    workbenchAbi: { mode: 'workbench', controlMode: 'browser' },
     workbench: {
       pkgName: '@capyclaw/browser-workbench',
       envHome: 'BROWSER_BRIDGE_HOME',
@@ -128,6 +141,8 @@ await runBridgeBuild({
     copies: COPIES,
     /* 工作台 UI 与演示页是业务静态资产，源码住在 src/ 下，构建整目录同步进产物。 */
     copyDirs: [['src/ui', 'ui'], ['src/demo', 'demo']],
+    /* 宿主收进模板后，旧的有界日志模块不再随包发布：清掉历史产物里的孤儿副本。 */
+    legacyDirs: ['server/activate-log.mjs'],
     kitInfra: ['http', 'tuning'],
     toolContractSkills: ['browser-api'],
     required,

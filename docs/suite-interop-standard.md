@@ -120,7 +120,7 @@
 - `discoverCapabilities({name, suite, controlMode, kind, produces, consumes})`：按类型匹配（结尾 `/*` 通配）返回 `{descriptor, suite, baseUrl}` 列表。
 - `unregisterCapabilityDescriptor(name)` / `capabilityCatalog()`。
 - `listSurfaces()`（v0.3.1）：把注册表投影成表面行 `{id:'<suite>-workbench', title, path, suite, lastAt:''}`——取描述符 `surface.embedPath`（须以 `/` 开头），`embeddable:false && standalone:false` 不投影，按 path 去重。**这是墙/portal-hud 的唯一成员来源**。
-- 各套件启动时把自己的 `contract/capabilities.json`（描述符真源）注册进来，卸载时反注册——**装卸即发现即生效**。历史上 capyclaw-suite（7 描述符）与 conductor-suite（6 描述符）曾按此接线（两者 2026-11-25 退休/剥壳，见顶部注记）；ppt/canvas 由宿主模板 `renderWorkbenchHost`（tooling/build/bridge-build.mjs）统一注入注册块，browser 手写宿主同块接线（`controlMode:'browser'`）——**既有套件零回归**（无描述符面的老宿主优雅降级）。
+- 各套件启动时把自己的 `contract/capabilities.json`（描述符真源）注册进来，卸载时反注册——**装卸即发现即生效**。历史上 capyclaw-suite（7 描述符）与 conductor-suite（6 描述符）曾按此接线（两者 2026-11-25 退休/剥壳，见顶部注记）。**现状（2026-12-08）**：七个工作台都是 `workbench@1` 标准插件，描述符统一由内核适配器 `attachCapabilityFace`（foundation `lib/workbench/faces.mjs`）按 `registry.TOOLS` 逐工具注册——browser（18，入口 `controlMode:'browser'`）、ppt（32）、canvas（22）、demo（2）、wall（0 工具，无描述符）；mail（12）、rsp（12）、unkernel（1）走 setup 返回的自定义 `publishDescriptors({ baseUrl })`，保留各自 contract 的描述符形状（返回 `{ registered, names }`，同步/异步均可，`names` 由适配器统一注销）。`controlMode` 词表只有 `interface | browser`（真源 foundation `abi/control-mode.mjs`），且只在入口 `workbench({ … })` 声明一处——canvas/ppt 入口曾写成 app 名，54 条描述符整批被注册表拒收且只 warn，见 `docs/spec/plugin-abi.md` §4.11。真实挂载自检：`node tooling/build/check-workbench-conformance.mjs`。
 - **portal-hud 单一真源（v0.3.1）**：`surfaceRows()` 在 `toolHost.listSurfaces` 在场时**只认注册表投影**（卸载即下墙，台账不兜底成员）；toolHost 缺席才回退 manifest `readRegistration()`。验证：portal-hud 测试全绿 + `scripts/verify/verify-activation-smoke.mjs`（真实宿主 apply；2026-11-25 剥壳后断言 capyclaw 0 工具 / 0 表面 / 4 条 session-tabs 端点，HUD 不再出现 capyclaw/conductor 卡片）。
 
 ---
@@ -410,7 +410,7 @@ $DSH_HOME/files/                    ← 根目录（可用 DSH_FILE_CENTER_DIR �
 2. **呈现面有嵌入契约。** 子窗口是**同源本地地址**（workbench 是宿主进程内成员包，挂 `/capyclaw/<ns>`），iframe 自有套件不受 X-Frame-Options 限制（那只挡外站）。
 3. **能力描述符声明可嵌入性**：`surface: {embeddable: true, embedPath: '/capyclaw/ppt'}`（校验器强制 embedPath 以 `/` 开头）。
 
-**握手协议**（`@capyclaw/foundation/workbench/embed`，`EMBED_PROTOCOL_VERSION = 1`，postMessage）：
+**握手协议**（内核 `lib/workbench/embed.mjs` 的协议原语与校验，`EMBED_PROTOCOL_VERSION = 1`，postMessage；package.json 没有导出 `./workbench/embed` 子路径，应用侧经表面路由 `<mount>/embed.js` 拿客户端）：
 
 | 消息 | 方向 | 内容 |
 |---|---|---|
@@ -420,7 +420,7 @@ $DSH_HOME/files/                    ← 根目录（可用 DSH_FILE_CENTER_DIR �
 
 - 安全：`isLocalOrigin` 只信 `http://127.0.0.1[:port]` / `http://localhost[:port]`；接收方必须核对 `event.origin`；`validateEmbedMessage(msg, {direction})` 校验方向与版本（init 只 to-child，ready/event 只 to-parent）。
 - 确认闸事件经 bridge 转发到父窗会话视图 → **嵌入模式下用户依然看得见、依然要确认**，信任机制不因嵌入而削弱。
-- **接线助手（v0.3 已落地；2026-12-02 下沉内核）**：`attachSurface(app, {suite, embedPath, standalone})` 现在由内核提供（`@capyclaw/foundation/workbench/surface`，工作台经 `ctx.os.workbench.attachSurfaceFace` 使用；旧 `@capyclaw/suite-kit/surface` 兼容 re-export 已于 2026-12-02 删除），一行挂好 `GET /embed.js`（浏览器侧握手客户端真源 `@capyclaw/foundation/client/embed.js`，`window.CapyclawEmbed`；suite-kit 已不再保留副本）与 `GET /api/surface`（呈现声明）。历史上 capyclaw / conductor 两个套件曾接线（2026-11-25 退休/剥壳）；ppt/canvas/browser 按同一助手跟进即可。
+- **接线助手（v0.3 已落地；2026-12-02 下沉内核）**：`attachSurface(app, {suite, embedPath, standalone})` 现在由内核提供（`@capyclaw/foundation/workbench/surface`，工作台经 `ctx.os.workbench.attachSurfaceFace` 使用；旧 `@capyclaw/suite-kit/surface` 兼容 re-export 已于 2026-12-02 删除），一行挂好 `GET /embed.js`（浏览器侧握手客户端真源 `@capyclaw/foundation/client/embed.js`——即 `layers/l0-foundation/capyclaw-foundation/client/embed.js`，它不是 npm 导出子路径，由表面路由 `<mount>/embed.js` 下发；同一路由组还下发 `visibility.js`，`window.CapyclawEmbed`；suite-kit 已不再保留副本）与 `GET /api/surface`（呈现声明）。历史上 capyclaw / conductor 两个套件曾接线（2026-11-25 退休/剥壳）；ppt/canvas/browser 按同一助手跟进即可。
 
 ### C.8 编排器自身也受本标准约束（v0.2 新增，v0.3 已作品化）
 编排器作为平级作品（总原则 7）：它的能力（计划/分派/汇总）同样用描述符声明；它发起的高风险动作同样过 C.3 闸；它被嵌入时同样走 C.7 握手。**标准没有为编排器开任何后门。**
@@ -429,6 +429,8 @@ $DSH_HOME/files/                    ← 根目录（可用 DSH_FILE_CENTER_DIR �
 ### C.9 子代理对话：同宿主套娃（v0.3 新增，capyclaw-suite 已实现）
 
 「更高一层的 AI 借某个套件发起子代理对话」的标准形态：**不另起进程、不另起 dsh 实例**，而是在同一宿主进程内把 DSH 的会话控制面做成一个平级套件（capyclaw-suite），套娃窗口与主窗口共用同一个宿主。
+
+> **现状（2026-11-25 起）**：capyclaw-suite 的子代理对话宿主形态已退休，现就地剥壳为顶栏会话标签宿主（见顶部退休注记）；本节为 v0.3 历史存档，实现状态以下文 §E 为准。
 
 1. **能力即描述符**：`capyclaw.session.open`（produces `session:subsession`）/ `send` / `list` / `transcript` / `close` / `settings.get` / `settings.set`（risk:high 强制确认）。底层经 `ctx.sessionController.create/prompt`、`ctx.sessionQuery`、`ctx.settings`（DSH 0.2.2 实测契约）；服务缺席时诚实报 `SESSION_SERVICE_UNAVAILABLE`，不假装成功。
 2. **编排器按类型借用**：conductor 的 `spawn_subsession` 只 `discover({produces:'session:subsession'})`，**不认识 capyclaw 这个名字**；换任何产出该类型的套件都成立。防自我递归：发现结果排除编排器自身（它也声明委托产出该类型）。
@@ -471,10 +473,10 @@ $DSH_HOME/files/                    ← 根目录（可用 DSH_FILE_CENTER_DIR �
 | 最小闭环 | ~~`scripts/verify/verify-interop-loop.mjs`~~ | 🗑 2026-12-01 随信封层删除；等价链路现在是「导出到本机文件 → 直接传路径给 browser」 |
 | 统一能力描述符 | `suite-kit/capability`（校验/映射/类型匹配） | ✅ 已实现，51 真实能力验证 PASS |
 | 编排闸/Mandate/事件/步骤 | `suite-kit/orchestration`（evaluateGate/createMandate/mandateCovers/createEvent/createStep） | ✅ 已实现，27 测试全绿（含 embed） |
-| 双模嵌入握手 | 内核 `workbench/embed`（协议原语）+ 内核 `workbench/surface`（attachSurface，经 `ctx.os.workbench`）+ `@capyclaw/foundation/client/embed.js`（唯一客户端真源） | ✅ 协议/校验/接线助手已实现（历史上 capyclaw/conductor 曾接线，2026-11-25 退休/剥壳） |
+| 双模嵌入握手 | 内核 `lib/workbench/embed.mjs`（协议原语；无 `./workbench/embed` 导出子路径）+ 内核 `@capyclaw/foundation/workbench/surface`（`attachSurface`，经 `ctx.os.workbench`）+ 内核资产 `layers/l0-foundation/capyclaw-foundation/client/embed.js`（唯一客户端真源，经表面路由 `<mount>/embed.js` 下发） | ✅ 协议/校验/接线助手已实现（历史上 capyclaw/conductor 曾接线，2026-11-25 退休/剥壳） |
 | 能力注册/发现 | `tool-host` API 1.1.0（`tools.descriptors`：register/discover/unregister/catalog/listSurfaces） | ✅ 已实现，13 测试全绿；两新套件装卸即发现 |
 | 表面单一真源 | portal-hud `surfaceRows` 以 `toolHost.listSurfaces()` 为唯一成员来源（manifest 仅 toolHost 缺席兜底） | ✅ 已实现，100 测试全绿（含卸载下掉/缺席回退） |
-| 既有套件表面接线 | ppt/canvas 宿主模板 + browser 手写宿主：逐工具注册描述符（带 surface），老宿主优雅降级 | ✅ 已接线并重生成产物，browser 205 测试全绿 |
+| 既有套件表面接线 | 四个桥套件（ppt / canvas 为 `document`、browser / wall 为 `service` 形态）的宿主都由 `bridge-build.mjs` 模板生成，描述符面统一由内核 `workbench@1` 适配器装配（老宿主优雅降级） | ✅ 已接线；browser 手写宿主已删（2026-12-09），一致性由 `check-workbench-conformance.mjs` 守 |
 | live profile 安装 | `installSuites`（capyclaw 留 desktop bundles【已剥壳为标签宿主】；conductor 2026-11-25 移除）+ core 0.1.17 重建改链（tool-host ^0.2.0）+ 已安装 ppt/browser 宿主同步 | ✅ 完成；激活冒烟 PASS（剥壳后 0 工具 / 0 表面 / 4 条 session-tabs 端点），重启 DSH 生效 |
 | 确认闸 UI / 登录续跑 UI | conductor 会话级闸 UI（步骤时间线 + accept/reject + 登录重跑 + 事件游标流） | 🗑 conductor 2026-11-25 退休（browser 既有审批/登录持久化继续承载外部站点） |
 | 子代理对话（同宿主套娃） | `capyclaw-suite`（7 工具：会话 open/send/list/transcript/close + 设置 get/set） | 🗑 2026-11-25 剥壳删除；capyclaw-workbench 仅存顶栏标签真源（tab-store + session-tabs 端点 + 工作区补登记 + running 纳入） |

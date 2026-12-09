@@ -40,7 +40,6 @@ plugin/
 |---|---|
 | `ctx.serviceHost` | HTTP 路由、健康、指标、锁、复用、静态 |
 | `ctx.toolHost` | 能力 DSL、注册表、校验、契约、MCP |
-| `ctx.state` | 状态、journal、checkpoint、恢复 |
 | `ctx.assets` | sha256 对象资产、`/assets` |
 | `ctx.editorHost` | 编辑器托管、租约、心跳 |
 
@@ -155,9 +154,9 @@ node tooling/tools/capyclaw-plugin-generator/bin/pack-plugin.mjs my-plugins/my-s
 # 一键发布（build→lint→校验→拼装→zip→index→整源包→独立运行闸→registry）
 npm run release
 
-# 本仓三项目：A→B→C→D 四段
-npm run build          # B：产物零手写（白名单闸）
-npm run assemble       # C：suite 成员与依赖入包 → artifacts/suites/<bridge>/package/
+# 本仓四桥（ppt / canvas / browser / wall）统一流水线，现布局见 docs/repo-layout.md
+npm run build          # 构建：产物零手写（白名单闸）→ layers/l3-suites/<id>/artifacts/plugin/
+npm run assemble       # 拼装：suite 成员与依赖入包 → artifacts/suites/<app>/package/
 npm run verify:standalone   # D：逐个 zip 解压 校验/加载/起服务
 ```
 

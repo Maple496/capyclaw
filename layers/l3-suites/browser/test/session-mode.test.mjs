@@ -18,7 +18,7 @@ import { openSessionState } from '@capyclaw/plugin-kit/store/session-state'
 import {
   createSessionModeRegistry, bindToolsToSessionMode, assertSessionMode,
 } from '@capyclaw/document-workbench/session-mode'
-import { bindToolsToCallerSession } from '@capyclaw/document-workbench/session-context'
+import { bindToolsToCallerSession, currentSession } from '@capyclaw/document-workbench/session-context'
 import { TOOL_META, TOOL_IMPL } from '../src/mcp/tools/index.mjs'
 
 const SID_A = 'session-aaaaaaaa-1111-4111-8111-aaaaaaaaaaaa'
@@ -47,7 +47,7 @@ const call = (exec) => ({ agent: { session: { id: exec } } })
 test('写闸复用真实 TOOL_META.kind：只包非 read 工具，read 原样放行', (t) => {
   const workStore = newStore(t)
   const registry = realRegistry([])
-  bindToolsToSessionMode(registry, { kind: 'browser', modeRegistry: createSessionModeRegistry(() => workStore) })
+  bindToolsToSessionMode(registry, { kind: 'browser', modeRegistry: createSessionModeRegistry(() => workStore), currentSession })
 
   assert.equal(Object.keys(TOOL_META).length, 18, '工具面仍是 18 个')
   assert.ok(writeTools.length > 0 && readTools.length > 0, '两种 kind 都存在')
@@ -59,7 +59,7 @@ test('真库：首写把会话固化为 browser；再写同样放行', async (t)
   const workStore = newStore(t)
   const calls = []
   const registry = realRegistry(calls)
-  bindToolsToSessionMode(registry, { kind: 'browser', modeRegistry: createSessionModeRegistry(() => workStore) })
+  bindToolsToSessionMode(registry, { kind: 'browser', modeRegistry: createSessionModeRegistry(() => workStore), currentSession })
   bindToolsToCallerSession(registry)
 
   const [first] = writeTools
@@ -79,7 +79,7 @@ test('真库：会话已被 ppt 固化 → browser 写硬拒 SESSION_MODE_LOCKED
   workStore.claimSessionMode(SID_B, 'ppt', 'wb_ppt')
   const calls = []
   const registry = realRegistry(calls)
-  bindToolsToSessionMode(registry, { kind: 'browser', modeRegistry: createSessionModeRegistry(() => workStore) })
+  bindToolsToSessionMode(registry, { kind: 'browser', modeRegistry: createSessionModeRegistry(() => workStore), currentSession })
   bindToolsToCallerSession(registry)
 
   const [firstWrite] = writeTools
@@ -102,7 +102,7 @@ test('真库：会话已被 ppt 固化 → browser 写硬拒 SESSION_MODE_LOCKED
 test('互斥双向：浏览器固化后，同一会话认领 ppt/canvas 都被拒', async (t) => {
   const workStore = newStore(t)
   const registry = realRegistry([])
-  bindToolsToSessionMode(registry, { kind: 'browser', modeRegistry: createSessionModeRegistry(() => workStore) })
+  bindToolsToSessionMode(registry, { kind: 'browser', modeRegistry: createSessionModeRegistry(() => workStore), currentSession })
   bindToolsToCallerSession(registry)
 
   await registry.TOOL_IMPL[writeTools[0]]({}, call(SID_A))
@@ -120,7 +120,7 @@ test('无会话身份（MCP 传输形态）→ 守卫跳过，不认领也不报
   const workStore = newStore(t)
   const calls = []
   const registry = realRegistry(calls)
-  bindToolsToSessionMode(registry, { kind: 'browser', modeRegistry: createSessionModeRegistry(() => workStore) })
+  bindToolsToSessionMode(registry, { kind: 'browser', modeRegistry: createSessionModeRegistry(() => workStore), currentSession })
   bindToolsToCallerSession(registry)
 
   const [firstWrite] = writeTools
@@ -132,7 +132,7 @@ test('无会话身份（MCP 传输形态）→ 守卫跳过，不认领也不报
 test('无作品底座（standalone dev）→ 守卫跳过（不启用，不因缺库而挡写）', async () => {
   const calls = []
   const registry = realRegistry(calls)
-  bindToolsToSessionMode(registry, { kind: 'browser', modeRegistry: createSessionModeRegistry(() => null) })
+  bindToolsToSessionMode(registry, { kind: 'browser', modeRegistry: createSessionModeRegistry(() => null), currentSession })
   bindToolsToCallerSession(registry)
 
   await registry.TOOL_IMPL[writeTools[0]]({}, call(SID_A))

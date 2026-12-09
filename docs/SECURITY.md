@@ -316,9 +316,9 @@ npm audit fix
 - [ ] 创建 NPM 组织（@capyclaw）
 - [ ] 设置强密码
 - [ ] 配置 GitHub 分支保护
-- [ ] 创建 NPM access token（用于 CI/CD）
-- [ ] 将 token 添加到 GitHub Secrets
-- [ ] 配置 GitHub Actions 工作流
+- [ ] 创建 NPM access token（配在发布机；仓库已无 CI 发布流水线，见上文第五层第 2 条）
+- [ ] ~~将 token 添加到 GitHub Secrets~~（已不适用：`.github/workflows/` 只有跑测试与验证的 `ci.yml`，不发布）
+- [ ] ~~配置 GitHub Actions 工作流~~（已不适用：同上）
 - [ ] 测试发布流程
 
 发布后每月检查：

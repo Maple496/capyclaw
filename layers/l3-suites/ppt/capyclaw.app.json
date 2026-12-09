@@ -1,0 +1,21 @@
+{
+  "$schema": "../../../tooling/build/app-declaration.schema.json",
+  "kind": "bridge",
+  "title": "PPT 工作台",
+  "surface": "@capyclaw/ppt-workbench",
+  "suite": "capyclaw-ppt-suite",
+  "requiredPublicPackages": [
+    "capyclaw-service-host",
+    "capyclaw-tool-host",
+    "capyclaw-asset-service",
+    "capyclaw-editor-host"
+  ],
+  "order": 50,
+  "lifecycle": {
+    "dataDirs": [{ "scope": "home", "path": "ppt-sessions" }]
+  },
+  "supersedes": [
+    "@capyclaw/ppt-skill-api",
+    "@capyclaw/ppt-skill-proposal"
+  ]
+}

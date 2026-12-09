@@ -16,7 +16,7 @@ npm run suite:compose       # 组合预览 → <repo>/artifacts/suites/ppt
 npm run start:workbench     # 起开发 relay（端口由 OS 分配，日志里打印实际地址；生产挂在 dsh 的 /capyclaw/ppt，无端口）
 ```
 
-根仓库 `npm run build` / `npm run check` 会并行覆盖 PPT、Canvas、Browser 三个 bridge；
+根仓库 `npm run build` / `npm run check` 会并行覆盖 PPT、Canvas、Browser、Wall 四个 bridge；
 各 bridge 共用 `tooling/build/bridge-build.mjs` 的流水线，差异由各自 `build/build-plugin.mjs` 声明。
 
 ### 改版本号（只走一条命令）
@@ -55,14 +55,13 @@ artifacts/             # 构建产物（纯生成，勿手改）
     capyclaw-ppt-suite/       # 组合包：dsh-suite.json + services.json + 生成的 cordis.patch.yml
 ```
 
-独立 HTTP 技能服务 `@capyclaw/skills-service` 已按基建归位：`layers/l4-shell/capyclaw-skills-service/`。
-
 ## 承载形态（一种，基建决定）
 
-workbench 是**宿主进程内的插件**：`plugin.mjs` 只转出 `server/embedded-host.mjs`，由它
-把编辑器与桥挂到 `ctx.webServer` 的前缀下（默认 `/capyclaw/ppt`），把工具直接
-`ctx.tools.register` 进宿主。**业务不选端口、不拉进程、不写 MCP 行**——端口与生命周期
-都是基建的事，DSH 重启即随宿主一起起停。
+workbench 是**宿主进程内的插件**：入口 `plugin.mjs` 是 `workbench@1` 声明（由
+`tooling/build/bridge-build.mjs` 的 `renderWorkbenchEntry` 生成：identity + `setup`），
+`server/embedded-host.mjs` 是同一流水线宿主模板生成的 `setup`，只拉起 relay 并交回工具注册表。
+路由、工具注册、活动台账、表面握手由内核适配器经 `os.workbench` 端口装配。**业务不选端口、
+不拉进程、不写 MCP 行**——端口与生命周期都是基建的事，DSH 重启即随宿主一起起停。
 
 | 形态 | 何时 | 说明 |
 |---|---|---|
@@ -72,8 +71,8 @@ workbench 是**宿主进程内的插件**：`plugin.mjs` 只转出 `server/embed
 ## 边界与约定
 
 - **窗口是基建能力，业务零窗口代码**：workbench 不声明窗口几何，也不进 `services.json`
-  的进程清单（它是进程内 cordis 行）。就绪时只把「当前编辑地址」记进活动台账
-  （`@capyclaw/portal` 的 `recordActivity`，写 `$DSH_HOME/portal-ledger.json`），
+  的进程清单（它是进程内 cordis 行）。就绪时由内核适配器把「当前编辑地址」记进活动台账
+  （写 `$DSH_HOME/portal-ledger.json`），业务代码不调 `recordActivity`，
   供主区舞台（`@capyclaw/portal-hud`）补标题/最近使用时间。开不开窗由舞台决定：
   该会话有 deck（内容闸 `hasContent`）就自动把 `/capyclaw/ppt/s/<会话id>/` 摆进主区，
   或用户点聊天里的产物/工作台链接时由通用链接拦截开进同一扇窗。窗口几何/层叠/
@@ -127,5 +126,5 @@ op 全表见 `contract/ops.json`；MCP 工具清单见生成的 `contract/ppt-co
 ## 运行时依赖（外部，不在本仓库）
 
 - dsh 运行时（`@deepseek-ai/dsh`）：工作台行由套件 `dsh-suite.json` 声明、插件在宿主进程内
-  挂 `ctx.webServer` 前缀并 `ctx.tools.register` 工具（不再需要 `dsh-mcp-client` 行）
+  挂 `ctx.webServer` 前缀并注册工具（不再需要 `dsh-mcp-client` 行）
 - PPTist bundle 运行真源在桌面仓；本仓 `assets/ppt-full-app.js` 独立持有同源副本

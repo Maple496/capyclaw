@@ -19,8 +19,9 @@ capyclaw-canvas-suite
 └─ @capyclaw/canvas-skill-editing    纯执行
 ```
 
-安装后 4 个公共插件作为独立 row 出现在 profile 中；本套件通过 `components`
-引用它们自己的 suite manifest，不复制 layers/rows。`@capyclaw/canvas-workbench`
+安装后这些公共插件作为独立 row 出现在 profile 中，但行由 `@capyclaw/core` 声明：本套件
+`dsh-suite.json` 只在 `base` 里引用它们，`rows` 只有 workbench 与 4 个 skill 包，不复制行。
+`capyclaw-canvas-workbench`
 优先通过 `ctx.serviceHost` / `ctx.toolHost` / `ctx.assets` / `ctx.editorHost`
 使用它们，独立运行时再回退到 `server/shared/`（零拷贝转发，实现仍在 npm 依赖里）。
 

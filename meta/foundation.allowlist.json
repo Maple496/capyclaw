@@ -69,6 +69,10 @@
     "@local/rsp-agent-win": {
       "until": "P5",
       "reason": "被控端轻量代理：零运行时依赖设计（单独部署在远端 Windows PC），自听 HTTP+WS 8765，一次 apply 装配 input/capture/agent 三引擎共享 token/hostDir 并返回统一 cleanup；迁 raw@1 会引入 core/os 硬依赖，与被控端轻量部署目标冲突。待 own-server 多引擎装配契约成熟后再迁"
+    },
+    "@capyclaw/framework": {
+      "until": "P5",
+      "reason": "纯 bundle：自身没有运行时代码（无 main/index/lib），只把成员的 cordis 行汇总成一份 patch 并把成员内嵌进 node_modules；不装配任何能力面，abi@1 要求至少实现一个接口，套不上「只声明组合、不提供能力」的包"
     }
   }
 }

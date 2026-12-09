@@ -1,6 +1,7 @@
 # 编辑器桥标准（Editor Bridge Contract）
 
 所有「编辑器权威」的 workbench（Canvas / PPT / Browser / Ink）共用同一套桥协议。
+（现状补记 2026-12-09：仓库在册的桥是四桥 ppt / canvas / browser / wall，清单 `tooling/build/bridges.mjs`；Ink 的归属待定。）
 协议实现与一致性测试在 `@capyclaw/document-workbench`（`src/session` + `src/bridge`），
 服务宿主在 `@capyclaw/service-host`；**业务包只提供 store/apply/tools/编辑器前端**，
 不允许各自重写桥生命周期。
@@ -129,7 +130,7 @@ export * from '@capyclaw/plugin-kit/service/http'
 
 - 生成器：`tooling/build/sync-shared.mjs`（转发文件 + `SHARED_MANIFEST.json` 记录包版本）
   与 `tooling/build/bridge-build.mjs` 的 `infraKitFiles`（同样输出转发）
-- 三个 workbench 的 `package.json` 声明真实依赖：
+- 四个 workbench（ppt / canvas / browser / wall）的 `package.json` 声明真实依赖：
   `service-host / tool-host / asset-service / editor-host`（浏览器套件不含 editor-host）
 - 持久化后端 `FileStateBackend` 从 `state-service` 移入
   `@capyclaw/document-workbench/store/file-backend`，桥不再依赖 state 插件包

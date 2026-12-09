@@ -13,7 +13,7 @@
  * 2026-12-02 删除旧的 `mountSuiteWorkbench`（ctx 版宿主胶水）：mail/rsp/unkernel
  * 迁 workbench@1 后生产消费者为零，保留它等于留第二条装配路径。
  *
- * 依赖方向：运行时模块。外部仅 @capyclaw/plugin-kit（api/ledger）、
+ * 依赖方向：运行时模块。外部仅 @capyclaw/plugin-kit（api/ledger/store/session-mode）、
  * @capyclaw/foundation/service（唯一服务解析）与 ./capability.mjs；不 import 构建期模块。
  */
 import fs from 'node:fs'
@@ -21,6 +21,7 @@ import os from 'node:os'
 import path from 'node:path'
 import { assertServiceApi } from '@capyclaw/plugin-kit/service/api'
 import { sessionState } from '@capyclaw/plugin-kit/store/session-state'
+import { createSessionModeRegistry, bindToolsToSessionMode } from '@capyclaw/plugin-kit/store/session-mode'
 import { getService } from '@capyclaw/foundation/service'
 import { appendLedger, ledgerFileFor } from '@capyclaw/plugin-kit/ledger'
 
@@ -73,6 +74,40 @@ export function resolveFiles(ctx) {
 }
 
 /**
+ * 从工具执行上下文取调用者会话 id（与 document-workbench 的 sessionFromExec 同义；
+ * 本包不依赖 document-workbench，所以自带这一行访问器）。没有 exec / 没有会话 → ''。
+ * @param {object} [exec] 工具执行上下文
+ * @returns {string}
+ */
+function sessionFromExec(exec) {
+  const id = exec?.agent?.session?.id
+  return typeof id === 'string' ? id.trim() : ''
+}
+
+/**
+ * 会话写闸（可选钩子）：spec.bindSessionMode 为 `true` 或 `{ kind?, claimedBy?, getWorkStore? }`
+ * 时，把 registry 的非 read 工具接到 plugin-kit 的标准写闸上——执行前认领调用者会话为本套件
+ * domain（kind 缺省 = spec.suite，claimedBy 缺省 = `<kind>-workbench`）。
+ *
+ * 时机：在 createWorkbench 返回之后（registry 已含 TOOLS/TOOL_IMPL）、listen 之前——
+ * 必须早于 workbench@1 适配器把工具注册到 DSH：tool-host 的 registerWithDsh 在注册时捕获
+ * 实现，注册之后再改 TOOL_IMPL 对原生工具面无效。
+ * 不走 ALS：会话 id 直接从 exec 取；没有 exec（MCP/HTTP 形态）→ 不认领、不报错。
+ *
+ * @param {object} registry 工作台工具注册表
+ * @param {object} spec 套件差异规格
+ * @returns {object} 原注册表
+ */
+function bindSessionModeGuard(registry, spec) {
+  const opts = spec.bindSessionMode === true ? {} : (spec.bindSessionMode || {})
+  const kind = opts.kind || spec.suite
+  const claimedBy = opts.claimedBy || `${kind}-workbench`
+  const getWorkStore = typeof opts.getWorkStore === 'function' ? opts.getWorkStore : () => resolveWorkStore(null)
+  const modeRegistry = createSessionModeRegistry(getWorkStore, { claimedBy })
+  return bindToolsToSessionMode(registry, { kind, modeRegistry, currentSession: (exec) => sessionFromExec(exec) })
+}
+
+/**
  * 钩子公共参数面。
  * @typedef {object} HostApi
  * @property {object} ctx cordis 上下文
@@ -102,7 +137,7 @@ export function resolveFiles(ctx) {
  *
  * @param {{host?:object, os?:object, log?:object}} deps 窄宿主服务包 + 内核端口 + 日志
  * @param {object} [config] 插件配置（mountPath/port/version/...）
- * @param {object} spec 套件差异规格（ns/suite/mountPath/title/createWorkbench + 可选 prepare/afterListen/routes）
+ * @param {object} spec 套件差异规格（ns/suite/mountPath/title/createWorkbench + 可选 prepare/afterListen/routes/bindSessionMode）
  * @returns {{workbench:object|null, webServer:object|null, mountPath:string,
  *            toolHost:object|null, serviceHost:object|null, extra:object,
  *            push:(d:Function)=>void, release:()=>void, bail?:boolean}}
@@ -171,6 +206,8 @@ export function setupSuiteWorkbenchHost({ host = {}, os: osPort = null, log: pro
     if (!workbench || typeof workbench !== 'object' || !workbench.app || !workbench.registry) {
       throw new Error('createWorkbench 必须返回 { app, registry }（业务运行时 + 工具注册表）')
     }
+    /* 会话写闸：工具已全部注册进 registry、尚未对外服务/注册到 DSH——唯一正确的绑定时机。 */
+    if (spec.bindSessionMode) bindSessionModeGuard(workbench.registry, spec)
 
     const webServer = get('webServer')
     /* 前缀路由全局唯一：service-host 的 listen 是 async，冲突会变 rejected Promise；

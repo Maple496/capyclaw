@@ -17,9 +17,10 @@
 
 **遵循目录职责，不跨层放置代码**（完整说明见 [ARCHITECTURE.md](ARCHITECTURE.md)）：
 
-- `layers/l3-suites/` - 产品项目本体（`ppt/` `canvas/` `browser/`），每项目固定
-  `src/`（唯一手写处）· `tooling/build/`（本项目构建声明）· `artifacts/`（纯生成物）· `assets/`
-- `tooling/build/` - 构建期基建（三项目共用的唯一流水线 `bridge-build.mjs`）
+- `layers/l3-suites/` - 产品项目本体（四桥 `ppt/` `canvas/` `browser/` `wall/` + 手写工作台
+  `capyclaw/` `rsp/` `mail/` 等，清单见 [ARCHITECTURE.md](ARCHITECTURE.md)），桥式项目固定
+  `src/`（唯一手写处）· `build/`（本项目构建声明）· `artifacts/`（纯生成物）· `assets/`
+- `tooling/build/` - 构建期基建（四桥共用的唯一流水线 `bridge-build.mjs`，项目清单 `bridges.mjs`）
 - `layers/` - 运行时基建（plugin-kit / suite-kit / foundation 与公共插件）
 - `layers/l4-shell/` - 独立插件本体（在册插件 + `archive/` 归档区；已退役件源码保留在归档区）
 - `tooling/tools/` - 插件工具链（脚手架 / 校验 / 打包）
@@ -28,7 +29,7 @@
 
 ### 生成物不要手改
 
-`layers/l3-suites/*/artifacts/**` 是 **B 段构建产物**，全部由 `tooling/build/bridge-build.mjs`
+`layers/l3-suites/*/artifacts/**` 是**构建产物**（旧叫法「B 段产物」，新旧对照见 [repo-layout.md](repo-layout.md)），全部由 `tooling/build/bridge-build.mjs`
 的 `render*` 生成；`meta/capyclaw-registry.json` 与 `meta/npm-table.md` 由 `gen-registry` /
 `gen-npm-table` 生成。它们都已在 `.gitattributes` 标记为 `linguist-generated`。
 
@@ -218,13 +219,14 @@ npm run validate-plugin -- path/to/plugin
 ### 保持依赖方向
 
 ```
-B/ → layers/ → 第三方
-tooling/tools/      → layers/ + B/
-scripts/    → layers/ + tooling/tools/
+layers/l3-suites/  → tooling/build/（流水线）+ layers/ → 第三方
+layers/l4-shell/   → layers/ + 第三方
+tooling/tools/     → layers/ + layers/l3-suites/（发现插件、打包、校验）
+scripts/           → layers/ + tooling/tools/ + tooling/build/
 ```
 
 **不允许**：
-- `layers/` 依赖 `B/`
+- `layers/`（基建）依赖 `layers/l3-suites/` 或 `layers/l4-shell/`
 - 工具链之外的代码模仿 `tooling/tools/` 的深层相对路径引用
 
 ### 实验代码

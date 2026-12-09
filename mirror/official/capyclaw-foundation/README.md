@@ -14,7 +14,7 @@ export const { name, inject, apply } = createPlugin({
 }, import.meta.url)
 ```
 
-## 六个入口
+## 八个入口
 
 | 入口 | 内容 | 谁用 |
 |---|---|---|
@@ -24,6 +24,20 @@ export const { name, inject, apply } = createPlugin({
 | `./runtime` | `createKernel` 等宿主 API | dsh 之外的宿主（独立技能服务、测试夹具） |
 | `./service` | `getService(ctx, name)`：跨 Cordis 隔离分支解析服务 | 所有插件（唯一解析器） |
 | `./files` | `materializeRef` / `materializeRefs`：`@file/<id>` → 本机路径 | 所有要把引用换成本机路径的消费者（唯一适配器） |
+| `./workbench` | `lib/workbench/faces.mjs`：`ctx.os.workbench` 工作台端口的唯一实现（`attachCapabilityFace` / `attachHostProbe` / `attachSurfaceFace` 等） | 套件工作台宿主 |
+| `./workbench/surface` | `lib/workbench/surface.mjs`：`attachSurface(app, { suite, embedPath, standalone })`，给 service-host app 挂表面握手三条路由 | 内核表面装配；业务 app 不直接自挂（见下「表面路由」） |
+
+## 表面路由
+
+工作台表面握手固定有三条路由，由内核统一挂载（`ctx.os.workbench.attachSurfaceFace` → `./workbench/surface` 的 `attachSurface`），业务 app 不自挂：
+
+| 路由（`<mount>` = 工作台挂载前缀） | 内容 |
+|---|---|
+| `GET <mount>/embed.js` | 嵌入握手客户端，字节唯一真源 `foundation/client/embed.js` |
+| `GET <mount>/visibility.js` | 表面可见性订阅器，字节唯一真源 `foundation/client/visibility.js`，加载后暴露 `window.CapyclawVisibility` |
+| `GET <mount>/api/surface` | 呈现面自描述：`suite` / `standalone` / `embeddable` / `embedPath` / `protocolVersion` / `surfaceLifecycleVersion` |
+
+`attachSurface` 在应用 setup 之后注册，应用自带的同名静态文件先注册先命中、不被覆盖。
 
 ## 协同通道（唯一通道）
 
@@ -54,7 +68,7 @@ export const { name, inject, apply } = createPlugin({
 
 ## 状态
 
-- 包清单当前为 `0.1.6`；0.1.6 修的是「关掉插件再启用撞 E_DUP_PLUGIN」（disposer 未登记 + 失败
+- 包清单当前为 `0.1.29`；0.1.6 修的是「关掉插件再启用撞 E_DUP_PLUGIN」（disposer 未登记 + 失败
   记录占名），详见下面的「生命周期」。
 - 分层：应用插件 → ABI → 内核 → Host 适配器 → 本地 Node.js agent 运行时。
   dsh 服务访问位于 Host 适配层；memory 只是参考实现，不证明第二个真实 agent 兼容。

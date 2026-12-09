@@ -27,6 +27,7 @@ const WATCHDOG_MS = 8000
 const WALL = { id: 'wall-builtin', slug: 'wall', title: '选择要做什么', idleDefault: true }
 const PPT = { id: 'ppt-workbench', slug: 'ppt', title: 'PPT 工作台' }
 const BROWSER = { id: 'browser-workbench', slug: 'browser', title: '浏览器工作台' }
+const DEMO = { id: 'demo-workbench', slug: 'demo', title: '演示工作台' }
 
 /* ── 最小假 DOM ─────────────────────────────────────────────────────────── */
 
@@ -324,4 +325,32 @@ test('wall page：旧请求晚到不会覆盖新清单（世代号守卫）', as
   assert.deepEqual(cardKinds(page), ['ppt'], '晚到的空清单不能洗掉卡片')
   assert.equal(statusText(page), '')
   assert.equal(page.retryTimers().length, 0)
+})
+
+/* ── 7. 已有卡片时回到可见也补取：新注册的工作台不用整页刷新 ───────────── */
+
+test('wall page：已有卡片时回到可见也补取，新挂载的工作台会出现', async () => {
+  const page = loadPage({
+    states: [
+      { body: { ok: true, sid: 's1', mode: '', surfaces: [WALL, PPT] } },
+      { body: { ok: true, sid: 's1', mode: '', surfaces: [WALL, PPT, DEMO] } },
+    ],
+  })
+  await tick()
+  assert.deepEqual(cardKinds(page), ['ppt'])
+  assert.equal(page.fetchCalls.length, 1)
+
+  page.documentListeners.visibilitychange()
+  await tick()
+  assert.equal(page.fetchCalls.length, 2, '已有卡片也要补取一次')
+  assert.deepEqual(cardKinds(page), ['ppt', 'demo'], '新挂载的工作台要出现在墙上')
+})
+
+test('wall page：认领中（card-busy）不因回到可见而重画', async () => {
+  const page = loadPage({ states: [{ body: { ok: true, sid: 's1', mode: '', surfaces: [WALL, PPT] } }] })
+  await tick()
+  page.elements.cards.children[0].classList.add('card-busy')
+  page.documentListeners.visibilitychange()
+  await tick()
+  assert.equal(page.fetchCalls.length, 1, '认领进行中不补取，避免洗掉等待态')
 })

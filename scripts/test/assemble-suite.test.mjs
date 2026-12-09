@@ -45,8 +45,18 @@ function makeSuite(t) {
   /* 关键点：dependencies 故意不写成员，模拟「人忘了同步两处」。 */
   fs.writeFileSync(
     path.join(suiteDir, 'package.json'),
-    JSON.stringify({ name: '@fixture/suite', version: '0.1.0', type: 'module' }, null, 2) + '\n',
+    JSON.stringify({
+      name: '@fixture/suite',
+      version: '0.1.0',
+      type: 'module',
+      dsh: {
+        bundle: { patch: './cordis.patch.yml' },
+        suite: './dsh-suite.json',
+      },
+    }, null, 2) + '\n',
   )
+  /* 安装侧硬闸要求外壳声明 dsh.bundle.patch 且目标文件存在；内容最小即可。 */
+  fs.writeFileSync(path.join(suiteDir, 'cordis.patch.yml'), '[]\n')
   fs.writeFileSync(
     path.join(suiteDir, 'dsh-suite.json'),
     JSON.stringify({

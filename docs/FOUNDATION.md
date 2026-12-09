@@ -30,11 +30,11 @@
 | 模糊豁免 | 9 | 均带 until + reason，见 allowlist 的 grandfathered 段 |
 
 统计口径是 `layers` + `layers/l4-shell` 下带 `dsh.bundle` / `dsh.client` 的包；`-suite` 是分发清单不算插件，
-`@capyclaw/foundation` 自身不计入。`layers/l3-suites/<id>/src` 是三桥源码，产物在 `artifacts/plugin/`，不进这张表。
+`@capyclaw/foundation` 自身不计入。`layers/l3-suites/<id>/src` 是四桥（ppt / canvas / browser / wall，清单 `tooling/build/bridges.mjs`）源码，产物在 `artifacts/plugin/`，不进这张表。
 
-已落地的基础设施：12 个标准接口（`skill-provider` / `tool-provider` / `runtime-driver` / `http-router` /
+已落地的基础设施：13 个标准接口（`skill-provider` / `tool-provider` / `native-tools` / `runtime-driver` / `http-router` /
 `ui-panel` / `lifecycle-hook` / `host-event` / `client-panel` / `own-server` / `service-provider` /
-`workbench` / `raw`）
+`workbench` / `raw`；条目数按 `abi/kinds.mjs` 的 `INTERFACE_KINDS` 实数，其中 `raw` 是逃生舱）
 + `defineDriver` 驱动入口、Host v1 适配器、能力探测、生命周期、loader 同步校验/异步就绪/逆序回收。
 接口清单以 `abi/kinds.mjs` 为准，逐个签名见 [spec/plugin-abi.md](spec/plugin-abi.md)。
 
@@ -110,6 +110,15 @@ exec / workbench / proc / plugins / assets / caps。
 
 ### 内核内部结构
 
+> 规划态目录树，不是文件已存在的证明。当前实况见 `abi/kinds.mjs`（接口表）与 `lib/subsystems/`
+> （现存 `net.mjs` / `exec.mjs` / `events.mjs` / `log.mjs` 四个文件；`fs` / `store` / `proc` / `tools` /
+> `skills` / `assets` / `config` / `caps` / `state` 尚无独立文件）。`abi/` 下现有 `kinds.mjs` /
+> `index.mjs` / `spec.mjs` / `schema.mjs` / `validate.mjs` / `loader.mjs` / `errors.mjs` / `version.mjs` /
+> `assets.mjs` / `bridge.mjs` / `visibility.mjs` / `control-mode.mjs`；`capabilities.json`、
+> `interfaces.mjs`、`abi.snapshot.json` 均不存在。
+>
+> 历史规划（2026-11）：
+
 ```
 layers/l0-foundation/capyclaw-foundation/
 ├─ package.json
@@ -118,7 +127,7 @@ layers/l0-foundation/capyclaw-foundation/
 │  ├─ kernel.mjs             ctx.os 组装与代理
 │  ├─ workbench/             ctx.os.workbench：工作台「面」装配唯一实现
 │  │  ├─ faces.mjs           工具/描述符/自检/握手/台账/释放（应用只声明数据）
-│  │  ├─ surface.mjs         /embed.js + /api/surface 表面握手
+│  │  ├─ surface.mjs         /embed.js + /visibility.js + /api/surface 表面握手（经 `<mount>/embed.js`、`<mount>/visibility.js` 下发 client/ 下的内核资产）
 │  │  └─ embed.mjs           embed 协议常量与校验
 │  └─ subsystems/
 │     ├─ fs.mjs              委托 workspace/manager.mjs
@@ -310,7 +319,7 @@ export const { name, inject, apply } = createPlugin({
 contract note、patch 行，全部按接口生成。**应用插件不再手写 `apply`——入口里的 `apply`
 是 `createPlugin` 生成的，作者只填描述符。**
 
-### 5.3 12 个接口 = 12 种插件形状
+### 5.3 13 个接口 = 13 种插件形状（含 `raw` 逃生舱；`native-tools` 见 `abi/kinds.mjs`，下表未单列）
 
 接口清单以 `layers/l0-foundation/capyclaw-foundation/abi/kinds.mjs` 为准，逐个签名见
 [spec/plugin-abi.md](spec/plugin-abi.md) 第四节。
@@ -319,6 +328,7 @@ contract note、patch 行，全部按接口生成。**应用插件不再手写 `
 |---|---|---|---|
 | skill-provider | `skillProvider(spec)` | SKILL.md 路径 | provider、frontmatter 校验、契约注记 |
 | tool-provider | `toolProvider(spec)` | 工具 DSL + 实现 | 注册表、参数校验、MCP 壳、能力报告 |
+| native-tools | `nativeTools(spec)` | `provide` 返回 DSH 原生工具定义数组 | 经 `ctx.tools.register` 注册进宿主（与 tool-provider 的 MCP 工具面不要混用） |
 | runtime-driver | `runtimeDriver(spec)` | start / health / stop | 进程拉起、重启、端口分配、就绪等待 |
 | http-router | `httpRouter(spec)` | 路由表 | 挂载共享宿主、前缀冲突检测 |
 | ui-panel | `uiPanel(spec)` | 静态根目录 | 挂载点、缓存头、404 兜底 |
@@ -393,7 +403,7 @@ skill 包一项当年就有 1305 行逐字节重复。这条迁移已完成：�
 
 | 组件 | 现状 | 目标动作 |
 |---|---|---|
-| `plugin-kit`（39 个导出） | 纯库，已被三桥拼接 | 迁入 `foundation/kit`，加导出白名单 |
+| `plugin-kit`（39 个导出） | 纯库，已被四桥拼接 | 迁入 `foundation/kit`，加导出白名单 |
 | `service-host`（`createServiceApi` 1.0.0） | 有 app/sharedHost/health/lock | 成为 `os.net` 驱动，不动源码 |
 | `tool-host`（`defineTool`/`createRegistry`） | 工具 DSL + MCP 壳 | 成为 `os.tools` 驱动，不动源码 |
 | `state-service`（journal/checkpoint） | 2026-11-15 退役：引擎并入 document-workbench，包已删除 | 不再设 `os.state` 驱动 |
@@ -473,7 +483,7 @@ skill 包一项当年就有 1305 行逐字节重复。这条迁移已完成：�
 7. 加载一个纯 skill 插件后，新增监听端口数为 0、新增子进程数为 0（惰性装配）。
 8. `B/**` 的 import 只命中白名单；豁免项必须能在 `meta/foundation.allowlist.json` 找到且未过期。
 9. 应用插件入口不导出裸 `apply`，只导出 `createPlugin` 生成的 `name/inject/apply`（`rawPlugin` 豁免除外）。
-10. 每个描述符的 `kind` 都能在 `abi/interfaces.mjs` 找到对应 schema。
+10. 每个描述符的 `kind` 都能在 `abi/kinds.mjs` 找到对应 schema（`abi/interfaces.mjs` 已不存在）。
 
 第 2 条是最容易被绕过的一条，也是最有价值的一条——它把"声明"和"实际"钉在一起。
 

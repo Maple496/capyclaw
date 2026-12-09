@@ -1,18 +1,16 @@
 /**
- * @capyclaw/browser-workbench 宿主插件（cordis 入口，loader 经包名加载本模块）。
+ * @capyclaw/browser-workbench 宿主业务启动（工作台标准接口 workbench@1 的 setup，service 形态）。
  *
- * 形态：foundation ABI **workbench@1** 标准接口（不是 raw@1 逃生舱）。
- * 多面装配——工具面 / 能力描述符 / 自检端点 / 表面握手 / 活动台账 / 释放栈——
- * 由内核适配器经 `ctx.os.workbench` 统一完成（唯一实现
- * @capyclaw/foundation/lib/workbench/faces.mjs）。本文件只保留浏览器特有的业务运行时：
+ * 服务类工作台没有文档内核：不建运行时上下文 / 工作区后端 / 文档存储 / 编辑器宿主，
+ * 只起 relay（挂宿主路由前缀，默认 /capyclaw/browser）并把工具注册表交回内核。
+ * 工具面 / 能力描述符 / 自检端点 / 表面握手 / 活动台账 / 释放栈由内核适配器
+ * （foundation/lib/adapters/workbench.mjs）统一装配，这里一行都不写。
  *
- *   1. 身份声明：id / mountPath / domain / suite / controlMode（适配器据此装配面）；
- *   2. setup：拉起 relay（引擎配置、资产仓库、进程执行端口、会话锁底座），
- *      返回工具注册表与自检字段；
- *   3. 诊断：激活失败的完整栈落到 hostDir，插件管理器只显示第一行时仍能查根因。
+ * 本文件由 build/bridge-build.mjs 的 service 形态模板生成（build-plugin.mjs 的
+ * host.layout = 'service'），不要手改产物。
  *
- * 承载形态由基建决定，业务插件不选端口：有宿主 webServer 就挂 route prefix
- * （默认 /capyclaw/browser），没有则只有开发/测试态才由 relay 自己听 loopback。
+ * 形态：embedded（workbench@1 适配器保证宿主 webServer 必在）。
+ * standalone 开发态直接用 server/relay.mjs，不经过本文件。
  */
 import os from 'node:os'
 import path from 'node:path'
@@ -20,60 +18,76 @@ import fs from 'node:fs'
 import { fileURLToPath } from 'node:url'
 import { assertServiceApi } from './shared/kit/service/api.mjs'
 import { sessionState } from './shared/kit/store/session-state.mjs'
-import { appendBoundedLog } from './activate-log.mjs'
 
-const HOST_NAME = 'browser-workbench-host'
-const HOST_ID = 'browser-workbench'
+const TOOL_SEMANTICS = {}
+const DEFAULT_SEMANTICS = { produces: [], consumes: [] }
+function semanticsFor(name) { return TOOL_SEMANTICS[name] || DEFAULT_SEMANTICS }
 
 function requireApi(service, name) {
   if (service) assertServiceApi(service, { name, major: 1 })
   return service
 }
 
+/** 宿主目录：config.hostDir → 环境变量 → home 下的缺省目录。 */
 function resolveHostDir(config) {
   return (config && config.hostDir)
     || process.env.BROWSER_BRIDGE_HOME
     || path.join(os.homedir(), '.dsh-browser-bridge')
 }
 
-/**
- * 激活失败的完整栈只留在宿主日志里，插件管理器/Web UI 只显示第一行；
- * 这里把栈落到 hostDir，下次「1 entry did not activate」时能直接看到根因。
- */
+function trimLogTail(buf, maxBytes) {
+  if (buf.length <= maxBytes) return buf
+  const start = buf.length - maxBytes
+  if (buf[start - 1] === 10) return buf.subarray(start)
+  const lineEnd = buf.indexOf(10, start)
+  if (lineEnd === -1 || lineEnd === buf.length - 1) return buf
+  return buf.subarray(lineEnd + 1)
+}
+
+/** 启动失败留一份有界诊断日志（最近 128KB，不留半行），再把原始错误抛回适配器。 */
 function recordActivateError(error, config) {
   try {
-    const hostDir = resolveHostDir(config)
-    fs.mkdirSync(hostDir, { recursive: true })
-    /* 有界写入：防反复激活失败把 activate-error.log 撑到无界（保留最近若干条栈）。 */
-    appendBoundedLog(
-      path.join(hostDir, 'activate-error.log'),
-      `[${new Date().toISOString()}] ${(error && error.stack) || error}\n`,
-    )
-  } catch { /* 诊断写盘失败不能覆盖真正的激活错误 */ }
+    const dir = resolveHostDir(config)
+    fs.mkdirSync(dir, { recursive: true })
+    const file = path.join(dir, 'activate-error.log')
+    fs.appendFileSync(file, '[' + new Date().toISOString() + '] ' + (error && error.stack ? error.stack : String(error)) + '\n')
+    if (fs.statSync(file).size > 256 * 1024) {
+      fs.writeFileSync(file, trimLogTail(fs.readFileSync(file), 128 * 1024))
+    }
+  } catch { /* 诊断日志失败不覆盖启动错误 */ }
 }
 
 /**
- * workbench@1 的 setup：只拿配置与窄宿主服务包（不含原生 ctx），
- * 拉起浏览器运行时并把工具注册表交回内核装配。
+ * workbench@1 的 setup：只拿配置与窄宿主服务包（不含原生 ctx），拉起 relay 并把工具
+ * 注册表交回内核装配。返回的工作台句柄里 registry 必填，其余字段可选：url/editorUrl/
+ * mountPath/domain/suite/title/semanticsFor/selfCheck/dispose——适配器据此装配并归还
+ * 生命周期；不返回 activity，台账走适配器的默认条目。controlMode 不在这里返回：它只在
+ * 入口 plugin.mjs 的 workbench({ … }) 声明一处（由 resolveControlMode 按词表解析）。
  */
-export async function setup({ config, host, os: osPort }) {
+export async function setup({ config = {}, host = {}, os: osPort = null }) {
   const packageDir = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..')
   const { startRelay } = await import('./relay.mjs')
   const hostDir = resolveHostDir(config)
   /* 公共插件 API 契约：存在则校验 major，避免静默不兼容。 */
   const serviceHost = requireApi(host.serviceHost, 'serviceHost')
   const toolHost = requireApi(host.toolHost, 'toolHost')
+  /* 资产仓库：有资产服务就用它的文件仓库，落在宿主目录的 assets/ 下。 */
   const assetService = requireApi(host.assets, 'assets')
   let assetStore = null
   if (assetService?.createFileStore) {
     assetStore = assetService.createFileStore({ dir: path.join(hostDir, 'assets') })
   }
-  /* cordis 配置透传引擎项（headless / allowEvaluate / channel / 超时…），
-   * 环境变量（DSH_BROWSER_*）与默认值由 relay 内 resolveEngineConfig 兜底。 */
-  const engineConfig = (config && config.engine) || null
+  /* workbench@1 适配器保证嵌入式形态：宿主必须有 webServer，没有就不是工作台
+   * 运行环境（standalone 开发态直接用 server/relay.mjs，不经过本文件）。 */
+  const webServer = host.webServer || null
+  if (!webServer) {
+    throw new Error('browser 工作台是嵌入式宿主：需要宿主 webServer（standalone 请直接用 server/relay.mjs）')
+  }
   const mountPath = (config && config.mountPath) || '/capyclaw/browser'
   const title = (config && config.title) || '浏览器工作台'
-  /* 进程执行端口（基石层 os.exec）：孤儿浏览器清理与内核自动安装唯一入口。 */
+  /* 透传给 relay 的引擎配置项；环境变量与默认值由 relay 内部兜底。 */
+  const engineConfig = (config && config.engine) || null
+  /* 进程执行端口（基石层 os.exec）：子进程清理 / 内核安装类操作的唯一入口。 */
   const exec = osPort?.exec || null
 
   const relayOptions = {
@@ -87,18 +101,17 @@ export async function setup({ config, host, os: osPort }) {
     toolHost,
     strictPort: config?.strictPort != null ? !!config.strictPort : false,
     allowReuse: config?.allowReuse != null ? !!config.allowReuse : true,
-    /* F3 会话模式锁的底座懒解析器（works.db 单一真源）；底座缺席时守卫自动跳过。 */
+    /* 会话模式锁的底座懒解析器（会话状态单一真源）；底座缺席时守卫自动跳过。 */
     getWorkStore: () => sessionState(),
+    webServer,
+    mountPrefix: mountPath,
   }
-  /* workbench@1 适配器保证嵌入式形态（webServer 必在），不再有独立端口分支。 */
-  relayOptions.webServer = host.webServer
-  relayOptions.mountPrefix = mountPath
   const relay = await startRelay(relayOptions)
 
   console.log(relay.reused
     ? `[browser-workbench] 复用已运行的桥: ${relay.url}`
     : `[browser-workbench] 桥已就绪: ${relay.url}`)
-  console.log(`[browser-workbench] 工作台: ${relay.editorUrl}（挂在宿主路由，无端口）`)
+  console.log(`[browser-workbench] 工作台: ${relay.editorUrl}（${relay.mode === 'embedded' ? '挂在宿主路由，无端口' : '独立端口'}）`)
 
   return {
     /* 工具面：relay 的工具注册表直接交内核（registerWithDsh 规范路径）。 */
@@ -108,13 +121,11 @@ export async function setup({ config, host, os: osPort }) {
     mountPath,
     domain: 'browser',
     suite: 'browser',
-    controlMode: 'browser',
     title,
-    /* 浏览器套件的描述符语义保持空数组（语义词表在 capability.mjs 里校验）。 */
-    semanticsFor: () => ({ produces: [], consumes: [] }),
+    semanticsFor,
     selfCheck: () => ({
       mode: relay.mode,
-      reused: Boolean(relay.reused),
+      reused: relay.reused === true,
       editorAvailable: Boolean(relay.editorUrl),
       hasToolsService: Boolean(host.tools),
     }),
@@ -125,11 +136,12 @@ export async function setup({ config, host, os: osPort }) {
   }
 }
 
+/* 适配器只关心启动成功/失败：失败留诊断日志后把原始错误抛回。 */
 export async function activate(args) {
   try {
-    return await setup(args)
+    return await setup(args || {})
   } catch (error) {
-    recordActivateError(error, args.config)
+    recordActivateError(error, (args || {}).config)
     throw error
   }
 }

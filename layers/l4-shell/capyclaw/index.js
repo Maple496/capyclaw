@@ -7,6 +7,7 @@ import { createJobEngine } from './lib/jobs.mjs'
 import { createOpLog } from './lib/oplog.mjs'
 import { createQuarantine, isLockFailure, lockedPathOf, packageNameFromPath, readQuarantineMarker, resolveOwners, restoreQuarantine } from './lib/quarantine.mjs'
 import { appendLedger, readLedger, summarizeLedger, aggregateLedger, ledgerFileFor } from '@capyclaw/plugin-kit/ledger'
+import { findInstalledApp as findAppRecord, planUninstall, purgePlannedDataDirs, readInstalledApps as readInstalledAppManifests } from './lib/app-manifest.mjs'
 
 export const name = 'capyclaw'
 
@@ -27,11 +28,17 @@ function selfVersion() {
 // standalone skill bundle is ALSO installed+enabled, its patch inserts duplicate
 // rows/services and the suite install fails with a registration conflict. Repair
 // disables these superseded standalone bundles first (logged, reversible).
-const SUPERSEDED_BY_SUITE = {
+//
+// 2026-12-09：这份映射不再是唯一真源——新发布的套件在随包 capyclaw.app.json 里用
+// `supersedes` 自己声明（见 foundation/abi/app-manifest.mjs），detectConflicts 优先读声明。
+// 下表只对「装着旧版本、随包清单还没有该字段」的机器兜底；等发布版本都带字段后删除。
+const LEGACY_SUPERSEDED_BY_SUITE = {
   '@capyclaw/browser-suite': ['@capyclaw/browser-skill-api', '@capyclaw/browser-skill-browser', '@capyclaw/browser-skill-ops'],
   '@capyclaw/canvas-suite': ['@capyclaw/canvas-skill-api', '@capyclaw/canvas-skill-authoring', '@capyclaw/canvas-skill-canvas', '@capyclaw/canvas-skill-editing'],
   '@capyclaw/ppt-suite': ['@capyclaw/ppt-skill-api', '@capyclaw/ppt-skill-proposal'],
 }
+// 环境管理器自己的套件包：卸载它会直接拆掉正在执行卸载的 fiber，必须拒绝。
+const SELF_BUNDLE = '@capyclaw/capyclaw-suite'
 // Only `tools` is a hard activation dependency. pluginManager / profileContext are
 // resolved lazily and defensively (see findService) so that a fault or late start of
 // those services can NEVER keep this plugin — the user's only dependency-management
@@ -455,7 +462,8 @@ export async function detectConflicts(ctx) {
     const { installed } = await readInstalled(ctx)
     const enabledSet = await readEnabledSet(ctx)
     const manifestNames = new Set(MANIFEST.packages.map((p) => p.name))
-    for (const [suite, members] of Object.entries(SUPERSEDED_BY_SUITE)) {
+    const superseded = await supersededBySuite(ctx)
+    for (const [suite, members] of Object.entries(superseded)) {
       if (!manifestNames.has(suite)) continue
       for (const member of members) {
         if (installed[member] && enabledSet.has(member)) {
@@ -477,6 +485,38 @@ export async function detectConflicts(ctx) {
     }
   } catch { /* best-effort detection */ }
   return out
+}
+
+// 声明驱动的 superseded 关系：新发布的套件在随包 capyclaw.app.json 里用 supersedes 自己声明，
+// 这里优先读它；只有「旧版本、随包清单还没有该字段」的机器回落到 LEGACY 表。
+async function supersededBySuite(ctx) {
+  const merged = {}
+  try {
+    const manager = getManager(ctx)
+    const rows = manager && typeof manager.listBundles === 'function' ? await manager.listBundles() : []
+    const { apps } = readInstalledAppManifests({ profileDir: profileDirectory(ctx), rows })
+    for (const app of apps) {
+      if (!Array.isArray(app.supersedes) || app.supersedes.length === 0) continue
+      merged[app.bundle] = [...new Set([...(merged[app.bundle] ?? []), ...app.supersedes])]
+    }
+  } catch { /* 读不到随包清单就走下面的兜底 */ }
+  for (const [suite, members] of Object.entries(LEGACY_SUPERSEDED_BY_SUITE)) {
+    if (!merged[suite]) merged[suite] = members
+  }
+  return merged
+}
+
+// 已安装 app 视图。每次调用都重新读磁盘：缓存会在安装/卸载后给出过期清单，而这里读的
+// 只是 profile 里几十个 bundle 的 package 目录，代价可以忽略。
+async function listApps(ctx) {
+  const profileDir = profileDirectory(ctx)
+  const manager = getManager(ctx)
+  let rows = []
+  if (manager && typeof manager.listBundles === 'function') {
+    try { rows = await manager.listBundles() } catch { rows = [] }
+  }
+  const { apps, issues } = readInstalledAppManifests({ profileDir, rows })
+  return { profileDir, rows, apps, issues }
 }
 
 // ---------------------------------------------------------------------------
@@ -1104,6 +1144,20 @@ export async function dispatchWizard({ ctx, engine, diag, oplog }, route, q) {
   }
   if (route === 'health') {
     return { status: 200, body: await inspectHealth(ctx) }
+  }
+  // 已安装 app 注册表（只读）：市场/管理页据此知道装了哪些 app、每个 app 声明清理哪些数据目录。
+  // 读的是运行期 profile 里的随包清单，不查工作区源码树。
+  if (route === 'apps') {
+    try {
+      const { apps, issues } = await listApps(ctx)
+      const includeManifest = q.get('manifest') === '1'
+      return {
+        status: 200,
+        body: { ok: true, schemaVersion: 1, apps: includeManifest ? apps : apps.map(({ manifest: _manifest, ...rest }) => rest), issues },
+      }
+    } catch (error) {
+      return { status: 200, body: { ok: false, error: String(error?.message || error) } }
+    }
   }
   // Enable already-installed bundles that are not running. User-initiated from the wizard:
   // either an explicit list of names, or all=1 to enable every disabled (enable-able) bundle
@@ -2384,6 +2438,121 @@ export function apply(ctx) {
       const imported = args.manifestPath ? readImport(args.manifestPath) : null
       const plan = await inspect(ctx, imported?.manifest || MANIFEST)
       return { ...plan, manifestPath: imported?.absolute || null, wizard: wizardState() }
+    },
+  })
+
+  // -------------------------------------------------------------------------
+  // App 市场前置接口（2026-12-09）：装/卸一个 app 就是装/卸一个套件包。
+  // 三个工具的分工与安全边界：
+  //  - capyclaw_apps 只读，列已安装 app 与随包清单（市场页/管理页用 HTTP 同名路由）；
+  //  - capyclaw_app_install 默认 dry-run，真正安装必须 confirm===spec；
+  //  - capyclaw_app_uninstall 默认 dry-run，真正卸载必须 confirm===app id；数据目录只删
+  //    随包清单里声明过的（purgeData=true 才删），越界/符号链接一律拒绝。
+  // -------------------------------------------------------------------------
+  register({
+    name: 'capyclaw_apps',
+    description: 'List installed CapyClaw apps (read-only). Each app comes from its shipped capyclaw.app.json inside the installed suite bundle: id, title, version, bundle name, enabled flag, mount path, declared data directories and the packages it supersedes. Also served as GET <wizard api>/apps.',
+    parameters: { includeManifest: { type: 'boolean', description: 'Include the full shipped manifest for each app. Default false.' } },
+    async execute(args) {
+      const { apps, issues } = await listApps(ctx)
+      const list = args.includeManifest === true ? apps : apps.map(({ manifest: _manifest, ...rest }) => rest)
+      return { ok: true, schemaVersion: 1, count: list.length, apps: list, issues }
+    },
+  })
+
+  register({
+    name: 'capyclaw_app_install',
+    description: 'Install a CapyClaw app from a registry spec (e.g. @capyclaw/demo-suite@0.1.0). Dry run by default: preview only. To install, pass dryRun=false AND confirm equal to the spec. Installation goes through the profile plugin manager (pnpm), so it can take a while and may report restart-required.',
+    parameters: {
+      spec: { type: 'string', description: 'Registry spec: name@version (registry only; local paths are not accepted).' },
+      dryRun: { type: 'boolean', description: 'Default true: preview and change nothing.' },
+      confirm: { type: 'string', description: 'Required when dryRun=false: must equal spec.' },
+      requestId: { type: 'string', description: 'Optional progress request id reported by the manager.' },
+    },
+    async execute(args) {
+      const spec = typeof args.spec === 'string' ? args.spec.trim() : ''
+      if (!spec) throw new TypeError('spec is required')
+      if (args.dryRun !== false) {
+        return { ok: true, mode: 'preview', spec, note: 'dry run：未安装。确认后传 dryRun:false 且 confirm 等于 spec。' }
+      }
+      if (args.confirm !== spec) {
+        return { ok: false, mode: 'blocked', spec, error: `确认串不匹配：把 confirm 设为 "${spec}"` }
+      }
+      if (!isRegistrySpec(spec)) {
+        return { ok: false, mode: 'blocked', spec, error: '只接受 registry spec（name@version）；本地路径/链接不可移植，拒绝安装' }
+      }
+      const manager = getManager(ctx)
+      if (!manager || typeof manager.installBundle !== 'function') {
+        return { ok: false, mode: 'blocked', spec, error: 'pluginManager service unavailable' }
+      }
+      let result
+      try {
+        result = await manager.installBundle(spec, { saveExact: true, enabled: true, requestId: args.requestId || `app-install-${Date.now()}` })
+      } catch (error) {
+        result = { application: 'failed', error: { code: 'install-threw', message: String(error?.message || error) } }
+      }
+      const ok = result?.application !== 'failed'
+      try {
+        oplog.add({ name: spec, action: 'app-install', ok, application: result?.application ?? null, error: result?.error ?? null })
+      } catch { /* 记日志失败不能掩盖安装结果 */ }
+      return { ok, mode: 'applied', spec, application: result?.application ?? null, error: result?.error ?? null, result }
+    },
+  })
+
+  register({
+    name: 'capyclaw_app_uninstall',
+    description: 'Uninstall a CapyClaw app by id (or bundle name). Dry run by default: returns the plan (bundle to remove, declared data dirs, blockers) and changes nothing. To uninstall, pass dryRun=false AND confirm equal to the app id. Data directories declared by the app are deleted only when purgeData=true. The capyclaw environment manager itself cannot be uninstalled.',
+    parameters: {
+      id: { type: 'string', description: 'App id from capyclaw_apps, or the bundle package name.' },
+      dryRun: { type: 'boolean', description: 'Default true: preview the plan only.' },
+      purgeData: { type: 'boolean', description: 'Also delete the app data directories declared in its shipped manifest (default false: keep user data).' },
+      confirm: { type: 'string', description: 'Required when dryRun=false: must equal the app id.' },
+    },
+    async execute(args) {
+      const { profileDir, rows } = await listApps(ctx)
+      const found = findAppRecord({ profileDir, rows, id: args.id })
+      if (!found.app) return { ok: false, mode: 'blocked', error: found.error }
+      const app = found.app
+      const homeBase = process.env.DSH_HOME || process.env.USERPROFILE || process.env.HOME || null
+      const home = homeBase ? (process.env.DSH_HOME ? homeBase : path.join(homeBase, '.dsh')) : null
+      const purgeData = args.purgeData === true
+      const plan = planUninstall({ app, profileDir, home, purgeData })
+      if (!plan.ok) return { ok: false, mode: 'blocked', error: plan.blockers.join('; '), plan }
+      if (args.dryRun !== false) {
+        return { ok: true, mode: 'preview', plan, note: 'dry run：未卸载。确认后传 dryRun:false 且 confirm 等于 app id。' }
+      }
+      if (args.confirm !== app.id) {
+        return { ok: false, mode: 'blocked', error: `确认串不匹配：把 confirm 设为 "${app.id}"`, plan }
+      }
+      if (app.bundle === SELF_BUNDLE) {
+        return { ok: false, mode: 'blocked', error: '不能卸载 capyclaw 自身（环境管理器）', plan }
+      }
+      const manager = getManager(ctx)
+      if (!manager || typeof manager.removeBundle !== 'function') {
+        return { ok: false, mode: 'blocked', error: 'pluginManager service unavailable', plan }
+      }
+      let removed
+      try {
+        removed = await manager.removeBundle(app.bundle)
+      } catch (error) {
+        removed = { application: 'failed', error: { code: 'remove-threw', message: String(error?.message || error) } }
+      }
+      const code = removed?.error?.code
+      if (removed?.application === 'failed' && (code === 'bundle-in-use' || code === 'stop-profile')) {
+        // 运行中的包不能直接删。先停用（可逆），再删一次；停用也失败就把第一次的失败原因如实上报。
+        try { await manager.setBundleEnabled(app.bundle, false) } catch { /* 保留第一次的失败原因 */ }
+        try {
+          removed = await manager.removeBundle(app.bundle)
+        } catch (error) {
+          removed = { application: 'failed', error: { code: 'remove-threw', message: String(error?.message || error) } }
+        }
+      }
+      const ok = removed?.application !== 'failed'
+      const purged = ok && purgeData ? purgePlannedDataDirs(plan) : []
+      try {
+        oplog.add({ name: app.bundle, action: 'app-uninstall', ok, app: app.id, purgeData, application: removed?.application ?? null, error: removed?.error ?? null })
+      } catch { /* 记日志失败不能掩盖卸载结果 */ }
+      return { ok, mode: 'applied', app: { id: app.id, bundle: app.bundle }, purgeData, purgedData: purged, application: removed?.application ?? null, error: removed?.error ?? null, plan }
     },
   })
 

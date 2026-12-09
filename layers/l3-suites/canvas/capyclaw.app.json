@@ -1,0 +1,17 @@
+{
+  "$schema": "../../../tooling/build/app-declaration.schema.json",
+  "kind": "bridge",
+  "title": "Canvas 文档",
+  "surface": "@capyclaw/canvas-workbench",
+  "suite": "capyclaw-canvas-suite",
+  "order": 60,
+  "lifecycle": {
+    "dataDirs": [{ "scope": "home", "path": "canvas-sessions" }]
+  },
+  "supersedes": [
+    "@capyclaw/canvas-skill-api",
+    "@capyclaw/canvas-skill-authoring",
+    "@capyclaw/canvas-skill-canvas",
+    "@capyclaw/canvas-skill-editing"
+  ]
+}

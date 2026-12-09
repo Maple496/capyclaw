@@ -225,9 +225,14 @@
     loadState()
   })
 
-  /* 回到可见：还是没卡片就立刻补取一次（iframe 一直挂着不重载时不必等下一拍重试）。 */
+  /* 回到可见：补取一次清单。注册表是宿主当前状态的快照——新装/新挂载的工作台
+   * 不会自己冒到已经画好的卡片里；只在「还没卡片」时补取的话，新 app 只能靠
+   * 整页刷新才出现（2026-12-07 实测：demo 挂上后旧页面一直看不到）。
+   * 已有卡片也补取；正在认领（card-busy）时不打扰，避免洗掉等待态。 */
   document.addEventListener('visibilitychange', function () {
-    if (document.visibilityState === 'visible' && !cardsEl.querySelector('.card')) loadState()
+    if (document.visibilityState !== 'visible') return
+    if (cardsEl.querySelector('.card-busy')) return
+    loadState()
   })
 
   loadState()

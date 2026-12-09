@@ -43,7 +43,9 @@ H.264 实时通道只在人眼查看器接入时按需建立、无观众数秒�
 
 主区显示走 portal-hud 的会话模式（与 ppt/browser 同语义）：
 
-- `workbench/lib/session-mode.mjs`：非 read 工具执行前把**调用者会话**钉到 `rsp`
+- 会话写闸用 `@capyclaw/plugin-kit/store/session-mode` 的标准实现，经 suite-kit
+  `bindSessionMode:true` 接入（`workbench/lib/host.mjs` 的 spec）；本地
+  `workbench/lib/session-mode.mjs` 只是对标准实现的转发：非 read 工具执行前把**调用者会话**钉到 `rsp`
   （`workStore.claimSessionMode(sid,'rsp','rsp-workbench')`；会话 id 取自
   `exec.agent.session.id`，MCP/HTTP 形态没有 exec 就不认领，绝不误锁）；
 - 认领成功后 portal-hud 把 `slug=rsp` 的 surface 摆到主区，用户随时人工介入；
@@ -69,12 +71,12 @@ node layers/l2-libraries/capyclaw-suite-kit/bin/dsh-suite.mjs install \
 ```
 
 安装后重启/重载 profile：`rsp_*` 工具进 DSH 工具面，查看器挂 `/capyclaw/rsp`，
-`remote-screen` skill 进技能目录，10 个 `rsp.*` 描述符进公共发现面。
+`remote-screen` skill 进技能目录，12 个 `rsp.*` 描述符进公共发现面。
 
 ## 测试
 
 ```bash
-cd workbench && npm test   # node --test：42 个用例
+cd workbench && npm test   # node --test：10 个 *.test.mjs 测试文件
 ```
 
 `test/mock-server.mjs` 是严格按 RSP/1 实现的被控端 mock（hello/帧流/ack/鉴权/禁用/§5.5），

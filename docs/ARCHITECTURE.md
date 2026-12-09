@@ -51,8 +51,8 @@ npm 发布不在仓内：由 dsh 内的 `@capyclaw/version-sync` 插件（源在
 
 | 目录 | 职责 |
 |---|---|
-| `layers/l3-suites/` | 产品套件（10 个目录）：四桥 `ppt/` `canvas/` `browser/` `wall/`（走统一流水线）+ `capyclaw/`（文件中心与标签宿主）+ 手写工作台 `mail/` `rsp/` `unkernel/` + 被控端代理 `rsp-agent-win/` + `ink/`（本地占位，gitignored，不入库）。桥式套件内部固定 `src/`（手写）· `build/`（本项目构建期代码）· `artifacts/`（纯生成物；因 check 闸先于构建运行而随库入库，diff 以 linguist-generated 折叠）· `assets/` |
-| `tooling/build/` | 构建期基建：四桥共用流水线 `bridge-build.mjs`、项目清单 `bridges.mjs`、基建供应表 `supply.manifest.json`、快照同步 `sync-shared.mjs`、共享 lint |
+| `layers/l3-suites/` | 产品套件（11 个目录）：四桥 `ppt/` `canvas/` `browser/` `wall/`（走统一流水线）+ `capyclaw/`（文件中心与标签宿主）+ 手写工作台 `mail/` `rsp/` `unkernel/` + 示例 `demo/` + 被控端代理 `rsp-agent-win/` + `ink/`（本地占位，gitignored，不入库）。桥式套件内部固定 `src/`（手写）· `build/`（本项目构建期代码）· `artifacts/`（纯生成物；因 check 闸先于构建运行而随库入库，diff 以 linguist-generated 折叠）· `assets/` |
+| `tooling/build/` | 构建期基建：四桥共用流水线 `bridge-build.mjs`、桥项目清单 `bridges.mjs`、基建供应表 `supply.manifest.json`、快照同步 `sync-shared.mjs`、共享 lint；app 轨道：`apps.mjs`（扫各 app 的 `capyclaw.app.json` 汇成注册表 `APPS`，发现 / 校验 / 派生）、`lib/app-shape.mjs`（App 形状读取器：清单占用、表面入口用的标准接口、`workbench({...})` 字面量核对，闸与脚手架共用的唯一口径）、`app-scaffold.mjs`（direct app 脚手架，一步生成接入即合规的 `workbench@1` 骨架）、`check-app-standard.mjs`（App 标准闸 R1–R10，唯一实现）、`lib/workbench-probe.mjs`（把真实插件入口挂进测试内核的探针，逐面结果 routes / native / routing / http / mcp / descriptors / release）、`check-workbench-conformance.mjs`（工作台七面一致性闸，`npm run check:conformance`） |
 | `layers/` | 运行时基建（13 包）：五服务驱动（foundation / tool-host / service-host / asset-service / service-broker / editor-host）+ gateway / portal / window-kit + 构建库 plugin-kit / suite-kit / host-shell / document-workbench |
 | `layers/l4-shell/` | 独立插件本体（10 个在册：环境自举 `capyclaw`、GUI 底座 `caption-map` / `chat-slot` / `portal-hud` / `portal-hud-host` / `skin-clean`、标签 `session-keeper` / `session-tabs`、准基建 `plugin-drop` / `delegation-channel`；退役件源码在 `archive/official/`） |
 | `archive/b-suites/` | 私有组合入口（当前无在册套件；`launch-engine-suite` / `works-suite` 已随产品线归档到 `archive/b-suites/archive/`） |
@@ -82,8 +82,12 @@ scripts/ ──────────────► layers/ + tooling/tools/ 
 3. `tooling/tools/capyclaw-plugin-release` 以相对路径直连 `layers/l2-libraries/capyclaw-suite-kit/src/{manifest,domain}.mjs`。
 4. 四桥（ppt/canvas/browser/wall）的 `layers/l3-suites/<id>/build/build-plugin.mjs` 都只声明差异配置，
    并调用 `tooling/build/bridge-build.mjs` 的 `runBridgeBuild`；桥项目不能脱离仓库独立构建。
-   新套件（capyclaw/rsp）是手写宿主（`workbench/plugin.mjs` + `lib/host.mjs`），不经
-   runBridgeBuild——两条接入轨道并存，公共胶水正向 suite-kit 收敛（整改 P1-9）。
+   新套件不经 runBridgeBuild——两条接入轨道并存（现状补记 2026-12-09，以源码为准）：
+   `rsp` 是「app 声明 + `workbench({...})` 入口 + suite-kit `setupSuiteWorkbenchHost`」
+   （`layers/l3-suites/rsp/workbench/plugin.mjs` 只声明 `workbench@1` 描述符，
+   `workbench/lib/host.mjs` 的 `setup` 调 `@capyclaw/suite-kit/host`，面装配不在 app 里）；
+   `capyclaw` 仍是手写宿主，但走标准接口 `own-server@1` 的 `mounts`
+   （`layers/l3-suites/capyclaw/workbench/plugin.mjs` + `lib/host.mjs`，不经 suite-kit 宿主胶水）。
 5. 应用插件从 `@capyclaw/foundation/abi` 用 `createPlugin`；基建驱动也用同一 ABI 的
    `defineDriver`，但不得 `inject: ['os']`——驱动提供 `ctx.os` 依赖的服务，启动顺序不能倒挂。
 
@@ -93,7 +97,7 @@ scripts/ ──────────────► layers/ + tooling/tools/ 
 `runBridgeBuild()`；各自的 `layers/l3-suites/<id>/build/build-plugin.mjs` 只声明技能包、MCP 源拷贝、
 基建供应子集、包外壳、编辑器选项与 sanity 清单（端口不在其中：embedded 形态挂宿主路由，
 独立开发态由 OS 分配）。根 `npm run build` / `npm run check` 并行调度四桥，
-单项目仍可独立运行。新套件（capyclaw/rsp）走手写宿主轨道，不经此流水线。
+单项目仍可独立运行。新套件（capyclaw/rsp）不经此流水线（形态见第三节约束 4）。
 
 ### 四段契约（A → B → C → D）
 
@@ -103,7 +107,7 @@ A 业务代码（唯一手写处）
    layers/l3-suites/<id>/build/build-plugin.mjs   声明：端口、包外壳、套件、skill 表
    layers/l3-suites/<id>/README*.md、LICENSE.agpl、THIRD_PARTY_NOTICES.md   静态资产
         │  B 提供框架：包外壳（package.json / plugin.mjs / cordis.patch.yml）+ 运行时骨架
-        │  （server/workbench-framework.mjs：注入 packageDir 的薄壳，实现住 suite-kit）
+        │  （server/workbench-framework.mjs：注入 packageDir 的薄壳，import 自 @capyclaw/suite-kit/workbench，实现住 suite-kit；源码树里没有这个文件）
         ▼
 B 打包（产物零手写，白名单闸强制）
    layers/l3-suites/<id>/artifacts/plugin/<pkg>/   10 / 6 / 5 个包的完整源码树
@@ -122,8 +126,12 @@ D 二次打包（tooling/tools/capyclaw-plugin-release）
 ### A 段只写业务：B 提供框架
 
 `@capyclaw/suite-kit/src/workbench.mjs`（`@capyclaw/suite-kit/workbench`）是运行时框架的
-**唯一实现**。每个包里的 `server/workbench-framework.mjs` 是构建（`tooling/build/bridge-build.mjs`）
-生成的薄壳：它用 `import.meta.url` 算出自己所在包根并注入 `packageDir`，其余全部转出。
+**唯一实现**。每个产物包里的 `server/workbench-framework.mjs`（`artifacts/` 下，如
+`artifacts/plugin/<workbench>/server/workbench-framework.mjs`，源码树里没有）是构建
+（`tooling/build/bridge-build.mjs`）生成的薄壳：它用 `import.meta.url` 算出自己所在包根并注入
+`packageDir`，其余全部转出。「工作台面」的装配（工具 / 描述符 / 自检 / 表面握手 / 台账 / 释放）
+已下沉内核：唯一实现在 `layers/l0-foundation/capyclaw-foundation/lib/workbench/faces.mjs`
+（导出名 `@capyclaw/foundation/workbench`），suite-kit 不再持有一份。
 
 > 2026-11-30 之前这里写的是「构建时拷进每个包」——那份 339 行实现确实被原样拷成 8 份
 > 副本，改一处要同步 8 处。现在实现只有一份，薄壳只表达「我是哪个包」。
@@ -143,22 +151,32 @@ D 二次打包（tooling/tools/capyclaw-plugin-release）
   依赖它要修的内核，破坏“坏环境自我修复”），`inject: ['os']` 后拿内核门面——挂 `/capyclaw/<ns>`
   路由、工具经 `registerWithDsh` 注册进 `ctx.tools`，无独立端口、无 relay 子进程。
 - **standalone（独立开发态）**：`node server/relay.mjs --port --dir` 起独立进程，由
-  workbench-framework 提供端口复用 / 单实例锁 / MCP 装配；`src/server/relay.mjs` 保留业务装配钩子。
+  产物里的 `server/workbench-framework.mjs` 薄壳（转出 suite-kit 实现）提供端口复用 / 单实例锁 / MCP 装配；`src/server/relay.mjs` 保留业务装配钩子。
 
 **宿主「面」装配也只有一个实现（2026-12-02 起）**：embedded 形态下每个工作台都要装配
 同一组面——工具面（`registerWithDsh` 规范路径 + 老宿主 `modeGate` 降级）、能力描述符面、
-`__host__` 自检端点、表面握手（`/embed.js` + `/api/surface`）、活动台账、释放栈。
+`__host__` 自检端点、表面握手（`/embed.js` + `/visibility.js` + `/api/surface`）、活动台账、释放栈。
 这六件事收敛在内核端口 `ctx.os.workbench`，唯一实现是
 `layers/l0-foundation/capyclaw-foundation/lib/workbench/faces.mjs`（应用只依赖 ABI，不 import L2 库）。
 `workbench@1` 复合接口（`foundation/lib/adapters/workbench.mjs`）直接调用该端口完成装配，
 所以桥套件与 browser 的 `server/embedded-host.mjs` 都只写业务启动、不再出现面装配循环：
 
-- 桥套件（ppt / canvas / wall）的 `server/embedded-host.mjs` 由 `tooling/build/bridge-build.mjs`
-  生成，只导出 `setup` / `activate`（起 relay、返回 `{ registry, url, editorUrl, ... }`），
-  面装配由 `workbench@1` 适配器完成；
-- browser 的手写 `layers/l3-suites/browser/src/server/embedded-host.mjs` 同样只留业务 `setup`；
-- 内核缺席（standalone / 单测）时，模板回退用创建 `workbench@1` 的入口形态由适配器报
-  `os.workbench` 能力缺失，standalone 直接走 `server/relay.mjs`；
+- 四个桥套件（ppt / canvas / browser / wall）的 `server/embedded-host.mjs` 都由
+  `tooling/build/bridge-build.mjs` 生成，只导出 `setup` / `activate`，面装配由 `workbench@1`
+  适配器完成。模板有两种宿主形态（`build-plugin.mjs` 的 `host.layout`）：`'document'`
+  （缺省；ppt / canvas，装配文档内核）与 `'service'`（browser / wall：只起 relay 并交回工具面，
+  wall 用 `hasTools: false` 生成空注册表）。browser / wall 原先手写的
+  `src/server/embedded-host.mjs`、`src/server/activate-log.mjs` 已删除——配了 `host` 还留手写
+  宿主会在构建期报错；诊断日志截断统一用 `trimLogTail`（整行截，不留半行）。
+  模板只剩 `workbench@1` 一种形态（2026-12-09：raw@1 宿主模板已删除），
+  `build-plugin.mjs` 必须写 `workbenchAbi: 'workbench'`，缺失或其它值在写盘前报错；
+- 工具语义表不在模板里：各套件 `build/tool-semantics.mjs` 导出，经 `host.toolSemantics`
+  交给模板，形状不合法构建期报错（详见 `docs/APP-STANDARD.md` §5.3）；
+- 入口模板没有 raw 回退：`renderWorkbenchEntry` 只在 `isWorkbenchAbi(cfg.workbenchAbi)` 为真时
+  渲染 `createPlugin + workbench({...})`，而 `runBridgeBuild` 在任何写盘之前先跑
+  `assertWorkbenchAbi`，缺失或其它值直接抛错（函数体里残留的 raw@1 模板字符串因此走不到）；
+  内核缺席（standalone / 单测）时 `workbench@1` 适配器报 `os.workbench` 能力缺失，
+  standalone 直接走 `server/relay.mjs`；
 - 业务差异只留在数据（工具注册表、描述符语义、标题、台账 id），不再有第二份装配循环。
 
 > 2026-12-02 之前模板里有约 180 行面装配代码、browser 手写宿主又有一份等价副本：工具注册
@@ -291,6 +309,9 @@ suite 包一律从 C 段拼装产物打包（zip 内自带成员），不再从�
 ## 八、双轨契约面（MCP 线 / UI 线）
 
 每个套件按「**一个共享内核 + 两条契约面**」演进——不是两个独立产品，更不是两份数据模型：
+
+> 呈现层的接口（UI 线的编辑器成员 + 宿主 GUI 外壳的 layout/skin）目前只有本文这一节的意图，
+> 没有可声明、可校验的契约；收敛方案见 [reference/renderer-abi-draft.md](reference/renderer-abi-draft.md)（v0.1，待评审）。
 
 - **MCP 线**（给 agent）：只关心接口 / schema 是否稳定、能否高效操控数据。载体是 headless 的
   `<id>-workbench` 运行时包；验收闸 `npm run gate:mcp`。

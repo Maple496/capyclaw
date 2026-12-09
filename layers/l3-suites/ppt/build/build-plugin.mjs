@@ -22,6 +22,7 @@ import { fileURLToPath } from 'node:url'
 
 import { runBridgeBuild } from '../../../../tooling/build/bridge-build.mjs'
 import { sharedRequiredFiles } from '../../../../tooling/build/sync-shared.mjs'
+import { TOOL_SEMANTICS } from './tool-semantics.mjs'
 
 const HERE = fileURLToPath(new URL('.', import.meta.url))
 const ROOT = resolve(HERE, '..')
@@ -136,6 +137,8 @@ await runBridgeBuild({
        * 业务字段由 server/store/shape.mjs 的 projectPptCheckpoint 叠加（构造期 project）。
        * 形状模块随 src/server/store/ 逐字拷入产物；standalone relay.mjs 已自行接好。 */
       checkpointProject: { from: './store/shape.mjs', name: 'projectPptCheckpoint' },
+      /* 工具语义字典（宿主 semanticsFor 的真源）：build/tool-semantics.mjs，模板按它渲染。 */
+      toolSemantics: TOOL_SEMANTICS,
     },
     /* 包外壳声明（B 段据此生成 package.json / plugin.mjs）。 */
     workbench: {

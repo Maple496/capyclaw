@@ -5,13 +5,15 @@
  *   dsh-suite compose <suite...> --out <dir>
  *   dsh-suite install <suite...> --profile web [--dsh-home <dir>] [--dry-run] [--no-pnpm]
  *   dsh-suite doctor --profile web [--dsh-home <dir>] [--dsh-bin <path>]
- *   dsh-suite init <dir> --name <name> [--title <title>]
+ *
+ * 没有 init：本仓库新增 app 的唯一入口是仓库脚手架 tooling/build/app-scaffold.mjs
+ * （产出内核标准接口形状，见 docs/APP-STANDARD.md）；这里不再留第二套会过时的模板。
+ * direct app 的组合走 tooling/build/compose-suite.mjs（底座展开 + composeSuites）。
  */
-import fs from 'node:fs'
 import path from 'node:path'
 import {
   buildActivationRegistry, composeSuites, composeToDir, doctor, formatReport, installSuites,
-  loadSuiteManifest, renderCordisPatch, validateSuiteManifest,
+  loadSuiteManifest, validateSuiteManifest,
 } from '../src/index.mjs'
 
 function parse(argv) {
@@ -79,6 +81,8 @@ function cmdInstall(suitePaths, flags) {
       packageSpecs: flags.package ? String(flags.package).split(',') : [],
       rollbackTo: flags['rollback-to'],
       artifactRoot: flags['artifact-root'],
+      /* 内容锁：--strict 强制拒绝、--no-strict 强制降级为告警；都不给 = 发行版默认 strict。 */
+      strict: flags['no-strict'] ? false : (flags.strict === undefined ? undefined : flags.strict !== 'false'),
     })
     for (const warning of plan.warnings || []) console.log(`! ${warning}`)
     console.log(`✓ ${plan.dryRun ? 'dry-run ' : ''}suite 安装完成`)
@@ -108,47 +112,7 @@ async function cmdDoctor(flags) {
   process.exitCode = report.ok ? 0 : 1
 }
 
-function cmdInit(dir, flags) {
-  if (!dir || !flags.name) fail('用法: dsh-suite init <dir> --name <name> [--title <title>]')
-  const target = path.resolve(dir)
-  if (fs.existsSync(target) && fs.readdirSync(target).length) fail(`目录非空: ${target}`)
-  fs.mkdirSync(target, { recursive: true })
-  const name = flags.name
-  const title = flags.title || name
-  const manifest = {
-    name,
-    version: '0.1.0',
-    title,
-    description: `${title}（DSH 组合套件）`,
-    packages: {
-      [name]: { role: 'runtime', version: '^0.1.0', path: '.' },
-    },
-    rows: [{ id: `${name}-host`, name }],
-    checks: [],
-  }
-  const pkg = {
-    name,
-    version: '0.1.0',
-    description: manifest.description,
-    type: 'module',
-    main: './lib/index.mjs',
-    exports: { '.': './lib/index.mjs', './package.json': './package.json' },
-    dsh: { bundle: { patch: './cordis.patch.yml' }, suite: './dsh-suite.json' },
-    files: ['lib/', 'dsh-suite.json', 'cordis.patch.yml', 'README.md'],
-    license: 'MIT',
-    private: true,
-  }
-  fs.writeFileSync(path.join(target, 'dsh-suite.json'), JSON.stringify(manifest, null, 2) + '\n')
-  fs.writeFileSync(path.join(target, 'package.json'), JSON.stringify(pkg, null, 2) + '\n')
-  fs.writeFileSync(path.join(target, 'cordis.patch.yml'), renderCordisPatch(manifest.rows))
-  fs.mkdirSync(path.join(target, 'lib'))
-  fs.writeFileSync(path.join(target, 'lib', 'index.mjs'),
-    `export const name = ${JSON.stringify(name)}\nexport function apply() {}\n`)
-  fs.writeFileSync(path.join(target, 'README.md'),
-    `# ${title}\n\n由 @capyclaw/suite-kit 生成的 DSH 组合套件。\n\n` +
-    '```bash\ndsh-suite validate .\ndsh-suite install . --profile web\n```\n')
-  console.log(`✓ 已生成 ${target}`)
-}
+const INIT_RETIRED = 'dsh-suite init 已移除：新增 app 统一用仓库脚手架 node tooling/build/app-scaffold.mjs（规范见 docs/APP-STANDARD.md）'
 
 const { args, flags } = parse(process.argv.slice(2))
 const [command] = args
@@ -156,11 +120,10 @@ if (!command || command === '--help' || command === 'help') {
   console.log(`dsh-suite — DSH 组合标准件
 
   validate <suite...>                         校验 manifest
-  compose <suite...> --out <dir>              组合并生成 cordis.patch.yml
+  compose <suite...> --out <dir>              组合并生成 cordis.patch.yml（不含底座展开；direct app 用 tooling/build/compose-suite.mjs）
   registry <suite...>                         生成 launch-engine 激活注册表（预览）
   install <suite...> --profile web            安装到 profile
   doctor --profile web                        运行健康检查
-  init <dir> --name <name>                    生成新 suite 模板
 `)
   process.exit(0)
 }
@@ -170,5 +133,5 @@ else if (command === 'compose') cmdCompose(args.slice(1), flags)
 else if (command === 'registry') cmdRegistry(args.slice(1))
 else if (command === 'install') cmdInstall(args.slice(1), flags)
 else if (command === 'doctor') await cmdDoctor(flags)
-else if (command === 'init') cmdInit(args[1], flags)
+else if (command === 'init') fail(INIT_RETIRED)
 else fail(`未知命令: ${command}`)

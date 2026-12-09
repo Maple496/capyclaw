@@ -15,7 +15,7 @@ export const { name, inject, apply } = createPlugin({
     domain: 'canvas',
     title: 'Canvas 文档工作台运行时',
     suite: 'canvas',
-    controlMode: 'canvas',
+    controlMode: 'interface',
     setup: activate,
   })],
 }, import.meta.url)

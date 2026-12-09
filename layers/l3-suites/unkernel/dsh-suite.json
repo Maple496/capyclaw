@@ -28,7 +28,7 @@
           "linux.files": "0.1.0",
           "linux.network": "0.1.0",
           "linux.mounts": "0.1.0",
-          "linux.surfaceLifecycle": "1.0.0"
+          "unkernel.surfaceLifecycle": "1.0.0"
         }
       },
       "surfaceLifecycle": {

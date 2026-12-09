@@ -1,0 +1,7 @@
+{
+  "$schema": "../../../tooling/build/app-declaration.schema.json",
+  "kind": "direct",
+  "title": "RSP 屏幕操控",
+  "surface": "@capyclaw/rsp-workbench",
+  "order": 20
+}

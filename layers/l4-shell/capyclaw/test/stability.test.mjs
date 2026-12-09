@@ -553,7 +553,7 @@ test('500 apply/dispose cycles leave no registered tools and tolerate double dis
   }
   for (let i = 0; i < 500; i++) {
     const dispose = apply(ctx)
-    assert.equal(tools.size, 7) // setup/manifest/health/plugin_log/status/export/sync
+    assert.equal(tools.size, 10) // setup/manifest/health/plugin_log/status/export/sync/apps/app_install/app_uninstall
     dispose()
     assert.equal(tools.size, 0)
     dispose() // double dispose must be safe

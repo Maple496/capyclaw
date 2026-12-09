@@ -1,0 +1,100 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://capyclaw.local/schemas/app-declaration.schema.json",
+  "title": "CapyClaw app declaration（capyclaw.app.json）",
+  "description": "一个 app 的产品声明。放在 layers/l3-suites/<id>/ 下；注册表由 tooling/build/apps.mjs 从这些声明发现并派生。字段集合的唯一可执行定义在 layers/l0-foundation/capyclaw-foundation/abi/app-manifest.mjs（构建闸与安装侧共用），本文件是给人看的镜像。",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["kind", "title", "surface"],
+  "properties": {
+    "$schema": { "type": "string" },
+    "id": {
+      "type": "string",
+      "pattern": "^[a-z0-9]+(?:-[a-z0-9]+)*$",
+      "description": "省略时取目录名；写了必须与目录名一致（id 只有一个来源：目录名）"
+    },
+    "kind": {
+      "enum": ["direct", "bridge"],
+      "description": "direct = 手写 dsh-suite.json；bridge = build/build-plugin.mjs 生成清单"
+    },
+    "title": { "type": "string", "minLength": 1 },
+    "surface": {
+      "type": "string",
+      "pattern": "^@[^/\\s]+/[^/\\s]+$",
+      "description": "唯一 runtime 成员（表面）的包名，必须与清单里的 runtime 成员一致"
+    },
+    "suite": {
+      "type": "string",
+      "minLength": 1,
+      "description": "bridge 必填：构建产物目录名（artifacts/plugin/<suite>）"
+    },
+    "requiredPublicPackages": {
+      "type": "array",
+      "items": { "type": "string", "minLength": 1 },
+      "description": "bridge 构建期必须组合的公共插件"
+    },
+    "hasTools": {
+      "type": "boolean",
+      "description": "false = 该 app 不暴露工具面"
+    },
+    "order": {
+      "type": "number",
+      "description": "人工排序（缺省 1000，数字小的在前）"
+    },
+    "description": {
+      "type": "string",
+      "description": "市场/列表用的短描述；省略时 assemble 从 dsh-suite.json 的 description 继承"
+    },
+    "categories": {
+      "type": "array",
+      "items": { "type": "string", "minLength": 1 },
+      "description": "市场分类/标签（如 office、文档、开发）"
+    },
+    "homepage": { "type": "string", "description": "项目主页或文档地址" },
+    "publisher": { "type": "string", "description": "发布者展示名" },
+    "license": { "type": "string", "description": "SPDX 许可证标识" },
+    "icon": {
+      "type": "string",
+      "description": "图标：包内相对路径或 https 地址；安装侧按随包清单解析"
+    },
+    "lifecycle": {
+      "type": "object",
+      "additionalProperties": false,
+      "description": "安装/卸载生命周期声明；只允许声明数据目录，不允许声明可执行脚本（避免安装别人的代码等于执行别人的代码）",
+      "properties": {
+        "dataDirs": {
+          "type": "array",
+          "description": "卸载时可清理的数据目录。scope=home 相对 $DSH_HOME，scope=profile 相对当前 profile 目录；路径必须是相对路径、不含 ..",
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": ["scope", "path"],
+            "properties": {
+              "scope": { "enum": ["home", "profile"] },
+              "path": {
+                "type": "string",
+                "minLength": 1,
+                "pattern": "^(?![A-Za-z]:[\\\\/])(?![\\\\/])(?!.*(?:^|[\\\\/])\\.\\.(?:[\\\\/]|$)).+$"
+              }
+            }
+          }
+        }
+      }
+    },
+    "supersedes": {
+      "type": "array",
+      "items": { "type": "string", "minLength": 1 },
+      "description": "被本套件成员取代的独立 bundle 包名；repair 前会先禁用这些包，避免重复注册（原先写死在 capyclaw/index.js 的 SUPERSEDED_BY_SUITE）"
+    }
+  },
+  "allOf": [
+    {
+      "if": { "required": ["kind"], "properties": { "kind": { "const": "bridge" } } },
+      "then": { "required": ["suite"] }
+    },
+    {
+      "if": { "required": ["kind"], "properties": { "kind": { "const": "direct" } } },
+      "then": { "not": { "required": ["suite"] } }
+    }
+  ]
+}

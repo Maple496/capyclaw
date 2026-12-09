@@ -1,0 +1,78 @@
+{
+  "$comment": "分层与依赖方向的单一真源。check:layers 以本文件为准：层定义、同层规则、禁入根、豁免表。层成员不在这里重复登记——包按所在路径归层，成员表由 scripts/checks/check-layers.mjs 现场推导，避免文档/清单两份漂移。改动层级或豁免只改这里。",
+  "phase": "P0",
+  "layers": [
+    {
+      "id": "L0",
+      "rank": 0,
+      "path": "layers/l0-foundation",
+      "title": "契约底座：ABI、内核、插件 SDK"
+    },
+    {
+      "id": "L1",
+      "rank": 1,
+      "path": "layers/l1-drivers",
+      "title": "宿主驱动：每个包提供且只提供一个 ctx 服务"
+    },
+    {
+      "id": "L2",
+      "rank": 2,
+      "path": "layers/l2-libraries",
+      "title": "库：被套件组合的半成品，自身不挂载"
+    },
+    {
+      "id": "L3",
+      "rank": 3,
+      "path": "layers/l3-suites",
+      "title": "领域套件：一个业务领域一个 app"
+    },
+    {
+      "id": "L4",
+      "rank": 4,
+      "path": "layers/l4-shell",
+      "title": "外壳与呈现：只决定放到屏幕哪里，不持业务数据"
+    },
+    {
+      "id": "T",
+      "rank": 5,
+      "path": "tooling",
+      "title": "构建工具：只在构建期运行，不属于运行期分层"
+    }
+  ],
+  "rules": {
+    "sameLayerAllowed": ["L0", "L1", "L2", "L4"],
+    "isolatedLayer": "L3",
+    "toolingLayer": "T",
+    "note": "依赖只能从 rank 大指向 rank 小；同层默认允许，L3 例外：不同 app 目录之间禁止互相 import（同一 app 的成员包允许）。运行期任何层不得 import tooling/ 或 scripts/；任何层不得 import artifacts/、mirror/、archive/。",
+    "sidecarRule": "L3 顶层目录三选一：app（有 capyclaw.app.json）、ignoredPaths 占位（未准入的本地目录）、sidecars 特殊成员（role + reason）。不在三者之内的目录直接红——特殊成员必须显式登记，不得静默存在，也不得伪装成 app。"
+  },
+  "forbiddenRoots": ["artifacts", "mirror", "archive"],
+  "runtimeForbiddenRoots": ["tooling", "scripts"],
+  "ignoredPaths": [
+    {
+      "path": "layers/l3-suites/ink",
+      "reason": ".gitignore:67 忽略的占位目录，不是已准入包"
+    }
+  ],
+  "sidecars": [
+    {
+      "path": "layers/l3-suites/rsp-agent-win",
+      "role": "target-agent",
+      "reason": "RSP/1 被控端插件：把本机变成 rsp 工作台（或任何 rsp/1 控制端）可驱动的目标设备，只以 bundle（cordis.patch.yml）安装，不提供 app 表面与工作台页面，因此不进 app 清单；留在 L3 是因为它是领域侧能力单元，不是宿主驱动（L1）也不是库（L2）。"
+    }
+  ],
+  "exceptions": [
+    {
+      "from": "@capyclaw/foundation",
+      "to": "@capyclaw/portal",
+      "reason": "活动台账的旧写入口：embedded 工作台宿主里 portal 不是 ctx 服务，只能按 profile 位置动态 import（lib/workbench/faces.mjs 的 loadPortalFallback）。P1 平台服务改造把 portal 升为 ctx 服务或改为台账事件后删除。",
+      "until": "P1"
+    },
+    {
+      "from": "@capyclaw/service-broker",
+      "to": "@capyclaw/portal",
+      "reason": "端口活动台账与关窗：broker 是独立进程，没有 ctx 可注入 portal，只能动态 import（lib/engine.mjs 的 _maybeMarkActivity/_maybeCloseWindow）。P1 改为订阅台账事件或由宿主侧注入后删除。",
+      "until": "P1"
+    }
+  ]
+}

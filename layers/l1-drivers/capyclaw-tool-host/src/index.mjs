@@ -17,7 +17,7 @@ import { runWithCallerSession, currentCallerSession } from './caller-session.mjs
 import { admitToolResultImages, resolveAttachments } from './admit-images.mjs'
 
 export { admitToolResultImages, resolveAttachments } from './admit-images.mjs'
-export { createDescriptorRegistry } from './descriptors.mjs'
+export { createDescriptorRegistry, CONTROL_MODES } from './descriptors.mjs'
 export { createModeGate } from './mode-gate.mjs'
 export { runWithCallerSession, currentCallerSession } from './caller-session.mjs'
 
@@ -234,9 +234,12 @@ export function createToolDispatcher({ tools, callTool }) {
  * 兼容两种调用：
  *   { registry } 或 { tools, toolImpl }
  *   { tools, callTool }（旧 relay 形态）
- * @param {{ registry?: object, tools?: Array, toolImpl?: object, callTool?: Function, serverInfo?: object, instructions?: string }} options
+ * maxBodyBytes / maxBatch 透传给底层 plugin-kit handler（请求体上限 / 批量上限）；
+ * 没传就不传，保持底层默认。
+ * @param {{ registry?: object, tools?: Array, toolImpl?: object, callTool?: Function, serverInfo?: object,
+ *           instructions?: string, maxBodyBytes?: number, maxBatch?: number }} options
  */
-export function createMcpHandler({ registry, tools, toolImpl, callTool, serverInfo, instructions, listChanged } = {}) {
+export function createMcpHandler({ registry, tools, toolImpl, callTool, serverInfo, instructions, listChanged, maxBodyBytes, maxBatch } = {}) {
   /* registry 形态走活引用：tools/list 每次读 registry.TOOLS，callTool 读 registry.TOOL_IMPL，
    * 于是 registerTool/unregisterTool 的动态增删立刻可见，无需重建 handler。 */
   const useRegistry = !tools && !!registry
@@ -256,6 +259,8 @@ export function createMcpHandler({ registry, tools, toolImpl, callTool, serverIn
     serverInfo: serverInfo || { name: 'dsh-tool-host', version: '0.1.0' },
     instructions,
     listChanged,
+    ...(maxBodyBytes !== undefined ? { maxBodyBytes } : {}),
+    ...(maxBatch !== undefined ? { maxBatch } : {}),
   })
 }
 

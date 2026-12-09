@@ -15,7 +15,7 @@ import {
 } from '@capyclaw/document-workbench/session-mode'
 import { BASE_PATH } from '../src/server/constants.mjs'
 import { createBridgeRoutes } from '../src/server/routes/bridge.mjs'
-import { createSessionDispatch, bindToolsToCallerSession } from '../src/server/session-context.mjs'
+import { createSessionDispatch, bindToolsToCallerSession, currentSession } from '../src/server/session-context.mjs'
 import { SessionStores, createSessionStoreFacade } from '../src/server/store/sessions.mjs'
 
 const MOUNT = '/capyclaw/canvas'
@@ -88,7 +88,7 @@ test('工具写闸（真实 works.db）：异种类硬拒、read 放行、首写
       'demo-read': async () => { calls.push('read') },
     },
   }
-  bindToolsToSessionMode(registry, { kind: 'canvas', modeRegistry })
+  bindToolsToSessionMode(registry, { kind: 'canvas', modeRegistry, currentSession })
   bindToolsToCallerSession(registry)
 
   await assert.rejects(

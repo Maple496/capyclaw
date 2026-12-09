@@ -112,10 +112,6 @@ const ALLOWED = new Map([
   ['layers/l3-suites/ppt/src/core/text.js',
     'ppt 是独立发包（@capyclaw/ppt-bridge，依赖只有 pptxgenjs），不能反向依赖 capyclaw 基建；'
     + '包内已收口到这一份，deck-layout 从这里 re-export'],
-  ['tooling/build/bridge-build.mjs',
-    '桥接套件（browser/wall/ppt/canvas）的 embedded-host 是从这里生成的：模板必须自带一份 safeGet，'
-    + '生成物各自是独立发包、不能依赖 capyclaw 基建。改动这里的解析器等于改 4 个套件的宿主模板，'
-    + '所以单独盯着它——生成器只此一处，但内容是「上游正主的下游副本」'],
   ['layers/l3-suites/capyclaw/file-center/lib/host.mjs',
     'file-center 是物化能力的提供方：这里把 store 的物化暴露成 os.files 服务，'
     + '是「唯一适配器」的下游实现，不是消费者侧的第四份副本'],
@@ -126,7 +122,7 @@ const ALLOWED = new Map([
 
 const SKIP_DIRS = new Set([
   'node_modules', '.git', 'dist', 'artifacts', 'test', 'coverage',
-  'vendor', 'fixtures', 'examples', 'demo', 'archive',
+  'vendor', 'fixtures', 'examples', 'archive',
 ])
 /* tooling/build 是产物生成器：桥接套件的宿主模板写在这里，漏扫它等于四个套件的宿主无人看守。 */
 const ROOTS = ['layers', 'tooling/tools', 'archive/legacy-projects', 'tooling/build', 'scripts']

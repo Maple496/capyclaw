@@ -42,7 +42,7 @@ function makeRegistry() {
 test('工具写闸：非 read 工具认领调用者会话；read 不认领', async () => {
   const mode = fakeMode()
   const reg = makeRegistry()
-  bindToolsToSessionMode(reg, { kind: 'ppt', modeRegistry: mode })
+  bindToolsToSessionMode(reg, { kind: 'ppt', modeRegistry: mode, currentSession })
   bindToolsToCallerSession(reg)
   await reg.TOOL_IMPL.ppt_write({}, { agent: { session: { id: 's1' } } })
   assert.equal(mode.modes.get('s1'), 'ppt', 'write 认领调用者会话')
@@ -55,7 +55,7 @@ test('工具写闸：会话已固化为别种 → 硬拒 SESSION_MODE_LOCKED，�
   const mode = fakeMode()
   mode.modes.set('s3', 'canvas')
   const reg = makeRegistry()
-  bindToolsToSessionMode(reg, { kind: 'ppt', modeRegistry: mode })
+  bindToolsToSessionMode(reg, { kind: 'ppt', modeRegistry: mode, currentSession })
   bindToolsToCallerSession(reg)
   await assert.rejects(
     () => reg.TOOL_IMPL.ppt_write({}, { agent: { session: { id: 's3' } } }),
@@ -70,7 +70,7 @@ test('工具写闸：会话已固化为别种 → 硬拒 SESSION_MODE_LOCKED，�
 test('无执行上下文（MCP 传输）→ 无会话身份，守卫跳过，实现照常', async () => {
   const mode = fakeMode()
   const reg = makeRegistry()
-  bindToolsToSessionMode(reg, { kind: 'ppt', modeRegistry: mode })
+  bindToolsToSessionMode(reg, { kind: 'ppt', modeRegistry: mode, currentSession })
   bindToolsToCallerSession(reg)
   await reg.TOOL_IMPL.ppt_write({}, {})
   assert.equal(mode.modes.size, 0, '无会话不认领')
@@ -103,7 +103,7 @@ test('sessionModeMessage：指明已固化种类 + 请新开会话', () => {
 })
 
 /* ── 归属即认领：/activate 上报顺手把会话固化到本工作台 ─────────────────────── */
-test('claimOnActivate：首次上报即认领，已固化为别种则回 lockedTo，底座缺席/抛错都不抛', () => {
+test('claimOnActivate：首次上报即认领，已固化为别种则回 lockedTo，底座缺席/抛错都降级 skipped', () => {
   const mode = fakeMode()
   assert.equal(claimOnActivate('s1', 'ppt', mode).ok, true, '首次上报就认领')
   assert.equal(mode.modes.get('s1'), 'ppt', '锁已落到这个会话')
@@ -116,9 +116,8 @@ test('claimOnActivate：首次上报即认领，已固化为别种则回 lockedT
 
   assert.equal(claimOnActivate('s2', 'ppt', null).skipped, true, '无 registry → skipped，不抛')
   assert.equal(claimOnActivate('', 'ppt', mode).skipped, true, '无会话身份 → skipped')
-  /* registry 抛错（底座瞬时故障）不许把归属上报打断。 */
+  /* registry 抛错（底座瞬时故障）不许把归属上报打断：降级为 skipped（存储异常不阻断）。 */
   const boom = { claim() { throw new Error('works.db busy') } }
   const caught = claimOnActivate('s3', 'ppt', boom)
-  assert.equal(caught.ok, false)
-  assert.match(caught.error, /works\.db busy/)
+  assert.deepEqual(caught, { ok: true, skipped: true }, '存储抛错 → 不认领、不阻断、视为 skipped')
 })

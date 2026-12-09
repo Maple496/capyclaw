@@ -18,9 +18,10 @@
  *   - `A|B|artifacts/publish-c/*.zip`（已打好的 zip，解压后校验）——--zips
  *
  * 用法：
- *   node scripts/checks/check-self-contained.mjs            # 校验 artifacts/suites + 各类 dist 最新版
- *   node scripts/checks/check-self-contained.mjs --suites   # 只校验 suite 拼装产物
- *   node scripts/checks/check-self-contained.mjs --zips     # 只校验 zip
+ *   node scripts/checks/check-self-contained.mjs             # 校验 artifacts/suites + artifacts/framework + 各类 dist 最新版
+ *   node scripts/checks/check-self-contained.mjs --suites    # 只校验 suite 拼装产物（一并查框架包）
+ *   node scripts/checks/check-self-contained.mjs --framework # 只校验框架包 artifacts/framework/package
+ *   node scripts/checks/check-self-contained.mjs --zips      # 只校验 zip
  *   node scripts/checks/check-self-contained.mjs --json
  */
 import { spawnSync } from 'node:child_process'
@@ -57,6 +58,7 @@ const args = process.argv.slice(2)
 const JSON_OUT = args.includes('--json')
 const ONLY_SUITES = args.includes('--suites')
 const ONLY_ZIPS = args.includes('--zips')
+const ONLY_FRAMEWORK = args.includes('--framework')
 
 function readJson(file) {
   return JSON.parse(fs.readFileSync(file, 'utf8'))
@@ -219,14 +221,28 @@ function latestZips() {
 
 const results = []
 
-if (!ONLY_ZIPS) {
+/** 框架包与套件是同一类分发件：装完同样不许回 registry 拉依赖。 */
+const checkFramework = () => {
+  const dir = path.join(ROOT, 'artifacts', 'framework', 'package')
+  if (!fs.existsSync(path.join(dir, 'package.json'))) {
+    results.push({ kind: 'framework', where: 'artifacts/framework/package', ok: false, errors: ['从未拼装 artifacts/framework/package（先跑 npm run assemble:framework）'], info: {} })
+    return
+  }
+  const r = selfContainedTarballErrors(dir, { root: ROOT })
+  results.push({ kind: 'framework', where: path.relative(ROOT, dir).replace(/\\/g, '/'), ...r })
+}
+
+if (ONLY_FRAMEWORK) checkFramework()
+
+if (!ONLY_ZIPS && !ONLY_FRAMEWORK) {
   for (const dir of suiteDirs()) {
     const r = selfContainedTarballErrors(dir, { root: ROOT })
     results.push({ kind: 'suite', where: path.relative(ROOT, dir).replace(/\\/g, '/'), ...r })
   }
+  checkFramework()
 }
 
-if (!ONLY_SUITES) {
+if (!ONLY_SUITES && !ONLY_FRAMEWORK) {
   for (const zipFile of latestZips()) {
     const temp = fs.mkdtempSync(path.join(os.tmpdir(), 'sc-zip-'))
     try {

@@ -113,7 +113,7 @@ src/
   core/            纯域层：blocks（块级写作模型）/ doc（投影）/ commands（白名单）/ audit / html
   mcp/             工具层：bridge-client + tools/kernel + tools/capabilities（13 能力）
   editor/          编辑器壳：main/session/transport/ui/screenshot + index.html（esbuild → editor/app.js）
-  server/          手写服务端运行时：relay / routes / store / mcp
+  server/          手写业务运行时：relay / routes / store / mcp（宿主 embedded-host.mjs 由模板生成）
   skills/          4 个技能源（canvas / canvasist-api / canvasist-authoring / canvasist-editing）
 build/             build-plugin / lint-skills / discover-api / e2e-verify / bench
 assets/            canvas-full-app.js（编辑器内核 bundle，828KB；CANVAS_RUNTIME 可覆盖）
@@ -129,8 +129,10 @@ test/              77 项：model / contract / store / relay（无浏览器集�
 
 ## 承载形态（一种：宿主进程内插件）
 
-`plugin.mjs` 只转出 `server/embedded-host.mjs`：它把桥与编辑器挂到 `ctx.webServer` 的前缀下
-（缺省 `/capyclaw/canvas`），把 22 个工具用 `ctx.tools.register` 直接注册进 dsh ——
+`plugin.mjs` 是 `workbench@1` 入口声明（由 `tooling/build/bridge-build.mjs` 的
+`renderWorkbenchEntry` 生成：identity + `setup`），`server/embedded-host.mjs` 是同一流水线
+宿主模板生成的 `setup`，只拉起 relay 并交回工具注册表。路由（前缀缺省 `/capyclaw/canvas`）、
+工具注册、活动台账、表面握手都由内核适配器装配 ——
 **不监听端口、不拉子进程**，dsh 起它就起、dsh 关它就关。端口与路由前缀由基建决定，
 业务侧一个都不声明（`services.json` 里也不再有自己的服务项）。
 

@@ -2,6 +2,11 @@
 
 ## 📁 目录结构
 
+> **历史布局（已迁移）**：下树是 2026-12-02 之前的 `A/ B/ C/` 字母目录，现已不存在；新旧对照见
+> [../repo-layout.md](../repo-layout.md)，现行目录职责表见 [../ARCHITECTURE.md](../ARCHITECTURE.md)。
+> 现状一句话：套件在 `layers/l3-suites/`，统一流水线在 `tooling/build/`，独立插件在 `layers/l4-shell/`，
+> 组件与工具在 `layers/` 与 `tooling/tools/`，仓库运维入口在 `scripts/`。
+
 ```
 capyclaw/
 ├── A/                                   # 套件类（需要完整流水线）
@@ -9,7 +14,7 @@ capyclaw/
 │   │   ├── ppt/                         #   src/ + build/ → artifacts/plugin/ 下 10 个生成包
 │   │   ├── canvas/                      #   src/ + build/ → artifacts/plugin/ 下 6 个生成包
 │   │   └── browser/                     #   src/ + build/ → artifacts/plugin/ 下 5 个生成包
-│   └── build/                           #   A 类流水线（三项目共用，唯一实现）
+│   └── build/                           #   套件流水线（现为 tooling/build/，四桥 ppt / canvas / browser / wall 共用，唯一实现）
 │       ├── bridge-build.mjs             #     构建：runBridgeBuild（含包外壳生成）
 │       ├── assemble-app.mjs             #     拼装：成员+依赖入包（唯一入口）
 │       ├── bridges.mjs                  #     项目清单
@@ -41,16 +46,18 @@ cordis.patch.yml / dsh-suite.json / services.json 全部由 `tooling/build/bridg
 的 `render*` 函数生成，版本源是 `src/mcp/contract.mjs`（workbench）与 `build-plugin.mjs`
 的 `suiteVersion`（suite）。构建末尾的白名单闸会拦下任何「构建不产出」的文件。
 
-**框架由 B 提供**：实现只有一份，在 `@capyclaw/suite-kit/src/workbench.mjs`（子路径
+**框架由底座库提供，`tooling/build/` 只生成薄壳**：实现只有一份，在 `@capyclaw/suite-kit/src/workbench.mjs`（子路径
 `@capyclaw/suite-kit/workbench`），负责 HTTP/MCP/锁/发现/独立入口。构建时
 `tooling/build/bridge-build.mjs` 只生成一个薄壳 `server/workbench-framework.mjs`——它用
-`import.meta.url` 算出自己所在包根并注入 `packageDir`，其余全部转出。A 段的
+`import.meta.url` 算出自己所在包根并注入 `packageDir`，其余全部转出。套件项目（`layers/l3-suites/<id>/`）的
 `src/server/relay.mjs` 只剩 `createWorkbench({...})` 的业务钩子。
 
 > 2026-11-30 之前是把 339 行实现原样拷进每个包（8 份副本）。
 
 **测试夹具不在 artifacts**：能力发掘快照（如 canvas 的 `test/fixtures/canvas-api.json`）
-属于测试夹具，由 `layers/l3-suites/canvas/build/discover-api.mjs` 手工刷新（`npm run discover`），
+属于测试夹具，由 `layers/l3-suites/canvas/build/discover-api.mjs` 手工刷新（canvas 套件目录级脚本：在
+`layers/l3-suites/canvas/` 下 `npm run discover`，或 `npm --prefix layers/l3-suites/canvas run discover`；
+仓库根没有 `discover` 脚本），
 不进 `artifacts/`。
 
 **三段流水线**：构建（`src/` 业务代码 → `artifacts/plugin/` 包源）→ 拼装

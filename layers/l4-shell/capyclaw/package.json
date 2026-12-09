@@ -1,6 +1,6 @@
 {
   "name": "capyclaw",
-  "version": "0.14.34",
+  "version": "0.15.0",
   "description": "Portable DSH environment setup and profile migration for Windows, macOS, and Linux.",
   "type": "module",
   "main": "./index.js",
@@ -46,7 +46,7 @@
     "check": "node --check index.js && node --check lib/environment.mjs && node --check lib/jobs.mjs && node --check client/client.js"
   },
   "dependencies": {
-    "@capyclaw/foundation": "^0.1.19",
+    "@capyclaw/foundation": "^0.1.29",
     "@capyclaw/plugin-kit": "^0.2.15"
   },
   "engines": {

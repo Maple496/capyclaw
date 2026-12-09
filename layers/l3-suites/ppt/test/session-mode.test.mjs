@@ -22,7 +22,7 @@ import { applyOp } from '../src/core/ops.js'
 import { BASE_PATH } from '../src/server/constants.mjs'
 import { createJsonPptApp } from '../src/server/ppt-shim.mjs'
 import { createBridgeRoutes } from '../src/server/routes/bridge.mjs'
-import { createSessionDispatch, bindToolsToCallerSession } from '../src/server/session-context.mjs'
+import { createSessionDispatch, bindToolsToCallerSession, currentSession } from '../src/server/session-context.mjs'
 import { SessionStores, createSessionStoreFacade } from '../src/server/store/sessions.mjs'
 
 const MOUNT = '/capyclaw/ppt'
@@ -99,7 +99,7 @@ test('工具写闸（真实 works.db）：异种类硬拒、read 放行、首写
       'demo-read': async () => { calls.push('read') },
     },
   }
-  bindToolsToSessionMode(registry, { kind: 'ppt', modeRegistry })
+  bindToolsToSessionMode(registry, { kind: 'ppt', modeRegistry, currentSession })
   bindToolsToCallerSession(registry)
 
   /* B 已固化 canvas：ppt 写工具硬拒，read 放行。 */
@@ -128,7 +128,7 @@ test('无底座（standalone/文件后端）：认领与写闸都跳过，向后
     TOOL_META: { 'demo-write': { kind: 'write' } },
     TOOL_IMPL: { 'demo-write': async () => 'ok' },
   }
-  bindToolsToSessionMode(registry, { kind: 'ppt', modeRegistry })
+  bindToolsToSessionMode(registry, { kind: 'ppt', modeRegistry, currentSession })
   bindToolsToCallerSession(registry)
   assert.equal(await registry.TOOL_IMPL['demo-write']({}, { agent: { session: { id: SID_A } } }), 'ok')
 })

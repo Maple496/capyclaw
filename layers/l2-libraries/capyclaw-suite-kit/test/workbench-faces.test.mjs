@@ -275,24 +275,28 @@ test('自检端点：挂 exact 路由并返回 JSON；payload 抛错时 500', as
   assert.equal(attachHostProbe({ webServer: null, mountPath: '/x', payload: () => ({}), push() {} }), false)
 })
 
-test('表面握手：/embed.js 与 /api/surface 都挂在工作台前缀下', async () => {
+test('表面握手：/embed.js、/visibility.js 与 /api/surface 都挂在工作台前缀下', async () => {
   const webServer = fakeWebServer()
   const pushed = []
   assert.equal(attachSurfaceFace({ webServer, mountPath: '/capyclaw/demo', suite: 'demo', push: (d) => pushed.push(d), log: silentLog }), true)
   const paths = webServer.routes.map((route) => route.path).sort()
-  assert.deepEqual(paths, ['/capyclaw/demo/api/surface', '/capyclaw/demo/embed.js'])
+  assert.deepEqual(paths, ['/capyclaw/demo/api/surface', '/capyclaw/demo/embed.js', '/capyclaw/demo/visibility.js'])
 
   const embed = webServer.routes.find((route) => route.path.endsWith('/embed.js'))
   const captured = {}
   embed.handler({}, { writeHead: () => {}, end: (body) => { captured.embed = body } })
   assert.match(captured.embed, /capyclaw|surface|embed/i)
 
+  const visibility = webServer.routes.find((route) => route.path.endsWith('/visibility.js'))
+  visibility.handler({}, { writeHead: () => {}, end: (body) => { captured.visibility = body } })
+  assert.match(captured.visibility, /CapyclawVisibility/)
+
   const surface = webServer.routes.find((route) => route.path.endsWith('/api/surface'))
   surface.handler({}, { writeHead: () => {}, end: (body) => { captured.surface = JSON.parse(body) } })
   assert.equal(captured.surface.suite, 'demo')
   assert.equal(captured.surface.embedPath, '/capyclaw/demo')
   assert.equal(captured.surface.embeddable, true)
-  assert.equal(pushed.length, 2)
+  assert.equal(pushed.length, 3)
 
   assert.equal(attachSurfaceFace({ webServer: null, mountPath: '/x', suite: 'demo', push() {}, log: silentLog }), false)
 })

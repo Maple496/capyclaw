@@ -11,7 +11,11 @@
  *   node tooling/build/assemble-app.mjs --app ppt             # 只拼装一个（可重复）
  *   node tooling/build/assemble-app.mjs --check --all         # 只校验新鲜度/自包含，不写盘
  *   node tooling/build/assemble-app.mjs --check --app rsp
+ *   node tooling/build/assemble-app.mjs --list                # 列出已声明的 app（声明即注册）
  *   node tooling/build/assemble-app.mjs --out <源根>          # 默认仓库根
+ *
+ * 注意：`--app` 优先于 `--all`。`npm run assemble -- --app demo` 会带上脚本里的
+ * `--all`，不能因此把整仓拼一遍。
  *
  * 这是唯一实现：老的 assemble-suite.mjs / assemble-direct-suite.mjs 已删除。
  */
@@ -40,10 +44,14 @@ function argValue(argv, flag, fallback = null) {
   return i >= 0 && argv[i + 1] && !argv[i + 1].startsWith('--') ? argv[i + 1] : fallback
 }
 
+/**
+ * 目标 app：显式 `--app` 永远优先于 `--all`（`npm run assemble -- --app demo`
+ * 会带上脚本里的 `--all`，不能因此把整仓拼一遍）；都没写才是全部。
+ */
 function targetsOf(argv) {
   const ids = appArgs(argv)
-  if (argv.includes('--all') || ids.length === 0) return APPS
-  return ids.map((id) => appById(id))
+  if (ids.length) return ids.map((id) => appById(id))
+  return APPS
 }
 
 function checkAll({ out, apps = APPS }) {
@@ -55,6 +63,7 @@ function checkAll({ out, apps = APPS }) {
       id: app.id,
       kind: app.kind,
       out,
+      projectRoot: appProjectDir(app),
     })
     rows.push(row)
     if (row.status === 'fresh') {
@@ -88,14 +97,25 @@ function assembleAll({ out }) {
   }
 }
 
+/** 打印注册表：app 的唯一清单来自各目录的声明，这里只做投影。 */
+function listApps() {
+  for (const app of APPS) {
+    console.log([app.id, app.kind, app.dir, app.surface, app.suite || '-'].join('\t'))
+  }
+}
+
 function main() {
   const argv = process.argv.slice(2)
+  if (argv.includes('--list')) {
+    listApps()
+    return
+  }
   const out = path.resolve(argValue(argv, '--out', REPO_ROOT))
   if (argv.includes('--check')) {
     checkAll({ out, apps: targetsOf(argv) })
     return
   }
-  if (argv.includes('--all') || appArgs(argv).length === 0) {
+  if (appArgs(argv).length === 0) {
     assembleAll({ out })
     return
   }

@@ -1,0 +1,13 @@
+{
+  "$schema": "../../../tooling/build/app-declaration.schema.json",
+  "kind": "bridge",
+  "title": "浏览器操控",
+  "surface": "@capyclaw/browser-workbench",
+  "suite": "capyclaw-browser-suite",
+  "order": 70,
+  "supersedes": [
+    "@capyclaw/browser-skill-api",
+    "@capyclaw/browser-skill-browser",
+    "@capyclaw/browser-skill-ops"
+  ]
+}

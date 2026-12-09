@@ -41,20 +41,20 @@ test('Host capabilities are rechecked at mount; late services become visible', a
   }
 })
 
-test('os.web Ö»¶Á¶Ë¿Ú£ºÖ»¸ø origin£¬ÄÃ²»µ½ webServer ±¾Ìå', async () => {
+test('os.web åªè¯»ç«¯å£ï¼šåªç»™ originï¼Œæ‹¿ä¸åˆ° webServer æœ¬ä½“', async () => {
   const host = createMemoryHost()
   const kernel = createKernel(null, {}, { host })
   try {
-    /* ÄÚ´æËÞÖ÷µÄ web() ÊÇ×¢²áÆ÷£¨Ã»ÓÐ getOrigin£©£ºorigin ÍË»¯Îª¿Õ´®£¬²»Å×´í¡£ */
+    /* å†…å­˜å®¿ä¸»çš„ web() æ˜¯æ³¨å†Œå™¨ï¼ˆæ²¡æœ‰ getOriginï¼‰ï¼šorigin é€€åŒ–ä¸ºç©ºä¸²ï¼Œä¸æŠ›é”™ã€‚ */
     assert.equal(kernel.os.web.origin(), '')
-    assert.equal(kernel.os.web.register, undefined, '²å¼þÄÃ²»µ½ webServer ±¾Ìå')
+    assert.equal(kernel.os.web.register, undefined, 'æ’ä»¶æ‹¿ä¸åˆ° webServer æœ¬ä½“')
 
-    /* ËÞÖ÷ÍøÒ³¶Ë¿ÚÌá¹© getOrigin Ê±Ô­Ñù·µ»Ø£¨Î²Ð±¸Ü½»¸øÊ¹ÓÃ·½ÓïÒå´¦Àí£©¡£ */
+    /* å®¿ä¸»ç½‘é¡µç«¯å£æä¾› getOrigin æ—¶åŽŸæ ·è¿”å›žï¼ˆå°¾æ–œæ äº¤ç»™ä½¿ç”¨æ–¹è¯­ä¹‰å¤„ç†ï¼‰ã€‚ */
     host.web = () => ({ register() {}, getOrigin: () => 'http://127.0.0.1:1234' })
     assert.equal(kernel.os.web.origin(), 'http://127.0.0.1:1234')
 
-    /* ËÞÖ÷ÊµÏÖÅ×´íÒ²Ö»ÍË»¯Îª¿Õ´®£ºorigin ÊÇÕ¹Ê¾ÓÃ best-effort£¬²»ÄÜÈÃÇëÇó 500¡£ */
-    host.web = () => { throw new Error('webServer »¹Ã»¾ÍÐ÷') }
+    /* å®¿ä¸»å®žçŽ°æŠ›é”™ä¹Ÿåªé€€åŒ–ä¸ºç©ºä¸²ï¼šorigin æ˜¯å±•ç¤ºç”¨ best-effortï¼Œä¸èƒ½è®©è¯·æ±‚ 500ã€‚ */
+    host.web = () => { throw new Error('webServer è¿˜æ²¡å°±ç»ª') }
     assert.equal(kernel.os.web.origin(), '')
   } finally {
     await kernel.dispose()

@@ -177,7 +177,7 @@ curl "/capyclaw/linux/api/term/buffer?name=default&since=0"   # 同步读回（b
 ```
 layers/l3-suites/unkernel/
   package.json  dsh-suite.json  cordis.patch.yml  README.md  THIRD_PARTY_NOTICES.md
-  workbench/            # @capyclaw/unkernel-workbench（raw@1，inject webServer）
+  workbench/            # @capyclaw/unkernel-workbench（workbench@1，不 inject webServer）
     plugin.mjs  lib/{host,workbench,vm,tools,descriptors}.mjs
     contract/capabilities.json    ui/    test/
   skill/                # @capyclaw/unkernel-skill-linux

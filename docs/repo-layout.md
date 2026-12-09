@@ -11,14 +11,14 @@ layers/                 五层源码（依赖单向向下，L0 ← L4）
   l1-drivers/           驱动层：service-host / tool-host / asset-service /
                         editor-host / service-broker / gateway
   l2-libraries/         库层：suite-kit / document-workbench / host-shell / window-kit
-  l3-suites/            套件层：ppt / canvas / browser / wall / mail / rsp / unkernel /
+  l3-suites/            套件层：ppt / canvas / browser / wall / mail / rsp / unkernel / demo /
                         capyclaw（各含 src / workbench / build / artifacts）
   l4-shell/             外壳层：portal-hud / session-keeper / session-tabs /
                         caption-map / chat-slot / skin-clean / plugin-drop / delegation-channel
 
 tooling/
   build/                唯一构建/拼装实现：bridge-build、assemble-app、app-scaffold、
-                        apps（APP 注册表）、base（底座登记）、suite-fingerprint
+                        apps（app 声明的发现/校验/派生）、base（底座登记）、suite-fingerprint
   tools/                打包/校验/生成工具：capyclaw-plugin-release、plugin-generator、…
   scripts/              运维脚本 + 旧产物检查脚本（legacy-artifact-checks）
   templates/            脚手架模板
@@ -51,8 +51,7 @@ l4-shell  →  l3-suites  →  l2-libraries  →  l1-drivers  →  l0-foundation
 - `l0-foundation` 的 `dependencies` 只有 `@capyclaw/plugin-kit`；不允许依赖任何上层包。
 - 应用（l3 / l4）通过 `createPlugin` + `implements` 声明能力，运行期拿 `ctx.os` 端口
   （`os.exec` / `os.workbench` / `os.web` …），不得直接 import `@capyclaw/suite-kit` 等 L2 库。
-- 检查器：`npm run check:foundation`（基石准入）、`npm run check:duplicate-helpers`
-  （第二份实现）、`npm run check:contracts`（跨包通道登记）。
+- 检查器：`npm run check:foundation`（基石准入）、`npm run check:duplicates`（脚本 `scripts/checks/check-duplicate-helpers.mjs`；第二份实现）、`npm run check:contracts`（跨包通道登记）。
 
 ## 三、构建 / 拼装 / 打包
 
@@ -63,7 +62,8 @@ layers/l3-suites/*/src
   → npm run release-all      （tooling/tools/capyclaw-plugin-release → artifacts/{dist,publish,publish-c}/*.zip）
 ```
 
-- APP 注册表唯一来源：`tooling/build/apps.mjs`（`npm run check:apps` 校验）。
+- APP 注册表唯一来源：各 app 目录下的 `capyclaw.app.json`（声明即注册；
+  `tooling/build/apps.mjs` 只做发现/校验/派生，`npm run check:apps` 校验）。
 - 底座登记唯一来源：`tooling/build/base.mjs` 的 `BASE_LAYER` + `LAYER_NAMES`
   （`basePackageDir()` 按层解析 `layers/<layer>/<pkg>`）。
 - 拼装产物指纹：`npm run check:assemble`（`sourceHash`）。
@@ -111,10 +111,13 @@ profile 链接重指），随后跑 `npm run check` / `npm run test:scripts` / `
 - 新**基石能力**（ABI 端口、内核）→ `layers/l0-foundation/capyclaw-foundation`。
 - 新**宿主服务驱动**（ctx 服务提供者）→ `layers/l1-drivers/`。
 - 新**可复用框架库**（被套件组合、自身不挂载）→ `layers/l2-libraries/`。
-- 新**工具面套件**（app）→ `layers/l3-suites/<id>/`，并在 `tooling/build/apps.mjs` 登记 app、
-  在 `tooling/build/base.mjs` 如需底座则加 `BASE_LAYER`。
+- 新**工具面套件**（app）→ `layers/l3-suites/<id>/`，并在该目录放一份 `capyclaw.app.json`
+  （声明即注册，不需要改共享文件）、在 `tooling/build/base.mjs` 如需底座则加 `BASE_LAYER`。
+  不提供 app 表面的特殊成员（如只以 bundle 安装的被控端 `rsp-agent-win`）放进
+  `meta/architecture.json` 的 `sidecars`（`path` + `role` + `reason`）；本地未完成的占位目录登记
+  `ignoredPaths`。三者之外 L3 顶层目录 `check:layers` 直接红。
 - 新**外壳插件**（只摆位置、不持业务数据）→ `layers/l4-shell/`。
-- 改完跑：`npm run check`（含 `check:foundation` / `check:apps` / `check:assemble`）
+- 改完跑：`npm run check`（含 `check:foundation` / `check:layers` / `check:apps` / `check:assemble`）
   + 对应包测试 + `npm run assemble`。
 
 ## 七、research（第三方研究快照）

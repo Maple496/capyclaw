@@ -21,6 +21,7 @@
 - **public-plugins.md** - 公共插件清单
 - **unification-verification.md** - 统一重构验证报告（2026-11-09 快照：e2e 六层矩阵 + 复杂度度量）
 - **capability-routing.md** - **能力路由规范**：每个工具面领域必须声明路由卡（模型第一时间发现工具、准确选工具）
+- **renderer-abi-draft.md** - **呈现层接口草案（v0.1，待评审）**：把 UI 线与宿主 GUI 外壳的呈现扩展收敛成 `renderer@1` / `layout@1` / `skin@1` 声明，含迁移顺序与待拍板项
 
 ### 顶层文档
 - [../README.md](../README.md) - 流水线总览
@@ -28,7 +29,8 @@
 - [CONTRIBUTING.md](CONTRIBUTING.md) - 贡献流程与门禁
 - [POLICY.md](POLICY.md) - **强制规则：所有插件基于 foundation 接口开发**
 - [plugin-composition-standard.md](plugin-composition-standard.md) - **插件组合标准**：接口清单 + `dsh.interfaces` 声明 + 组合规则 + 迁移批次（取代 allowlist 的逐包豁免）
-- [APP-STANDARD.md](APP-STANDARD.md) - **App 标准（强制）**：一个 app 的目录、清单、拼装、闸门与新增流程；唯一注册表/拼装器/校验器
+- [APP-STANDARD.md](APP-STANDARD.md) - **App 标准（强制）**：一个 app 的声明、目录、清单、拼装、闸门与新增流程；声明即注册（唯一拼装器/校验器）
+- [APP-MARKETPLACE.md](APP-MARKETPLACE.md) - **App 装/卸接口**：随包清单字段、`capyclaw_apps` / `capyclaw_app_install` / `capyclaw_app_uninstall`、dry-run 与确认、数据目录与卸载边界、仓库侧加/删 app 的步骤与当前缺口
 - [HOST-ADAPTER.md](HOST-ADAPTER.md) - 宿主适配层规范（dsh 是硬件，foundation 是操作系统）
 - [FOUNDATION.md](FOUNDATION.md) - 基石层：目标态、ABI 与迁移路线
 - [spec/plugin-abi.md](spec/plugin-abi.md) - 插件 ABI 规范 v1（规范性文档）

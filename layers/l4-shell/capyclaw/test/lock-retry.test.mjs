@@ -139,7 +139,7 @@ test('self-update survives a locked update and still reports the version change'
     const mgr = lockManager({ lockTimes: 1 })
     const done = await executeSelfUpdate(
       { pluginManager: mgr, profileContext: { dir } },
-      { version: '0.14.99', log: (e) => log.push(e) },
+      { version: '99.0.0', log: (e) => log.push(e) },
     )
     assert.equal(done.length, 1)
     assert.equal(done[0].ok, true)

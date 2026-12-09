@@ -19,7 +19,7 @@ import {
   createSessionModeRegistry, claimSessionMode, assertSessionMode,
   bindToolsToSessionMode, sessionModeMessage,
 } from '../src/session/mode.mjs'
-import { bindToolsToCallerSession } from '../src/session/context.mjs'
+import { bindToolsToCallerSession, currentSession } from '../src/session/context.mjs'
 
 /** 通用语义的桩注册表（与具体种类无关）：首认领固化、同种放行、异种硬拒。 */
 function stubRegistry() {
@@ -66,7 +66,7 @@ test('接口最小性：守卫只触碰 claim/get，触碰其它成员立即失�
     },
   })
   const reg = toolRegistry()
-  bindToolsToSessionMode(reg, { kind: 'browser', modeRegistry: trapped })
+  bindToolsToSessionMode(reg, { kind: 'browser', modeRegistry: trapped, currentSession })
   bindToolsToCallerSession(reg)
   await reg.TOOL_IMPL.x_write({}, exec('s1'))
   await reg.TOOL_IMPL.x_read({}, exec('s1'))
@@ -80,8 +80,8 @@ test('kind 是不透明字符串：全新种类 whiteboard/sheet 无需改任何
   const mode = stubRegistry()
   const wb = toolRegistry()
   const sh = toolRegistry()
-  bindToolsToSessionMode(wb, { kind: 'whiteboard', modeRegistry: mode })
-  bindToolsToSessionMode(sh, { kind: 'sheet', modeRegistry: mode })
+  bindToolsToSessionMode(wb, { kind: 'whiteboard', modeRegistry: mode, currentSession })
+  bindToolsToSessionMode(sh, { kind: 'sheet', modeRegistry: mode, currentSession })
   bindToolsToCallerSession(wb)
   bindToolsToCallerSession(sh)
 
@@ -107,7 +107,7 @@ test('写判定依赖注入：isWrite 谓词说了算，守卫不自行认定', 
   mode.modes.set('s1', 'canvas')
   const reg = toolRegistry()
   /* meta 说 write，但谓词说不是写 → 不包，被锁会话也能执行。 */
-  bindToolsToSessionMode(reg, { kind: 'ppt', modeRegistry: mode, isWrite: () => false })
+  bindToolsToSessionMode(reg, { kind: 'ppt', modeRegistry: mode, isWrite: () => false, currentSession })
   bindToolsToCallerSession(reg)
   await reg.TOOL_IMPL.x_write({}, exec('s1'))
   assert.deepEqual(reg.calls, ['write'])
@@ -115,7 +115,7 @@ test('写判定依赖注入：isWrite 谓词说了算，守卫不自行认定', 
 
   /* 反向：meta 说 read，谓词点名要包 → 照包。 */
   const reg2 = toolRegistry()
-  bindToolsToSessionMode(reg2, { kind: 'ppt', modeRegistry: mode, isWrite: (name) => name === 'x_read' })
+  bindToolsToSessionMode(reg2, { kind: 'ppt', modeRegistry: mode, isWrite: (name) => name === 'x_read', currentSession })
   bindToolsToCallerSession(reg2)
   await assert.rejects(() => reg2.TOOL_IMPL.x_read({}, exec('s1')), (e) => e.code === 'SESSION_MODE_LOCKED')
   await reg2.TOOL_IMPL.x_write({}, exec('s1'))
@@ -125,8 +125,8 @@ test('写判定依赖注入：isWrite 谓词说了算，守卫不自行认定', 
 test('重复绑定幂等：包两层也只认领一次（__modeBound 防重入）', async () => {
   const mode = stubRegistry()
   const reg = toolRegistry()
-  bindToolsToSessionMode(reg, { kind: 'browser', modeRegistry: mode })
-  bindToolsToSessionMode(reg, { kind: 'browser', modeRegistry: mode })
+  bindToolsToSessionMode(reg, { kind: 'browser', modeRegistry: mode, currentSession })
+  bindToolsToSessionMode(reg, { kind: 'browser', modeRegistry: mode, currentSession })
   bindToolsToCallerSession(reg)
   await reg.TOOL_IMPL.x_write({}, exec('s1'))
   assert.equal(mode.claims.length, 1, '一次调用只认领一次')
@@ -187,10 +187,10 @@ test('错误形状与种类无关：任意 kind 都带 code/lockedTo/双种类�
 })
 
 test('缺席降级：无 registry / 无 modeRegistry / 无会话身份都不启用', async () => {
-  assert.equal(bindToolsToSessionMode(null, { kind: 'ppt', modeRegistry: stubRegistry() }), null)
+  assert.equal(bindToolsToSessionMode(null, { kind: 'ppt', modeRegistry: stubRegistry(), currentSession }), null)
   const reg = toolRegistry()
   const before = reg.TOOL_IMPL.x_write
-  assert.equal(bindToolsToSessionMode(reg, { kind: 'ppt', modeRegistry: null }), reg)
+  assert.equal(bindToolsToSessionMode(reg, { kind: 'ppt', modeRegistry: null, currentSession }), reg)
   assert.equal(reg.TOOL_IMPL.x_write, before, '无底座注册表 → 原样不包')
   assert.equal(claimSessionMode('s1', 'ppt', null).skipped, true)
   assert.equal(claimSessionMode('', 'ppt', stubRegistry()).skipped, true)
@@ -201,7 +201,7 @@ test('读永不认领：被锁会话读放行，且认领计数零增长', async
   const mode = stubRegistry()
   mode.modes.set('s1', 'canvas')
   const reg = toolRegistry()
-  bindToolsToSessionMode(reg, { kind: 'ppt', modeRegistry: mode })
+  bindToolsToSessionMode(reg, { kind: 'ppt', modeRegistry: mode, currentSession })
   bindToolsToCallerSession(reg)
   const before = mode.claims.length
   await reg.TOOL_IMPL.x_read({}, exec('s1'))

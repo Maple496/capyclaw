@@ -14,7 +14,7 @@
 | --- | --- | --- | --- |
 | 宿主能力 | `ctx.os.*` 端口（exec / files / sessions / power…） | `capyclaw-foundation` 的 Host v1 契约 | `lib/host/dsh.mjs`（dsh 适配层） |
 | 接口（ABI kind） | 插件「是什么」的形状，每个 kind 有 schema + 适配器 | `abi/kinds.mjs` | `lib/adapters/*.mjs` |
-| 插件声明 | `package.json` 的 `dsh.interfaces` / `dsh.kind` | 插件作者 | 检查器 `check-plugin-standard` 只读声明 |
+| 插件声明 | `package.json` 的 `dsh.interfaces` / `dsh.kind` | 插件作者 | 规划中的检查器 `check-plugin-standard` 只读声明（尚未落地，见第 4 节） |
 
 > 不变量：运行时 `plugin.mjs` 的 `implements` 与 `package.json` 的 `dsh.interfaces` 必须一致；不一致就是检查器红。
 
@@ -91,7 +91,12 @@ export const { name, inject, apply } = createPlugin({
 - 接口之间**只通过模块级状态或宿主服务**通信，不互相 import 适配器。
 - 需要宿主服务时写 `requires` 能力，不写 `inject`；`inject` 只允许 raw@1 使用。
 
-## 4. 检查器规则（`scripts/checks/check-plugin-standard.mjs`，取代 `check-foundation-only.mjs`）
+## 4. 检查器规则（规划中的 `scripts/checks/check-plugin-standard.mjs`）
+
+> **现状补记 2026-12-09**：`scripts/checks/check-plugin-standard.mjs` 是规划中的检查器，尚未落地
+> （该路径不存在）；它并未取代 `check-foundation-only.mjs`，当前闸仍是
+> `npm run check:foundation`（`package.json` → `scripts/checks/check-foundation-only.mjs`）。
+> 下列规则与第 103 行的删除计划均为目标设计，不是现状。
 
 对 `layers/**` 每个包按声明分类检查：
 

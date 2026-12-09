@@ -20,6 +20,29 @@
 
 **两条接入轨道**是现状、不是目标：`document-workbench` 系（ppt/canvas/browser）与 `suite-kit` 系（mail/rsp/unkernel/capyclaw）。两者的**运行时骨架已收敛为一份**（`@capyclaw/suite-kit/src/workbench.mjs`，2026-11-30）；差异现在只剩业务内核：文档系用 `document-workbench` 的会话/模型/桥，套件系用 `suite-kit` 的清单/能力词表。收敛顺序见 §5。
 
+### 1.1 分层是机器闸（P0，2026-12-09）
+
+> 第 1 节的方向和层表不是口头约定：真源是 [`meta/architecture.json`](../meta/architecture.json)，闸是 [`scripts/checks/check-layers.mjs`](../scripts/checks/check-layers.mjs)，命令 `npm run check:layers`（已在 `npm run check` 链里）。改层级、加例外只改清单，不在代码或文档里再写一份。清单同时回答「L3 顶层目录能不能存在」——app / `ignoredPaths` 占位 / `sidecars` 特殊成员三选一，见 §1.1。
+
+- **归层按路径推导**：包在哪个层目录就属于哪层，不另存成员表；包名重复直接红（包名是 import 解析的唯一键）。
+- **四条硬规则**：① rank 小的层不得 import rank 大的层（逆向依赖）；② 同层默认允许，L3 例外——不同 `layers/l3-suites/<app>/` 之间禁止互相 import，同一 app 的成员包允许；③ 运行期代码不得 import `tooling/`、`scripts/`；④ 任何层不得 import `artifacts/`、`mirror/`、`archive/`。
+- **豁免不是放行**：例外逐条登记在清单 `exceptions`，必须写 `reason` 和 `until`（P0–P5）；阶段推进到 `until` 后自动变红，未命中的例外也变红（防止过期条目挂着）。
+- **扫描范围**：`test/`、`fixtures/`、`build/`、`scripts/`、`editor/`、`ui/` 等目录不参与——它们是测试夹具、构建期脚本或第三方资产，不是运行时依赖；运行期源码才受层规则约束。
+- **新增包/新 app 的接入标准**：放进对应层目录 → 包名唯一 → 运行时依赖只向下 → 新 app 放 `layers/l3-suites/<app>/` 并只依赖 L0–L2 → 清单里不需要登记成员（路径推导），只有例外才登记。构建脚本放包内 `build/`，不要混进运行期源码目录。
+- **套件层准入（P0，2026-12-09）**：L3 顶层目录只有三种合法形态——① app（目录下有 `capyclaw.app.json`）；② `ignoredPaths` 占位（`.gitignore` 里的本地未完成项，如 `ink`）；③ `sidecars` 特殊成员（`path` + `role` + `reason`，如 `rsp-agent-win`——被控端插件，只以 bundle 安装、不提供 app 表面）。三者之外的目录 `check:layers` 直接红；特殊成员目录缺失、缺 `role`/`reason`、或同时带 `capyclaw.app.json`（该登记成 app 而不是特殊成员）也红。新成员不要靠「放在 L3 但没人管」蒙混过关。
+- **当前例外（P1 前有效）**：`@capyclaw/foundation → @capyclaw/portal`、`@capyclaw/service-broker → @capyclaw/portal`，都是活动台账的旧写入口；P1 把 portal 升为 ctx 服务（或改为台账事件订阅）后删除。
+- **两个闸分工**：`check:foundation` 管「插件属于哪种 ABI 准入类」，`check:layers` 管「代码在层之间能不能互相依赖」；新包两边都要过。
+
+### 1.2 平台工具是保留命名空间（P1，2026-12-09）
+
+> 平台工具（`file_*` / `capyclaw_*`）是跨领域基础设施，不属于任何工作台领域。真源是 [`layers/l0-foundation/capyclaw-foundation/abi/platform-tools.mjs`](../layers/l0-foundation/capyclaw-foundation/abi/platform-tools.mjs)，闸是 [`scripts/checks/check-platform-tools.mjs`](../scripts/checks/check-platform-tools.mjs)，命令 `npm run check:platform-tools`（已在 `npm run check` 链里）。
+
+- **登记什么**：每个平台工具登记 `name` / `owner` / `purpose` / `substrate`。`substrate: true` 表示它是锁定会话也要用的地基，tool-host 的 `SUBSTRATE_TOOLS` 从 `PLATFORM_SUBSTRATE_NAMES` 展开，不在 `mode-gate.mjs` 里复写字面量（第二份清单即事故形状）。
+- **保留命名空间**：`file_*` 只能由 `@capyclaw/file-center` 注册，`capyclaw_*` 只能由 `@capyclaw/capyclaw` 注册；领域套件注册同名工具、或注册点跑到 owner 目录之外，闸直接红。登记了却没有注册点也红——名字与实现必须一一对应。
+- **新增平台工具的顺序**：① 在登记表加条目（name/owner/purpose/substrate）；② 在 owner 包注册实现（全仓唯一一处）；③ 需要进锁定会话地基就把 `substrate` 设 `true`（tool-host 自动展开）；④ 跑 `npm run check:platform-tools`。
+- **与路由卡的分工**：平台工具不走领域路由、也不被模式锁收纳/过滤，所以 `capyclaw_*` / `file_*` 不需要 `ROUTING` 卡；判据仍是「走 tool-host 领域 ⇒ 必须有路由卡」。
+- **为什么要有这条闸**：领域套件可以随时新增，此前没有任何东西阻止它顺手注册一个 `file_put` / `capyclaw_health` 劫持平台能力。名字占位 + 注册点收口把「能不能抢」变成结构问题，而不是靠 review 记得。
+
 ---
 
 ## 2. 契约通道（只有这五条，别发明第六条）
@@ -74,13 +97,13 @@
 6. **已完成**：`capyclaw:dock` 死事件（2026-12-03 删监听 + 契约条目）；`portal-hud` 一包四职已拆（2026-12-03：浏览器半 `@capyclaw/portal-hud` + 宿主半 `@capyclaw/portal-hud-host`），空态墙待与「未来选择协议」一起设计
 7. ~~两条 workbench 轨道（`document-workbench` vs `suite-kit`）收敛成一条~~ **运行时已收敛**（2026-11-30）：relay 骨架只有一份实现，住 `@capyclaw/suite-kit/src/workbench.mjs`；工作台包里的 `server/workbench-framework.mjs` 退化为构建生成的包身份薄壳（先前是同一份 339 行文件被拷进 8 个包）。`document-workbench` 仍是 ppt/canvas/browser 的业务内核（会话/模型/桥/客户端），与 suite-kit 的「清单+能力词表+挂载脚手架」是两层不同职责，不再重复。
 
-8. ~~embedded 宿主「面」装配（工具/描述符/`__host__`/握手/台账/释放）在生成模板与 browser 手写宿主各一份~~ **已完成**（2026-12-02）：先收敛到 `@capyclaw/suite-kit/workbench-faces` 单一实现，同日再下沉为内核端口 `ctx.os.workbench`（见第 10 条）；`tooling/build/bridge-build.mjs` 生成模板与 `layers/l3-suites/browser/src/server/embedded-host.mjs` 都只声明数据并调用六个 helper，「怎么装配」只有一份代码。
+8. ~~embedded 宿主「面」装配（工具/描述符/`__host__`/握手/台账/释放）在生成模板与 browser 手写宿主各一份~~ **已完成**（2026-12-02）：先收敛到 `@capyclaw/suite-kit/workbench-faces` 单一实现，同日再下沉为内核端口 `ctx.os.workbench`（见第 10 条）；`tooling/build/bridge-build.mjs` 生成模板与 `layers/l3-suites/browser/src/server/embedded-host.mjs` 都只声明数据并调用六个 helper，「怎么装配」只有一份代码。（现状补记 2026-12-09：browser 的手写 `src/server/embedded-host.mjs` 已删除，browser / wall 的宿主改由 `bridge-build.mjs` 的 `service` 形态模板生成，四个桥套件全部走同一份模板。）
 
 9. ~~一次性子进程（mail/browser/ppt 共 5 处直接 `child_process.spawn`）绕过 ABI~~ **已完成**（2026-12-02）：内核新增 `os.exec` 端口（`layers/l0-foundation/capyclaw-foundation/lib/subsystems/exec.mjs`，超时/杀进程/输出采集/截断只有一份实现），mail（himalaya）、browser（Chromium 安装/孤儿进程）、ppt（LibreOffice 渲染/系统 curl 兜底）全部改走宿主注入的 `ctx.os.exec.spawn`/`execFile`；`scripts/checks/check-child-process.mjs` 的债务表已清零，ALLOWED 只留进程边界所有者（broker / host-shell / portal / rsp-agent 等）。
 
-10. ~~工作台面装配的实现住在 L2 库、应用不得不 import `@capyclaw/suite-kit`~~ **已完成**（2026-12-02）：下沉为内核端口 `ctx.os.workbench`，唯一实现 `layers/l0-foundation/capyclaw-foundation/lib/workbench/faces.mjs`（`BASE_CAPABILITIES` 恒含 `os.workbench`，宿主服务由 `lib/host/dsh.mjs` 的 `workbench()` 现查）。桥套件生成模板与 browser 手写宿主改为 `resolveWorkbenchFaces(ctx)` 后调用 `faces.*`：有内核端口就用端口，内核缺席（standalone/单测）才动态回退 suite-kit 的兼容 re-export（仍是同一份实现）。应用层对 suite-kit 的**静态**依赖因此归零，依赖方向为「应用 → ABI → 内核」，L0 不 import L2。
+10. ~~工作台面装配的实现住在 L2 库、应用不得不 import `@capyclaw/suite-kit`~~ **已完成**（2026-12-02）：下沉为内核端口 `ctx.os.workbench`，唯一实现 `layers/l0-foundation/capyclaw-foundation/lib/workbench/faces.mjs`（`BASE_CAPABILITIES` 恒含 `os.workbench`，宿主服务由 `lib/host/dsh.mjs` 的 `workbench()` 现查）。桥套件生成模板与 browser 手写宿主改为 `resolveWorkbenchFaces(ctx)` 后调用 `faces.*`：有内核端口就用端口，内核缺席（standalone/单测）才动态回退 suite-kit 的兼容 re-export（仍是同一份实现）。（现状补记 2026-12-09：browser 手写宿主与 raw@1 宿主模板均已删除，`resolveWorkbenchFaces` 只剩内核端口 `ctx.os.workbench` 一处；四个桥套件的宿主全部由 `bridge-build.mjs` 生成，`workbenchAbi: 'workbench'` 必填。）应用层对 suite-kit 的**静态**依赖因此归零，依赖方向为「应用 → ABI → 内核」，L0 不 import L2。
 
-11. ~~工作台插件只能走 `raw@1` 逃生舱：一个插件在同一个 `apply` 里同时装 HTTP 路由、工具面、描述符与自检，标准接口表达不了~~ **已完成（2026-12-02）**：ABI 新增复合接口 `workbench@1`（`abi/kinds.mjs`），应用只声明 `id/mountPath/domain/setup`，由 `lib/adapters/workbench.mjs` 统一装配工具面、能力描述符、`__host__` 自检、表面握手与活动台账；`tooling/build/bridge-build.mjs` 的 `workbenchAbi` 选项让生成入口直接产出标准插件。四个桥套件工作台全部迁出 `raw@1`：browser 手写宿主先行，ppt/canvas/wall 三个生成模板按同一开关随后完成。随后两个直连套件按同一模式迁出：mail 是首个样板（`lib/host.mjs` 只留 `setup`，复用 suite-kit `setupSuiteWorkbenchHost` 宿主包模式，描述符面经 `publishDescriptors` 保持 `contract/capabilities.json` 原形状）；rsp 接续迁出，并为「工具面就位后才该执行」的会话模式守卫与常驻连接启动，在 `setup` 返回值上新增 `afterFaces()` 钩子（适配器在工具面/描述符面之后、自检之前调用）。allowlist raw 段共删七条工作台（`browser`/`ppt`/`canvas`/`wall`/`mail`/`rsp`/`unkernel`，10→6→5→4→3），应用不再 import foundation 内部或 suite-kit 装配库，也不再拿原生 `ctx`；`unkernel` 是最后一个迁出的直连套件（数据目录解析改为读窄宿主包的 `profileContext`，pool 释放挂在 `afterFaces()` 上），raw 只剩 `capyclaw`（自管标签真源 + 4 条 exact 路由，需单独设计）、`gateway` 与 `capyclaw-file-center`。
+11. ~~工作台插件只能走 `raw@1` 逃生舱：一个插件在同一个 `apply` 里同时装 HTTP 路由、工具面、描述符与自检，标准接口表达不了~~ **已完成（2026-12-02）**：ABI 新增复合接口 `workbench@1`（`abi/kinds.mjs`），应用只声明 `id/mountPath/domain/setup`，由 `lib/adapters/workbench.mjs` 统一装配工具面、能力描述符、`__host__` 自检、表面握手与活动台账；`tooling/build/bridge-build.mjs` 的 `workbenchAbi` 选项让生成入口直接产出标准插件。四个桥套件工作台全部迁出 `raw@1`：browser 手写宿主先行，ppt/canvas/wall 三个生成模板按同一开关随后完成（现状补记 2026-12-09：`bridge-build.mjs` 的 raw@1 宿主模板死分支已删除，`workbenchAbi` 只接受 `'workbench'` 且必填；browser 手写宿主也已删除、改由 `host.layout = 'service'` 模板生成）。随后两个直连套件按同一模式迁出：mail 是首个样板（`lib/host.mjs` 只留 `setup`，复用 suite-kit `setupSuiteWorkbenchHost` 宿主包模式，描述符面经 `publishDescriptors` 保持 `contract/capabilities.json` 原形状）；rsp 接续迁出，并为「工具面就位后才该执行」的会话模式守卫与常驻连接启动，在 `setup` 返回值上新增 `afterFaces()` 钩子（适配器在工具面/描述符面之后、自检之前调用）。allowlist raw 段共删七条工作台（`browser`/`ppt`/`canvas`/`wall`/`mail`/`rsp`/`unkernel`，10→6→5→4→3），应用不再 import foundation 内部或 suite-kit 装配库，也不再拿原生 `ctx`；`unkernel` 是最后一个迁出的直连套件（数据目录解析改为读窄宿主包的 `profileContext`，pool 释放挂在 `afterFaces()` 上），raw 只剩 `capyclaw`（自管标签真源 + 4 条 exact 路由，需单独设计）、`gateway` 与 `capyclaw-file-center`。
 12. ~~统一入口网关必须走 `raw@1`：要同时挂 `/s` 与 `/__gateway__` 两条根前缀并在同一 apply 里装配 `gateway_*` 工具面~~ **已完成（2026-12-02）**：`own-server@1` 新增 `mounts`（多前缀，只支持嵌入宿主网页端口；`handler` 与 `mounts` 二选一、前缀去重由 schema `extra` 校验），适配器逐前缀 `webServer.register({kind:'prefix'})`、`stop` 后逆序注销，handler 收到完整 `req.url`，不依赖 serviceHost；网关的 `gateway_*` 工具面改走 `tool-provider@1`（`prefixNamespace:false` 保持工具名不变）。`layers/l3-suites` 与 `meta/foundation.allowlist.json` 里 gateway 的 raw 登记已删除，raw 10→3→2（只剩 capyclaw 套件宿主与 file-center）。验证：foundation 适配器测试覆盖多前缀挂载/卸载顺序/无网页端口报 `E_CAP_MISSING`/形状校验，gateway 19 个 HTTP 契约测试全绿。后续同日收紧：`tool-provider@1` 的 `namespace` 由无条件必填改为「`prefixNamespace` 未关闭时必填」（schema `extra` 与适配器语义对齐，`prefixNamespace:false` 不必再写用不到的字段）；内核新增只读端口 `os.web.origin()`（gateway 用它把 `open` 补成完整地址，插件仍拿不到 `webServer` 本体、注册路由只能走 own-server/http-router）；token 恢复「挂载即生成」（`own-server@1` 的 `start` 钩子里 `resolveToken()`，用户第一次用之前也能在 `DSH_HOME` 找到 `gateway-token`，首个控制面请求仍惰性兜底）。gateway 契约测试 21 个（HTTP 19 + 插件形状/内存宿主装载 2）全绿。
 
 13. ~~三条直连工作台仍各自装配 MCP 入口与 relay 升级路径~~ **MCP 入口已完成**（2026-12-02）：收敛为 `@capyclaw/suite-kit/src/mcp.mjs` 的唯一实现——`createWorkbenchMcp({ toolHost, registry, name, version, instructions })` 用 tool-host 原生的 **registry 形态**（活引用：工具增删不必重建 handler），`attachMcpRoute(app, handler, { guard })` 只管挂载；mail/rsp/unkernel 三个直连套件只提供 registry 与说明文案（`guard` 的「错误码 → HTTP 状态」映射留在业务侧）。此前逐字重复的 `{ tools, callTool: 归一化(registry.TOOL_IMPL[name]) }` ×3 已删除，旧 relay 形态不再有生产调用方。桥套件的同类能力仍在 `suite-kit/src/workbench.mjs`（同一包、同一语义，叠加契约快照与请求体上限）。

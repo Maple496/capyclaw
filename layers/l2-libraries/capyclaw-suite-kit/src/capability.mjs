@@ -7,9 +7,13 @@
  *
  * 双模态（标准 §A.5）：surface 声明呈现面（独立 app / 可嵌入子窗口），
  * 控制面不分模式——同一描述符在两种呈现下被同一套工具操控。
+ *
+ * controlMode 词表不再在本文件定义：单一真源是 foundation abi/control-mode.mjs（2026-12-08，
+ * 与 tool-host 描述符注册表、workbench@1 适配器、构建闸共用一份），这里 import 后照旧转出。
  */
+import { CONTROL_MODES } from '@capyclaw/foundation/abi'
 
-export const CONTROL_MODES = Object.freeze(['interface', 'browser'])
+export { CONTROL_MODES }
 export const KINDS = Object.freeze(['read', 'write', 'control'])
 export const RISK_LEVELS = Object.freeze(['low', 'high'])
 

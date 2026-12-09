@@ -1,4 +1,7 @@
 /** 接口 ABI 的唯一入口：应用插件只需要 import 这个模块。 */
+/* controlMode 词表是单一真源：tool-host 描述符注册表、workbench@1 适配器、构建闸与桥模板都从这里取，
+ * 不得再各写一份（2026-12-08 canvas/ppt 描述符整批被拒的根因就是第二份词表 + 默认取 app 名）。 */
+export { CONTROL_MODES, DEFAULT_CONTROL_MODE, controlModeHint, isControlMode, resolveControlMode } from './control-mode.mjs'
 export { ABI_MAJOR, INTERFACE_KINDS, INTERFACE_KIND_NAMES, getInterfaceKind } from './kinds.mjs'
 export {
   defineInterface,

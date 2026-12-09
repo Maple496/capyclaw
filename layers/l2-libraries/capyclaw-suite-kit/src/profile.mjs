@@ -1,6 +1,7 @@
 /**
  * 安装 / doctor：把 suite 装进 DSH profile，并验证组合是否真的工作。
  */
+import crypto from 'node:crypto'
 import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
@@ -101,11 +102,23 @@ function diffCompositionLocks(previous, next) {
   return changes
 }
 
+/* 与 tooling/build/bridge-build.mjs 的 writeCompositionLock 逐字节一致：锁里的 sha256 是
+ * eol 归一后的 package.json 文本 + （存在时）dsh-suite.json 文本。任何改动都必须两边同改。 */
+function manifestHash(dir) {
+  if (!dir) return ''
+  const eolNormalized = (text) => text.replaceAll('\r\n', '\n')
+  const pkgText = fs.readFileSync(path.join(dir, 'package.json'), 'utf8')
+  const suiteFile = path.join(dir, 'dsh-suite.json')
+  const extra = fs.existsSync(suiteFile) ? fs.readFileSync(suiteFile, 'utf8') : ''
+  return crypto.createHash('sha256').update(eolNormalized(pkgText) + eolNormalized(extra)).digest('hex')
+}
+
 function validateSuiteLock(suite, composed) {
   const file = path.join(suite.dir, 'composition.lock.json')
   const lock = readJsonSafe(file)
-  if (!lock) return { file, ok: true, warnings: [] }
+  if (!lock) return { file, ok: true, warnings: [], mismatched: [] }
   const warnings = []
+  const mismatched = []
   if (lock.suite !== suite.manifest.name) {
     warnings.push(`${suite.manifest.name}: composition.lock 的 suite=${lock.suite} 与 manifest 不一致`)
   }
@@ -119,12 +132,23 @@ function validateSuiteLock(suite, composed) {
     const actual = packageVersionOf(pkg.dir, pkg.entry)
     if (locked.version && actual.version && locked.version !== actual.version) {
       warnings.push(`${suite.manifest.name}: ${name} lock 版本 ${locked.version} ≠ 实际 ${actual.version}`)
+      mismatched.push(name)
     }
     if (locked.apiVersion && actual.apiVersion && majorOf(locked.apiVersion) !== majorOf(actual.apiVersion)) {
       warnings.push(`${suite.manifest.name}: ${name} lock API major ${locked.apiVersion} ≠ 实际 ${actual.apiVersion}`)
+      mismatched.push(name)
+    }
+    /* 内容指纹：锁在发布时写下了成员 manifest 的 sha256，安装期必须复算，
+     * 否则「发布后被替换/改动」与「版本号没变」无法区分。 */
+    if (locked.sha256) {
+      const actualHash = manifestHash(actual.dir)
+      if (actualHash !== locked.sha256) {
+        warnings.push(`${suite.manifest.name}: ${name} 内容与锁不一致（sha256 ${String(locked.sha256).slice(0, 12)}… ≠ ${actualHash.slice(0, 12)}…）`)
+        mismatched.push(name)
+      }
     }
   }
-  return { file, ok: warnings.length === 0, lock, warnings }
+  return { file, ok: warnings.length === 0, lock, warnings, mismatched }
 }
 
 function samePath(left, right) {
@@ -270,7 +294,19 @@ export function installSuites(options) {
   const previousLock = readJsonSafe(compositionLockPath)
   const compositionLock = buildCompositionLock({ profile, dir, suites, composed })
   const lockChanges = diffCompositionLocks(previousLock, compositionLock)
-  const suiteLockResults = suites.map((suite) => validateSuiteLock(suite, composed))
+  const suiteLockResults = suites.map((suite) => ({ suite, ...validateSuiteLock(suite, composed) }))
+  /* 内容锁的拒绝语义：
+   * - 发行版（suite 目录在 node_modules 下，即从 npm 安装）默认 strict：锁不一致 = 拒绝启用；
+   * - 开发态（link:/仓库内目录）默认只告警，可用 options.strict 显式覆盖；
+   * - 显式 options.strict=false 可在紧急情况下降级为告警（会写进 plan.strict.mode）。 */
+  const strictFor = (suite) => (options.strict === undefined
+    ? /[\\/]node_modules[\\/]/.test(suite.dir)
+    : !!options.strict)
+  const strictFailures = suiteLockResults.filter((result) => !result.ok && strictFor(result.suite))
+  if (strictFailures.length) {
+    const detail = strictFailures.flatMap((result) => result.warnings.map((warning) => `- ${warning}`))
+    throw new Error(`composition.lock 校验失败（拒绝启用）:\n${detail.join('\n')}`)
+  }
   const lockWarnings = []
   for (const change of lockChanges) {
     if (change.type === 'api-major') {
@@ -324,7 +360,13 @@ export function installSuites(options) {
     lock: compositionLock,
     lockPath: compositionLockPath,
     lockChanges,
-    suiteLocks: suiteLockResults.map((result) => ({ file: result.file, ok: result.ok })),
+    suiteLocks: suiteLockResults.map((result) => ({
+      file: result.file,
+      suite: result.suite.manifest.name,
+      ok: result.ok,
+      strict: strictFor(result.suite),
+      mismatched: result.mismatched,
+    })),
     overrides,
     rollbackTo: options.rollbackTo ? path.resolve(options.rollbackTo) : null,
   }

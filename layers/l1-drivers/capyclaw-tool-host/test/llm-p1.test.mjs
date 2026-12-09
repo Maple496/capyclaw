@@ -85,3 +85,38 @@ test('registry.registerTool 重名拒绝、缺 handler 拒绝', () => {
   assert.throws(() => registry.registerTool({ name: 'nohandler' }), /handler/)
   assert.equal(registry.unregisterTool('absent'), false)
 })
+
+/* ---- createMcpHandler 透传体积上限：maxBodyBytes / maxBatch 到达底层，没传保持底层默认 ---- */
+
+async function withRawMcp(options, fn) {
+  const handler = createMcpHandler(options)
+  const server = http.createServer((req, res) => { handler(req, res) })
+  await new Promise((r) => server.listen(0, '127.0.0.1', r))
+  const { port } = server.address()
+  const post = (body) => fetch(`http://127.0.0.1:${port}/`, {
+    method: 'POST', headers: { 'content-type': 'application/json' }, body,
+  }).then(async (r) => ({ status: r.status, json: await r.json().catch(() => null) }))
+  try { await fn(post) } finally { await new Promise((r) => server.close(r)) }
+}
+
+const ping = (id) => JSON.stringify({ jsonrpc: '2.0', id, method: 'ping' })
+
+test('createMcpHandler：maxBodyBytes / maxBatch 透传到底层 handler', async () => {
+  const cap = defineCapability({ id: 'demo', title: 'Demo', tools: [defineTool({ name: 't1', handler: () => 'one' })] })
+  const registry = createToolHost().createRegistry([cap])
+  await withRawMcp({ registry, maxBodyBytes: 4096, maxBatch: 1 }, async (post) => {
+    const tooBig = await post(JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'ping', params: { pad: 'x'.repeat(5000) } }))
+    assert.equal(tooBig.status, 413, '超过 maxBodyBytes → 413')
+    const batch = await post(`[${ping(1)}, ${ping(2)}]`)
+    assert.equal(batch.status, 400, '批量超过 maxBatch → 400')
+    assert.match(batch.json.error.message, /max 1/)
+    const one = await post(ping(3))
+    assert.equal(one.status, 200, '单条正常请求不受影响')
+  })
+  /* 没传：保持底层默认（批量 2 条远低于默认 100，不该被拒） */
+  await withRawMcp({ registry }, async (post) => {
+    const batch = await post(`[${ping(1)}, ${ping(2)}]`)
+    assert.equal(batch.status, 200)
+    assert.equal(Array.isArray(batch.json), true)
+  })
+})

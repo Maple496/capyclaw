@@ -26,12 +26,15 @@
  * 「清空目录内容但不删目录本身」的注意事项保留在本文件（原两份实现各写了一次）：
  * 产物目录被删除重建后，DSH 下一次 toggle 会回 `restart-required / package-moved`。
  */
+import crypto from 'node:crypto'
 import fs from 'node:fs'
 import path from 'node:path'
+import { buildTimestamp } from './repro.mjs'
 
 import { loadSuiteManifest, versionSatisfies } from '@capyclaw/suite-kit'
 import { makeSelfContained, selfContainedErrors } from '@capyclaw/plugin-kit/packaging/self-contained'
 
+import { APP_MANIFEST_FILE, buildRuntimeManifest, validateRuntimeManifest } from '../../../layers/l0-foundation/capyclaw-foundation/abi/app-manifest.mjs'
 import { assembledSuiteDir } from '../../../tooling/tools/capyclaw-plugin-release/lib/classes.mjs'
 import { BASE_ROOT_ABS, REPO_ROOT, isBasePackage, basePackageDir, isInsideBaseLayers } from '../base.mjs'
 import { fingerprintSuite } from '../suite-fingerprint.mjs'
@@ -43,8 +46,63 @@ const SKIP_DIRS = new Set([
   '__pycache__', '.cache', '.temp-pack', 'data',
 ])
 
+/**
+ * 工作区声明 `capyclaw.app.json` 本身不进产物（它是作者/构建侧的文件），但拼装时会用它
+ * **生成**一份随包清单写进 `<产物>/capyclaw.app.json`：安装侧（市场/宿主）只读产物，
+ * 不能回仓库目录找元数据。生成内容见 capyclaw-foundation/abi/app-manifest.mjs。
+ */
+const SKIP_FILES = new Set(['capyclaw.app.json'])
+
 function readJson(file) {
   return JSON.parse(fs.readFileSync(file, 'utf8'))
+}
+
+function readJsonSafe(file) {
+  try {
+    return readJson(file)
+  } catch {
+    return null
+  }
+}
+
+/** 读 app 的工作区声明（没有就返回 null —— 拼装器也能用于不含 app 元数据的 fixture 套件）。 */
+function readDeclaration(projectRoot) {
+  const file = path.join(projectRoot, APP_MANIFEST_FILE)
+  if (!fs.existsSync(file)) return null
+  try {
+    /* 容忍 BOM：Windows 手工新建的 JSON 很常见（apps.mjs 同一条理由）。 */
+    return JSON.parse(fs.readFileSync(file, 'utf8').replace(/^\uFEFF/, ''))
+  } catch (error) {
+    throw new Error(`app 声明不是合法 JSON（${rel(file)}）：${error.message}`)
+  }
+}
+
+/** 工作台挂载前缀：清单 rows[].config.mountPath（第一个以 / 开头的）。 */
+function mountPathOf(manifest) {
+  for (const row of Array.isArray(manifest?.rows) ? manifest.rows : []) {
+    const value = row?.config?.mountPath
+    if (typeof value === 'string' && value.startsWith('/')) return value.replace(/\/+$/, '')
+  }
+  return undefined
+}
+
+/**
+ * 按当前声明与套件事实算「应该写进产物的 app 清单」。
+ * 返回 null 表示这个套件不是 app（没有工作区声明），拼装器照常工作。
+ */
+function expectedAppManifest({ projectRoot, id, kind, version, suiteName, suiteManifest }) {
+  const declaration = readDeclaration(projectRoot)
+  if (!declaration) return null
+  return buildRuntimeManifest({
+    declaration,
+    id,
+    kind,
+    version,
+    suiteName,
+    mountPath: mountPathOf(suiteManifest),
+    hasTools: declaration.hasTools,
+    description: suiteManifest?.description,
+  })
 }
 
 function isInside(child, parent) {
@@ -67,7 +125,7 @@ function copyTree(src, dst, { skipTop = new Set() } = {}) {
       /* 只放行 .npmignore/.gitignore 之类无副作用的小文件；隐藏目录一律跳过。 */
       if (entry.isDirectory()) continue
     }
-    if (SKIP_DIRS.has(entry.name) || skipTop.has(entry.name)) continue
+    if (SKIP_DIRS.has(entry.name) || skipTop.has(entry.name) || SKIP_FILES.has(entry.name)) continue
     const from = path.join(src, entry.name)
     const to = path.join(dst, entry.name)
     if (entry.isDirectory()) copyTree(from, to)
@@ -176,6 +234,25 @@ export function assembleSuiteDir({ suiteDir, id, projectRoot, kind = 'direct', o
    *    只补缺的，不覆盖已声明 range（range 漂移由 check-app-standard 报，不在这里偷偷改）。 */
   const stagingPkgFile = path.join(outDir, 'package.json')
   const stagingPkg = readJson(stagingPkgFile)
+
+  /* 硬闸：安装侧只认带 dsh.bundle.patch 的包（与 plugin-release 闸同一条判据）。
+   * 缺这一项时 DSH 不会把套件当 profile 层加载——装进 profile 也「看不见」，
+   * 而且没有任何报错。套件外壳必须声明，成员包（dsh.member）必须不声明。 */
+  const bundlePatch = stagingPkg.dsh?.bundle?.patch
+  const patchFiles = Array.isArray(bundlePatch) ? bundlePatch : bundlePatch ? [bundlePatch] : []
+  if (!patchFiles.length) {
+    throw new Error(
+      `套件外壳缺少 dsh.bundle.patch（DSH 不会把它当作 profile 层加载）: ${rel(suiteDir)}/package.json`,
+    )
+  }
+  for (const patchFile of patchFiles) {
+    if (!fs.existsSync(path.resolve(outDir, patchFile))) {
+      throw new Error(`dsh.bundle.patch 指向的文件不存在: ${patchFile}（${rel(suiteDir)}/package.json）`)
+    }
+  }
+  if (!stagingPkg.dsh?.suite) {
+    throw new Error(`套件外壳缺少 dsh.suite（安装侧无法识别套件清单）: ${rel(suiteDir)}/package.json`)
+  }
   stagingPkg.dependencies ||= {}
   const derived = []
   for (const { name, dir } of members) {
@@ -218,6 +295,54 @@ export function assembleSuiteDir({ suiteDir, id, projectRoot, kind = 'direct', o
     `${JSON.stringify({ ...manifest, packages: assembledPackages }, null, 2)}\n`,
   )
 
+  /* 6.1 组合锁（产物侧唯一真源）。
+   *     必须在 dsh-suite.json 改写成包内路径之后生成：锁里记的 path 是读者（安装侧）
+   *     在该包里真实能打开的路径，sha256 也是对产物字节算的。桥构建在源码目录写过一份
+   *     布局不同的锁（../成员目录），拷过来会指向包里不存在的文件——这里覆盖掉。
+   *     算法与 layers/l2-libraries/capyclaw-suite-kit/src/profile.mjs 的 manifestHash
+   *     必须逐字节一致（eol 归一 + package.json + 可选 dsh-suite.json）。 */
+  const eolNormalized = (text) => text.replaceAll('\r\n', '\n')
+  const lockPackages = {}
+  for (const [name, entry] of Object.entries(assembledPackages)) {
+    const dir = path.resolve(outDir, entry.path)
+    const pkgText = fs.readFileSync(path.join(dir, 'package.json'), 'utf8')
+    const pkg = JSON.parse(pkgText)
+    const memberSuiteFile = path.join(dir, 'dsh-suite.json')
+    const extra = fs.existsSync(memberSuiteFile) ? fs.readFileSync(memberSuiteFile, 'utf8') : ''
+    lockPackages[name] = {
+      version: pkg.version,
+      apiVersion: pkg.dsh?.apiVersion || null,
+      path: entry.path,
+      sha256: crypto.createHash('sha256').update(eolNormalized(pkgText) + eolNormalized(extra)).digest('hex'),
+    }
+  }
+  fs.writeFileSync(
+    path.join(outDir, 'composition.lock.json'),
+    `${JSON.stringify({
+      /* suite 必须写 dsh-suite.json 的 name（安装侧就是拿它和 manifest.name 比），
+       * 不是 npm 包名（stagingPkg.name 可能带 scope）。 */
+      suite: manifest.name,
+      suiteVersion: manifest.version,
+      packages: Object.fromEntries(Object.entries(lockPackages).sort(([a], [b]) => a.localeCompare(b))),
+    }, null, 2)}\n`,
+  )
+
+  /* 6.5 随包 app 清单：安装侧（市场/宿主）只读产物，元数据必须随包走。 */
+  const appManifest = expectedAppManifest({
+    projectRoot,
+    id,
+    kind,
+    version: stagingPkg.version,
+    suiteName: stagingPkg.name,
+    suiteManifest: manifest,
+  })
+  if (appManifest) {
+    if (appManifest.errors.length) {
+      throw new Error(`随包 app 清单生成失败（${rel(projectRoot)}）:\n- ${appManifest.errors.join('\n- ')}`)
+    }
+    fs.writeFileSync(path.join(outDir, APP_MANIFEST_FILE), `${JSON.stringify(appManifest.manifest, null, 2)}\n`)
+  }
+
   /* 7. 拼装元数据 */
   const source = fingerprintSuite(suiteDir)
   const meta = {
@@ -228,7 +353,7 @@ export function assembleSuiteDir({ suiteDir, id, projectRoot, kind = 'direct', o
     bridge: id,
     suite: manifest.name,
     suiteVersion: manifest.version,
-    assembledAt: new Date().toISOString(),
+    assembledAt: buildTimestamp(),
     sourceHash: source.hash,
     sourceFiles: source.files,
     members: members.map((item) => item.name),
@@ -258,7 +383,7 @@ export function assembleSuiteDir({ suiteDir, id, projectRoot, kind = 'direct', o
  *   stale     产物落后于源码
  *   fresh     可用
  */
-export function checkSuiteDir({ suiteDir, id, kind = 'direct', out = REPO_ROOT }) {
+export function checkSuiteDir({ suiteDir, id, kind = 'direct', out = REPO_ROOT, projectRoot = null }) {
   const outDir = assembledSuiteDir(out, id)
   const metaFile = path.join(outDir, 'assemble.json')
   if (!fs.existsSync(metaFile)) return { id, kind, status: 'missing', outDir }
@@ -268,8 +393,45 @@ export function checkSuiteDir({ suiteDir, id, kind = 'direct', out = REPO_ROOT }
   const meta = readJson(metaFile)
   const current = fingerprintSuite(suiteDir)
   /* 指纹只证明「按当前源码拼过」，不证明「拼出来的包能发」——成员被漏出
-   * bundledDependencies 时 tarball 缺件而指纹仍 fresh，故同时跑自包含闸。 */
+   * bundledDependencies 时 tarball 缺件而指纹仍 fresh，故同时跑自包含闸；
+   * 以及「装进 profile 是否会被 DSH 当层加载」——缺 dsh.bundle.patch 的包
+   * 装进去也是静默不生效，必须在拼装校验时就拦。 */
   const errors = selfContainedErrors({ stagingDir: outDir, root: out })
+  const installed = readJsonSafe(path.join(outDir, 'package.json'))
+  const patch = installed?.dsh?.bundle?.patch
+  const patches = Array.isArray(patch) ? patch : patch ? [patch] : []
+  if (!patches.length) errors.push('拼装产物缺少 dsh.bundle.patch（DSH 不会把它当作 profile 层加载）')
+  for (const patchFile of patches) {
+    if (!fs.existsSync(path.resolve(outDir, patchFile))) {
+      errors.push(`dsh.bundle.patch 指向的文件不存在: ${patchFile}`)
+    }
+  }
+  if (!installed?.dsh?.suite) errors.push('拼装产物缺少 dsh.suite（安装侧无法识别套件清单）')
+
+  /* 随包 app 清单：目录里声明存在时必须随包且与声明一致——声明改了没重拼，这里红。 */
+  if (projectRoot) {
+    const expected = expectedAppManifest({
+      projectRoot,
+      id,
+      kind,
+      version: installed?.version,
+      suiteName: installed?.name,
+      suiteManifest: readJsonSafe(path.join(outDir, 'dsh-suite.json')),
+    })
+    if (expected) {
+      if (expected.errors.length) {
+        for (const error of expected.errors) errors.push(`随包 app 清单无法生成：${error}`)
+      } else if (!fs.existsSync(path.join(outDir, APP_MANIFEST_FILE))) {
+        errors.push(`拼装产物缺少 ${APP_MANIFEST_FILE}（安装侧无法识别 app）`)
+      } else {
+        const actual = readJsonSafe(path.join(outDir, APP_MANIFEST_FILE))
+        for (const error of validateRuntimeManifest(actual).errors) errors.push(`随包 app 清单无效：${error}`)
+        if (JSON.stringify(actual) !== JSON.stringify(expected.manifest)) {
+          errors.push('随包 app 清单与声明不一致（重新拼装）')
+        }
+      }
+    }
+  }
   const fresh = meta.sourceHash === current.hash
   return {
     id,

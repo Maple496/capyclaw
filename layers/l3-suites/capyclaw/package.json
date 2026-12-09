@@ -1,6 +1,6 @@
 {
   "name": "@capyclaw/capyclaw-suite",
-  "version": "0.1.8",
+  "version": "0.1.10",
   "description": "CapyClaw 顶栏会话标签宿主套件：tab-store 唯一真源 + 只读投影/三动作端点 + 工作区补登记 + 运行中会话纳入。2026-11-25 经用户授权剥壳，子会话控制面已删除。",
   "type": "module",
   "engines": {

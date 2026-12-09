@@ -1,9 +1,10 @@
 /**
- * 桥套件视图 —— 从 tooling/build/apps.mjs 派生，不另存一份清单。
+ * 桥套件视图 —— 从各 app 目录的 `capyclaw.app.json`（经 tooling/build/apps.mjs
+ * 发现出的 APPS）派生，不另存一份清单。
  *
  * build-all（并行构建）、e2e L1、check-suite-drift 等构建期脚本仍按
  * `{ id, dir, suite, requiredPublicPackages, hasTools }` 消费；
- * 这些字段现在只有一个来源：注册表里的 app 条目。
+ * 这些字段只有一个来源：app 自己目录里的声明。
  */
 import path from 'node:path'
 

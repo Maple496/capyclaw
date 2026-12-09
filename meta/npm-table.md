@@ -33,6 +33,7 @@
 | [`@capyclaw/delegation-channel`](https://www.npmjs.com/package/@capyclaw/delegation-channel) | 0.1.2 | Subagent delegation channel for capyclaw |
 | [`@capyclaw/editor-host`](https://www.npmjs.com/package/@capyclaw/editor-host) | 0.1.12 | DSH 公共编辑器宿主插件：静态托管、租约仲裁、心跳与连接状态，向插件提供 ct |
 | [`@capyclaw/foundation`](https://www.npmjs.com/package/@capyclaw/foundation) | 0.1.29 | dsh 插件基石层：接口 ABI、插件加载器与内核服务 ctx.os |
+| [`@capyclaw/framework`](https://www.npmjs.com/package/@capyclaw/framework) | 0.1.0 | CapyClaw 环境框架：一个包提供全部非 app 环境（基建服务 + 桌面外 |
 | [`@capyclaw/gateway`](https://www.npmjs.com/package/@capyclaw/gateway) | 0.1.8 | 统一入口网关：把本会话产出的静态产物与工作台，挂到 DSH 自带 Web 服务的 |
 | [`@capyclaw/mail-suite`](https://www.npmjs.com/package/@capyclaw/mail-suite) | 0.1.1 | 邮件工作台套件：workbench（本机 Himalaya 引擎 + 三栏页面  |
 | [`@capyclaw/plugin-drop`](https://www.npmjs.com/package/@capyclaw/plugin-drop) | 0.1.8 | 把插件压缩包拖到插件页直接安装：自动解包、校验 package.json 与补丁 |
@@ -53,7 +54,7 @@
 | [`@capyclaw/wall-suite`](https://www.npmjs.com/package/@capyclaw/wall-suite) | 0.1.6 | 主区空态选择器（挂在 dsh 的 /capyclaw/wall，路由与端口由基建 |
 | [`@capyclaw/wall-workbench`](https://www.npmjs.com/package/@capyclaw/wall-workbench) | 0.1.7 | 展示墙工作台运行时：主区空态选择器（列出已注册工作台类型，点选显式认领会话模式） |
 | [`@capyclaw/window-kit`](https://www.npmjs.com/package/@capyclaw/window-kit) | 0.1.6 | 窗口几何与 dsh DOM 探针的唯一底座：fitRect 夹算式、frameL |
-| [`capyclaw`](https://www.npmjs.com/package/capyclaw) | 0.14.34 | Portable DSH environment setup and profi |
+| [`capyclaw`](https://www.npmjs.com/package/capyclaw) | 0.15.0 | Portable DSH environment setup and profi |
 
 ### 工具链(tooling/tools/)
 

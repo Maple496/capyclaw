@@ -1,4 +1,5 @@
 # 开发环境可重建性的持续证明：干净 runner 上 bootstrap → 六层 e2e。
+# 跨设备可复现的持续证明：三套 OS 各自 npm ci + 两遍干净构建，指纹逐字节对拍（repro 作业）。
 # 不做发布（publish 人工执行）；L5 网络部分只读 registry.npmjs.org，无需凭据。
 name: ci
 
@@ -48,6 +49,12 @@ jobs:
 
       - name: 拼装新鲜度闸（dist/suites 不得落后于 B 段产物）
         run: npm run check:assemble
+
+      - name: 框架拼装新鲜度闸（artifacts/framework 不得落后于成员源码）
+        run: npm run assemble:framework && npm run check:assemble:framework
+
+      - name: 分发件自包含闸（suite 与 framework 的 tarball 必须带齐依赖闭包）
+        run: node scripts/checks/check-self-contained.mjs --suites
 
       - name: D 集镜像闸（六个基础组件与 C 源逐字节一致，core 聚合包自检）
         run: npm run d:check
@@ -108,3 +115,62 @@ jobs:
             }
             for (const stage of failed) console.log(`::error title=${stage.id}::交付闸 stage ${stage.id} 未通过（${stage.exitCode ?? stage.status}），日志已在上方打印`)
           '
+
+  # ── 跨设备可复现的持续证明 ────────────────────────────────────────────────
+  # 三套 OS 各自从 `npm ci` 开始（安装也要可复现），跑两遍干净构建（SOURCE_DATE_EPOCH=0），
+  # 各产一份指纹 JSON；repro-compare 再核对「同一台两遍一致 + 三台之间逐字节一致」。
+  repro:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest, macos-latest]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version-file: .nvmrc
+          cache: npm
+
+      # 只允许 npm ci：npm install 允许顺手改锁，会掩盖锁与源码的漂移。
+      - name: 依赖安装（npm ci）
+        run: npm ci
+
+      - name: 确定性构建闸（两遍干净构建 + 指纹落盘）
+        run: node scripts/checks/check-repro.mjs --fingerprint-out repro/repro-fingerprint.json
+        env:
+          SOURCE_DATE_EPOCH: '0'
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: repro-${{ matrix.os }}
+          path: repro/repro-fingerprint.json
+          if-no-files-found: error
+
+  repro-compare:
+    needs: repro
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version-file: .nvmrc
+
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: repro-*
+          path: repro-artifacts
+
+      - name: 跨机对拍（三份指纹必须逐字节一致）
+        shell: bash
+        run: |
+          files=(repro-artifacts/*/repro-fingerprint.json)
+          if [ "${#files[@]}" -ne 3 ]; then
+            echo "::error::应有 3 份指纹（三套 OS 各一份），实际 ${#files[@]} 份"
+            exit 1
+          fi
+          node scripts/checks/repro-compare.mjs "${files[@]}"

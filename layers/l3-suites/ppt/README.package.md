@@ -56,7 +56,8 @@ dsh plugin --profile <你的profile> install /path/to/capyclaw-ppt-editor
 
 | 件 | 位置 | 说明 |
 |----|------|------|
-| 宿主插件 | `lib/host.mjs` | cordis 入口：进程内拉起 relay，disposer 随插件停用关闭 |
+| 入口声明 | `plugin.mjs` | workbench@1 声明（identity + `setup`），构建期由 `tooling/build/bridge-build.mjs` 生成；`lib/host.mjs` 只是一行转发到它 |
+| 业务 setup | `server/embedded-host.mjs` | 模板生成：进程内拉起 relay 并交回工具注册表；路由/工具/台账/表面握手由内核适配器装配 |
 | relay 组合根 | `server/relay.mjs` | 只保留 PPT 业务装配；端口/锁/复用/健康/指标/静态由 `@capyclaw/service-host` 提供 |
 | 公共插件转发 | `server/shared/*` | 零拷贝转发（`export * from '@capyclaw/...'`）：`service-host` / `tool-host` / `asset-service` / `editor-host`；实现只存在于 npm 依赖 |
 | 路由 | `server/routes/*` | assets / mcp / editor 走公共插件；bridge 是 PPT 专属协议 |
@@ -110,9 +111,8 @@ dsh plugin --profile <你的profile> install /path/to/capyclaw-ppt-editor
   （`has_deck`）时，舞台自动把它摆成铺满主区的窗、会话钉成副窗；没 deck 就露宿主背景板。
   也可以点聊天里的工作台/产物链接开进来（portal-hud 的通用链接拦截，按路径形状认）。
   headless 形态没有编辑器地址，直接在会话里用工具。
-- **活动台账**：工作台宿主（`server/embedded-host.mjs`）就绪后调 `@capyclaw/portal` 的
-  `recordActivity({ id: 'ppt-workbench', url: relay.editorUrl, title, kind: 'service' })`，
-  落盘 `$DSH_HOME/portal-ledger.json`（跨进程共享）。它**只记账、不开窗**；portal-hud 读这份
+- **活动台账**：工作台就绪后由**内核适配器**（经 `os.workbench` 端口）记入，业务 `setup`
+  不调 `recordActivity`；落盘 `$DSH_HOME/portal-ledger.json`（跨进程共享）。它**只记账、不开窗**；portal-hud 读这份
   台账补工作台标题/最近使用时间（纯装饰），成员资格仍由「当前注册 + 探活」决定，不由台账定。
   记账失败静默，不影响服务 / MCP / 编辑器。
 
@@ -142,7 +142,7 @@ dsh plugin --profile <你的profile> install /path/to/capyclaw-ppt-editor
 
 - **生产（embedded）**：插件在 dsh 宿主进程里，编辑器地址
   `/capyclaw/ppt/`（同源相对路径），桥在同一前缀下
-  （`/capyclaw/ppt/api/desktop/works/ppt-bridge`），工具由 `ctx.tools.register` 直接进宿主。
+  （`/capyclaw/ppt/api/desktop/works/ppt-bridge`），工具由内核适配器注册进宿主（工具名 `ppt_*`）。
   **没有端口可选、没有 relay 子进程**；dsh 重启即用新代码。
 - 想换前缀/目录：在 profile patch 里覆写 `ppt-workbench` 行的
   `config: { mountPath, hostDir }`（`mountPath` 缺省 `/capyclaw/ppt`，`hostDir` 缺省
