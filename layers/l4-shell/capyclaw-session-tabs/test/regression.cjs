@@ -152,16 +152,20 @@ Object.defineProperty(sessions, 'list', { get() { throw new Error('薄 UI 不应
 Object.defineProperty(sessions, 'retain', { get() { throw new Error('薄 UI 不应 retain') } })
 const menuOpens = []
 const contextMenus = { open: (t, p) => { menuOpens.push({ t, p }) } }
-const ctx = { sessionKeeper: keeper, captionExtra, sessions, contextMenus, workspaces, uiWorkspace: { openSession: id => opened.push(id), startSession: () => { created++ } } }
+const ctx = { sessionKeeper: keeper, captionExtra, sessions, workspaces, uiWorkspace: { openSession: id => opened.push(id), startSession: () => { created++ } } }
 Object.defineProperty(ctx, 'remote', { get() { throw new Error('薄 UI 不应订阅 remote') } })
 Object.defineProperty(ctx, 'slots', { get() { throw new Error('薄 UI 不应再走宿主 slots/overlay') } })
+/* 真实 Cordis 里未注入的服务直接点属性会抛，只能经 ctx.get 取：这里把属性做成陷阱。 */
+ctx.get = name => (name === 'contextMenus' ? contextMenus : undefined)
+Object.defineProperty(ctx, 'contextMenus', { get() { throw new Error('未注入的服务不应直接点属性') } })
 
 const sandbox = { window: windowStub, document: documentStub, localStorage: localStorageStub, setTimeout, clearTimeout, console }
 vm.createContext(sandbox)
 vm.runInContext(fs.readFileSync(SRC, 'utf8'), sandbox, { filename: SRC })
 assert(loaded && loaded.id === '@capyclaw/session-tabs', '模块注册 id 正确')
 const api = loaded.factory(requireStub)
-assert(api.inject.join(',') === 'uiWorkspace,sessions,sessionKeeper,captionExtra,contextMenus,workspaces', 'inject 含唯一接口 sessionKeeper、挂载锚 captionExtra、宿主右键菜单 contextMenus 与导航定位 workspaces')
+assert(api.inject.join(',') === 'uiWorkspace,sessions,sessionKeeper,captionExtra,workspaces', 'inject 含唯一接口 sessionKeeper、挂载锚 captionExtra 与导航定位 workspaces')
+assert(api.inject.indexOf('contextMenus') < 0, 'contextMenus 不得写成必需注入：旧版 DSH 没有该服务，必需注入会让本插件 pending 并拖垮整页启动（2026-12-10 Windows「找不到会话面板」事故）')
 const dispose = api.apply(ctx)
 assert(anchor.occupied === true, 'apply ⇒ 向挂载锚 acquire')
 assert(renderCount === 0, '锚 mount 缺席 ⇒ 不创建 React 根（不渲染不崩页）')
@@ -555,13 +559,15 @@ async function main() {
     getMount: () => (anchor2.occupied ? anchor2.mount : null),
     subscribe: fn => { anchor2.subs.add(fn); return () => anchor2.subs.delete(fn) }
   }
+  /* ctx2 模拟旧版 DSH：没有 contextMenus 服务（ctx.get 返回 undefined），标签条必须照常装配工作。 */
   const ctx2 = {
     sessionKeeper: keeper2, captionExtra: captionExtra2,
     sessions: { using: () => Promise.resolve({ ok: true }) },
-    contextMenus: { open: () => {} },
+    get: () => undefined,
     uiWorkspace: { openSession: id => opened2.push(id), startSession: () => {} }
   }
   const dispose2 = api2.apply(ctx2)
+  assert(anchor2.occupied === true, '无 contextMenus 服务（旧版 DSH）⇒ 仍正常装配并占用挂载锚')
   anchor2.mount = { id: 'mount-2b' }; anchor2.subs.forEach(f => f())
   setKeeper2({
     phase: 'ready', ids: ['s1', 's2'], activeId: 's1', beatAt: 1,
@@ -575,6 +581,9 @@ async function main() {
   let innerHtml2 = rootEl2.innerHTML
   Object.defineProperty(rootEl2, 'innerHTML', { get: () => { htmlReads++; return innerHtml2 }, set: v => { innerHtml2 = v } })
   let t2 = render()
+  assert(tabIds(t2).join(',') === 's1,s2', '无 contextMenus 服务 ⇒ 标签照常渲染')
+  tabOf(t2, 's2').props.onContextMenu({ preventDefault() {}, stopPropagation() {}, clientX: 7, clientY: 8 })
+  assert(texts(t2).indexOf('Beta') >= 0, '无 contextMenus 服务时右键标签 ⇒ 静默不弹菜单、不抛错（增强能力缺席不影响标签条）')
   tabOf(t2, 's2').props.onClick()
   assert(opened2.length === 0, 'DOM 沙箱：paint-first ⇒ 点击任务不同步调宿主')
   assert(addedLayers() === 0, '点击 ⇒ 主区零附加图层（v0.3：宿主默认背景/加载态原样）')

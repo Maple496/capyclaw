@@ -283,7 +283,19 @@ window.__ModuleLoader__.load({
       '  border:1px solid var(--dsw-alias-state-error-primary,#e5484d);box-shadow:0 4px 16px rgba(0,0,0,.2);}'
     ].join('\n')
 
-    function makeTopBarView(keeper, local, bridge, menus) {
+    /* 宿主右键菜单服务按需读取，**不进 inject**（2026-12-10）：`contextMenus` 是较新版 DSH 才有的
+       服务（@deepseek-ai/dsh-client-ui-context-menu）。此前把它写成必需注入，旧版 DSH 上本插件永远
+       pending，连带整页插件启动失败——主区空白、chat-slot 报「找不到会话面板」。菜单只是增强能力：
+       拿不到就不弹，标签条本身照常工作。ctx 是 Cordis Proxy，未注入的服务直接点属性会抛，
+       所以先走 ctx.get()（未装配只返回 undefined）。 */
+    function hostMenus(ctx) {
+      try {
+        var menus = (typeof ctx.get === 'function' ? ctx.get('contextMenus') : null) || ctx.contextMenus
+        return (menus && typeof menus.open === 'function') ? menus : null
+      } catch (error) { return null }
+    }
+
+    function makeTopBarView(keeper, local, bridge, getMenus) {
       return function TopBarView() {
         var setTick = React.useState(0)[1]
         var ks = keeper.getState()
@@ -335,9 +347,11 @@ window.__ModuleLoader__.load({
           }
         }
 
-        /* 右键/菜单键 ⇒ 复用宿主会话右键菜单（与工作区侧栏同一组贡献，不复制菜单项）。 */
+        /* 右键/菜单键 ⇒ 复用宿主会话右键菜单（与工作区侧栏同一组贡献，不复制菜单项）。
+           菜单服务点击时才取：宿主没有（旧版 DSH）就什么都不做。 */
         function openMenu(id, title, x, y) {
-          if (menus && menus.open) menus.open({ kind: 'session', value: { sessionId: id, displayTitle: title } }, { x: x, y: y })
+          var menus = getMenus()
+          if (menus) menus.open({ kind: 'session', value: { sessionId: id, displayTitle: title } }, { x: x, y: y })
         }
 
         /* v0.8 拖拽排序（HTML5 原生 DnD）：dragover 以中线判 before/after；drop 换算
@@ -445,13 +459,17 @@ window.__ModuleLoader__.load({
         /* 📌固定按钮已删除（2026-11-25 用户规则）：侧栏点出来的话题默认固定（见 apply
            的 document 委托监听），运行中会话由宿主 running reconciler 纳入，无需显式固定。 */
         /* 宿主标签服务缺席（端点 404/网络失败）时明确说出来：真源在宿主，客户端
-           不兜底造标签，所以这种时候顶栏会是空的——必须让用户看见原因，而不是静默空栏。 */
+           不兜底造标签，所以这种时候顶栏会是空的——必须让用户看见原因，而不是静默空栏。
+           宿主半边在 @capyclaw/capyclaw-workbench，它随 @capyclaw/framework 一起安装；
+           没装时重启宿主永远不会好，所以文案必须指向「装框架」，不能只说「重启」
+           （2026-12-10 事故：按旧清单新装的机器只有 session-tabs 客户端，顶栏一直报未就绪）。 */
         var hostDown = ks.hostReady === false
         var warnBtn = hostDown ? e('span', {
           key: '__w', className: 'cst-warn', role: 'alert',
-          title: '宿主标签服务未就绪：顶栏真源在宿主进程，请重启 DeepSeek Harness（或确认 capyclaw 套件已拼装部署）'
-        }, '⚠ 宿主标签服务未就绪，请重启宿主') : null
-        var emptyText = hostDown ? '宿主标签服务未就绪' : (ks.phase === 'ready' ? '没有打开的会话' : '加载中…')
+          title: '宿主标签服务未就绪：顶栏真源在宿主进程的 @capyclaw/capyclaw-workbench（随 @capyclaw/framework 安装）。'
+            + '请用 CapyClaw 环境向导「修复/同步」，或安装 @capyclaw/framework 后重启 DeepSeek Harness。'
+        }, '⚠ 宿主标签服务未就绪：未装标签宿主（@capyclaw/framework），重启无效') : null
+        var emptyText = hostDown ? '宿主标签服务未就绪（未装 @capyclaw/framework）' : (ks.phase === 'ready' ? '没有打开的会话' : '加载中…')
         var scroll = e('div', {
           className: 'cst-scroll' + (ls.dropHint && ls.dropHint.side === 'end' ? ' cst-drop-end' : ''),
           onDragOver: dragOverEnd, onDrop: dropOnEnd
@@ -487,13 +505,15 @@ window.__ModuleLoader__.load({
     /* ================= 装配 ================= */
     var api = {
       name: '@capyclaw/session-tabs',
-      inject: ['uiWorkspace', 'sessions', 'sessionKeeper', 'captionExtra', 'contextMenus', 'workspaces'],
+      /* contextMenus 故意不在此列：必需注入会让旧版 DSH 上的本插件永远 pending、拖垮整页启动
+         （见 hostMenus 注释）。菜单服务点击时经 ctx.get 按需取。 */
+      inject: ['uiWorkspace', 'sessions', 'sessionKeeper', 'captionExtra', 'workspaces'],
       apply: function (ctx) {
         var keeper = ctx.sessionKeeper
         var anchor = ctx.captionExtra
         var local = createLocal()
         var bridge = createBridge(ctx, keeper, local)
-        var View = makeTopBarView(keeper, local, bridge, ctx.contextMenus)
+        var View = makeTopBarView(keeper, local, bridge, function () { return hostMenus(ctx) })
         /* 侧栏点开⇒默认固定（2026-11-25 用户规则）：document 委托监听会话树行的
            click / Enter / Space。行 DOM 自带 data-row-key="session:<id>"（宿主侧栏
            Rows.tsx），是显式手势、非 activeId 推断。操作条/改名 stopPropagation 不

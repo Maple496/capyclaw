@@ -43,3 +43,7 @@
     - id: capyclaw
       name: "capyclaw"
       config: {}
+    - id: capyclaw-workbench
+      name: "@capyclaw/capyclaw-workbench"
+    - id: capyclaw-file-center
+      name: "@capyclaw/capyclaw-file-center"

@@ -5,6 +5,7 @@ import os from 'node:os'
 import path from 'node:path'
 import { executeEnvironmentPlan, executeRepair, inspectHealth } from '../index.js'
 import { MANIFEST } from '../manifest.js'
+import { FRAMEWORK_MEMBERS } from '../lib/framework-members.mjs'
 
 const delay = (ms) => new Promise((r) => setTimeout(r, ms))
 
@@ -38,6 +39,11 @@ async function withProfile(dir, fn) {
 const verOf = (p) => p.spec.slice(p.name.length + 1)
 const WIN = MANIFEST.packages.filter((p) => p.platforms.includes('windows'))
 const PICK = WIN.filter((p) => p.platforms.includes('macos') && p.platforms.includes('linux')).slice(0, 4)
+// Managed rows the framework does NOT carry (and not the framework itself). A framework member
+// installed standalone is now an adoption MIGRATION (the framework installs and takes it over), so
+// it never reaches the plain install/enable path these tests are about.
+const FRAMEWORK_SET = new Set(FRAMEWORK_MEMBERS['@capyclaw/framework'] || [])
+const PLAIN = WIN.filter((p) => p.optional !== true && !FRAMEWORK_SET.has(p.name) && p.name !== '@capyclaw/framework')
 
 // A recording manager. `blocked` names refuse removeBundle until they are disabled in this
 // profile (mirrors the real bundle-in-use conflict that autoStop resolves). `plugins` enables
@@ -157,7 +163,7 @@ test('executeRepair is idempotent: a reconciled profile yields no mutations', as
 })
 
 test('executeRepair with allowVersionChange=false keeps wrong versions but still installs missing and enables disabled', async () => {
-  const [A, B, C] = PICK
+  const [A, B, C] = PLAIN
   const dir = tmpProfile()
   await withProfile(dir, async () => {
     installPkg(dir, A.name, '0.0.1'); installPkg(dir, B.name, verOf(B)) // A wrong version, B disabled

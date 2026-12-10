@@ -12,8 +12,8 @@
 //   Canvas 文档  canvas-suite (canvas-workbench + canvas-skill-canvas/api/authoring/editing)
 //   远程屏幕 RSP rsp-suite (rsp-workbench + rsp-skill-remote-screen; @local/rsp-agent-win is
 //                the controlled-end agent installed separately on the target machine)
-//   会话与窗口   session-keeper, session-tabs, window-kit, portal-hud,
-//                capyclaw-suite (capyclaw-workbench)
+//   会话与窗口   session-keeper, session-tabs, window-kit, portal-hud
+//                (capyclaw-workbench / capyclaw-file-center are members of @capyclaw/framework)
 //   公共基建     core — the SINGLE declaration point for foundation/tool-host/service-host/
 //                asset-service/service-broker/editor-host; those providers run because core
 //                declares them, so they are NOT pinned individually (avoids duplicate rows).
@@ -38,7 +38,11 @@
 // tools, drag a packed bundle onto the plugin page) and pulls plugin-validator with it. End
 // users never publish a plugin, so installing it for every profile is dead weight — it is
 // opt-in: `dsh plugin add @capyclaw/publisher` for the people who actually build plugins.
-// capyclaw itself is omitted: it is the installer already present in the profile.
+// capyclaw itself is omitted: it is the installer already present in the profile. This omission
+// is deliberate and the wizard must NOT be added as a row: the framework also carries it as a
+// member, and the patch system never dedupes ids, so a profile that has both ends up with two
+// `capyclaw` rows. Adoption only manages rows that are listed here, so it cannot clean that up —
+// the fix belongs on the framework side (stop carrying the wizard), not in this list.
 export const MANIFEST = {
   schemaVersion: 1,
   name: 'CapyClaw running environment',
@@ -51,21 +55,27 @@ export const MANIFEST = {
     { name: '@capyclaw/ppt-suite', spec: '@capyclaw/ppt-suite@2.5.82', platforms: ['windows','macos','linux'], required: false },
     { name: '@capyclaw/canvas-suite', spec: '@capyclaw/canvas-suite@0.3.54', platforms: ['windows','macos','linux'], required: false },
     { name: '@capyclaw/rsp-suite', spec: '@capyclaw/rsp-suite@0.1.8', platforms: ['windows','macos','linux'], required: false },
-    { name: '@capyclaw/capyclaw-suite', spec: '@capyclaw/capyclaw-suite@0.1.10', platforms: ['windows','macos','linux'], required: false },
     { name: '@capyclaw/session-keeper', spec: '@capyclaw/session-keeper@0.8.1', platforms: ['windows','macos','linux'], required: false },
-    { name: '@capyclaw/session-tabs', spec: '@capyclaw/session-tabs@0.10.1', platforms: ['windows','macos','linux'], required: false },
+    { name: '@capyclaw/session-tabs', spec: '@capyclaw/session-tabs@0.10.2', platforms: ['windows','macos','linux'], required: false },
     { name: '@capyclaw/window-kit', spec: '@capyclaw/window-kit@0.1.6', platforms: ['windows','macos','linux'], required: false },
     { name: '@capyclaw/portal-hud', spec: '@capyclaw/portal-hud@0.5.0', platforms: ['windows','macos','linux'], required: false },
     { name: '@capyclaw/wall-suite', spec: '@capyclaw/wall-suite@0.1.6', platforms: ['windows','macos','linux'], required: false, optional: true },
     { name: '@capyclaw/caption-map', spec: '@capyclaw/caption-map@0.4.9', platforms: ['windows','macos','linux'], required: false },
-    // 环境框架（2026-12-09 用户授权登记）：把上面的 core / session-keeper / session-tabs /
-    // window-kit / portal-hud / caption-map / skin-clean / chat-slot / delegation-channel / gateway
-    // 与 capyclaw 汇总成一行，成员行由框架统一声明。与上面的成员条目互斥——fresh profile 仍装成员，
-    // 不下载框架；已经启用框架的 profile 由框架统一管理，不会被当成清单之外的包建议移除。
-    // `provider: true` 告诉规划器：框架已经把这些成员装在它自己内部，成员因此「已安装」，绝不能再
-    // 装一份顶层副本（两份 core = 两套 tool-host/service-host）。成员名单不在这里重复，而是读已装
-    // 框架包自己声明的 dsh.framework.members——框架是唯一真源，管理器不可能与它漂移。
-    { name: '@capyclaw/framework', spec: '@capyclaw/framework@0.1.2', platforms: ['windows','macos','linux'], required: false, optional: true, provider: true },
+    // 环境框架（2026-12-09 登记，2026-12-10 改为默认安装）：把 core / session-keeper /
+    // session-tabs / window-kit / portal-hud / caption-map / skin-clean / chat-slot /
+    // delegation-channel / gateway / capyclaw 以及顶栏标签宿主 capyclaw-workbench、文件中心
+    // capyclaw-file-center 汇总成一行。框架是唯一能带来两个 workbench 的载体——它们不是独立安装
+    // 目标（installBundle 拒绝非 bundle），所以「框架 optional」等于「新机器永远没有顶栏宿主」：
+    // 2026-12-10 事故，按清单新装的机器顶栏一直报「⚠ 宿主标签服务未就绪，请重启宿主」。
+    // 因此框架现在**默认安装**（不再 optional）。成员行保留：老 profile 里它们是已装条目，
+    // 仍然逐个照管；框架成员名单不在本文件重复，规划期用 lib/framework-members.mjs 的生成快照
+    // （真源是框架包自己的 dsh.framework.members，`npm run check:framework-members` 钉住漂移）。
+    // 规划器据此做两件事：① 框架与本批一起装时，成员行按「即将由框架提供」处理，绝不再装第二份
+    // 顶层副本；② 框架缺席但成员已经装了顶层副本（框架之前的老 profile）时，走 ADOPTION
+    // 迁移：先装框架，再把被它接管的独立成员行移除（supersededBy 标记），一份不留——顺序是
+    // 安装在前、移除在后，同一批里完成，不会出现「两份 tool-host 同时活着」的中间态。老 profile
+    // 因此不需要手工卸载成员，也不会永远停在「有成员、没框架、顶栏没有宿主」的状态。
+    { name: '@capyclaw/framework', spec: '@capyclaw/framework@0.1.6', platforms: ['windows','macos','linux'], required: false, provider: true },
     { name: '@capyclaw/skin-clean', spec: '@capyclaw/skin-clean@0.2.7', platforms: ['windows','macos','linux'], required: false, optional: true },
     // 已发布但暂时不能自动装（2026-12-09）：mail-suite 0.1.1 在 registry 上，但它依赖的
     // @capyclaw/mail-workbench 还没发布，fresh profile 自动安装会解析失败。等成员发布后把
