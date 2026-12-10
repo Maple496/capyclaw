@@ -1,0 +1,8 @@
+# @capyclaw/capyclaw-file-center bundle patch：共享文件目录的宿主半。
+#
+# 本包贡献一行：provide `fileCenter` 服务 + file_* 工具面 + /capyclaw/files HTTP 面。
+# 2026-12-09 起它是 @capyclaw/framework 的成员（原先挂在 app 套件 capyclaw-suite 里）：
+# 文件中心是跨领域基础设施（所有工作台的文件进出都走它），必须随环境一起就位。
+- insert:
+    - id: capyclaw-file-center
+      name: "@capyclaw/capyclaw-file-center"

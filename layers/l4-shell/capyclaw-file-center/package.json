@@ -1,6 +1,6 @@
 {
   "name": "@capyclaw/capyclaw-file-center",
-  "version": "0.1.1",
+  "version": "0.1.2",
   "description": "CapyClaw 文件中心：唯一真源的共享文件目录（内容寻址字节 + 具名条目索引）+ /capyclaw/files HTTP 面 + file_* 工具面。所有套件、所有会话、所有 agent 的文件进出都走这里。",
   "type": "module",
   "main": "./plugin.mjs",
@@ -37,6 +37,7 @@
     "plugin.mjs",
     "lib/",
     "src/",
+    "cordis.patch.yml",
     "README.md"
   ],
   "license": "MIT",
@@ -54,6 +55,6 @@
   "repository": {
     "type": "git",
     "url": "git+https://github.com/Maple496/capyclaw.git",
-    "directory": "layers/l3-suites/capyclaw/file-center"
+    "directory": "layers/l4-shell/capyclaw-file-center"
   }
 }

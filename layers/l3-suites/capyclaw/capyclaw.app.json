@@ -1,7 +1,0 @@
-{
-  "$schema": "../../../tooling/build/app-declaration.schema.json",
-  "kind": "direct",
-  "title": "CapyClaw 宿主",
-  "surface": "@capyclaw/capyclaw-workbench",
-  "order": 10
-}

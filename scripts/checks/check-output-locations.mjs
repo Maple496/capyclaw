@@ -5,7 +5,7 @@
  * 约定（源根 = 仓库根）：
  *   1. 分发 zip 只允许在 `<类>/dist/`（artifacts/dist、artifacts/publish、artifacts/publish-c、mirror/dist）与 `dist/source/`；
  *   2. 源索引只有一份：仓库根 `index.json`；
- *   3. 仓库根 `dist/` 只放跨类的东西：`source/`、`verification/`、`runtime/`；
+ *   3. 仓库根 `dist/` 只放跨类的东西：`source/`、`verification/`、`runtime/`、`suites/`、`release/`；
  *   4. 仓根不允许 `release/`，其它位置不允许散落 zip/tgz；
  *   5. 新鲜度：`index.json` 与整源包不得早于最新插件 zip。
  *
@@ -31,7 +31,9 @@ const ALLOWED_DIST_DIRS = [...CLASS_DIRS, ...EXTRA_DIST_DIRS]
  * 但 release 流水线（scripts/release/release.mjs 的 assemble 步）、
  * tooling/build/suite-fingerprint.mjs 与发布 CLI 都按 `dist/suites/<bridge>/package` 读它，
  * 属于约定布局而非散落产物。 */
-const SHARED_ENTRIES = new Set(['source', 'runtime', 'verification', 'suites', LEGACY_V1_DIR])
+/* `release` 是 `npm run release:framework` 的固定输出（scripts/release/release-framework.mjs
+ * 的 DIST 常量）：框架 tarball + 发版证据 JSON。目录已被 git 忽略，属于约定布局而非散落产物。 */
+const SHARED_ENTRIES = new Set(['source', 'runtime', 'verification', 'suites', 'release', LEGACY_V1_DIR])
 const SKIP_DIRS = new Set([
   'node_modules', '.git', '.zcode', '.venv', 'venv', '__pycache__', '.cache', '.nyc_output', 'coverage',
 ])
@@ -97,7 +99,7 @@ for (const [i, dir] of CLASS_DIRS.entries()) {
 if (fs.existsSync(DIST)) {
   for (const entry of fs.readdirSync(DIST, { withFileTypes: true })) {
     if (!SHARED_ENTRIES.has(entry.name)) {
-      errors.push(`dist/ 顶层出现未约定产物: ${entry.name}（dist/ 只放 source/ verification/ runtime/）`)
+      errors.push(`dist/ 顶层出现未约定产物: ${entry.name}（dist/ 只放 source/ verification/ runtime/ suites/ release/）`)
     }
   }
   if (fs.existsSync(path.join(DIST, LEGACY_V1_DIR))) {
@@ -129,5 +131,5 @@ if (errors.length) {
   for (const error of errors) console.error(`  - ${error}`)
   process.exitCode = 1
 } else {
-  console.log('✓ 输出位置统一：插件 zip 在 artifacts/dist、artifacts/publish、artifacts/publish-c、mirror/dist，index.json 在仓库根，dist/ 只放 source/ verification/ runtime/；索引与整源包不早于最新 zip')
+  console.log('✓ 输出位置统一：插件 zip 在 artifacts/dist、artifacts/publish、artifacts/publish-c、mirror/dist，index.json 在仓库根，dist/ 只放 source/ verification/ runtime/ suites/ release/；索引与整源包不早于最新 zip')
 }

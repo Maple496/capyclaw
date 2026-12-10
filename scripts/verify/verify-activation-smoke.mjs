@@ -10,7 +10,7 @@ import { createRequire } from 'node:module'
 import { createToolHost } from '@capyclaw/tool-host/src'
 import { createServiceHost } from '@capyclaw/service-host/src'
 import { openSessionState } from '@capyclaw/plugin-kit/store/session-state'
-import { apply as capyclawApply } from '../../layers/l3-suites/capyclaw/workbench/lib/host.mjs'
+import { apply as capyclawApply } from '../../layers/l4-shell/capyclaw-workbench/lib/host.mjs'
 
 const require = createRequire(import.meta.url)
 const hud = require('../../layers/l4-shell/capyclaw-portal-hud/index.js')

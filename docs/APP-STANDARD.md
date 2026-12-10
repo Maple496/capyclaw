@@ -513,8 +513,10 @@ node tooling/build/check-workbench-conformance.mjs ppt canvas # 只跑指定 app
 与上面同形——手写清单意味着「新增 app 要改别人的文件」，而且漏登记是静默的（目录存在、
 没被构建、也没人报错）。现在声明住在 app 自己目录里，R1 完备性扫描负责让遗漏可见。
 
-旧的 `npm run assemble:capyclaw` 之类脚本名保留（现在都指向同一个 CLI），
-`AGENTS.md` 里的部署说明无需改动。
+旧的 `npm run assemble:*` 之类脚本名保留（现在都指向同一个 CLI）；
+`assemble:capyclaw` 与 `check:assemble:capyclaw` 已随 app 套件 `@capyclaw/capyclaw-suite` 退役删除
+（2026-12-09，顶栏标签宿主与文件中心并入 `@capyclaw/framework`），对应的部署入口改为
+`npm run assemble:framework` / `npm run check:assemble:framework`。
 
 ---
 

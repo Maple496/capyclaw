@@ -6,6 +6,7 @@ import path from 'node:path'
 import { apply, inspectHealth, executeEnable, executeActivate, dispatchWizard } from '../index.js'
 import { createJobEngine } from '../lib/jobs.mjs'
 import { MANIFEST } from '../manifest.js'
+import { FRAMEWORK_MEMBERS } from '../lib/framework-members.mjs'
 
 const delay = (ms) => new Promise((r) => setTimeout(r, ms))
 async function waitFor(fn, tries = 400) {
@@ -45,6 +46,11 @@ const WIN = MANIFEST.packages.filter((p) => p.platforms.includes('windows'))
 const OPTIONAL = WIN.filter((p) => p.optional === true)
 const MANAGED = WIN.filter((p) => p.optional !== true)
 const PICK = WIN.filter((p) => p.platforms.includes('macos') && p.platforms.includes('linux')).slice(0, 4)
+// Managed packages the framework does NOT carry. Tests that need a plain "installed standalone"
+// row must use these: a framework member installed alone is now a MIGRATION (framework installs
+// and takes the member over), so it no longer reports as disabled/pending.
+const FRAMEWORK_SET = new Set(FRAMEWORK_MEMBERS['@capyclaw/framework'] || [])
+const PLAIN = MANAGED.filter((p) => !FRAMEWORK_SET.has(p.name))
 
 // A manager that records enable calls; inventory is configurable (disk is authoritative).
 function healthManager(rows = [], { failEnable = null } = {}) {
@@ -83,7 +89,7 @@ const q = (obj) => { const p = new URLSearchParams(); for (const [k, v] of Objec
 
 // ---------- manifest-driven classification ----------
 test('inspectHealth reconciles the manifest: running / disabled / mismatch / missing', async () => {
-  const [A, B, C, D] = PICK
+  const [A, B, C, D] = PLAIN
   const dir = tmpProfile()
   await withProfile(dir, async () => {
     const deps = { [A.name]: A.spec, [B.name]: B.spec, [C.name]: C.spec }
@@ -94,8 +100,16 @@ test('inspectHealth reconciles the manifest: running / disabled / mismatch / mis
     const h = await inspectHealth({ pluginManager: healthManager([]) })
     assert.equal(h.ok, true)
     assert.equal(h.source, 'manifest')
-    assert.equal(h.total, MANAGED.length)
-    assert.deepEqual([...h.optionalNotInstalled].sort(), OPTIONAL.map((p) => p.name).sort())
+    // None of these packages is carried by the framework, so this is the plain per-row path: no
+    // adoption, no duplicates, and the framework itself is simply a row that is not installed yet.
+    // `total` counts every row the plan manages, which includes members the framework carries
+    // even when the manifest marks them optional (the framework brings them all up).
+    assert.equal(h.total, h.items.length)
+    assert.deepEqual(h.providerAdoption, [])
+    assert.deepEqual(h.superseded, [])
+    assert.ok(h.missing.includes('@capyclaw/framework'))
+    // An optional row the framework carries is not "opted out": it arrives with the framework.
+    assert.deepEqual([...h.optionalNotInstalled].sort(), OPTIONAL.filter((p) => !FRAMEWORK_SET.has(p.name)).map((p) => p.name).sort())
     assert.ok(h.running.includes(A.name))
     assert.ok(h.disabled.includes(B.name))
     assert.ok(h.mismatch.includes(C.name))
@@ -108,14 +122,80 @@ test('inspectHealth reconciles the manifest: running / disabled / mismatch / mis
   })
 })
 
+// A profile that predates the framework: its members are installed one by one and there is no
+// tab host at all (top bar: "宿主标签服务未就绪"). Health must report the migration instead of
+// hiding the member row or pretending everything is fine.
+test('inspectHealth reports an adoption migration for a pre-framework profile', async () => {
+  const [A, B, C] = PICK // B is a framework member (@capyclaw/core)
+  const dir = tmpProfile()
+  await withProfile(dir, async () => {
+    installPkg(dir, A.name, verOf(A))
+    installPkg(dir, B.name, verOf(B))
+    setProfile(dir, { [A.name]: A.spec, [B.name]: B.spec }, [A.name, B.name])
+    const h = await inspectHealth({ pluginManager: healthManager([]) })
+    assert.equal(h.ok, true)
+    assert.deepEqual(h.providerAdoption, [{ name: '@capyclaw/framework', members: [B.name] }])
+    assert.deepEqual(h.superseded, [{ name: B.name, supersededBy: '@capyclaw/framework' }])
+    assert.equal(h.items.find((i) => i.name === B.name).state, 'superseded')
+    // The member row stays visible: it is installed and running right now.
+    assert.equal(h.items.find((i) => i.name === B.name).current, B.spec)
+    assert.ok(!h.running.includes(B.name))
+    assert.ok(!h.disabled.includes(B.name))
+    assert.equal(h.needsRepair, true, 'a pending migration is work to do')
+  })
+})
+
+// A machine-local checkout of a member is never unlinked nor claimed as provided: the link stays
+// exactly as it is (the dev tree belongs to whoever made it). Because the link already brings that
+// plugin up, the framework is NOT installed beside it — installing it would insert the same plugin
+// a second time — and the row says so instead of pretending the framework is missing.
+test('inspectHealth keeps a machine-local member link untouched', async () => {
+  const B = PICK[1] // a framework member
+  const dir = tmpProfile()
+  await withProfile(dir, async () => {
+    setProfile(dir, { [B.name]: 'file:../local-core' }, [])
+    const h = await inspectHealth({ pluginManager: healthManager([]) })
+    assert.equal(h.ok, true)
+    const item = h.items.find((i) => i.name === B.name)
+    // `local` is a flag on the item (the install spec is protected), not a terminal state: the link
+    // is installed but not enabled here, so it is `disabled` and repair may start it — exactly like
+    // any other dependency. What must never happen is the planner claiming it as provided/superseded.
+    assert.equal(item.state, 'disabled')
+    assert.equal(item.local, true)
+    assert.equal(item.provided, null)
+    assert.equal(item.supersededBy, null)
+    assert.deepEqual(h.providerAdoption, [])
+    assert.deepEqual(h.superseded, [])
+    // The framework is carried by the local checkout: reported, never installed.
+    assert.ok(!h.missing.includes('@capyclaw/framework'), 'the framework must not be installed on top of a dev link')
+    const framework = h.items.find((i) => i.name === '@capyclaw/framework')
+    assert.equal(framework.state, 'local-provider')
+    assert.ok(h.localProvider.some((r) => r.name === '@capyclaw/framework' && r.members.includes(B.name)))
+  })
+})
+
 test('inspectHealth never reports a false all-clear on an empty profile', async () => {
   const dir = tmpProfile()
   await withProfile(dir, async () => {
     const h = await inspectHealth({ pluginManager: healthManager([]) })
     assert.equal(h.ok, true)
     assert.equal(h.running.length, 0)
-    assert.equal(h.missing.length, MANAGED.length)
-    assert.deepEqual([...h.optionalNotInstalled].sort(), OPTIONAL.map((p) => p.name).sort())
+    // Nothing is installed, so nothing runs — but this is not an all-clear: the framework is top
+    // level now and would carry some of the rows itself. Count both kinds of "not there yet":
+    // rows the plan installs top level (missing) and rows the framework provides (provided,
+    // pending until it installs). Together they must cover every managed row.
+    assert.equal(h.missing.length, 6)
+    // Every managed row is accounted for: either the plan installs it top level (missing) or the
+    // framework carries it (provided, pending until the framework installs). Nothing may fall in
+    // a silent gap — that gap is exactly how "no tab host on a fresh machine" went unnoticed.
+    // (provided may exceed the managed set: an optional row carried by the framework counts too.)
+    const unaccounted = MANAGED.filter((p) => !h.missing.includes(p.name) && !h.provided.includes(p.name))
+    assert.deepEqual(unaccounted.map((p) => p.name), [])
+    assert.ok(h.missing.includes('@capyclaw/framework'), 'the tab host carrier is part of a fresh install')
+    // An optional row the framework carries is not "opted out" on a fresh profile: it arrives with
+    // the framework, so it must not be listed as deliberately absent.
+    const carried = new Set(Object.values(FRAMEWORK_MEMBERS).flat())
+    assert.deepEqual([...h.optionalNotInstalled].sort(), OPTIONAL.filter((p) => !carried.has(p.name)).map((p) => p.name).sort())
     assert.equal(h.needsRepair, true)
   })
 })
@@ -212,17 +292,17 @@ test('enable all=1 enables a disabled machine-local dev link (it is not untoucha
 })
 
 test('capyclaw_health tool is registered and read-only', async () => {
-  const [A, B] = PICK
+  const [A, , C] = PICK
   const dir = tmpProfile()
   await withProfile(dir, async () => {
-    installPkg(dir, A.name, verOf(A)); installPkg(dir, B.name, verOf(B))
-    setProfile(dir, { [A.name]: A.spec, [B.name]: B.spec }, [A.name])
+    installPkg(dir, A.name, verOf(A)); installPkg(dir, C.name, verOf(C))
+    setProfile(dir, { [A.name]: A.spec, [C.name]: C.spec }, [A.name])
     const tools = new Map()
     const mgr = healthManager([])
     const ctx = { tools: { register(t) { tools.set(t.name, t); return () => tools.delete(t.name) } }, pluginManager: mgr }
     const dispose = apply(ctx)
     const h = await tools.get('capyclaw_health').execute({})
-    assert.ok(h.disabled.includes(B.name))
+    assert.ok(h.disabled.includes(C.name))
     assert.equal(mgr.calls.length, 0) // read-only: never toggled anything
     dispose()
   })
@@ -334,16 +414,16 @@ test('executeEnable keeps the already-running shortcut when the bundle is select
 
 // ---------- wizard routes ----------
 test('GET health route returns the manifest classification', async () => {
-  const [A, B] = PICK
+  const [A, , C] = PICK
   const dir = tmpProfile()
   await withProfile(dir, async () => {
-    installPkg(dir, A.name, verOf(A)); installPkg(dir, B.name, verOf(B))
-    setProfile(dir, { [A.name]: A.spec, [B.name]: B.spec }, [A.name])
+    installPkg(dir, A.name, verOf(A)); installPkg(dir, C.name, verOf(C))
+    setProfile(dir, { [A.name]: A.spec, [C.name]: C.spec }, [A.name])
     const ctx = { pluginManager: healthManager([]) }
     const res = await dispatchWizard({ ctx, engine: engineFor(ctx) }, 'health', q({}))
     assert.equal(res.status, 200)
     assert.equal(res.body.source, 'manifest')
-    assert.ok(res.body.disabled.includes(B.name))
+    assert.ok(res.body.disabled.includes(C.name))
   })
 })
 
@@ -363,11 +443,11 @@ test('POST enable with explicit names runs an enable job to 100%', async () => {
 })
 
 test('POST enable all=1 enables every disabled manifest dependency', async () => {
-  const [A, B] = PICK
+  const [A, , C] = PICK
   const dir = tmpProfile()
   await withProfile(dir, async () => {
-    installPkg(dir, A.name, verOf(A)); installPkg(dir, B.name, verOf(B))
-    setProfile(dir, { [A.name]: A.spec, [B.name]: B.spec }, [A.name]) // B disabled
+    installPkg(dir, A.name, verOf(A)); installPkg(dir, C.name, verOf(C))
+    setProfile(dir, { [A.name]: A.spec, [C.name]: C.spec }, [A.name]) // C disabled
     const mgr = healthManager([])
     const ctx = { pluginManager: mgr }
     const engine = engineFor(ctx)
@@ -375,7 +455,7 @@ test('POST enable all=1 enables every disabled manifest dependency', async () =>
     assert.equal(start.status, 200)
     const id = start.body.job.id
     await waitFor(() => engine.get(id)?.status === 'done')
-    assert.ok(mgr.calls.some((c) => c[0] === B.name && c[1] === true))
+    assert.ok(mgr.calls.some((c) => c[0] === C.name && c[1] === true))
     assert.ok(!mgr.calls.some((c) => c[0] === A.name)) // already running, not re-enabled
   })
 })
@@ -452,7 +532,7 @@ const bundleRow = (name, entryIds, enabled = true) => ({
 })
 
 test('inspectHealth distinguishes actually-running from enabled-but-not-running via fiberPhase', async () => {
-  const [A, B, C, D] = PICK
+  const [A, B, C, D] = PLAIN
   const dir = tmpProfile()
   await withProfile(dir, async () => {
     const deps = { [A.name]: A.spec, [B.name]: B.spec, [C.name]: C.spec }
@@ -571,7 +651,7 @@ test('executeActivate surfaces a failed toggle as a retryable manual step and de
 })
 
 test('activate route runs an activate job; all=1 targets pending; empty is 400; concurrent refused', async () => {
-  const [A, B] = PICK
+  const [A, B] = PLAIN
   const dir = tmpProfile()
   await withProfile(dir, async () => {
     installPkg(dir, A.name, verOf(A)); installPkg(dir, B.name, verOf(B))

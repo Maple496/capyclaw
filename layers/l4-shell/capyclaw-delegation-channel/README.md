@@ -181,10 +181,10 @@ ppt / rsp / works`，而 `mail`、`linux` 都是合法派发目标）。拿它�
 }
 ```
 
-2. bundles 里加一行（放在 `@capyclaw/capyclaw-suite` 之后即可；插件用 `ctx.inject` 兜底加载顺序）：
+2. bundles 里加一行（放在 `@capyclaw/framework` 之后即可；插件用 `ctx.inject` 兜底加载顺序）：
 
 ```jsonc
-"dsh": { "profile": { "bundles": [ ..., "@capyclaw/capyclaw-suite", "@capyclaw/delegation-channel" ] } }
+"dsh": { "profile": { "bundles": [ ..., "@capyclaw/framework", "@capyclaw/delegation-channel" ] } }
 ```
 
 3. 装依赖并**重启宿主**：

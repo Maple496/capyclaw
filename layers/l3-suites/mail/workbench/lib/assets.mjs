@@ -7,7 +7,7 @@
  *
  * 依赖是可选的：fileCenter 缺席（没装 file-center，或它比 mail 晚就绪）时一律降级为
  * 「只落盘、只回本机路径」——按 file-center 的约定，消费者缺席时不得自己再造一套
- * 目录标准（layers/l3-suites/capyclaw/file-center/lib/host.mjs 的注释）。
+ * 目录标准（layers/l4-shell/capyclaw-file-center/lib/host.mjs 的注释）。
  */
 import { existsSync, readFileSync } from 'node:fs'
 import { materializeRefs, FILE_REF_PREFIX as BASE_FILE_REF_PREFIX, isFileRef as isBaseFileRef } from '@capyclaw/foundation/files'

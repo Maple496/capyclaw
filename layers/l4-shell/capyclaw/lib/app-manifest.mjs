@@ -13,7 +13,10 @@
 import fs from 'node:fs'
 import path from 'node:path'
 
-import { APP_MANIFEST_FILE, dataDirRoot, normalizeDataDirPath, validateRuntimeManifest } from '@capyclaw/foundation/abi'
+/* 只依赖 foundation 的「纯清单语法」子路径。本包是环境自举/修复工具，必须在宿主内核
+ * （os.* / ABI 适配器）缺席时仍能加载，所以不引入 ABI 总入口；./app-manifest 是零依赖
+ * 的纯函数模块，只做清单校验与路径归一。 */
+import { APP_MANIFEST_FILE, dataDirRoot, normalizeDataDirPath, validateRuntimeManifest } from '@capyclaw/foundation/app-manifest'
 
 function readJsonSafe(file) {
   try {

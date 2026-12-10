@@ -9,7 +9,10 @@ CapyClaw 的**环境框架**：装这一个包，基建服务、桌面外壳、�
 - 基建（经 `@capyclaw/core` 的同一份声明）：`foundation`、`tool-host`、`service-host`、`asset-service`、`service-broker`、`editor-host`
 - 桌面外壳：`window-kit`、`session-keeper`、`session-tabs`、`caption-map`、`portal-hud` + `portal-hud-host`、`skin-clean`、`chat-slot`
 - 入口与服务：`gateway`、`delegation-channel`
+- 顶栏标签宿主与文件中心：`capyclaw-workbench`（tab-store 唯一真源 + `/capyclaw/session-tabs/{state,admit,close,move}` + running reconciler）、`capyclaw-file-center`（共享文件目录 + `/capyclaw/files` + `file_*` 工具）
 - 环境管理器：`capyclaw`（`capyclaw_status` / `capyclaw_setup` / `capyclaw_sync` 等工具面）
+
+> 2026-12-09 起顶栏标签宿主与文件中心是本框架的成员，不再由 app 套件 `@capyclaw/capyclaw-suite` 携带：顶栏和文件中心是每个 profile 都要的环境能力，只装 `@capyclaw/framework` 时顶栏标签必须能用，不能因为「没装额外 app」显示「宿主标签服务未就绪」。
 
 ## 它不包含什么
 
@@ -22,7 +25,7 @@ CapyClaw 的**环境框架**：装这一个包，基建服务、桌面外壳、�
 dsh plugin add @capyclaw/framework
 ```
 
-**不要**在同一 profile 里再单独启用 `@capyclaw/core`、`@capyclaw/session-keeper`、`@capyclaw/session-tabs`、`@capyclaw/caption-map`、`@capyclaw/portal-hud`、`@capyclaw/skin-clean`、`@capyclaw/chat-slot`、`@capyclaw/window-kit`、`@capyclaw/gateway`、`@capyclaw/delegation-channel` 或 `capyclaw`：它们已经是本包的成员，行由本包统一声明；两个 bundle 各自声明同一行会让卸载被 `bundle-in-use` 守卫拒绝。
+**不要**在同一 profile 里再单独启用 `@capyclaw/core`、`@capyclaw/session-keeper`、`@capyclaw/session-tabs`、`@capyclaw/caption-map`、`@capyclaw/portal-hud`、`@capyclaw/skin-clean`、`@capyclaw/chat-slot`、`@capyclaw/window-kit`、`@capyclaw/gateway`、`@capyclaw/delegation-channel`、`@capyclaw/capyclaw-workbench`、`@capyclaw/capyclaw-file-center` 或 `capyclaw`：它们已经是本包的成员，行由本包统一声明；两个 bundle 各自声明同一行会让卸载被 `bundle-in-use` 守卫拒绝。同样不要再安装 `@capyclaw/capyclaw-suite`（已退役，成员已并入本包）。
 
 从旧环境迁移时，先禁用上述独立包，再启用本包。
 

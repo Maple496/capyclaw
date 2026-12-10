@@ -42,9 +42,10 @@
    `spec` / app id；确认串不匹配直接 `blocked`，不执行。
 2. **只认 registry spec**。`install` 拒绝本地路径 / `link:`——这类依赖不可移植，
    不该通过市场安装。
-3. **卸载边界**：不能卸 `capyclaw` 自身（`@capyclaw/capyclaw-suite`）；`bundle-in-use` /
-   `stop-profile` 时先 `setBundleEnabled(false)` 再重试一次删除，仍失败就如实上报第一次原因；
-   数据目录只在 `purgeData:true` 时删，且只删清单声明、通过路径校验的目录
+3. **卸载边界**：只认 app。CapyClaw 环境自身（`@capyclaw/framework` 及其成员，含顶栏标签宿主
+   `capyclaw-workbench` 与 `capyclaw-file-center`）不是 app，本工具永远不把它当卸载目标；
+   `bundle-in-use` / `stop-profile` 时先 `setBundleEnabled(false)` 再重试一次删除，仍失败就如实上报
+   第一次原因；数据目录只在 `purgeData:true` 时删，且只删清单声明、通过路径校验的目录
    （越界、符号链接、重复项一律拒绝）。
 
 结果都写操作日志（`app-install` / `app-uninstall`），失败不能让日志掩盖安装结果。

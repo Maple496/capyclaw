@@ -53,14 +53,14 @@
 ## 顶栏会话标签规则（最高优先级，用户亲自制定）
 
 适用范围：`layers/l4-shell/capyclaw-session-keeper`、`layers/l4-shell/capyclaw-session-tabs`、
-`layers/l3-suites/capyclaw/workbench`（宿主标签真源）及任何会向顶栏添加标签的代码。
+`layers/l4-shell/capyclaw-workbench`（宿主标签真源）及任何会向顶栏添加标签的代码。
 
 用户要求（2026-11-25 原话）：**「用最简的规则，而不是每次都加新的补丁，导致整个管理越来越乱」**。
 所以规则是**两条结构约束**，不是散落的检查点：
 
 ### 规则一：标签集合只有一份，只有宿主进程能写
 
-- 真源 = `layers/l3-suites/capyclaw/workbench/lib/tab-store.mjs`，持久化在宿主 `work_meta`
+- 真源 = `layers/l4-shell/capyclaw-workbench/lib/tab-store.mjs`，持久化在宿主 `work_meta`
   的 `session-tabs:v1`（`@capyclaw/plugin-kit/store/session-state` 的共享会话状态文件）。
 - 客户端（keeper / tabs / 任何窗口）只拿只读投影 `GET /capyclaw/session-tabs/state`。
 - **客户端不得持有任何标签集合存储**：不得 localStorage/sessionStorage 落盘、不得跨窗口合并、
@@ -88,7 +88,7 @@
 
 ### 规则三：正在运行的会话一定要出现在顶栏（2026-11-25 用户新增）
 
-- 宿主 `layers/l3-suites/capyclaw/workbench/lib/running-tabs.mjs` reconciler 每 5s 扫描：
+- 宿主 `layers/l4-shell/capyclaw-workbench/lib/running-tabs.mjs` reconciler 每 5s 扫描：
   live、非子代理、**真实 running**（`ctx.agents.get(id)?.status === 'running'`，AgentStatus
   只有 `idle`/`running`）的会话 ⇒ `tabStore.admit(id,'running')`（幂等）。
   冷会话（`record.live===false`）/子代理（`origin==='subagent'`）排除。
@@ -127,11 +127,11 @@
 | 半边 | 源码 | profile 实际加载 | 生效方式 |
 | --- | --- | --- | --- |
 | 客户端 | `layers/l4-shell/capyclaw-session-keeper`、`capyclaw-session-tabs` | 符号链接直指向源码目录 | 刷新 GUI 即生效 |
-| 宿主 | `layers/l3-suites/capyclaw/workbench` | **拼装产物** `artifacts/suites/capyclaw/package/node_modules/@capyclaw/capyclaw-workbench` | 先 `npm run assemble:capyclaw`，再**重启宿主** |
+| 宿主 | `layers/l4-shell/capyclaw-workbench` | **拼装产物** `artifacts/framework/package/node_modules/@capyclaw/capyclaw-workbench` | 先 `npm run assemble:framework`，再**重启宿主** |
 
 - 只改源码不拼装 ⇒ 宿主仍跑旧代码，客户端新请求全 404，**顶栏会整个空掉、连「+」都加不进标签**。
   这正是 2026-11-25 傍晚那次「什么都没有」的原因（不是规则删多了）。
-- 自检命令：`npm run check:assemble:capyclaw`（漂移检查）；
+- 自检命令：`npm run check:assemble:framework`（漂移检查）；
   或直接探 `GET http://127.0.0.1:<GUI端口>/capyclaw/session-tabs/state`，
   返回 200 `{ids,rev}` 才算宿主半就位；404 = 没拼装或没重启。
 - 宿主缺席时 keeper 置 `state.hostReady=false`，session-tabs 显示

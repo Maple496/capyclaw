@@ -245,7 +245,7 @@ B.1–B.8 解决的是「套件之间怎么交接字节」；B.9 解决的是前
 
 | 层 | 承载 | 负责 | 不负责 |
 |---|---|---|---|
-| 具名文件 | **file-center**（`layers/l3-suites/capyclaw/file-center`，本机共享目录 + SQLite 索引） | 入库、命名、标签、目录视图、物化、作用域、GC | 不懂格式（不知道 pptx 里面是什么） |
+| 具名文件 | **file-center**（`layers/l4-shell/capyclaw-file-center`，本机共享目录 + SQLite 索引） | 入库、命名、标签、目录视图、物化、作用域、GC | 不懂格式（不知道 pptx 里面是什么） |
 | 逻辑产物 | ~~work-store `artifacts`（信封）~~ 已删除；逻辑身份用 `assetRef`/文件路径表达 | — | — |
 | 原始字节 | asset-service / 宿主附件仓 / file-center 的 `blobs/`（仅自产） | 不可变、去重、内容寻址 | 不知道名字 |
 

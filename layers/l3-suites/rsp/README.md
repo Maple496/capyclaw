@@ -66,7 +66,7 @@ H.264 实时通道只在人眼查看器接入时按需建立、无观众数秒�
 node layers/l2-libraries/capyclaw-suite-kit/bin/dsh-suite.mjs validate layers/l3-suites/rsp
 # 连同已有本地 suite 一起安装（installSuites 会重写 dshSuiteKit.suites，必须全量传入）
 node layers/l2-libraries/capyclaw-suite-kit/bin/dsh-suite.mjs install \
-  layers/l3-suites/capyclaw layers/l3-suites/rsp \
+  layers/l3-suites/rsp \
   --profile desktop
 ```
 

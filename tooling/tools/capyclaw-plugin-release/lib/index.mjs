@@ -148,7 +148,7 @@ export function resolvePluginDir(nameOrPath, { root = REPO_ROOT } = {}) {
       }
     }
   }
-  /* 兜底：目录名不合命名约定时（如 layers/l3-suites/capyclaw/workbench），按 package.json
+  /* 兜底：目录名不合命名约定时（如 layers/l4-shell/capyclaw-workbench），按 package.json
    * 的 name 递归找——与 discoverPlugins 同一套遍历规则，保证「能发现即能解析」。
    * 只在候选名落空时触发，不影响常规路径的性能。 */
   const byName = findDirByPackageName(nameOrPath, root)

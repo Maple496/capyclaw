@@ -112,7 +112,7 @@ test('说明符解析：静态/动态/require 都算，包名剥子路径', () =
 
 test('app 归属只从 L3 路径取第一段', () => {
   assert.equal(appKeyOfRelPath('layers/l3-suites/ppt/workbench'), 'ppt')
-  assert.equal(appKeyOfRelPath('layers/l3-suites/capyclaw/file-center'), 'capyclaw')
+  assert.equal(appKeyOfRelPath('layers/l3-suites/rsp/workbench'), 'rsp')
   assert.equal(appKeyOfRelPath('layers/l2-libraries/ppt'), null)
 })
 

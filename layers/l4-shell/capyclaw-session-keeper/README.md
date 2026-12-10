@@ -12,7 +12,7 @@ DSH Web shell 的**顶栏标签只读投影 + 会话保活 + 心跳判活**—�
 因此规则写成**两条结构约束**，而不是散落在各处的检查点：
 
 **规则一：标签集合只有一份，只有宿主进程能写。**
-- 真源 = `layers/l3-suites/capyclaw/workbench/lib/tab-store.mjs`（宿主侧，持久化在 `work_meta` 的 `session-tabs:v1`）。
+- 真源 = `layers/l4-shell/capyclaw-workbench/lib/tab-store.mjs`（宿主侧，持久化在 `work_meta` 的 `session-tabs:v1`）。
 - 客户端（本插件、session-tabs、任何窗口）只拿到**只读投影** `GET /capyclaw/session-tabs/state`。
 - 客户端**没有**任何集合存储：无 localStorage、无跨窗口合并、无 storage 事件跟随。
   ⇒ 多窗口互相覆盖在结构上不可能发生（第三次复发的根因被消灭，而不是被拦截）。
@@ -34,7 +34,7 @@ DSH Web shell 的**顶栏标签只读投影 + 会话保活 + 心跳判活**—�
 - 📌「固定当前会话」按钮**已删除**（2026-11-25 用户要求）：侧栏点出来的话题默认固定，无需再点。
 
 **规则三：正在运行的会话一定要出现在顶栏（2026-11-25 用户新增）。**
-- 宿主 `layers/l3-suites/capyclaw/workbench/lib/running-tabs.mjs` reconciler 每 5s 把 live、非子代理、
+- 宿主 `layers/l4-shell/capyclaw-workbench/lib/running-tabs.mjs` reconciler 每 5s 把 live、非子代理、
   真实 running（`agents.get(id)?.status === 'running'`，AgentStatus 只有 idle/running）的会话
   `admit(id,'running')`（幂等）；冷会话/子代理排除。**不得用 `getSnapshot()` 判活**（宿主 Session
   没有该方法，2026-11-26 曾因此规则三静默失效）。
@@ -97,9 +97,9 @@ DSH Web shell 的**顶栏标签只读投影 + 会话保活 + 心跳判活**—�
 - 安装：`plugin_manager install_bundle target=link:<本目录绝对路径>`（已 link 进 desktop profile；
   客户端改动刷新 GUI 生效）。
 - **宿主半必须单独部署**：profile 加载的是拼装产物
-  `artifacts/suites/capyclaw/package/node_modules/@capyclaw/capyclaw-workbench`，
-  不是 `layers/l3-suites/capyclaw/workbench` 源码。改宿主侧后必须
-  `npm run assemble:capyclaw`（自检 `npm run check:assemble:capyclaw`）**再重启宿主**。
+  `artifacts/framework/package/node_modules/@capyclaw/capyclaw-workbench`，
+  不是 `layers/l4-shell/capyclaw-workbench` 源码。改宿主侧后必须
+  `npm run assemble:framework`（自检 `npm run check:assemble:framework`）**再重启宿主**。
   漏这一步 ⇒ `state` 端点 404 ⇒ 顶栏整个空掉、连「+」也加不进标签（2026-11-25 傍晚事故）。
   自检：`GET http://127.0.0.1:<GUI端口>/capyclaw/session-tabs/state` 应返回 200 `{ids,rev}`。
 - 宿主缺席时 `getState().hostReady === false`，session-tabs 显示
@@ -120,7 +120,7 @@ DSH Web shell 的**顶栏标签只读投影 + 会话保活 + 心跳判活**—�
 - `node test/regression.cjs`：**67 断言**（宿主真源替身 + fetch 桩 + 只记账的 localStorage 桩：
   任何客户端写入即违规）。覆盖投影跟随/心跳零纳入/三动作转交/判活三态/liveAt 回蓝/
   关空白归档且不包装 startSession/退避与 dispose/隐藏停表/宿主缺席置 `hostReady=false` 且不兜底。
-- 宿主侧：`layers/l3-suites/capyclaw/workbench` 的 `test/tab-store.test.mjs`（真源与白名单四来源）、
+- 宿主侧：`layers/l4-shell/capyclaw-workbench` 的 `test/tab-store.test.mjs`（真源与白名单四来源）、
   `host.test.mjs`（端点、拒客户端 running、持久化跨重启还原、补登记不加标签、规则三接线）、
   `running-tabs.test.mjs`（规则三 reconciler：真实 running/冷与子代理排除/幂等/懒解析；
   扩展：父空闲+运行子上卷纳父、嵌套孙上卷、冷子不上卷、子自身不占顶栏、getActivity 暴露与失败拍不清空）、

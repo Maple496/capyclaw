@@ -6,7 +6,7 @@
       "version": "1.1.6",
       "apiVersion": null,
       "path": "../capyclaw-ppt-editor",
-      "sha256": "4d3961d9886674fecc635421649142708dbf00c2c2521c6b5b2e83d914678ab4"
+      "sha256": "6af23fca455456c452b73d71fa7d8a2834fe790d01acae8ab07289d038993849"
     },
     "@capyclaw/ppt-skill-api": {
       "version": "2.3.10",
@@ -24,7 +24,7 @@
       "version": "2.5.82",
       "apiVersion": null,
       "path": "../capyclaw-ppt-workbench",
-      "sha256": "755175bd50cbaf83ed4b45d95da55458a1d2bd28450d5d297fede1e6807131ed"
+      "sha256": "c5e9c713759943af36009d9e414af3f8ce35bcd0fbed1211ed4845097baf8481"
     }
   }
 }

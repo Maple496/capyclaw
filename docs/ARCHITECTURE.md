@@ -87,7 +87,7 @@ scripts/ ──────────────► layers/ + tooling/tools/ 
    （`layers/l3-suites/rsp/workbench/plugin.mjs` 只声明 `workbench@1` 描述符，
    `workbench/lib/host.mjs` 的 `setup` 调 `@capyclaw/suite-kit/host`，面装配不在 app 里）；
    `capyclaw` 仍是手写宿主，但走标准接口 `own-server@1` 的 `mounts`
-   （`layers/l3-suites/capyclaw/workbench/plugin.mjs` + `lib/host.mjs`，不经 suite-kit 宿主胶水）。
+   （`layers/l4-shell/capyclaw-workbench/plugin.mjs` + `lib/host.mjs`，不经 suite-kit 宿主胶水）。
 5. 应用插件从 `@capyclaw/foundation/abi` 用 `createPlugin`；基建驱动也用同一 ABI 的
    `defineDriver`，但不得 `inject: ['os']`——驱动提供 `ctx.os` 依赖的服务，启动顺序不能倒挂。
 

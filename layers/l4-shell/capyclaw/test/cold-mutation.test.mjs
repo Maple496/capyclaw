@@ -26,7 +26,9 @@ async function withDir(fn) {
   try { return await fn(dir) } finally { fs.rmSync(dir, { recursive: true, force: true }) }
 }
 const ctxWith = (m, dir) => ({ pluginManager: m, profileContext: { dir } })
-const SUITE = '@capyclaw/capyclaw-suite'
+// The app-carrying suite is @capyclaw/framework since 2026-12-09 (the old
+// @capyclaw/capyclaw-suite app was retired; its workbenches moved into the framework).
+const SUITE = '@capyclaw/framework'
 
 // Manager mock with a mutable bundle inventory so enable/disable transitions are observable.
 function mkManager(o = {}) {
@@ -141,7 +143,7 @@ test('non-core packages keep the plain live path (no cold stop/restart toggling)
 // Stale loader entry URLs: after a layout flip the first live re-enable re-imports the boot-time
 // module path (registry inline layout) and fails ENOENT against the new nested layout. The wizard
 // must refresh the composition with a SAME-SPEC reinstall (link specs preserved!) and mount live.
-const ENOENT_DIAG = 'dsh: warning: 1 entry did not activate / capyclaw-workbench (@capyclaw/capyclaw-workbench): failed to import: Error: ENOENT: no such file or directory, open \'C:\\profile\\node_modules\\@capyclaw\\capyclaw-suite\\workbench\\plugin.mjs\''
+const ENOENT_DIAG = 'dsh: warning: 1 entry did not activate / capyclaw-workbench (@capyclaw/capyclaw-workbench): failed to import: Error: ENOENT: no such file or directory, open \'C:\\profile\\node_modules\\@capyclaw\\framework\\node_modules\\@capyclaw\\capyclaw-workbench\\plugin.mjs\''
 function staleManager(o = {}) {
   const state = { recomposed: false }
   const m = mkManager({

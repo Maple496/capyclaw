@@ -32,7 +32,7 @@
   "grandfathered": {
     "capyclaw": {
       "until": "P5",
-      "reason": "环境自举/修复工具（依赖管理向导）：必须在当前 profile 的 @capyclaw/core 与 foundation 内核缺席或损坏时仍能激活，否则坏环境无法自我修复。它只 inject 宿主 tools，pluginManager/profileContext 都按需惰性解析并各自降级（index.js:35-39 的显式约束）；改用 createPlugin/raw@1 都会把 os 变成硬依赖，等于让自举工具依赖它要修的东西。待出现不依赖 os 的内核入口（bootstrap-safe ABI）后再迁"
+      "reason": "环境自举/修复工具（依赖管理向导）：必须在当前 profile 的 @capyclaw/core 与 foundation 内核缺席或损坏时仍能激活，否则坏环境无法自我修复。它只 inject 宿主 tools，pluginManager/profileContext 都按需惰性解析并各自降级（index.js:35-39 的显式约束）；改用 createPlugin/raw@1 都会把 os 变成硬依赖，等于让自举工具依赖它要修的东西。待出现不依赖 os 的内核入口（bootstrap-safe ABI）后再迁。清单语法只 import foundation 的纯函数子路径 `./app-manifest`（零依赖的清单校验/路径归一，不触 ABI 总入口与内核），因此不构成「已迁移到 foundation」"
     },
     "@capyclaw/delegation-channel": {
       "until": "P5",

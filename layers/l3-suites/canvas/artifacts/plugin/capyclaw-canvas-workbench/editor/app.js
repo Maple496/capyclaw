@@ -388,6 +388,73 @@
     return isVisibilityState(value) ? value : "foreground";
   }
 
+  // layers/l0-foundation/capyclaw-foundation/abi/app-manifest.mjs
+  var APP_KINDS = Object.freeze(["direct", "bridge"]);
+  var APP_DATA_SCOPES = Object.freeze(["home", "profile"]);
+  var APP_DECLARATION_FIELDS = Object.freeze([
+    "$schema",
+    "id",
+    "kind",
+    "title",
+    "surface",
+    "suite",
+    "requiredPublicPackages",
+    "hasTools",
+    "order",
+    "description",
+    "categories",
+    "homepage",
+    "publisher",
+    "license",
+    "icon",
+    "lifecycle",
+    "supersedes"
+  ]);
+  var APP_RUNTIME_FIELDS = Object.freeze([
+    "schemaVersion",
+    "id",
+    "kind",
+    "title",
+    "surface",
+    "version",
+    "hasTools",
+    "description",
+    "categories",
+    "homepage",
+    "publisher",
+    "license",
+    "icon",
+    "lifecycle",
+    "supersedes",
+    "runtime"
+  ]);
+
+  // layers/l0-foundation/capyclaw-foundation/abi/platform-tools.mjs
+  var PLATFORM_TOOLS = Object.freeze([
+    { name: "file_put", owner: "@capyclaw/file-center", purpose: "把文件收进文件中心，返回 @file/<id>", substrate: true },
+    { name: "file_list", owner: "@capyclaw/file-center", purpose: "列出文件中心条目（按归属/标签过滤）", substrate: true },
+    { name: "file_stat", owner: "@capyclaw/file-center", purpose: "查看条目元数据，不取字节", substrate: true },
+    { name: "file_path", owner: "@capyclaw/file-center", purpose: "把中心文件物化成宿主机路径", substrate: true },
+    { name: "file_update", owner: "@capyclaw/file-center", purpose: "改条目属性（名字/标签/可见范围）", substrate: true },
+    { name: "file_delete", owner: "@capyclaw/file-center", purpose: "删除条目（默认软删）", substrate: true },
+    { name: "file_gc", owner: "@capyclaw/file-center", purpose: "清理派生物与无引用字节", substrate: false },
+    { name: "capyclaw_setup", owner: "@capyclaw/capyclaw", purpose: "对比便携清单，给出安装计划（只读）", substrate: false },
+    { name: "capyclaw_manifest", owner: "@capyclaw/capyclaw", purpose: "展示便携启动环境清单（只读）", substrate: false },
+    { name: "capyclaw_health", owner: "@capyclaw/capyclaw", purpose: "报告已启用与已禁用的 bundle", substrate: false },
+    { name: "capyclaw_plugin_log", owner: "@capyclaw/capyclaw", purpose: "查询插件日志（本地只读）", substrate: false },
+    { name: "capyclaw_status", owner: "@capyclaw/capyclaw", purpose: "检测系统并与清单对比（只读）", substrate: false },
+    { name: "capyclaw_export_environment", owner: "@capyclaw/capyclaw", purpose: "导出当前 profile 的环境清单", substrate: false },
+    { name: "capyclaw_sync", owner: "@capyclaw/capyclaw", purpose: "预览或应用跨平台 profile 装配", substrate: false },
+    { name: "capyclaw_apps", owner: "@capyclaw/capyclaw", purpose: "列出已安装 app 与随包清单（只读）", substrate: false },
+    { name: "capyclaw_app_install", owner: "@capyclaw/capyclaw", purpose: "按 registry spec 安装 app 套件（默认 dry-run）", substrate: false },
+    { name: "capyclaw_app_uninstall", owner: "@capyclaw/capyclaw", purpose: "卸载 app，可选清理其声明的数据目录（默认 dry-run）", substrate: false }
+  ]);
+  var PLATFORM_TOOL_NAMES = Object.freeze(PLATFORM_TOOLS.map((tool) => tool.name));
+  var PLATFORM_SUBSTRATE_NAMES = Object.freeze(
+    PLATFORM_TOOLS.filter((tool) => tool.substrate).map((tool) => tool.name)
+  );
+  var PLATFORM_TOOL_PREFIXES = Object.freeze(["file_", "capyclaw_"]);
+
   // layers/l2-libraries/capyclaw-document-workbench/src/client/visibility.mjs
   function createVisibilitySubscriber({ onState = () => {
   }, win = globalThis.window, sendAck = true } = {}) {

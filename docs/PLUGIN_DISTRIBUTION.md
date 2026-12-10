@@ -30,9 +30,10 @@
 | **C 组件类** | `artifacts/publish-c/` | 零件：被套件清单引用，供 A 类流水线拼装；单独装没有意义 | **不装**，只给流水线当输入 | 被任一 suite 清单列为成员 |
 
 当前对应关系（现状补记 2026-12-09）：A = 四桥的 ppt-suite / canvas-suite / browser-suite / wall-suite，
-以及声明式 app 的套件——`layers/l3-suites/*/capyclaw.app.json` 共 9 个目录
-（ppt / canvas / browser / wall / capyclaw / rsp / mail / unkernel / demo），其中带 `dsh-suite.json`
-的是 capyclaw / rsp / mail / unkernel / demo（`artifacts/dist/` 里有 capyclaw-suite、rsp-suite、mail-suite 的 zip）；
+以及声明式 app 的套件——`layers/l3-suites/*/capyclaw.app.json` 共 8 个目录
+（ppt / canvas / browser / wall / rsp / mail / unkernel / demo），其中带 `dsh-suite.json`
+的是 rsp / mail / unkernel / demo（`artifacts/dist/` 里有 rsp-suite、mail-suite 的 zip）；
+原 capyclaw app 套件已退役（2026-12-09，顶栏标签宿主与文件中心并入 `@capyclaw/framework`）。
 B = 独立插件（plugin-drop /
 session-keeper / session-tabs / portal-hud / chat-slot / caption-map / skin-clean /
 delegation-channel 等，完整清单见 `artifacts/publish`）；C = 各 workbench、skill、

@@ -63,7 +63,7 @@
 
 | 状态 | 真源 | 投影 / 读者 | 不许出现第二份 |
 | --- | --- | --- | --- |
-| 会话标签（打开/顺序/激活） | `layers/l3-suites/capyclaw/workbench/lib/host.mjs` 的 `createTabStore` | `/capyclaw/session-tabs/state`（只读）→ `session-keeper` → `session-tabs` 渲染 | 任何包都不得自建标签数组 |
+| 会话标签（打开/顺序/激活） | `layers/l4-shell/capyclaw-workbench/lib/host.mjs` 的 `createTabStore` | `/capyclaw/session-tabs/state`（只读）→ `session-keeper` → `session-tabs` 渲染 | 任何包都不得自建标签数组 |
 | 主区当前显示什么 | `portal-hud`（`/__portal_hud__` 的 `claim`/`state`） | portal-hud client 渲染 | — |
 | 侧栏区域映射 | `caption-map` | 客户端直绘 | — |
 | 会话副窗停靠 | `chat-slot`（`__CAPYCLAW_CHAT_DOCK_OWNER__`） | 客户端直绘 | `chat-dock` 已退役 |

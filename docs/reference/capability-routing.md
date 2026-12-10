@@ -135,7 +135,7 @@ toolHost.declareRouting('my-domain', ROUTING)   // 直通 modeGate
 
 - **没有工具面**：`wall`（纯 UI，不注册 MCP 工具）。不适用本规范，无需卡。
 - **有工具面但不走领域路由**：`capyclaw`（`capyclaw_*`，由宿主 capyclaw 环境管理器 `layers/l4-shell/capyclaw/` 提供，源码在本仓）、
-  文件中心（`file_*`，`layers/l3-suites/capyclaw/file-center/lib/host.mjs`）都是直接
+  文件中心（`file_*`，`layers/l4-shell/capyclaw-file-center/lib/host.mjs`）都是直接
   `ctx.tools.register(...)`，不经 `tool-host` 的 `createRegistry` / `registerWithDsh`，
   因此没有领域归属、也不会被模式锁过滤。它们属于**跨领域基础设施**（环境自检、文件入库），
   任何领域都要用，不该被路由表挡掉——这类工具**不需要**卡。

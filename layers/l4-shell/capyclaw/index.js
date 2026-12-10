@@ -3,6 +3,7 @@ import path from 'node:path'
 import { execFile } from 'node:child_process'
 import { MANIFEST } from './manifest.js'
 import { compareVersions, createEnvironmentManifest, detectPlatform, normalizeEnvironmentManifest, planEnvironment, providedMembers } from './lib/environment.mjs'
+import { FRAMEWORK_MEMBERS } from './lib/framework-members.mjs'
 import { createJobEngine } from './lib/jobs.mjs'
 import { createOpLog } from './lib/oplog.mjs'
 import { createQuarantine, isLockFailure, lockedPathOf, packageNameFromPath, readQuarantineMarker, resolveOwners, restoreQuarantine } from './lib/quarantine.mjs'
@@ -37,8 +38,6 @@ const LEGACY_SUPERSEDED_BY_SUITE = {
   '@capyclaw/canvas-suite': ['@capyclaw/canvas-skill-api', '@capyclaw/canvas-skill-authoring', '@capyclaw/canvas-skill-canvas', '@capyclaw/canvas-skill-editing'],
   '@capyclaw/ppt-suite': ['@capyclaw/ppt-skill-api', '@capyclaw/ppt-skill-proposal'],
 }
-// 环境管理器自己的套件包：卸载它会直接拆掉正在执行卸载的 fiber，必须拒绝。
-const SELF_BUNDLE = '@capyclaw/capyclaw-suite'
 // Only `tools` is a hard activation dependency. pluginManager / profileContext are
 // resolved lazily and defensively (see findService) so that a fault or late start of
 // those services can NEVER keep this plugin — the user's only dependency-management
@@ -144,6 +143,12 @@ function readProvided(ctx, packages, installed) {
     readPackage: (name) => readJson(path.join(dir, 'node_modules', name, 'package.json')),
   })
 }
+
+// Members a provider is ABOUT TO bring in when this plan installs it (a fresh profile has no
+// framework on disk yet, so readProvided cannot see them). The list is a build-generated mirror
+// of the framework's own dsh.framework.members — `npm run check:framework-members` fails on drift,
+// so it can never silently disagree with what the framework actually ships.
+const PROVIDER_MEMBERS = new Map(Object.entries(FRAMEWORK_MEMBERS))
 
 // ---------------------------------------------------------------------------
 // Ownership scope. This plugin is responsible for its own namespace and nothing else: a package
@@ -286,6 +291,7 @@ async function inspect(ctx, manifest = MANIFEST, options = {}) {
     installed,
     local,
     provided,
+    providerMembers: PROVIDER_MEMBERS,
     dshVersion: dshVersion(ctx),
     allowUpgrade: options.allowUpgrade === true,
   })
@@ -388,7 +394,7 @@ async function readLiveness(ctx) {
 // not merely that its enabled flag is set. Read-only and defensive; an unavailable inventory
 // yields a clean error, never a false all-clear.
 export async function inspectHealth(ctx) {
-  const empty = { ok: false, total: 0, running: [], disabled: [], missing: [], mismatch: [], pending: [], local: [], blocked: [], orphans: [], provided: [], duplicates: [], items: [], bundles: [], optionalNotInstalled: [] }
+  const empty = { ok: false, total: 0, running: [], disabled: [], missing: [], mismatch: [], pending: [], local: [], blocked: [], orphans: [], provided: [], duplicates: [], localProvider: [], items: [], bundles: [], optionalNotInstalled: [], providerAdoption: [], superseded: [] }
   const platform = detectPlatform()
   let installed = {}; let local = {}
   try { ({ installed, local } = await readInstalled(ctx)) } catch (error) { return { ...empty, error: String(error?.message || error), source: 'manifest' } }
@@ -400,7 +406,7 @@ export async function inspectHealth(ctx) {
   try {
     const normalized = normalizeEnvironmentManifest(MANIFEST)
     const provided = readProvided(ctx, normalized.packages, installed)
-    plan = planEnvironment({ manifest: normalized, platform, installed, local, provided, dshVersion: dshVersion(ctx), allowUpgrade: true })
+    plan = planEnvironment({ manifest: normalized, platform, installed, local, provided, providerMembers: PROVIDER_MEMBERS, dshVersion: dshVersion(ctx), allowUpgrade: true })
   } catch (error) { return { ...empty, error: String(error?.message || error), source: 'manifest' } }
   try {
     const manifestNames = new Set(plan.manifest.packages.map((p) => p.name))
@@ -408,16 +414,31 @@ export async function inspectHealth(ctx) {
     plan = withOutOfScope(plan, scope)
   } catch { /* the manifest plan stands on its own */ }
   const running = []; const disabled = []; const missing = []; const mismatch = []; const pending = []; const localList = []; const blocked = []; const orphans = []
-  const providedList = []; const duplicates = []
+  const providedList = []; const duplicates = []; const superseded = []
+  const localProviderList = []
   const items = []
   for (const a of plan.actions) {
-    if (a.action === 'remove' && !a.outOfScope) continue
+    if (a.action === 'remove' && !a.outOfScope && !a.supersededBy) continue
     const enabled = enabledSet.has(a.name)
     const info = liveness.map.get(a.name)
     let state
     let live = null; let fiberPhase = null; let diagnostic = null; let entryIds = []
     if (a.local) localList.push(a.name)
     if (a.outOfScope) { state = 'orphan'; orphans.push(a.name) }
+    // Adoption (2026-12-10): a member installed standalone that the incoming provider takes over.
+    // The row stays visible — the plugin IS installed and running right now — but it is reported
+    // as superseded, not as a row to keep, so nobody reads the upcoming removal as data loss.
+    else if (a.supersededBy) {
+      state = 'superseded'; superseded.push({ name: a.name, supersededBy: a.supersededBy })
+      if (info) { live = info.live; fiberPhase = info.phase; entryIds = info.entryIds }
+    }
+    else if (a.localProvider) {
+      // The provider is not installed because this profile keeps its members as machine-local
+      // dev checkouts. Reporting it as `provided` (it is carried, but not by a bundle) keeps it out
+      // of missing/disabled while saying explicitly why nothing will be installed.
+      state = 'local-provider'; localProviderList.push({ name: a.name, members: a.localMembers || [] })
+      if (info) { live = info.live; fiberPhase = info.phase; entryIds = info.entryIds }
+    }
     // A member carried by a provider bundle is installed — the framework brings it up inside its
     // own fiber, so its standalone bundle row is usually absent and must NOT be read as
     // "disabled" or "pending": that would make "Fix all" install a second copy and fight itself.
@@ -446,12 +467,25 @@ export async function inspectHealth(ctx) {
       local: Boolean(a.local), direction: a.direction || null, newerThanPin: Boolean(a.newerThanPin), required: a.required !== false,
       optional: Boolean(a.optional),
       provided: a.provided || null, duplicate: Boolean(a.duplicate),
+      supersededBy: a.supersededBy || null,
       live, fiberPhase, diagnostic, entryIds,
     })
   }
   // Optional dependencies a profile deliberately does not carry. They are reported so "not
   // installed" is never read as "missing/broken": they are opt-in, and repair never adds them.
   const optionalNotInstalled = (plan.skipped || []).filter((s) => s.reason === 'optional').map((s) => s.name)
+  // Adoption (2026-12-10): the provider is absent while members it carries are installed
+  // standalone — a profile created before the provider existed. The plan installs the provider
+  // and then removes those standalone copies, so this is a migration in progress, not a conflict:
+  // it is reported so the wizard can say what the next apply will do.
+  const providerAdoption = (plan.actions || [])
+    .filter((a) => a.action === 'remove' && a.supersededBy)
+    .reduce((acc, a) => {
+      const row = acc.find((r) => r.name === a.supersededBy)
+      if (row) row.members.push(a.name)
+      else acc.push({ name: a.supersededBy, members: [a.name] })
+      return acc
+    }, [])
   const bundles = items.map((i) => ({
     name: i.name, version: i.current, installed: i.state !== 'missing', enabled: i.enabled,
     availability: 'profile', optional: Boolean(i.optional), providedBy: i.provided || null, readOnlyReason: null,
@@ -466,7 +500,7 @@ export async function inspectHealth(ctx) {
   return {
     ok: true, platform, source: 'manifest', version: selfVersion(), total: items.length, livenessVerified: liveness.verified,
     running, disabled, missing, mismatch, pending, local: localList, blocked, orphans, items, bundles,
-    optionalNotInstalled, provided: providedList, duplicates,
+    optionalNotInstalled, providerAdoption, superseded, provided: providedList, duplicates, localProvider: localProviderList,
     // What the ownership sweep deliberately left alone, with the reason — so "not managed" is
     // never confused with "unknown" or with a silent skip.
     outOfScope: plan.outOfScope || [],
@@ -479,7 +513,7 @@ export async function inspectHealth(ctx) {
     // enabled/started exactly like registry deps (only their install spec is never replaced).
     // Only manifest deps are ever touched. Own-namespace leftovers (orphans) are removed, which
     // is part of keeping the environment equal to the manifest.
-    needsRepair: missing.length + mismatch.length + disabled.length + orphans.length > 0,
+    needsRepair: missing.length + mismatch.length + disabled.length + orphans.length + superseded.length > 0,
     needsActivate: pending.length > 0,
   }
 }
@@ -1447,7 +1481,11 @@ export function manualActionFor(result) {
 // instead of retrying live. The wizard itself (capyclaw) is excluded: self-update
 // swaps its fiber through its own marker mechanism.
 function isColdMutation(name) {
-  return typeof name === 'string' && (CAPABILITY_PROVIDERS.has(name) || name === '@capyclaw/capyclaw-workbench' || /-suite$/.test(name))
+  // The app-carrying suite is @capyclaw/framework since 2026-12-09 (the old @capyclaw/capyclaw-suite
+  // was retired and its workbenches moved inside the framework). It mounts the same global
+  // webserver prefixes, so it must be cold-stopped before a mutation exactly like the old suite:
+  // `/-suite$/` no longer matches it, and missing it re-applies old code live (the 2026-11-25 crash).
+  return typeof name === 'string' && (CAPABILITY_PROVIDERS.has(name) || name === '@capyclaw/framework' || name === '@capyclaw/capyclaw-workbench' || /-suite$/.test(name))
 }
 
 export async function executeEnvironmentPlan(ctx, plan, { onProgress = () => {}, requestId, autoStop = false, log = null, jobId = null, quarantine = true } = {}) {
@@ -1750,6 +1788,18 @@ export async function executeEnvironmentPlan(ctx, plan, { onProgress = () => {},
     const phase = item.action === 'remove' ? 'removing'
       : item.action === 'version-change' ? (item.direction === 'downgrade' ? 'replacing' : 'updating')
         : 'installing'
+    // Adoption removal: this member only exists top-level because the profile predates its carrier.
+    // If that carrier failed to install, uninstalling the member would take away the only copy the
+    // profile has (no tool host, no tab host) — keep the old layout and report the refusal instead.
+    if (item.action === 'remove' && item.supersededBy
+      && results.some((r) => r.name === item.supersededBy && r.ok === false)) {
+      pushResult({
+        name: item.name, action: item.action, application: 'failed', ok: false,
+        error: { code: 'carrier-failed', diagnostic: `${item.supersededBy} did not install, so ${item.name} was left in place; the profile keeps its current layout` },
+      })
+      emit({ name: item.name, action: item.action, state: 'failed' })
+      continue
+    }
     emit({ name: item.name, action: item.action, state: 'running', phase })
     try {
       let result
@@ -1897,7 +1947,6 @@ async function recoverEnable(ctx, name, result) {
 }
 
 /* 降级挂载探测（2026-11-27）：一次 live enable 报「成功」不等于新代码真的挂上了。
- *
  * 旧 fiber 还没放掉 webserver 前缀时，service-host 不再抛（那会把整个宿主 fatal 掉），而是降级挂载：
  * 旧实例继续服务同一前缀，本次注册记一条 mount-deferred 台账、后台补挂。于是 manager 眼里
  * 「启用成功」，面板也显示成功，而用户看到的其实还是旧代码——除非重启。
@@ -2090,6 +2139,7 @@ function findWebServers(ctx) {
   try { add(ctx.webServer) } catch { /* undeclared service */ }
   return found
 }
+
 
 // One-click dependency repair = 全部同步版本 + 全部启用 (the user's definition): a full
 // reconciliation of the shipped manifest against the real environment — disable superseded
@@ -2479,7 +2529,7 @@ export function apply(ctx) {
   // -------------------------------------------------------------------------
   // App 市场前置接口（2026-12-09）：装/卸一个 app 就是装/卸一个套件包。
   // 三个工具的分工与安全边界：
-  //  - capyclaw_apps 只读，列已安装 app 与随包清单（市场页/管理页用 HTTP 同名路由）；
+  //  - capyclaw_apps 只读，列已安装 app 与随包清单（市场/管理页用 HTTP 同名路由）；
   //  - capyclaw_app_install 默认 dry-run，真正安装必须 confirm===spec；
   //  - capyclaw_app_uninstall 默认 dry-run，真正卸载必须 confirm===app id；数据目录只删
   //    随包清单里声明过的（purgeData=true 才删），越界/符号链接一律拒绝。
@@ -2536,7 +2586,7 @@ export function apply(ctx) {
 
   register({
     name: 'capyclaw_app_uninstall',
-    description: 'Uninstall a CapyClaw app by id (or bundle name). Dry run by default: returns the plan (bundle to remove, declared data dirs, blockers) and changes nothing. To uninstall, pass dryRun=false AND confirm equal to the app id. Data directories declared by the app are deleted only when purgeData=true. The capyclaw environment manager itself cannot be uninstalled.',
+    description: 'Uninstall a CapyClaw app by id (or bundle name). Dry run by default: returns the plan (bundle to remove, declared data dirs, blockers) and changes nothing. To uninstall, pass dryRun=false AND confirm equal to the app id. Data directories declared by the app are deleted only when purgeData=true. Only apps are targets here: the CapyClaw environment itself (the `@capyclaw/framework` bundle and its members) is not an app, so it cannot be uninstalled through this tool.',
     parameters: {
       id: { type: 'string', description: 'App id from capyclaw_apps, or the bundle package name.' },
       dryRun: { type: 'boolean', description: 'Default true: preview the plan only.' },
@@ -2558,9 +2608,6 @@ export function apply(ctx) {
       }
       if (args.confirm !== app.id) {
         return { ok: false, mode: 'blocked', error: `确认串不匹配：把 confirm 设为 "${app.id}"`, plan }
-      }
-      if (app.bundle === SELF_BUNDLE) {
-        return { ok: false, mode: 'blocked', error: '不能卸载 capyclaw 自身（环境管理器）', plan }
       }
       const manager = getManager(ctx)
       if (!manager || typeof manager.removeBundle !== 'function') {

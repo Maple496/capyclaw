@@ -33,7 +33,7 @@ const DOMAINS = [
   { kind: 'rsp', prefix: 'rsp', dir: 'layers/l3-suites/rsp' },
   { kind: 'linux', prefix: 'linux', dir: 'layers/l3-suites/unkernel' },
   // 文件中心（file_*）**故意不在这里**：它不带领域、不受锁管辖。
-  // 见 layers/l3-suites/capyclaw/file-center/lib/host.mjs:87 —— 直接 tools.register(tool)，
+  // 见 layers/l4-shell/capyclaw-file-center/lib/host.mjs:87 —— 直接 tools.register(tool)，
   // 既不挂 when 也不进 mode-gate。锁在 ppt 的会话必须还能 file_put 交接产物，
   // 一旦把 file_* 声明成某个领域，跨域交接这条路立刻断掉。
 ]
@@ -121,7 +121,7 @@ test('工具清单抽取：每个领域都抽到了真实工具名（抽到 0 �
 })
 
 test('文件中心工具不带领域：锁定会话必须还能交接产物', () => {
-  const fileTools = toolsOf('layers/l3-suites/capyclaw', 'file')
+  const fileTools = toolsOf('layers/l4-shell/capyclaw-file-center', 'file')
   assert.ok(fileTools.length >= 6, `没抽到 file_* 工具：${fileTools.join(',')}`)
   for (const locked of [...INVENTORY.map((d) => d.kind), null]) {
     const gate = gateWith(locked)

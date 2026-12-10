@@ -112,10 +112,10 @@ const ALLOWED = new Map([
   ['layers/l3-suites/ppt/src/core/text.js',
     'ppt 是独立发包（@capyclaw/ppt-bridge，依赖只有 pptxgenjs），不能反向依赖 capyclaw 基建；'
     + '包内已收口到这一份，deck-layout 从这里 re-export'],
-  ['layers/l3-suites/capyclaw/file-center/lib/host.mjs',
+  ['layers/l4-shell/capyclaw-file-center/lib/host.mjs',
     'file-center 是物化能力的提供方：这里把 store 的物化暴露成 os.files 服务，'
     + '是「唯一适配器」的下游实现，不是消费者侧的第四份副本'],
-  ['layers/l3-suites/capyclaw/file-center/src/tools.mjs',
+  ['layers/l4-shell/capyclaw-file-center/src/tools.mjs',
     'file-center 自己的 file_path 工具：它的职责就是把引用物化成路径并回给调用方，'
     + '属于提供方工具面，不经过基石层适配器（否则适配器调用自己）'],
   ])

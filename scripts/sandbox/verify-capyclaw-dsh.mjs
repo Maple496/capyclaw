@@ -93,7 +93,7 @@ export async function verifyCapyclawDsh({ root = ROOT, env = process.env, timeou
     const packageDirs = [
       path.join(root, 'layers/l0-foundation/capyclaw-plugin-kit'),
       path.join(root, 'layers/l0-foundation/capyclaw-foundation'),
-      path.join(root, 'artifacts/suites/capyclaw/package'), // capyclaw suite（先 npm run assemble:capyclaw）
+      path.join(root, 'artifacts/framework/package'), // 框架（先 npm run assemble:framework）：2026-12-09 起顶栏标签宿主/文件中心是它的成员，原 capyclaw app 套件已退役
       probeDir,
     ]
     const tarballs = []
@@ -107,8 +107,9 @@ export async function verifyCapyclawDsh({ root = ROOT, env = process.env, timeou
       summary.artifacts.push({ name: packed.name, version: packed.version, integrity: packed.integrity, tarball })
     }
 
-    // Activate CapyClaw + probe as bundles; base rows mirror the shipped QA profile.
-    const bundles = ['capyclaw', probeName]
+    // Activate the framework (env manager `capyclaw` is one of its members) + probe as bundles;
+    // base rows mirror the shipped QA profile.
+    const bundles = ['@capyclaw/framework', probeName]
     fs.writeFileSync(path.join(profile, 'package.json'), JSON.stringify({ name: `dsh-profile-${profileName}`, private: true, dsh: { profile: { bundles } }, dependencies: {} }, null, 2))
     const patches = [{ insert: [
       { id: 'system-prompt', name: '@deepseek-ai/dsh-system-prompt', config: { includeRuntimeContext: false } },

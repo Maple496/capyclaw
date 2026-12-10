@@ -122,15 +122,86 @@ export function compareVersions(a, b) {
   return 0
 }
 
-export function planEnvironment({ manifest, platform = detectPlatform(), installed = {}, local = {}, provided = new Map(), dshVersion, allowUpgrade = false, allowDowngrade = false }) {
+export function planEnvironment({ manifest, platform = detectPlatform(), installed = {}, local = {}, provided = new Map(), providerMembers = new Map(), dshVersion, allowUpgrade = false, allowDowngrade = false }) {
   const normalized = normalizeEnvironmentManifest(manifest)
   const actions = []
   const skipped = []
+  // Removals that belong to an adoption (provider takes over standalone members). Collected
+  // while walking the manifest so they can be appended AFTER every install/version-change: the
+  // carrier must land before the members it replaces are uninstalled.
+  const migrationActions = []
+  // Three cases the installed-provider map above cannot cover, all decided before a single action
+  // is emitted because they change what the members' rows mean:
+  //
+  //   1. the provider is about to be INSTALLED by this same plan (a fresh profile). Its members
+  //      are not on disk yet, but they are about to arrive inside it, so they must be planned as
+  //      provided — otherwise the batch installs the framework AND a second top-level copy of
+  //      core / session-tabs / the top-bar tab host. `providerMembers` is the build-generated
+  //      mirror of the provider's own dsh.framework.members (see lib/framework-members.mjs).
+  //   2. ADOPTION (2026-12-10): the provider is absent while members it carries are installed
+  //      top-level — a profile created before the framework existed. Installing the provider on
+  //      top would insert every member twice (two tool-host / service-host registries), but
+  //      leaving the provider out is not an option either: those profiles have no tab host at all
+  //      and their top bar is stuck on "宿主标签服务未就绪". The plan therefore MIGRATES: install
+  //      the provider, then remove the standalone member bundles it supersedes, in that order, so
+  //      a failed install never leaves the profile without its core. Both steps are destructive
+  //      and the operator sees them in the preview.
+  //
+  // A machine-local checkout never blocks or is adopted: the `local` check below runs first and
+  // keeps the link exactly as it is (a dev tree is not ours to unlink), so the planner only ever
+  // sees registry copies here.
+  const plannedProviders = new Map()
+  const adoptionRemovals = new Map()
+  // Providers this plan leaves to a development checkout (see the machine-local note below).
+  const localProviders = new Map()
+  // A member only conflicts with the provider when the MANIFEST would install it top-level: the
+  // provider also carries packages this manifest never lists (the installer itself, its internal
+  // services), and those being present on disk says nothing about a duplicate.
+  const managed = new Set(normalized.packages.map((p) => p.name))
+  for (const item of normalized.packages) {
+    if (item.provider !== true) continue
+    if (!item.platforms.includes(platform)) continue
+    if (Object.prototype.hasOwnProperty.call(local, item.name)) continue
+    if (installed[item.name] != null) continue
+    if (item.optional) continue
+    const members = providerMembers.get(item.name)
+    if (!Array.isArray(members) || !members.length) continue
+    // A development profile can hold some (or all) of the provider's members as machine-local
+    // checkouts. Those links are never adopted — the `local` branch below keeps them exactly as
+    // they are — so the provider could never carry them, and installing it would insert every one
+    // of them a second time (two tool-host / service-host registries, a duplicated top bar). The
+    // provider is therefore reported as carried by local checkouts and left out of the plan. It
+    // becomes a normal install again as soon as those links are gone.
+    const localMembers = members.filter((name) => name !== item.name && Object.prototype.hasOwnProperty.call(local, name))
+    if (localMembers.length) {
+      localProviders.set(item.name, localMembers)
+      continue
+    }
+    const present = members.filter((name) => name !== item.name && managed.has(name) && installed[name] != null)
+    if (present.length) {
+      // Adoption: the provider joins and takes the standalone members over.
+      plannedProviders.set(item.name, members)
+      adoptionRemovals.set(item.name, new Set(present))
+    } else {
+      plannedProviders.set(item.name, members)
+    }
+  }
+  const effectiveProvided = new Map(provided)
+  for (const [provider, members] of plannedProviders) {
+    for (const member of members) if (!effectiveProvided.has(member)) effectiveProvided.set(member, provider)
+  }
   for (const item of normalized.packages) {
     // Machine-local development dependencies (link:/file:/path) are sacred:
     // never replace them with registry versions, even with allowUpgrade=true.
     if (Object.prototype.hasOwnProperty.call(local, item.name)) {
       actions.push({ ...item, current: local[item.name], action: 'keep', local: true, destructive: false })
+      continue
+    }
+    // Carried by machine-local member checkouts (see the provider scan above): nothing to install,
+    // and nothing to report as missing — but the row stays visible so "the framework is not
+    // installed here" is explained rather than silent.
+    if (localProviders.has(item.name)) {
+      actions.push({ ...item, current: null, action: 'keep', localProvider: true, localMembers: localProviders.get(item.name), destructive: false })
       continue
     }
     if (!item.platforms.includes(platform)) {
@@ -145,13 +216,26 @@ export function planEnvironment({ manifest, platform = detectPlatform(), install
     // removed. If a top-level copy also exists the profile has two copies; report that as a
     // duplicate instead of silently picking one (there is no safe automatic fix: the user has
     // to decide whether to drop the standalone install or the framework).
-    const provider = provided.get(item.name)
+    const provider = effectiveProvided.get(item.name)
     if (provider) {
+      // Adoption: this member is installed standalone and the provider is taking it over in the
+      // same plan. It has to leave the profile — the provider's patch inserts it, and a second
+      // top-level copy would run the same plugin twice. Emitted after the provider's own install
+      // (see migrationActions) so the profile never loses the member before its carrier lands.
+      if (adoptionRemovals.get(provider)?.has(item.name) && current != null) {
+        migrationActions.push({ ...item, current, action: 'remove', destructive: true, supersededBy: provider })
+        continue
+      }
+      // `pending` marks the member as provided only after this plan installs the provider: the
+      // profile has nothing on disk yet, so an operator reading the preview must not mistake it
+      // for "already installed".
+      const pending = plannedProviders.has(provider) && installed[item.name] == null
       actions.push({
         ...item,
         current: current ?? null,
         action: 'keep',
         provided: provider,
+        pending,
         duplicate: current != null,
         destructive: false,
       })
@@ -188,6 +272,10 @@ export function planEnvironment({ manifest, platform = detectPlatform(), install
     }
     actions.push(entry)
   }
+  // Adoption removals go last: every install/version-change above (including the provider's own
+  // install) has already been queued, so the carrier is in place before a member it supersedes is
+  // uninstalled. `supersededBy` lets the executor skip a removal whose provider failed to install.
+  actions.push(...migrationActions)
   // Explicit removals: only installed registry packages, never machine-local dev links,
   // and never anything the manifest did not name.
   const removeBlockers = []

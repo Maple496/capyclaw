@@ -36,18 +36,18 @@ const titles = {
   browser: '### Browser 桥(layers/l3-suites/browser/)',
   wall: '### Wall 桥(layers/l3-suites/wall/)',
   mail: '### Mail 邮件工作台(layers/l3-suites/mail/)',
-  capyclaw: '### CapyClaw 顶栏会话标签宿主(layers/l3-suites/capyclaw/)',
   rsp: '### RSP 远程屏幕(layers/l3-suites/rsp/)',
 }
-const order = ['libs', 'infra', 'tools', 'official', 'ppt', 'canvas', 'browser', 'wall', 'mail', 'capyclaw', 'rsp']
+const order = ['libs', 'infra', 'tools', 'official', 'ppt', 'canvas', 'browser', 'wall', 'mail', 'rsp']
 
 function groupOf(rel) {
   if (SUPPORT_LIBS.includes(rel)) return 'libs'
+  /* l4-shell 必须先于 layers/ 的兜底判断：否则官方外壳全被归进 infra，official 分组永远空。 */
+  if (rel.startsWith('layers/l4-shell/')) return 'official'
   if (rel.startsWith('layers/')) return 'infra'
   if (rel.startsWith('tooling/tools/')) return 'tools'
-  if (rel.startsWith('layers/l4-shell/')) return 'official'
-  /* 直装套件（capyclaw/rsp）的根目录本身可发布，无尾斜杠也要归档。 */
-  const bridge = /^A\/projects\/(ppt|canvas|browser|wall|mail|capyclaw|rsp)(\/|$)/.exec(rel)
+  /* 直装套件（rsp）的根目录本身可发布，无尾斜杠也要归档。 */
+  const bridge = /^A\/projects\/(ppt|canvas|browser|wall|mail|rsp)(\/|$)/.exec(rel)
   return bridge ? bridge[1] : null
 }
 

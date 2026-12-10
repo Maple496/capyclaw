@@ -24,19 +24,22 @@ const NPM_CLI = path.join(path.dirname(process.execPath), 'node_modules/npm/bin/
 const PROBE_NAME = '@capyclaw/capyclaw-framework-probe'
 
 // Published app suites (exact pins) and the entry tool + routing domain each must contribute.
+// `@capyclaw/capyclaw-suite` is retired (2026-12-09): its two workbenches — the top-bar tab host
+// and the file center — are framework members now, so file_put belongs to phase A, not to a suite.
 const SUITES = [
   { name: '@capyclaw/ppt-suite', version: '2.5.82', tool: 'ppt_capabilities', domain: 'ppt' },
   { name: '@capyclaw/browser-suite', version: '0.2.51', tool: 'browser_capabilities', domain: 'browser' },
   { name: '@capyclaw/canvas-suite', version: '0.3.54', tool: 'canvas_capabilities', domain: 'canvas' },
   { name: '@capyclaw/rsp-suite', version: '0.1.8', tool: 'rsp_capabilities', domain: 'rsp' },
   { name: '@capyclaw/mail-suite', version: '0.1.1', tool: 'mail_status', domain: 'mail' },
-  // `tool` = that suite's own entry tool in the parent's face list. capyclaw-suite's is file_put (its file-center
-  // row); capyclaw_health belongs to the framework's own `capyclaw` member and so cannot tell the two apart.
-  { name: '@capyclaw/capyclaw-suite', version: '0.1.10', tool: 'file_put', domain: null },
   { name: '@capyclaw/wall-suite', version: '0.1.6', tool: null, domain: null },
 ]
 const BASE_SERVICES = ['@capyclaw/foundation', '@capyclaw/tool-host', '@capyclaw/service-host', '@capyclaw/asset-service', '@capyclaw/service-broker', '@capyclaw/editor-host']
 const REMOVED_SUITE = '@capyclaw/wall-suite'
+// `capyclaw_status` answers with the manager's platform vocabulary (windows/macos/linux), not
+// `process.platform` (win32/darwin/linux). Hardcoding 'windows' made this phase fail on macOS —
+// the very platform where the tab host used to go missing, so it looked like a product defect.
+const HOST_PLATFORM = process.platform === 'win32' ? 'windows' : process.platform === 'darwin' ? 'macos' : 'linux'
 
 async function waitFor(check, timeout) {
   const deadline = Date.now() + timeout
@@ -226,7 +229,7 @@ export async function verifyFrameworkDsh({ root = ROOT, env = process.env, frame
     step('npm-install-framework', ['install', '--ignore-scripts', '--no-audit', '--no-fund', frameworkSpec, `file:${probeTarball}`], profile)
     const expected = JSON.parse(fs.readFileSync(path.join(frameworkDir, 'framework.json'), 'utf8'))
     summary.expectedRows = expected.rows.map((r) => r.id)
-    const knownTools = ['capyclaw_status', 'capyclaw_manifest', 'capyclaw_health', ...SUITES.filter((s) => s.tool).map((s) => s.tool)]
+    const knownTools = ['capyclaw_status', 'capyclaw_manifest', 'capyclaw_health', 'file_put', ...SUITES.filter((s) => s.tool).map((s) => s.tool)]
     const a = await boot('A-framework-only', { bundles: [], install: [`file:${probeTarball}`], knownTools, callTool: 'capyclaw_status' })
     const A = { failures: a.exit.code === 0 ? [] : [`host exited with code ${a.exit.code}`] }
     summary.phases.A = A
@@ -241,12 +244,14 @@ export async function verifyFrameworkDsh({ root = ROOT, env = process.env, frame
     A.capyclawTools = a.state.diagnostics.knownTools
     if (!a.state.diagnostics.knownTools.capyclaw_status) A.failures.push('framework member `capyclaw` did not register capyclaw_status')
     A.toolCall = a.state.diagnostics.toolCall
-    if (a.state.diagnostics.toolCall?.result?.platform !== 'windows') A.failures.push(`capyclaw_status did not answer through the framework: ${JSON.stringify(a.state.diagnostics.toolCall)}`)
+    if (a.state.diagnostics.toolCall?.result?.platform !== HOST_PLATFORM) A.failures.push(`capyclaw_status did not answer through the framework: ${JSON.stringify(a.state.diagnostics.toolCall)}`)
     A.routings = a.state.diagnostics.toolHost.routings || null
     A.toolHostPresent = a.state.diagnostics.toolHost.present
     if (!A.toolHostPresent) A.failures.push('toolHost service missing with framework alone')
     A.frameworkTools = Object.keys(a.state.diagnostics.knownTools).filter((name) => a.state.diagnostics.knownTools[name])
     if (!a.state.diagnostics.knownTools.capyclaw_health) A.failures.push('framework member `capyclaw` did not register capyclaw_health')
+    // `file_put` is the file-center member's face; its HTTP side is covered by verify-framework-web.mjs.
+    if (!a.state.diagnostics.knownTools.file_put) A.failures.push('framework member `capyclaw-file-center` did not register file_put')
     A.suiteToolsLeaked = SUITES.filter((s) => s.tool && a.state.diagnostics.knownTools[s.tool])
     if (A.suiteToolsLeaked.length) A.failures.push(`app tool faces present without any app suite: ${A.suiteToolsLeaked.map((s) => s.tool).join(', ')}`)
 
@@ -286,7 +291,7 @@ export async function verifyFrameworkDsh({ root = ROOT, env = process.env, frame
     const bundleC = bundleOf(c.state, '@capyclaw/framework')
     if ((bundleC?.rows.length ?? 0) !== expected.rows.length) C.failures.push(`framework rows changed after uninstalling ${REMOVED_SUITE}: ${bundleC?.rows.length}`)
     if (bundleOf(c.state, REMOVED_SUITE)) C.failures.push(`${REMOVED_SUITE} still listed as a bundle after uninstall`)
-    if (c.state.diagnostics.toolCall?.result?.platform !== 'windows') C.failures.push('framework member stopped answering after an app uninstall')
+    if (c.state.diagnostics.toolCall?.result?.platform !== HOST_PLATFORM) C.failures.push('framework member stopped answering after an app uninstall')
     C.pluginsActive = activeEntries(c.state).length
 
     summary.failures = [...A.failures.map((f) => `A: ${f}`), ...B.failures.map((f) => `B: ${f}`), ...C.failures.map((f) => `C: ${f}`)]

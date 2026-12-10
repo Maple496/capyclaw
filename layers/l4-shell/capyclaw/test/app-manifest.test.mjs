@@ -4,7 +4,7 @@ import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
 
-import { buildRuntimeManifest, normalizeDataDirPath, validateRuntimeManifest } from '@capyclaw/foundation/abi'
+import { buildRuntimeManifest, normalizeDataDirPath, validateRuntimeManifest } from '@capyclaw/foundation/app-manifest'
 import { findInstalledApp, planUninstall, purgePlannedDataDirs, readInstalledApps } from '../lib/app-manifest.mjs'
 import { dispatchWizard } from '../index.js'
 

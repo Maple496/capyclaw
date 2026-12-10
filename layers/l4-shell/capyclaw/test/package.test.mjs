@@ -31,9 +31,10 @@ test('starter manifest is exactly the user-authoritative bundle scope', async ()
   const expected = [
     'billion-context', '@capyclaw/core',
     '@capyclaw/browser-suite', '@capyclaw/ppt-suite', '@capyclaw/canvas-suite', '@capyclaw/rsp-suite',
-    '@capyclaw/capyclaw-suite',
     '@capyclaw/session-keeper', '@capyclaw/session-tabs', '@capyclaw/window-kit', '@capyclaw/portal-hud',
     '@capyclaw/wall-suite', '@capyclaw/caption-map', '@capyclaw/skin-clean', '@capyclaw/framework',
+    // 2026-12-09: @capyclaw/capyclaw-suite was retired — its two workbenches (the top-bar tab host
+    // and the file center) now ship inside @capyclaw/framework, so no app-suite row remains for them.
     // App suites registered on 2026-12-09. They were installed in real profiles (and one of them
     // published) but missing here, which made the ownership sweep report them as leftovers to
     // delete. They stay optional because they cannot all be auto-installed yet: mail-suite's
@@ -43,10 +44,12 @@ test('starter manifest is exactly the user-authoritative bundle scope', async ()
   for (const name of expected) assert.ok(byName[name], `manifest must include ${name}`)
   assert.equal(MANIFEST.packages.length, expected.length, 'manifest must contain exactly the authoritative scope')
   // Library packages / suite members shipped inside a parent bundle are NOT standalone install
-  // targets (installBundle refuses non-bundles); they arrive nested inside their parent.
+  // targets (installBundle refuses non-bundles); they arrive nested inside their parent. The
+  // top-bar tab host and the file center belong to this list even though they now ship inside
+  // @capyclaw/framework: they are members, not apps, so they cannot be installed on their own.
   for (const name of [
     '@capyclaw/browser-workbench', '@capyclaw/canvas-workbench', '@capyclaw/ppt-workbench',
-    '@capyclaw/wall-workbench', '@capyclaw/capyclaw-workbench',
+    '@capyclaw/wall-workbench', '@capyclaw/capyclaw-workbench', '@capyclaw/capyclaw-file-center',
     '@capyclaw/rsp-workbench', '@capyclaw/document-workbench', '@capyclaw/portal', '@capyclaw/skills-service',
     '@capyclaw/suite-kit', '@capyclaw/plugin-kit', '@capyclaw/plugin-validator', '@capyclaw/ppt-editor',
   ]) assert.equal(byName[name], undefined, `non-bundle library ${name} must not be a direct install target`)
@@ -75,16 +78,21 @@ test('starter manifest is exactly the user-authoritative bundle scope', async ()
   // demand, never pushed onto every user's profile (it would also drag plugin-validator in).
   assert.equal(byName['@capyclaw/publisher'], undefined, 'author-only publisher must not be a starter install target')
   // `optional: true` is the real "do not download this for a new user" switch (required:false
-  // is display-only). Six qualify: the standalone empty-state wall (portal-hud already ships a
-  // complete built-in one), the CapyClaw brand skin, the environment framework (2026-12-09
-  // user-authorized registration: it compiles the member rows above into one bundle, so a fresh
-  // profile keeps installing the members individually; a profile that adopts the framework keeps
-  // it managed instead of being reported as an out-of-scope package), and the three app suites
-  // that cannot be installed from a clean registry yet (see the expected list above). All stay
-  // managed once present.
+  // is display-only). Four qualify: the standalone empty-state wall (portal-hud already ships a
+  // complete built-in one), the CapyClaw brand skin, and the three app suites that cannot be
+  // installed from a clean registry yet (mail-suite's member @capyclaw/mail-workbench is not
+  // published; unkernel/demo are private). All stay managed once present.
+  //
+  // 2026-12-10 (user-authorized): @capyclaw/framework is NO LONGER optional. It is the only
+  // carrier of capyclaw-workbench (the top-bar tab host) and capyclaw-file-center, and neither
+  // can be installed on its own — so an optional framework meant a freshly installed profile had
+  // no tab host at all and the top bar sat on "⚠ 宿主标签服务未就绪，请重启宿主". The manifest now
+  // installs the framework by default; its member rows stay listed so they keep being managed on
+  // older profiles, and the planner uses the generated member snapshot to avoid installing a
+  // second top-level copy.
   const optional = MANIFEST.packages.filter((p) => p.optional === true).map((p) => p.name).sort()
   assert.deepEqual(optional, [
-    '@capyclaw/demo-suite', '@capyclaw/framework', '@capyclaw/mail-suite',
+    '@capyclaw/demo-suite', '@capyclaw/mail-suite',
     '@capyclaw/skin-clean', '@capyclaw/unkernel-suite', '@capyclaw/wall-suite',
   ])
   // Exactly one provider declares "my members are already inside me". A second provider would
@@ -92,7 +100,7 @@ test('starter manifest is exactly the user-authoritative bundle scope', async ()
   const providers = MANIFEST.packages.filter((p) => p.provider === true).map((p) => p.name)
   assert.deepEqual(providers, ['@capyclaw/framework'])
   for (const item of MANIFEST.packages) {
-    if (item.provider) assert.equal(item.optional, true, 'the provider is opted into, never forced on a fresh profile')
+    if (item.provider) assert.equal(item.optional, undefined, 'the provider carries the tab host, so a fresh profile must install it')
     else assert.equal(item.provider, undefined, `${item.name} must not claim to provide other listed packages`)
   }
   for (const item of MANIFEST.packages) if (item.optional) assert.equal(item.required, false, `${item.name} is optional, so it cannot also be required`)

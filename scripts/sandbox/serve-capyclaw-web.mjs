@@ -57,7 +57,7 @@ async function main() {
     const packageDirs = [
       path.join(ROOT, 'layers/l0-foundation/capyclaw-plugin-kit'),
       path.join(ROOT, 'layers/l0-foundation/capyclaw-foundation'),
-      path.join(ROOT, 'artifacts/suites/capyclaw/package'), // capyclaw suite（先 npm run assemble:capyclaw）
+      path.join(ROOT, 'artifacts/framework/package'), // 框架（先 npm run assemble:framework）：2026-12-09 起顶栏标签宿主/文件中心是它的成员
     ]
     const tarballs = []
     for (const [i, dir] of packageDirs.entries()) {
@@ -66,7 +66,7 @@ async function main() {
       tarballs.push(path.join(tarballsDir, packed.filename))
     }
     // No probe: the real web host supplies webServer. Base rows mirror the QA profile.
-    fs.writeFileSync(path.join(profile, 'package.json'), JSON.stringify({ name: `dsh-profile-${profileName}`, private: true, dsh: { profile: { bundles: ['capyclaw'] } }, dependencies: {} }, null, 2))
+    fs.writeFileSync(path.join(profile, 'package.json'), JSON.stringify({ name: `dsh-profile-${profileName}`, private: true, dsh: { profile: { bundles: ['@capyclaw/framework'] } }, dependencies: {} }, null, 2))
     fs.writeFileSync(path.join(profile, 'cordis.patch.yml'), JSON.stringify([{ insert: [
       { id: 'system-prompt', name: '@deepseek-ai/dsh-system-prompt', config: { includeRuntimeContext: false } },
       { id: 'tools', name: '@deepseek-ai/dsh-tools' },

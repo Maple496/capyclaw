@@ -1,0 +1,9 @@
+# @capyclaw/capyclaw-workbench bundle patch：顶栏会话标签的宿主半。
+#
+# 本包只贡献一行：它没有工具面，只把 tab-store 真源 + /capyclaw/session-tabs/{state,admit,close,move}
+# 挂到宿主 web 前缀上；客户端投影由 @capyclaw/session-keeper / session-tabs 读取。
+# 2026-12-09 起它是 @capyclaw/framework 的成员（原先挂在 app 套件 capyclaw-suite 里）：顶栏是
+# 每个 profile 都要的环境能力，不能依赖「额外装一个 app」才出现。
+- insert:
+    - id: capyclaw-workbench
+      name: "@capyclaw/capyclaw-workbench"

@@ -1,6 +1,6 @@
 {
   "name": "@capyclaw/capyclaw-workbench",
-  "version": "0.1.11",
+  "version": "0.1.12",
   "description": "CapyClaw 顶栏会话标签宿主（标准接口版）：tab-store 唯一真源 + /capyclaw/session-tabs/{state,admit,close,move} + 工作区补登记 + running reconciler；宿主能力经 os.web 前缀路由与 os.sessions 状态端口访问。",
   "type": "module",
   "main": "./plugin.mjs",
@@ -33,6 +33,7 @@
   "files": [
     "plugin.mjs",
     "lib/",
+    "cordis.patch.yml",
     "README.md"
   ],
   "license": "MIT",
@@ -50,6 +51,6 @@
   "repository": {
     "type": "git",
     "url": "git+https://github.com/Maple496/capyclaw.git",
-    "directory": "layers/l3-suites/capyclaw/workbench"
+    "directory": "layers/l4-shell/capyclaw-workbench"
   }
 }

@@ -13,7 +13,7 @@ import {
 } from '../lib/assets.mjs'
 
 /* 假文件中心：只实现 mail 侧用到的 put / materialize 两面，行为对齐
-   layers/l3-suites/capyclaw/file-center 的 store.put（幂等由 file-center 保证，这里只需回条目）。 */
+   layers/l4-shell/capyclaw-file-center 的 store.put（幂等由 file-center 保证，这里只需回条目）。 */
 function fakeFileCenter() {
   const puts = []
   const items = new Map()

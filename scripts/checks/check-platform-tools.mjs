@@ -28,7 +28,7 @@ const MODE_GATE_REL = 'layers/l1-drivers/capyclaw-tool-host/src/mode-gate.mjs'
 
 /** owner 包 → 源码目录（注册点只能落在这里）。 */
 const OWNER_DIRS = new Map([
-  ['@capyclaw/file-center', 'layers/l3-suites/capyclaw/file-center'],
+  ['@capyclaw/file-center', 'layers/l4-shell/capyclaw-file-center'],
   ['@capyclaw/capyclaw', 'layers/l4-shell/capyclaw'],
 ])
 

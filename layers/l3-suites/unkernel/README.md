@@ -92,7 +92,7 @@ npm run check:assemble:unkernel
 
 # 注册（⚠️ install 会重写 dshSuiteKit.suites，一次传全部本地套件）
 node layers/l2-libraries/capyclaw-suite-kit/bin/dsh-suite.mjs install \
-  layers/l3-suites/capyclaw layers/l3-suites/rsp layers/l3-suites/mail layers/l3-suites/unkernel --profile desktop
+  layers/l3-suites/rsp layers/l3-suites/mail layers/l3-suites/unkernel --profile desktop
 
 # 单测（fake SDK，毫秒级）
 npm --prefix layers/l3-suites/unkernel/workbench test
