@@ -21,10 +21,11 @@ import { execFileSync } from 'node:child_process'
 import { fileURLToPath } from 'node:url'
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', '..')
+const NPM_CLI = path.join(path.dirname(process.execPath), 'node_modules/npm/bin/npm-cli.js')
 const KEEP = new Set(['@capyclaw/framework'])
 const MESSAGE =
   '@capyclaw/* 的独立包已于 2026-12 停止维护：能力已收敛进 @capyclaw/framework（框架）与 app suite 独立仓。请改用框架包。'
-const SCAN_DIRS = ['layers', 'tooling', 'mirror', 'archive']
+const SCAN_DIRS = ['layers', 'tooling']
 const args = process.argv.slice(2)
 const apply = args.includes('--apply')
 const onlyIdx = args.indexOf('--only')
@@ -81,9 +82,22 @@ if (!apply) {
 let failed = 0
 for (const name of targets) {
   try {
-    execFileSync('npm', ['deprecate', name, MESSAGE], { cwd: ROOT, stdio: 'pipe' })
+    // 覆盖已有 deprecation 文案时 registry 要求 --force（否则 422 Unprocessable Entity）。
+    const cmdArgs = ['deprecate', name, MESSAGE, '--force']
+    const viaNode = fs.existsSync(NPM_CLI)
+    execFileSync(viaNode ? process.execPath : 'npm', viaNode ? [NPM_CLI, ...cmdArgs] : cmdArgs, { cwd: ROOT, stdio: 'pipe' })
     console.log(`✓ ${name}`)
   } catch (err) {
+    const full = `${err.stderr || ''}${err.stdout || ''}`
+    if (/422|Unprocessable Entity/i.test(full)) {
+      // registry 拒绝把已存在的同文案再写一遍（PUT 422）。已有文案即视为完成。
+      console.log(`= ${name}  已是退役文案，跳过`)
+      continue
+    }
+    if (/(^|\s)(E404|404)\b/.test(full) || /404 Not Found|is not in this registry/i.test(full)) {
+      console.log(`- ${name}  未发布到 npm，跳过`)
+      continue
+    }
     failed += 1
     const text = `${err.stderr || ''}${err.stdout || ''}`.trim().split('\n').slice(-2).join(' | ')
     console.error(`✗ ${name}  ${text || err.message}`)
