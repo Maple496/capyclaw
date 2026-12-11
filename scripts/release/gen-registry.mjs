@@ -10,7 +10,7 @@ import fs from 'node:fs'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
 
-import { discoverPlugins } from '../../tooling/tools/capyclaw-plugin-release/lib/index.mjs'
+import { allPublishableDirs } from '../lib/publish-set.mjs'
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', '..')
 const OUT = path.join(ROOT, 'meta', 'capyclaw-registry.json')
@@ -45,7 +45,7 @@ function entryOf(dir) {
   }
 }
 
-const plugins = discoverPlugins().map(entryOf).sort((a, b) => a.name.localeCompare(b.name))
+const plugins = allPublishableDirs().map(entryOf).sort((a, b) => a.name.localeCompare(b.name))
 
 const existing = fs.existsSync(OUT) ? JSON.parse(fs.readFileSync(OUT, 'utf8')) : {}
 const next = {

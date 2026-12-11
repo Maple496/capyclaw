@@ -11,11 +11,11 @@
 ## 子目录
 
 ```
-checks/        静态与交付闸：check-*（导出/patch/基石层/输出位置/自包含/registry 一致性）、
+checks/        静态与交付闸：check-*（导出/patch/基石层/自包含/registry 一致性）、
                validate-all-plugins（全部插件结构校验）
-release/       发布编排：release（全链）、clean（dist 回收）、bump（版本）、
-               gen-registry / gen-npm-table（清单生成）
-verify/        verify-delivery（交付证据全链）、verify-standalone（每个 zip 解压可运行）
+release/       框架发布：release-framework（装配→验证→发布）、bump（版本）、
+               gen-registry / gen-npm-table（清单生成）、deprecate-legacy（历史包退役）
+verify/       发布前验证（verify-dsh：真机激活三阶段）
 e2e/           L1–L8 各层实现 + harness（L1 套件清单按 tooling/build 的新装配管线
                expandBasePackages + composeSuites 校验，不再调旧 suite:compose CLI）
 sandbox/       隔离环境验证（真实 dsh 激活、安装契约）

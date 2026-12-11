@@ -10,10 +10,7 @@
 
 ### guides/
 开发指南和教程
-- **plugin-development.md** - 插件开发完整指南
-- **plugin-packaging.md** - 插件打包与分发
 - **plugin-ux-standard.md** - 插件用户体验标准
-- **plugin-quick-reference.md** - 快速参考手册
 - **service-integration.md** - 服务集成指南
 - **history/skin-aurora.md** - 极光皮肤（已归档）：token 皮肤插件的源码工程、构建、打包与安装
 
@@ -39,12 +36,11 @@
 - [reports/real-dsh-verification.md](reports/real-dsh-verification.md) - 前期真实 dsh 环境验证（浏览器操控）
 - [reports/foundation-hardening.md](reports/foundation-hardening.md) - 生命周期/Host 加固、当前源码真实 dsh 验证及交付审计
 - [PUBLISHING.md](PUBLISHING.md) - 发布到 npm
-- [PLUGIN_DISTRIBUTION.md](PLUGIN_DISTRIBUTION.md) - 插件分发机制
 - [SECURITY.md](SECURITY.md) - npm 包所有权与插件安全配置
 
 ## 快速开始
 
-- 插件开发：[guides/plugin-development.md](guides/plugin-development.md)
+- 插件 / 套件开发与打包：已随 app suite 迁到 `../capyclaw-app-suites/docs/guides/`
 - 发布流程：[PUBLISHING.md](PUBLISHING.md)
 
 ## 文档维护原则

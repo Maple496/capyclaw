@@ -8,8 +8,8 @@
 
 - **唯一对外发布**：维护框架代码 → `npm run assemble:framework` 拼装 `@capyclaw/framework`
   → `npm run release:framework -- --publish --confirm` 同步到 npm。npm 之外没有别的发布对象。
-  （仓库内的 zip / `artifacts/dist` / `index.json` 等构建与离线分发产物属于构建流水线，
-  不随本规则删除，也不得拿来当「多发一个包」的旁路；是否退出另行决定。）
+  （zip 交付链、`artifacts/dist`、根 `index.json` 等离线分发产物已于 2026-12-11 退役并移出仓库；
+  本仓不再保留它们，也不得拿来当「多发一个包」的旁路。）
 - **npm 上只维护一个包**：`@capyclaw/framework`。`@capyclaw/*` 的基建库 / 桥 / skill / workbench /
   工具链**都不再同步到 npm**；历史已发布版本留在 registry，不再发新版，按需要逐步 deprecate。
 - **不得新增多包发布路径**：不加「多发一个包」的脚本 / 清单 / CI 步骤；`meta/npm-table.md` 与 README

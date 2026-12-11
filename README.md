@@ -36,7 +36,7 @@ layers/l2-libraries/    库层：suite-kit / capyclaw-core / window-kit / portal
 layers/l4-shell/        外壳层：portal-hud / portal-hud-host / session-keeper / session-tabs / caption-map / chat-slot / skin-clean / delegation-channel / capyclaw
 
 tooling/build/          框架拼装与构建基建（assemble-framework / base / 镜像准入）
-tooling/tools/          校验与旧 zip 链工具（plugin-validator、plugin-release）
+tooling/tools/          校验工具（plugin-validator）
 tooling/scripts/        运维脚本与旧产物检查脚本
 artifacts/framework/    框架拼装产物（npm 发布源，gitignored）；仓库不保存其它构建产物
 docs/ meta/ scripts/    文档、生成清单与准入表、运维入口（scripts/README.md）
@@ -48,7 +48,7 @@ docs/ meta/ scripts/    文档、生成清单与准入表、运维入口（scrip
 | 层 | 放什么 | 谁消费 |
 |---|---|---|
 | **layers/** | 四层源码（L0 基石 → L4 外壳，依赖单向向下） | 框架拼装与发布 |
-| **tooling/** | 构建/拼装/打包/校验工具，唯一实现 | `npm run build` / `assemble` / `release` / `check` |
+| **tooling/** | 构建/拼装/校验工具，唯一实现 | `npm run build` / `assemble:framework` / `release:framework` / `check` |
 | **artifacts/** | 拼装产物（gitignored） | 框架拼装产物 `artifacts/framework`（npm 发布源） |
 
 `@capyclaw/core` 是公共基建的唯一声明点，源码在 `layers/l2-libraries/capyclaw-core`（2026-12-11 从 `mirror/official` 收进 `layers/`）：foundation / tool-host / service-host / asset-service / service-broker / editor-host 这些服务提供行只在它的 `cordis.patch.yml` 里插一次，因此任一功能包都能单独卸载，不会再撞 `bundle-in-use`。
@@ -73,7 +73,7 @@ package-lock.json   依赖锁
 .nvmrc              Node 版本（CI 读取）
 .gitignore / .gitattributes
 
-meta/capyclaw-registry.json      仓库插件清单（zip 分发与结构检查用；npm run gen-registry 生成，不再是 npm 发布集合）
+meta/capyclaw-registry.json      框架包清单（结构检查用；npm run gen-registry 生成，不是 npm 发布集合）
 meta/foundation.allowlist.json   基石层准入表：raw 逃生舱（当前为空）/ drivers 驱动层 / grandfathered 登记豁免（npm run check:foundation 读取）
 meta/npm-table.md                npm 包清单（只列框架包；npm run gen-npm-table 生成，README 内嵌同源）
 ```
@@ -110,13 +110,9 @@ npm run test:all                # 各包单元/契约测试
 npm run release:framework       # 发布干跑（装配 + 验证，不发布）
 npm run release:framework -- --publish --confirm   # 真发布到 npm
 npm run check:assemble:framework# 拼装产物是否落后于源码（CI 常态闸）
-npm run release                 # 旧 zip 链（保留待退役，不是框架发布路径）
-npm run clean                   # dist 回收计划（dry-run）；clean:apply 执行
 ```
 
-旧 zip 交付链（`release*` / `verify:delivery` / `verify:standalone`）仍留在仓库里，
-按 AGENTS.md「仓库定位」一节属于保留待退役项，**不是**框架发布路径；框架发布只看
-`release:framework`。
+旧 zip 交付链（`release*` / `verify:delivery` / `verify:standalone` / `clean`）已于 2026-12-11 退役并移出仓库，本仓不再保留离线分发产物；发布只看 `release:framework`。
 
 ---
 
@@ -135,7 +131,7 @@ layers/     运行时基建（四层，依赖单向向下；只列各层实际�
   l4-shell/        外壳层：独立插件，见下方
 
 tooling/build/    框架拼装与构建基建：assemble-framework.mjs / base.mjs / check-image-admission.mjs / lib/
-tooling/tools/    插件工具链：plugin-validator（结构与规范校验）、plugin-release（旧 zip 链）
+tooling/tools/    插件工具链：plugin-validator（结构与规范校验）
 tooling/templates/ 插件模板
 
 layers/l4-shell/   独立插件（框架成员，随框架包分发）
@@ -219,6 +215,5 @@ npm 上本仓只维护一个包 [`@capyclaw/framework`](https://www.npmjs.com/pa
 
 - [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) — 架构与依赖方向
 - [docs/PUBLISHING.md](docs/PUBLISHING.md) — 发布流程
-- [docs/PLUGIN_DISTRIBUTION.md](docs/PLUGIN_DISTRIBUTION.md) — 插件分发
 - [docs/guides/](docs/guides/) — 插件开发指南
 - [docs/CONTRIBUTING.md](docs/CONTRIBUTING.md) — 贡献指南
