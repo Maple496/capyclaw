@@ -82,13 +82,11 @@ npm run test:build
 npm run test:foundation
 
 # 稳定交付闸：以上全部 + e2e L1–L5（离线、确定性）
-npm run verify:delivery
+npm run check
 
 # 安装当前本地源码 tarball，检查精确版本和模块导入（不代表 dsh 激活）
-npm run verify:delivery -- --with-install
 
 # foundation/Host 改动需追加真实 dsh 激活与 L6 浏览器验证
-npm run verify:delivery -- --with-install --with-browser --with-dsh
 ```
 
 基础交付闸与真实宿主认证分开：普通改动跑基础闸，foundation/Host 改动必须追加 `--with-dsh`。
@@ -166,10 +164,10 @@ git push origin feature/my-feature
 ### 创建新插件
 
 ```bash
-npm run create-plugin -- --name dsh-my-plugin
+npm run validate-plugin -- <插件目录>
 ```
 
-详见 [插件开发指南](guides/plugin-development.md)
+框架插件结构见 [插件结构规范](reference/plugin-structure.md)；app 套件开发见 `../capyclaw-app-suites/docs/guides/`
 
 ### 插件结构
 
@@ -195,7 +193,7 @@ npm run validate-plugin -- path/to/plugin
 - [ ] 代码遵循项目规范
 - [ ] 新插件基于 `@capyclaw/foundation` 接口开发（`npm run check:foundation`）
 - [ ] 添加了必要的测试
-- [ ] `npm run verify:delivery` 全绿
+- [ ] `npm run check` 与 `npm run test:all` 全绿
 - [ ] 更新了相关文档
 - [ ] 提交信息清晰准确
 - [ ] 没有提交构建产物（`out/`）

@@ -36,10 +36,7 @@ npm run bootstrap -- --full
 npm run assemble:framework  # 拼装框架产物 → artifacts/framework/package
 npm run check              # 构建漂移 + exports/patches/foundation + 产物位置与新鲜度 + registry 一致性 + npm 清单
 npm run test:all           # 框架全部包的测试（按 package 逐个 npm test）
-npm run verify:install     # 沙箱安装形态验证（见下）
 npm run release:framework  # 框架包：装配 → pack → 自包含闸 → 真机验证（不发布）
-npm run release            # zip + index + 整源包 + 源校验（离线分发链，保留待退役）
-npm run clean              # dist 回收计划（dry-run）；clean:apply 执行
 ```
 
 > npm 上只维护框架包：`npm run release:framework`（装配 → 漂移闸 → pack → 自包含闸 → 真机验证 →
@@ -52,20 +49,11 @@ npm run clean              # dist 回收计划（dry-run）；clean:apply 执行
 行尾：仓库以 `.gitattributes` 锁定 `eol=lf`（lock 的 sha256 与 build --check 的
 字节级比对都依赖确定行尾；Windows 上 `core.autocrlf=true` 的检出会破坏一致性）。
 
-## 沙箱安装形态验证（dsh 用户视角）
+## 安装形态验证（已迁到 app 仓）
 
-模拟「dsh 删除全部插件 → npm 全量重装 → 实测」：
-
-```bash
-npm run verify:install                # 全链：安装 + 加载 + canvas 真浏览器 + ppt 冒烟
-npm run verify:install -- --keep      # 保留沙箱目录供排查
-npm run verify:install -- --skip-browser
-```
-
-- registry 里**已发布**的包直接从 npm registry 安装（真实用户路径）
-- **未发布**包走 `npm pack` tarball 同批安装（等价发布后形态，发布顺序见 PUBLISHING.md）
-- 沙箱目录名**故意含空格**（`dsh plugin sandbox-*`）——Windows 用户路径的经典翻车点，全程无 shell 拼接
-- 断言：依赖树 0 UNMET、28 插件 cordis 加载、canvas 22 工具真浏览器链路、ppt 27 工具冒烟
+模拟「dsh 删除全部插件 → npm 全量重装 → 实测」的安装链验证已随 app 套件迁到 `../capyclaw-app-suites`：
+`npm --prefix ../capyclaw-app-suites run verify:install`（`--keep` / `--skip-browser` 参数一致）。
+框架侧只剩发布闸：`npm run release:framework`（见下）。
 
 ### 发布闸（`release:framework` 内置）
 

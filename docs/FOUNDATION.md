@@ -1,3 +1,7 @@
+> **状态（2026-12-11）**：本文是 2026-11 的目标态文档，部分规划项与工具路径已迁出本仓——
+> 生成器 / 桥构建 / 套件流水线 / zip 交付链都不再在这里；现行结构见 [ARCHITECTURE.md](ARCHITECTURE.md)
+> 与 [reference/plugin-structure.md](reference/plugin-structure.md)。
+
 # 基石层（Foundation）：把插件工程做成一台操作系统
 
 本文定义 dsh 插件工程的**长期演化方向**。结论先行：
@@ -105,7 +109,7 @@ exec / workbench / proc / plugins / assets / caps。
 `./runtime` 是唯一给宿主用的入口（独立技能服务、测试夹具）：它导出 `createKernel`，
 让宿主以与 dsh 完全相同的方式装配插件。**应用插件不得 import 它**，准入闸会拒绝。
 
-选一个包而不是两个，是因为当前 23 个插件（17 个应用 + 6 个驱动）全在一仓、`release-all` 一起发，单版本号是资产而非负担。
+选一个包而不是两个，是因为框架成员（l0/l1/l2/l4 的包）由 `@capyclaw/framework` 内联成一个发布包、共用框架版本号，单版本号是资产而非负担。
 但 `./kit` 这个子路径必须现在就留：将来第三方生态需要独立演进时，它可以原地变成 re-export，
 消费方一行不改。这是唯一"现在不做、以后会疼"的点。
 
@@ -360,7 +364,7 @@ export const { name, inject, apply } = createPlugin({
 - 插件作者**没有机会**忘记 `inject`、忘记能力声明、忘记健康检查——这些不再是他写的东西。
 - 内核**第一次拥有统一入口**：所有插件在同一个 loader 里实例化，日志、trace、超时、错误边界只写一次。
 - 新增一种插件形态 = 在 ABI 加一个构建器，存量插件一行不改。
-- 形状要变 = 改 ABI 一处 + 全量重生，而不是改 23 个包。
+- 形状要变 = 改 ABI 一处 + 全量重生，而不是改每个成员的包。
 
 ### 5.5 强制与逃生舱
 
@@ -382,7 +386,7 @@ export const { name, inject, apply } = createPlugin({
 | 其余 official 插件 | 8 | 按接口归类；无对应接口者用 `rawPlugin` 并登记 |
 
 skill 包一项当年就有 1305 行逐字节重复。这条迁移已完成：现在 15 个 skill 包
-（ppt 8 / canvas 4 / browser 3）的 `plugin.mjs` 全由 `tooling/build/bridge-build.mjs` 生成
+（ppt 8 / canvas 4 / browser 3）的 `plugin.mjs` 全由 app 仓的 `tooling/build/bridge-build.mjs` 生成
 （`createPlugin` + `skillProvider`），源码里已经没有手写的 `lib/index.mjs` / `lib/provider.mjs`。
 
 ---
@@ -434,11 +438,11 @@ skill 包一项当年就有 1305 行逐字节重复。这条迁移已完成：�
 
 - 新建 `@capyclaw/foundation`，`ctx.os` 全部委托现有六个服务包。
 - 存量插件不动；新插件一律 `ctx.os`。
-- `capyclaw-plugin-generator` 脚手架改为描述符形状——新插件从第一天起就是对的。
+- `capyclaw-plugin-generator` 脚手架（已随 app 套件迁到 `../capyclaw-app-suites/tooling/tools/`）改为描述符形状——新插件从第一天起就是对的。
 - 选一个 bridge（建议 browser）整体改走 `ctx.os` 作为样板。
 
 **闸**：browser 全量 `e2e-all` 通过，插件目录内 `listen`/`spawn` 计数为 0，
-且脚手架生成的示例插件能通过 `validate-all`。
+且脚手架生成的示例插件能通过 `npm run validate-plugin`。
 
 ### P2 运行时内核
 
@@ -452,7 +456,7 @@ skill 包一项当年就有 1305 行逐字节重复。这条迁移已完成：�
 - 11 个描述符构建器 + `createPlugin` + loader + 接口 schema 校验 + 冲突检测。
 - 加载器拒绝导出 `apply` 的应用插件（`E_PLUGIN_SHAPE`）。
 - 15 个 skill 包机械迁移：删 `lib/index.mjs` 与 `lib/provider.mjs`，换成 6 行 `plugin.mjs`。
-- `bridge-build` 模板改为产出描述符，`cordis.patch.yml` 由 loader 派生。
+- app 仓的 `bridge-build` 模板改为产出描述符，`cordis.patch.yml` 由 loader 派生。
 
 **闸**：21 个 bridge 生成包全量重生，`composition.lock.json` 与 `gen-registry --check` 一致；
 15 个 skill 包的 `lib/` 目录下只剩 `plugin.mjs`；`grep -r "export function apply" B/` 为空（豁免项除外）。
@@ -469,7 +473,7 @@ skill 包一项当年就有 1305 行逐字节重复。这条迁移已完成：�
 - 拆出 `./kit` 为独立包版本线，第三方只依赖 foundation。
 - 发布一份第三方示例插件，走完所有闸。
 
-**闸**：示例插件在无仓内源码的情况下通过 `validate-all` 与 e2e。
+**闸**：示例插件在无仓内源码的情况下通过 `npm run validate-plugin` 与 e2e（e2e 在 app 仓）。
 
 ---
 
@@ -545,7 +549,7 @@ const lazy = (init) => { let p; return () => (p ??= init()) }
 
 ### 10.5 默认路径即正确路径
 
-`tooling/tools/capyclaw-plugin-generator` 的脚手架必须直接生成 foundation 结构：
+`../capyclaw-app-suites/tooling/tools/capyclaw-plugin-generator` 的脚手架必须直接生成 foundation 结构：
 入口 `inject = ['os']`、package.json 带 `requires.capabilities`、不带 `server.listen` 样板。
 
 如果脚手架的默认产物是旧写法，那么十年后也不会有人用新写法。

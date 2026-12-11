@@ -122,11 +122,11 @@ export const { name, inject, apply } = defineDriver({
 | 闸 | 命令 | 失败条件 |
 |---|---|---|
 | 基石层准入 | `npm run check:foundation` | 未归类；raw 未登记；raw 到期；driver 元数据/入口/服务声明不符；普通应用访问 ctx；import 内部实现；vendoring；本地路径依赖 |
-| 迁移入口测试 | `npm run test:migration` | 标准/raw 入口无法挂载，或丢失原 inject |
+
 | 构建一致性 | `npm run check` 内的 `build --check` | 生成产物与源码漂移 |
 | 导出面 | `npm run check:exports` | 导出目标不存在或越界 |
 | 生命周期/适配器 | `npm run test:foundation` | 内核、loader、适配器回归 |
-| e2e | `npm run test:e2e` | 任一层失败 |
+| e2e（app 仓） | `../capyclaw-app-suites` 的 `npm run test:e2e` | 任一层失败 |
 
 `npm run check` 已包含基石层准入。CI 红即不得合并、不得发布。
 
@@ -142,12 +142,13 @@ export const { name, inject, apply } = defineDriver({
 整改后的稳定输出（**样例，2026-11 整改当时的历史快照；现状见下方表格与 `npm run check:foundation` 实时输出**）：
 
 ```text
-42 个插件，标准迁移 27，raw 0，driver 5，豁免 10（阶段 P0），跳过 suite 8
+成员清单以 `meta/plugin-contracts.json` 与 `npm run check:foundation` 的输出为准
+（2026-12-11 起 app 套件已迁出本仓，本文统计是当时快照）
 ```
 
 | 分类 | 数量 | 成员 |
 |---|---:|---|
-| 标准接口 | 26 | 11 个套件 skill 包（`createPlugin`+`skillProvider`）+ 已迁 ABI 的独立插件 + 三个桥套件工作台（browser/ppt/canvas，`workbench@1`）+ 三个直连套件宿主（mail/rsp/unkernel，`workbench@1`）+ 网关（gateway，`own-server@1` 多前缀 + `tool-provider@1`）+ 文件中心（file-center，`own-server@1`+`service-provider@1`+`native-tools@1`）+ 顶栏标签宿主（capyclaw-workbench，`own-server@1`+`os.sessions`）（明细以 `npm run check:foundation` 为准） |
+| 标准接口 | 见闸输出 | 11 个套件 skill 包（`createPlugin`+`skillProvider`）+ 已迁 ABI 的独立插件 + 三个桥套件工作台（browser/ppt/canvas，`workbench@1`）+ 三个直连套件宿主（mail/rsp/unkernel，`workbench@1`）+ 网关（gateway，`own-server@1` 多前缀 + `tool-provider@1`）+ 文件中心（file-center，`own-server@1`+`service-provider@1`+`native-tools@1`）+ 顶栏标签宿主（capyclaw-workbench，`own-server@1`+`os.sessions`）（明细以 `npm run check:foundation` 为准） |
 | raw 逃生舱 | 0 | 2026-12-03 已清空：capyclaw-file-center 迁 `own-server@1` 多前缀 + `service-provider@1` + `native-tools@1`；capyclaw-workbench 迁 `own-server@1` 前缀 + `os.sessions` 状态端口（publisher 已归档移出；gateway 已于 2026-12-02 迁出；browser/ppt/canvas 与直连 mail/rsp/unkernel 均已迁 `workbench@1`；wall 套件已于 2026-12-11 退役） |
 | driver 驱动层 | 5 | asset-service、editor-host、service-broker、service-host、tool-host |
 | 登记豁免 | 10 | 见 allowlist 的 grandfathered 段（均带 until + reason；2026-12-10 移除环境管理器 capyclaw 后为 10，含框架 bundle） |
@@ -178,9 +179,9 @@ export const { name, inject, apply } = defineDriver({
 ## 五、新插件开发流程
 
 ```bash
-npm run create-plugin -- <name>     # 脚手架直接产出 foundation 形状
+npm run validate-plugin -- <目录>   # 插件结构 / 字段 / 入口校验
 npm run test:foundation             # 内核/适配器测试
-npm run test:migration              # 入口挂载测试
+
 npm run check                       # 含基石层准入
 ```
 

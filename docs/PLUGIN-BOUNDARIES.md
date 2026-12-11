@@ -1,5 +1,9 @@
 ﻿# 插件边界：分层、契约与真源
 
+> **路径口径（2026-12-11）**：文中 `layers/l3-suites/...`、`artifacts/suites/...` 均指独立仓
+> `../capyclaw-app-suites` 内路径；本仓不再有这些目录。app 套件标准见该仓 `docs/`。
+
+
 > 目标：**高内聚、低耦合、单一真源**。
 > 这份文档回答三个问题：每个包只做什么（内聚）、包之间靠什么说话（耦合）、每份状态谁说了算（真源）。
 > 强制手段不是文档，是 `npm run check:contracts` —— 契约登记表在 `meta/plugin-contracts.json`，代码与登记对不上就红。

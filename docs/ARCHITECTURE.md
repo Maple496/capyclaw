@@ -68,7 +68,7 @@ npm run check:assemble:framework # 产物与源码漂移检查（sourceHash）
 [spec/plugin-abi.md](spec/plugin-abi.md) 与 [reference/plugin-structure.md](reference/plugin-structure.md)。
 
 改框架对外 API 时，跑 `npm run test:all` 与
-[reference/unification-verification.md](reference/unification-verification.md) 里的验证矩阵。
+[history/unification-verification.md](history/unification-verification.md) 里的验证矩阵。
 
 ## 6. 发布
 

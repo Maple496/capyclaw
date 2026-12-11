@@ -78,8 +78,7 @@ node layers/l2-libraries/capyclaw-suite-kit/bin/dsh-suite.mjs validate <suite-di
 
 ```bash
 # 在仓库根目录执行
-node tooling/tools/capyclaw-plugin-generator/bin/create-plugin.mjs \
-  --name dsh-my-service \
+npm --prefix ../capyclaw-app-suites run create-plugin -- --name dsh-my-plugin   # 起项目：app 仓脚手架；落地后在本仓跑 npm run validate-plugin -- <目录> \
   --type service \
   --title "My Service" \
   --port 39500 \
@@ -149,12 +148,11 @@ node layers/l2-libraries/capyclaw-suite-kit/bin/dsh-suite.mjs install \
 ## 方案 C：带 UI 的插件
 
 ```bash
-node tooling/tools/capyclaw-plugin-generator/bin/create-plugin.mjs \
-  --name dsh-my-ui --type ui --port 39501 \
+npm --prefix ../capyclaw-app-suites run create-plugin -- --name dsh-my-plugin   # 起项目：app 仓脚手架；落地后在本仓跑 npm run validate-plugin -- <目录> --type ui --port 39501 \
   --out ./my-plugins --domain my-ui --yes
 ```
 
-生成的 `editor/` 会被 `server/relay.mjs` 静态托管在 `/`。UI 规则见 [plugin-ux-standard.md](plugin-ux-standard.md)：
+生成的 `editor/` 会被 `server/relay.mjs` 静态托管在 `/`。UI 规则见 `../capyclaw-app-suites/docs/guides/plugin-ux-standard.md`：
 
 - 打开即工作，不显示“未连接/待命/重连”；
 - 多窗口后打开者自动抢占，旧窗口静默待命；

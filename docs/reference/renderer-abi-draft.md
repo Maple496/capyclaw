@@ -2,7 +2,7 @@
 
 > 状态：**草案，未实现、未接闸**（2026-12-09）。用途是把计划里第 4 条「渲染层做成独立 app」
 > 的讨论收敛成可评审的形状；评审通过后再落声明、闸门与迁移。
-> 先读 [ARCHITECTURE.md §八 双轨契约面](../ARCHITECTURE.md) 与 [APP-STANDARD.md](../APP-STANDARD.md)：
+> 先读 [ARCHITECTURE.md §八 双轨契约面](../ARCHITECTURE.md) 与 [APP-STANDARD.md](../../capyclaw-app-suites/docs/APP-STANDARD.md)：
 > 本草案不新造概念，只把已有的「UI 线」写清楚，并把宿主 GUI 侧的呈现扩展也纳入同一套说法。
 
 ## 一、现状：呈现层有两个目的地，契约只覆盖了其中一个

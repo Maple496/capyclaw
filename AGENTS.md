@@ -42,9 +42,11 @@
   子进程（如 `notepad.exe`）在调用结束时被回收。「窗口开没开」只能用 `rsp_screen` 抓帧看。
 - 事故记录（2026-11-26）：「打开我的电脑然后再打开 c 盘」时会话未钉工作台（全领域工具面），AI 先走 pwsh，
   因退出码 1 + `Get-Process explorer` 为空误判「窗口被清理」，绕了 14 次工具调用才转 RSP 完成。
-- 部署：改 `../capyclaw-app-suites/layers/l3-suites/rsp/skill`（技能摘要/正文）或 `../capyclaw-app-suites/layers/l3-suites/rsp/workbench`（MCP instructions）后，
-  跑 `npm run assemble:rsp` 同步到 `artifacts/suites/rsp/package`，**重启宿主**后新会话生效；
-  自检 `npm run check:assemble:rsp`。
+- 部署：改 `../capyclaw-app-suites/layers/l3-suites/rsp/skill`（技能摘要/正文）或
+  `../capyclaw-app-suites/layers/l3-suites/rsp/workbench`（MCP instructions）后，
+  到 `../capyclaw-app-suites` 执行 `npm run assemble:rsp`（产物在其 `artifacts/suites/rsp/package`），
+  **重启宿主**后新会话生效；自检 `npm --prefix ../capyclaw-app-suites run check:assemble:rsp`。
+  本仓的 `artifacts/suites` 已移除——套件的构建与产物都在 app 仓。
 
 ## 能力路由规范（2026-11-26 用户提出）
 

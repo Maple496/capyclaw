@@ -15,7 +15,7 @@
 npm run check          # 全部静态闸（含隐私闸 check:privacy）
 npm run test:build     # 改了构建脚本 / 渲染层
 npm run test:all       # 跨包单测
-npm run verify:delivery # 完整交付闸（发 PR 前建议跑）
+npm run test:all       # 全部包测试（发 PR 前建议跑）
 ```
 
 只改文档时至少跑 `npm run check:privacy`。

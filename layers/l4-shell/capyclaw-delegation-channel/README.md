@@ -86,7 +86,7 @@ ppt / rsp / works`，而 `mail`、`linux` 都是合法派发目标）。拿它�
 > 3. **子代理不得调用「父会话锁定领域」的工具**（执行期拒绝）。
 
 第 3 条的理由不是洁癖，而是数据归属：ppt 的 deck、canvas 的文档都按会话绑定在父会话的 store 里
-（`layers/l3-suites/ppt/src/server/store/sessions.mjs` 的 `sessionId:key`）。子代理是独立会话，
+（app 仓 `../capyclaw-app-suites/layers/l3-suites/ppt/src/server/store/sessions.mjs` 的 `sessionId:key`）。子代理是独立会话，
 它写出来的东西父会话看不到 ⇒ 必须由父会话自己用 `kind_*` 工具完成。
 
 其余一律放行：子代理去 `browser_*` 采集、用 `mail_compose` 存草稿、用 `write` 落文件，都不拦。

@@ -2,7 +2,8 @@
 
 > 状态：2026-12-03 起草，作为 P5 收敛的目标基线。
 > 取代：`meta/foundation.allowlist.json` 里逐包写 reason 的豁免机制。
-> 适用范围：`layers/**` 所有带 `dsh` 字段的包，以及生成模板（`tooling/build/app-scaffold.mjs`、`bridge-build.mjs`）与检查器。
+> 适用范围：`layers/**` 所有带 `dsh` 字段的包，以及检查器。套件模板（`app-scaffold.mjs` / `bridge-build.mjs`）
+> 已随 app 套件迁到 `../capyclaw-app-suites/tooling/build/`。
 
 ## 0. 一句话规则
 
@@ -131,7 +132,7 @@ export const { name, inject, apply } = createPlugin({
 | B4 | delegation-channel / skin-clean / caption-map | 契约测试 |
 | B5 | rsp-agent-win / ppt-editor / capyclaw bundle；删除 allowlist | 全量 e2e + 宿主重启冒烟 |
 
-每批固定顺序：改 ABI/接口 → 单测 → `npm run check` → `npm run assemble` + `check:assemble` → `node scripts/e2e-all.mjs --layer <L>` → 需肉眼确认的由用户重启宿主查看。
+每批固定顺序：改 ABI/接口 → 单测 → `npm run check` → `npm run assemble:framework` + `check:assemble:framework` → app 仓 e2e（`../capyclaw-app-suites`）→ 需肉眼确认的由用户重启宿主查看。
 
 ## 7. 反例（明确不做）
 

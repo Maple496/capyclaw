@@ -98,10 +98,14 @@ toolHost.declareRouting('my-domain', ROUTING)   // 直通 modeGate
 
 1. `npm run test:tool-host` —— `test/routing.test.mjs` 是规范契约测试，钉死不变量：
    未锁定有表、锁定态让位、`registry.ROUTING` 自动接线、缺卡只警告一次、多套件汇成一张表。
-2. 重新拼装：桥式套件 `npm run build:ppt` / `build:canvas` / `build:browser` → `npm run assemble`；
+2. 重新拼装：套件在独立仓 `../capyclaw-app-suites` 里构建——桥式套件 `npm --prefix ../capyclaw-app-suites run build:ppt` /
+   `build:canvas` / `build:browser` → `npm --prefix ../capyclaw-app-suites run assemble`；直拼套件
+   `npm --prefix ../capyclaw-app-suites run assemble:rsp`。**内嵌在套件包里的 tool-host 副本必须一起刷新**
    直拼套件 `npm run assemble:rsp`。**内嵌在套件包里的 tool-host 副本必须一起刷新**
    （`npm run assemble` 会从 `layers` 重新 vendor），否则运行时还是旧代码。
-3. `npm run check:assemble` / `check:assemble:rsp` 确认产物最新。
+3. `npm --prefix ../capyclaw-app-suites run check:assemble` / `check:assemble:rsp` 确认产物最新。
+
+本仓侧的验证只有一条：`npm run test:tool-host`（路由表本身在 `layers/l1-drivers/capyclaw-tool-host`）。
 4. **重启宿主**，新开会话看系统提示里是否出现该领域的路由卡行。
 
 ## 6. 不要这样做
