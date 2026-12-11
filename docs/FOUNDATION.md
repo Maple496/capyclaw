@@ -243,7 +243,7 @@ ctx.os.net.mcp({ name: 'browser', tools: ['browser_*'], mount: '/mcp' })
 ### 入口
 
 应用插件不写装配代码，只导出 `createPlugin` 生成的 `name / inject / apply`（详见第五节）。
-真实样板见 `archive/official/capyclaw-ddr0-client/plugin.mjs`：
+真实样板（`capyclaw-ddr0-client`，已移出本仓，存档于 `../capyclaw-attic/`）：
 
 ```js
 // browser-workbench/plugin.mjs

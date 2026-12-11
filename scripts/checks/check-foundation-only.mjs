@@ -96,7 +96,7 @@ function collectPlugins() {
       visit(child, depth + 1)
     }
   }
-  for (const base of ['layers', 'archive/b-suites']) {
+  for (const base of ['layers']) {
     const dir = path.join(ROOT, base)
     if (fs.existsSync(dir)) visit(dir)
   }

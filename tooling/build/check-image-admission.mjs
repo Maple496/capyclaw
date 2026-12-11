@@ -58,7 +58,6 @@ function collectCopies() {
       push(join(suitesDir, suite, 'package', 'node_modules', '@capyclaw', 'tool-host'), `artifact:${suite}`)
     }
   }
-  if (!SHIPPED_ONLY) push(join(ROOT, 'mirror', 'official', 'capyclaw-tool-host'), 'official-drop')
 
   /* profile：顶层 @capyclaw/tool-host + 每个包内嵌 node_modules/@capyclaw/tool-host（递归）。 */
   const walkCapyclaw = (dir, origin) => {

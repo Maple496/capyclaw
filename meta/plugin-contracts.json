@@ -72,6 +72,14 @@
     },
     {
       "kind": "ctx-service",
+      "name": "capyclawCore",
+      "owner": "@capyclaw/core",
+      "status": "installed",
+      "readers": "诊断/排障（ctx.reflect.get）",
+      "note": "公共基建声明的聚合视图：哪些行已挂上、哪些缺失；只读诊断，不装配能力"
+    },
+    {
+      "kind": "ctx-service",
       "name": "serviceHost",
       "owner": "@capyclaw/service-host",
       "status": "installed",

@@ -25,12 +25,13 @@
 | --- | --- | --- |
 | `layers/l0-foundation/` | L0 | 契约底座：ABI、内核、插件 SDK（`capyclaw-foundation`、`capyclaw-plugin-kit`、`caption-map`） |
 | `layers/l1-drivers/` | L1 | 宿主驱动：每个包提供且只提供一个 `ctx` 服务（`service-host`、`service-broker`、`asset-service`、`editor-host`、`gateway`、`tool-host`） |
-| `layers/l2-libraries/` | L2 | 被套件组合的半成品，自身不挂载（`host-shell`、`portal`、`suite-kit`、`window-kit`） |
+| `layers/l2-libraries/` | L2 | 被套件组合的半成品，自身不挂载（`host-shell`、`portal`、`suite-kit`、`window-kit`、`capyclaw-core` 声明点） |
 | `layers/l4-shell/` | L4 | 外壳与呈现：只决定放到屏幕哪里，不持业务数据（会话与标签、文件中心、工作台、HUD、skin） |
 | `tooling/` | T | 构建工具，只在构建期运行，不属于运行期分层 |
 
 其它顶层目录：`scripts/`（框架自检、发布、探针）、`meta/`（分层/契约/清单/版本表）、
-`mirror/`（官方镜像）、`artifacts/`（构建产物）、`docs/`（框架文档）、`evolution/`（演进测试）。
+`artifacts/`（框架拼装产物，gitignored）、`docs/`（框架文档）。仓内只有框架材料：
+研究快照、历史归档、其它项目镜像都不在 `layers/` 之外另开顶层目录。
 
 **依赖方向**：L0 ← L1 ← L2/L4；同一层内允许互相引用；L2/L4 不得反向依赖 L1 的宿主实现细节，
 只通过 `ctx` 服务契约交互。框架源码**不得**依赖 `../capyclaw-app-suites/`（反向依赖由该仓负责）。

@@ -35,10 +35,10 @@ const BINARY_EXT = new Set([
 ])
 
 // 第三方随源码分发的目录：里面的上游作者信息不是本项目隐私，只查错误级（密钥/私钥）。
-const VENDOR_PREFIXES = ['research/', 'mirror/', 'archive/']
+const VENDOR_PREFIXES = []
 
 // 文档与测试里的示例地址不逐条报；错误级规则不受此限制。
-const WARN_QUIET_PREFIXES = ['docs/', 'research/', 'archive/', 'mirror/', 'evolution/']
+const WARN_QUIET_PREFIXES = ['docs/']
 
 const RULES = [
   {

@@ -32,17 +32,13 @@
 ```
 layers/l0-foundation/   基石层：foundation（ABI/内核）、plugin-kit
 layers/l1-drivers/      驱动层：service-host / tool-host / asset-service / editor-host / service-broker / gateway
-layers/l2-libraries/    库层：suite-kit / host-shell / window-kit / portal
+layers/l2-libraries/    库层：suite-kit / capyclaw-core / window-kit / portal
 layers/l4-shell/        外壳层：portal-hud / portal-hud-host / session-keeper / session-tabs / caption-map / chat-slot / skin-clean / delegation-channel / capyclaw
 
 tooling/build/          框架拼装与构建基建（assemble-framework / base / 镜像准入）
 tooling/tools/          校验与旧 zip 链工具（plugin-validator、plugin-release）
 tooling/scripts/        运维脚本与旧产物检查脚本
-mirror/                 公共基础组件成品（六组件 + 聚合包 @capyclaw/core），自带 index.json 与 dist/
-artifacts/              分发产物：dist（zip）、publish（独立插件 zip）、publish-c（组件 zip）、verify / snapshots、
-                        framework（框架拼装产物，npm 发布源）
-dist/                   只放跨类产物：source/（整源包）、verification/、runtime/
-archive/                归档（旧套件/项目、退役插件）
+artifacts/framework/    框架拼装产物（npm 发布源，gitignored）；仓库不保存其它构建产物
 docs/ meta/ scripts/    文档、生成清单与准入表、运维入口（scripts/README.md）
 ```
 
@@ -53,26 +49,18 @@ docs/ meta/ scripts/    文档、生成清单与准入表、运维入口（scrip
 |---|---|---|
 | **layers/** | 四层源码（L0 基石 → L4 外壳，依赖单向向下） | 框架拼装与发布 |
 | **tooling/** | 构建/拼装/打包/校验工具，唯一实现 | `npm run build` / `assemble` / `release` / `check` |
-| **mirror/** | 六个基础组件成品 + `@capyclaw/core` 聚合包；自带 `index.json` 与 `dist/` | 所有 CapyClaw 功能插件的共同前提 |
-| **artifacts/** | 分发产物与拼装中间产物（gitignored） | 框架拼装产物 `artifacts/framework`（npm 发布源）；旧 zip 链 |
+| **artifacts/** | 拼装产物（gitignored） | 框架拼装产物 `artifacts/framework`（npm 发布源） |
 
-`mirror/` 只装共用的基础组件，功能包留在 `layers/` 原地（只删掉 patch 里的公共行）。公共基建行只在 `@capyclaw/core` 里插一次，因此任一功能包都能单独卸载，不会再撞 `bundle-in-use`。代价是每个功能包都要求同一 profile 里启用 core（DSH 的 bundle manifest 没有依赖字段，无法自动带装）；`core` 的 zip 已把六个组件实体化，装一个包即基建齐备。`mirror/index.json` **不进**仓根 `index.json`，也不进整源包。
+`@capyclaw/core` 是公共基建的唯一声明点，源码在 `layers/l2-libraries/capyclaw-core`（2026-12-11 从 `mirror/official` 收进 `layers/`）：foundation / tool-host / service-host / asset-service / service-broker / editor-host 这些服务提供行只在它的 `cordis.patch.yml` 里插一次，因此任一功能包都能单独卸载，不会再撞 `bundle-in-use`。
 
-改组件或改 core 之后跑 `npm run d:sync`（同步 `layers/` → `mirror/`、重建 core、逐字节自检、出 zip、重建 mirror 索引）；提交前用 `npm run d:check`。workbench 是**成员包**（`dsh.member: true`，不带 `cordis.patch.yml`），`mcp-*` 行只由各自 suite 声明——这样套件与 workbench 同装也不会互相锁死卸载。
-
-跨层的东西留在仓根：`index.json`（源索引）、`dist/`（整源包、验证证据、运行时）、`scripts/`、`docs/`、`meta/capyclaw-registry.json`。
+跨层的东西只剩 `scripts/`、`docs/`、`meta/capyclaw-registry.json`。
 
 ## 根目录各是什么
 
 ```
 layers/             四层源码（l0-foundation / l1-drivers / l2-libraries / l4-shell）
 tooling/            构建、打包、校验、生成工具（build / tools / scripts / templates）
-mirror/             公共基础组件成品（六组件 + 聚合包 core），自带 index.json 与 dist/
-artifacts/          分发产物与拼装中间产物：dist / publish / publish-c / framework / verify / snapshots（gitignored）
-archive/            归档：旧套件与项目、退役插件
-research/           第三方研究快照（只读，不参与构建/发布；来源与许可证见 research/README.md）
-index.json          源索引：file 指向 artifacts/dist/...、artifacts/publish/...、artifacts/publish-c/...（gitignored）
-dist/               只放跨类产物：source/（整源包）、verification/、runtime/（gitignored）
+artifacts/          拼装产物：framework（框架包，npm 发布源；gitignored）
 docs/               文档（ARCHITECTURE / POLICY / guides / reference …），入口 docs/README.md，仓库布局见 docs/repo-layout.md
 meta/               生成清单与准入表（registry / npm-table / foundation.allowlist），勿手改
 scripts/            运维入口（bootstrap / checks|release|verify|…），见 scripts/README.md
@@ -143,7 +131,7 @@ app 套件不在本仓：源码与构建在独立项目 `capyclaw-app-suites`（
 layers/     运行时基建（四层，依赖单向向下；只列各层实际存在的包）
   l0-foundation/   基石层：@capyclaw/foundation（ABI/内核）、@capyclaw/plugin-kit（插件 SDK：HTTP/MCP、校验、打包、技能 provider）
   l1-drivers/      驱动层：service-host / tool-host / asset-service / editor-host / service-broker / gateway
-  l2-libraries/    库层：suite-kit（suite/domain 清单校验与组合）、host-shell、portal、window-kit
+  l2-libraries/    库层：suite-kit（suite/domain 清单校验与组合）、capyclaw-core（公共基建唯一声明点）、host-shell、portal、window-kit
   l4-shell/        外壳层：独立插件，见下方
 
 tooling/build/    框架拼装与构建基建：assemble-framework.mjs / base.mjs / check-image-admission.mjs / lib/
@@ -152,8 +140,7 @@ tooling/templates/ 插件模板
 
 layers/l4-shell/   独立插件（框架成员，随框架包分发）
   plugin-drop、portal-hud、portal-hud-host、chat-slot、caption-map、session-keeper、session-tabs、
-  skin-clean、delegation-channel、capyclaw；archive/ 保源码的退役件
-archive/b-suites/     私有组合入口（当前无在册套件；archive/ 存已归档组合）
+  skin-clean、delegation-channel、capyclaw（退役件与归档不在本仓）
 
 scripts/      仓库运维入口（校验、registry 生成、框架发布）
 docs/         工程文档（guides / reference）

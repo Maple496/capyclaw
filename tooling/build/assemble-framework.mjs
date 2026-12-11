@@ -164,7 +164,7 @@ function sourceHash({ declaration, members }) {
 
 /**
  * 成员目录索引：不猜目录名（`@capyclaw/capyclaw-workbench` 的目录是 `capyclaw/workbench`），
- * 而是扫 layers 各层（含一层子目录，如套件里的 workbench）与 mirror/official，
+ * 而是扫 layers 各层（含一层子目录，如套件里的 workbench）与 layers，
  * 以 package.json 的 name 建 name → dir 的索引。
  */
 let PACKAGE_INDEX = null
@@ -194,12 +194,6 @@ function packageIndex() {
       }
     }
   }
-  const mirror = path.join(REPO_ROOT, 'mirror', 'official')
-  if (fs.existsSync(mirror)) {
-    for (const entry of fs.readdirSync(mirror, { withFileTypes: true })) {
-      if (entry.isDirectory()) remember(path.join(mirror, entry.name))
-    }
-  }
   PACKAGE_INDEX = index
   return index
 }
@@ -218,7 +212,7 @@ function loadMembers(declaration) {
     if (seen.has(name)) throw new Error(`dsh.framework.members 重复：${name}`)
     seen.add(name)
     const dir = resolveMemberDir(name)
-    if (!dir) throw new Error(`成员 ${name} 解析不到实体目录（layers/{l0..l4}/* 或 mirror/official/*）`)
+    if (!dir) throw new Error(`成员 ${name} 解析不到实体目录（layers/{l0..l4}/* 或 layers/*）`)
     /**
      * app 套件永远不进环境框架（用户规则：apps 独立安装）。
      * 这里用结构判据而不是名单：实时发现的 app 声明与 l3-suites 层都不许当成员，

@@ -25,7 +25,7 @@ const CLASS_DIRS = CLASS_IDS.map((cls) => classDir(ROOT, cls))
  * 额外的合法产物根：D 是「公共基建收敛」的独立分发单元，自带 official/dist/index.json，
  * 不打进仓库根 index.json（同名包在 B 里还有一份旧形态，避免索引里出现重名）。
  */
-const EXTRA_DIST_DIRS = [path.join(ROOT, 'mirror', 'dist')]
+const EXTRA_DIST_DIRS = []
 const ALLOWED_DIST_DIRS = [...CLASS_DIRS, ...EXTRA_DIST_DIRS]
 /* `suites` 是 C 段拼装产物的稳定入口：真身是 artifacts/suites（junction），
  * 但 release 流水线（scripts/release/release.mjs 的 assemble 步）、

@@ -82,6 +82,22 @@
       "suite": false
     },
     {
+      "id": "core",
+      "name": "@capyclaw/core",
+      "version": "0.1.19",
+      "title": "CapyClaw 公共基建",
+      "description": "公共服务的唯一提供方：所有 CapyClaw 插件依赖它，而不是各自重复声明。",
+      "category": "service",
+      "platform": "both",
+      "dsh": "^0.2.0-rc.2",
+      "license": "MIT",
+      "path": "layers/l2-libraries/capyclaw-core",
+      "directory": "layers/l2-libraries/capyclaw-core",
+      "bundle": true,
+      "client": false,
+      "suite": false
+    },
+    {
       "id": "delegation-channel",
       "name": "@capyclaw/delegation-channel",
       "version": "0.1.2",
@@ -323,7 +339,7 @@
     }
   ],
   "categories": {
-    "services": 12,
+    "services": 13,
     "ui": 7,
     "tools": 1
   },
@@ -342,6 +358,6 @@
     "discord": "https://discord.gg/capyclaw",
     "email": "support@capyclaw.dev"
   },
-  "generatedAt": "2026-12-11T06:08:04.385Z",
+  "generatedAt": "2026-12-11T06:26:59.620Z",
   "generatedBy": "scripts/release/gen-registry.mjs"
 }

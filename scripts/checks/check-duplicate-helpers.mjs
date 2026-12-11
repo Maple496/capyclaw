@@ -122,7 +122,7 @@ const SKIP_DIRS = new Set([
   'vendor', 'fixtures', 'examples', 'archive',
 ])
 /* tooling/build 是产物生成器：桥接套件的宿主模板写在这里，漏扫它等于四个套件的宿主无人看守。 */
-const ROOTS = ['layers', 'tooling/tools', 'archive/legacy-projects', 'tooling/build', 'scripts']
+const ROOTS = ['layers', 'tooling/tools', 'tooling/build', 'scripts']
 
 function rel(target) {
   return path.relative(ROOT, target).split(path.sep).join('/')

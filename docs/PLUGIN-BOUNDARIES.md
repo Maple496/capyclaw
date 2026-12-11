@@ -24,7 +24,7 @@
 > 第 1 节的方向和层表不是口头约定：真源是 [`meta/architecture.json`](../meta/architecture.json)，闸是 [`scripts/checks/check-layers.mjs`](../scripts/checks/check-layers.mjs)，命令 `npm run check:layers`（已在 `npm run check` 链里）。改层级、加例外只改清单，不在代码或文档里再写一份。清单只描述本仓四层 + 工具层；套件仓有它自己的架构清单。
 
 - **归层按路径推导**：包在哪个层目录就属于哪层，不另存成员表；包名重复直接红（包名是 import 解析的唯一键）。
-- **四条硬规则**：① rank 小的层不得 import rank 大的层（逆向依赖）；② 同层默认允许；跨仓禁止——本仓任何层不得 import `../capyclaw-app-suites/`；③ 运行期代码不得 import `tooling/`、`scripts/`；④ 任何层不得 import `artifacts/`、`mirror/`、`archive/`。
+- **四条硬规则**：① rank 小的层不得 import rank 大的层（逆向依赖）；② 同层默认允许；跨仓禁止——本仓任何层不得 import `../capyclaw-app-suites/`；③ 运行期代码不得 import `tooling/`、`scripts/`；④ 任何层不得 import `artifacts/`。
 - **豁免不是放行**：例外逐条登记在清单 `exceptions`，必须写 `reason` 和 `until`（P0–P5）；阶段推进到 `until` 后自动变红，未命中的例外也变红（防止过期条目挂着）。
 - **扫描范围**：`test/`、`fixtures/`、`build/`、`scripts/`、`editor/`、`ui/` 等目录不参与——它们是测试夹具、构建期脚本或第三方资产，不是运行时依赖；运行期源码才受层规则约束。
 - **新增包/新 app 的接入标准**：放进对应层目录 → 包名唯一 → 运行时依赖只向下 → 新 app 放独立仓 `../capyclaw-app-suites/layers/l3-suites/<app>/` 并只依赖框架 → 清单里不需要登记成员（路径推导），只有例外才登记。构建脚本放包内 `build/`，不要混进运行期源码目录。
@@ -83,7 +83,7 @@
 | ~~`skills` / `skillsHttp` 服务~~ | **已清理**（2026-11-30）：`skillsHttp` 是无读者的假契约面，`skills-service` 是无人消费却常驻的独立进程，两者连同 `@capyclaw/skills-service` 包一并删除 | — |
 | ~~`caption-map` 一包四职~~ | **已拆**（2026-11-30）：聊天窗停靠独立成 `@capyclaw/chat-slot`，caption-map 只留区域映射 + 侧栏定宽 + `captionExtra` 挂载槽 | `captionExtra` 是 caption-map 自己布局里的锚点，拆出去会变成没有 layout owner 的服务，故保留 |
 | `portal-hud` | **一包四职已拆**（2026-12-03）：浏览器半 `@capyclaw/portal-hud`（标准 `client-panel@1`，保留主区舞台）+ 宿主半 `@capyclaw/portal-hud-host`（`/__portal_hud__` 的 state / wall / claim 三条 HTTP 路由 + 活动台账），两包之间只有 HTTP | 空态墙是「会话尚未认领工作台」的选择入口（`POST /__portal_hud__/claim` + `builtinWallRow`），不是废弃残留，删掉等于删掉用户进入工作台的唯一入口 |
-| `caption-map-macos` | 空操作垫片，macOS 已并入主包 | 已登记为 retired；源码已归档到 `archive/official/capyclaw-caption-map-macos`（2026-11-30） |
+| `caption-map-macos` | 空操作垫片，macOS 已并入主包 | 已登记为 retired；源码已移出本仓（2026-11-30，现存档于 `../capyclaw-attic/`） |
 
 ---
 

@@ -138,8 +138,7 @@ export const { name, inject, apply } = defineDriver({
 ## 四、当前状态（2026-11，审查整改后）
 
 分类与计数以 `npm run check:foundation` 的**实时输出为准**。扫描范围是本仓
-layers + layers/l4-shell + archive/b-suites（app 套件已迁到独立仓 `../capyclaw-app-suites`，不在此统计）；
-mirror/official 是 layers 的逐字节镜像，由 `npm run d:check` 校验，不在此重复统计。
+`layers` 与 `tooling`（app 套件已迁到独立仓 `../capyclaw-app-suites`，不在此统计）。
 整改后的稳定输出（**样例，2026-11 整改当时的历史快照；现状见下方表格与 `npm run check:foundation` 实时输出**）：
 
 ```text
@@ -171,7 +170,7 @@ mirror/official 是 layers 的逐字节镜像，由 `npm run d:check` 校验，�
   自动变红，目标 P5 前清空；当前允许如实登记（不再要求「必须为空」）。
 - raw 逃生舱规则保留（登记/reason/until）；当前 raw 段为空（0 条），`check:foundation` 不再有 raw 豁免。
   `own-server` / `runtime-driver` 的历史样板件（`llm-tempkey` 用 `own-server`，`scrapling` 用
-  `service-provider + runtime-driver + client-panel`）也已归档，示例保留在 `archive/official/`；
+  `service-provider + runtime-driver + client-panel`）也已退役，示例保留在仓外存档 `../capyclaw-attic/`；
   suite 的 `services.json` 生产路径不变。
 
 ---

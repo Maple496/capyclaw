@@ -23,7 +23,7 @@ const visibility = createVisibility(rootDir)
 
 const PLUGIN_DIRS = [
   { path: 'layers/l4-shell', required: true },
-  { path: 'archive/b-suites', required: true },    // suite 包（组合入口，private，不发 npm）
+    // suite 包（组合入口，private，不发 npm）
   { path: 'layers/l3-suites', required: false } // bridges 可选验证（递归含 plugin/ 深层的 suite 与 skill 包）
 ]
 

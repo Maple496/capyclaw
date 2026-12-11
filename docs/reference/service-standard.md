@@ -124,5 +124,5 @@ token 取 `DSH_BROKER_TOKEN`，没设时从 `$DSH_HOME/broker-token` 读（不�
 - 中间件：`layers/l1-drivers/capyclaw-service-broker`（README 有全部端点与 spec 说明）
 - 服务标准件：`layers/l1-drivers/capyclaw-service-host`（`createServiceApp`：路由/静态/
   healthz/metrics/单实例锁/优雅关闭）
-- 合规样板：`archive/official/capyclaw-port-sidebar`（只注入 URL，不拉服务）
+- 合规样板：`capyclaw-port-sidebar`（已移出本仓；只注入 URL，不拉服务）
 - 已迁移服务：`../capyclaw-app-suites/layers/l3-suites/ppt/artifacts/plugin/capyclaw-ppt-workbench`（relay standalone）

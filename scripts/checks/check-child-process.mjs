@@ -74,7 +74,7 @@ const DEBT = new Map()
 
 /* `build` 是构建脚本（esbuild/打包器本来就要 spawn），`artifacts` 是产物副本。 */
 const SKIP_DIRS = new Set(['node_modules', '.git', 'dist', 'artifacts', 'build', 'test', 'tests', 'coverage', 'bench', 'archive'])
-const ROOTS = ['layers', 'archive/b-suites']
+const ROOTS = ['layers']
 
 function rel(target) {
   return path.relative(ROOT, target).split(path.sep).join('/')

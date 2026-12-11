@@ -21,6 +21,10 @@
 - **app suite 源码位置（2026-12-11 起）**：套件源码已迁到同级独立仓 `../capyclaw-app-suites`
   （其内路径仍是 `layers/l3-suites/...`）。本文件下文凡是写 `../capyclaw-app-suites/layers/l3-suites/...`
   的路径都指该仓；本仓不再有 `layers/l3-suites`。
+- **本仓只有框架材料（2026-12-11 用户要求「保持绝对纯净、单一职责」）**：`research/`、`mirror/`、
+  `archive/`、`evolution/`、根级散落快照与临时产物都已移到仓外存档 `../capyclaw-attic/`
+  （`@capyclaw/core` 是唯一需要的框架成员，已收进 `layers/l2-libraries/capyclaw-core`）。
+  不得再把非框架材料、其它项目的镜像/归档/研究快照放进本仓。
 
 ## 桌面 GUI 任务路由规则（2026-11-26 用户提出）
 

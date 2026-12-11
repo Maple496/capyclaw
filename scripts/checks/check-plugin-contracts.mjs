@@ -22,7 +22,7 @@ import { auditCapabilities, CAPABILITY_KIND } from './lib/capability-audit.mjs'
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', '..')
 const REGISTRY = path.join(ROOT, 'meta', 'plugin-contracts.json')
-const SCAN_ROOTS = ['layers', 'archive/b-suites']
+const SCAN_ROOTS = ['layers']
 const SKIP_DIRS = new Set(['node_modules', '.git', 'dist', 'artifacts', 'archive', 'data', 'docs', 'test', 'tests'])
 
 const errors = []

@@ -29,7 +29,7 @@ function walk(dir) {
 }
 
 /* 与基石准入闸同范围：套件侧（layers/l3-suites、archive/b-suites）与 D 镜像的 patch 同样要过语法闸。 */
-for (const base of ['layers', 'archive/b-suites', 'mirror/official']) {
+for (const base of ['layers']) {
   const dir = path.join(ROOT, base)
   if (fs.existsSync(dir)) walk(dir)
 }
