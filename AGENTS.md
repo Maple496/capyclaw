@@ -1,5 +1,27 @@
 # 工作区规则（用户制定，AI 必须遵守）
 
+## 仓库定位与 npm 同步范围（2026-12-11 用户制定，最高优先级）
+
+用户要求原话：**「这个项目只做一件事情，就是更新框架代码，然后打包成框架插件，然后同步到 npm 上」**；
+**「以后这个项目同步到 npm 上只做一件事情，就是更新 capyclaw 的框架，其余的 npm 后续都需要陆续全部放弃关注」**；
+**「app suite 后续也不会放到这个项目上开发，我会把这些 app suite 放到别的项目里面，独立于这个框架项目」**。
+
+- **唯一对外发布**：维护框架代码 → `npm run assemble:framework` 拼装 `@capyclaw/framework`
+  → `npm run release:framework -- --publish --confirm` 同步到 npm。npm 之外没有别的发布对象。
+  （仓库内的 zip / `artifacts/dist` / `index.json` 等构建与离线分发产物属于构建流水线，
+  不随本规则删除，也不得拿来当「多发一个包」的旁路；是否退出另行决定。）
+- **npm 上只维护一个包**：`@capyclaw/framework`。`@capyclaw/*` 的基建库 / 桥 / skill / workbench /
+  工具链**都不再同步到 npm**；历史已发布版本留在 registry，不再发新版，按需要逐步 deprecate。
+- **不得新增多包发布路径**：不加「多发一个包」的脚本 / 清单 / CI 步骤；`meta/npm-table.md` 与 README
+  的 npm 表只列框架包（由 `check:npm-table` 从框架单一来源生成）。确需恢复多包发布，必须用户在当前
+  对话明确授权。
+- **app suite 不在本仓演进**：browser / ppt / canvas / rsp / mail / unkernel / demo 等后续迁到独立项目；
+  迁移完成前，本仓对它们的改动只限维持现状，不新开 app、不把它们当作发布对象。
+- 判据：凡出现「同步 npm / 发版」的请求，默认只指框架包；指向别的包时先说明它已不在范围内并请用户确认。
+- **app suite 源码位置（2026-12-11 起）**：套件源码已迁到同级独立仓 `../capyclaw-app-suites`
+  （其内路径仍是 `layers/l3-suites/...`）。本文件下文凡是写 `../capyclaw-app-suites/layers/l3-suites/...`
+  的路径都指该仓；本仓不再有 `layers/l3-suites`。
+
 ## 桌面 GUI 任务路由规则（2026-11-26 用户提出）
 
 - **GUI 级动作走 RSP**：用户说「打开我的电脑 / 某个盘 / 某个程序 / 某个窗口、双击图标、点按钮、看屏幕、
@@ -9,14 +31,14 @@
   （`browser_status` → `browser_navigate` → `browser_snapshot`），不是 RSP。`rsp_status` 显示
   `connected:true` 只说明常驻连接连上了本机——**自控是「进入 RSP 之后默认连哪台」，不是「什么时候该进
   RSP」**。事故记录（2026-11-27）：session-633bdda9「帮我打开我的 bilibili」被判成 GUI 动作、走了 RSP
-  抓屏，用户手动中断；根因之一是 browser 的路由卡没声明（已修，见 `layers/l3-suites/browser/test/routing.test.mjs`）。
+  抓屏，用户手动中断；根因之一是 browser 的路由卡没声明（已修，见 `../capyclaw-app-suites/layers/l3-suites/browser/test/routing.test.mjs`）。
 - **非 GUI 走 shell/文件工具**：读文件内容、批处理、构建、测试、查进程。
 - **禁止用「退出码 / 进程表」判断 GUI 成败**：`explorer.exe` 是单实例，已有 Explorer 在跑时新进程把请求
   handoff 给 shell 进程后立刻退出，**退出码 1 是正常**，且沙箱进程视图看不到它；而沙箱 shell 起的独立 GUI
   子进程（如 `notepad.exe`）在调用结束时被回收。「窗口开没开」只能用 `rsp_screen` 抓帧看。
 - 事故记录（2026-11-26）：「打开我的电脑然后再打开 c 盘」时会话未钉工作台（全领域工具面），AI 先走 pwsh，
   因退出码 1 + `Get-Process explorer` 为空误判「窗口被清理」，绕了 14 次工具调用才转 RSP 完成。
-- 部署：改 `layers/l3-suites/rsp/skill`（技能摘要/正文）或 `layers/l3-suites/rsp/workbench`（MCP instructions）后，
+- 部署：改 `../capyclaw-app-suites/layers/l3-suites/rsp/skill`（技能摘要/正文）或 `../capyclaw-app-suites/layers/l3-suites/rsp/workbench`（MCP instructions）后，
   跑 `npm run assemble:rsp` 同步到 `artifacts/suites/rsp/package`，**重启宿主**后新会话生效；
   自检 `npm run check:assemble:rsp`。
 
@@ -40,15 +62,41 @@
 - **验证**：`npm run test:tool-host`（`test/routing.test.mjs` 是契约测试）→ 重新拼装
   （桥式 `build:ppt|build:canvas|build:browser` + `assemble`；直拼 `assemble:rsp`，内嵌的
   tool-host 副本必须一起刷新）→ `check:assemble` / `check:assemble:rsp` → **重启宿主**。
-- **手写 embedded-host 的套件要显式声明卡**：`ppt` / `canvas` / `wall` 走 `build:plugin` 生成的模板
+- **手写 embedded-host 的套件要显式声明卡**：`ppt` / `canvas` 走 `build:plugin` 生成的模板
   （内部调 `toolHost.registerWithDsh(..., { domain })`，卡自动声明）；`browser` 是手写 embedded-host，
   必须在注册工具面时自己调 `modeGate.declareRouting('browser', registry.ROUTING)`。漏了这步的表现是
   **整行静默消失**（不报错、不 warn），模型只能靠工具描述猜领域——2026-11-27 那次误路由就是这么来的。
-  契约测试：`layers/l3-suites/browser/test/routing.test.mjs`；rsp 卡的排除项：`layers/l3-suites/rsp/workbench/test/routing.test.mjs`。
-- 现状：rsp / browser / ppt / canvas 四张卡已就位。不在表里的分两种：`wall` 没有工具面；
-  `capyclaw_*` 与 `file_*` 是直接 `ctx.tools.register` 的**跨领域基础设施**（环境自检、文件入库），
+  契约测试：`../capyclaw-app-suites/layers/l3-suites/browser/test/routing.test.mjs`；rsp 卡的排除项：`../capyclaw-app-suites/layers/l3-suites/rsp/workbench/test/routing.test.mjs`。
+- 现状：rsp / browser / ppt / canvas 四张卡已就位。不在表里的分两种：内置空态展示墙 `wall`
+  没有工具面（独立 `wall-suite` 已于 2026-12-11 退役）；
+  `file_*` 是直接 `ctx.tools.register` 的**跨领域基础设施**（文件入库；`capyclaw_*` 环境管理器已于
+  2026-12-10 随宿主删除，不再存在），
   不经领域路由、也不会被模式锁过滤，不需要卡。判据：走 `tool-host` 领域（会被收纳/过滤）⇒ 必须有卡。
   缺卡的领域运行时会 warn 一次，不阻断注册；补齐同样走上面三条路径之一。
+
+## 表面可见性接线规则（2026-12-11 用户提出）
+
+用户要求原话：**「所有 app suite 的地位应该是一样的，不要有什么特殊对待」**、**「每个 app 应该互相
+不影响，可以随时替换」**、**「框架等于操作系统，套件等于 app」**。所以可见性订阅器只有一条接线路径，
+不允许任何套件「特殊情况特殊处理」（那种特殊很快会变成漂移：内联副本、自带拷贝各写一份协议）。
+
+- **唯一实现**：`layers/l0-foundation/capyclaw-foundation/client/visibility.js`（字节真源）。
+  内核呈现面把它发在 `<mountPath>/visibility.js`（`attachSurfaceFace` 注册精确路由），
+  任何 app 的渲染面都能直接 `<script src="visibility.js">` 拿到同一份字节。
+- **表面只做两件事**：① `index.html` 里先加载 `<script src="visibility.js"></script>`；
+  ② 在页面脚本里 `window.CapyclawVisibility.attach({ suspendRender, resumeRender, rehydrate, onVisibility })`
+  实现自己的「停/起渲染面」。协议校验、ack、幂等、pagehide/bfcache、`dispose` 全部由内核客户端负责，
+  表面不得重复实现。
+- **UI 目录不得自带 `visibility.js`**：静态路由优先于内核正本，自带一份就等于制造第二份协议副本
+  （mail 曾自带并已漂移，2026-12-11 删除；browser/rsp 曾内联订阅器，同日删除）。
+- **闸**：`npm run check:visibility` 断言「加载 visibility.js + attach 钩子 + 不得自带副本」，
+  漂移直接 exit 1；负例验证方式：给任一 app 的 ui/ 放一份 `visibility.js`（应报错）。
+- 已有形态参考：`demo` / `unkernel` / `mail`（app.js 里 attach）、`browser` / `rsp`（index.html 内联
+  脚本里 attach），七类 app 全部同一形态；`ppt` / `canvas` 的 UI 在构建期注入，包内没有 `ui/`，
+  闸按跳过处理（其编辑器运行时走 `@capyclaw/document-workbench/client` 的订阅器）。
+- 契约测试：`../capyclaw-app-suites/layers/l3-suites/browser/test/ui-visibility.test.mjs` 与
+  `../capyclaw-app-suites/layers/l3-suites/rsp/workbench/test/ui-visibility.test.mjs` 现在都先加载真客户端字节再加载 UI，
+  测的是「UI + 真客户端」整条路径；协议只存在一份，删掉了所有 parity 断言。
 
 ## 顶栏会话标签规则（最高优先级，用户亲自制定）
 
@@ -155,6 +203,10 @@
   2026-11-25 退休），`rule-contract.cjs` 里钉该实现的断言随之失效。用户授权把契约更新到现状：
   白名单不变（`agent` 仍保留，供宿主侧派发直达真源），只删除/改写已不存在的实现形状断言
   （session-port、`getSnapshot()` 判活、host 路由字面量）。**不是**放宽白名单或恢复客户端纳入。
+- **2026-12-11 用户授权更新（当前对话确认）**：app suite 迁到 `../capyclaw-app-suites` 后，
+  `test/rule-contract.cjs` 里的 `workbenchDir` 由 `layers/l3-suites/capyclaw/workbench`
+  改为宿主真源 `layers/l4-shell/capyclaw-workbench`。**只改路径，65 条断言一条未动**，
+  仍钉死白名单/宿主-only running/关闭确认/不推断手势等规则。
 - 修改标签相关代码前，先读 `layers/l4-shell/capyclaw-session-keeper/README.md` 的规则节。
 - 工作区成员补登记（workspace-attach）只整理侧栏归属、**不加标签**，与本规则无关，保留。
 - **事故记录（三次复发，同一个形状）**：

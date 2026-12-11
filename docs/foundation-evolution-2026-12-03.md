@@ -1,4 +1,4 @@
-# 进化搜索复跑与 harness 修复（2026-12-03）
+﻿# 进化搜索复跑与 harness 修复（2026-12-03）
 
 > 本文数字均由 `evolution/` 脚本在本机真实运行产生；复现命令见文末。结论与判定口径由代码写死，
 > 不做「事后挑一个好看的数字」。
@@ -104,7 +104,7 @@ node evolution/validate.mjs \
 
 - `layers/l1-drivers/capyclaw-tool-host/bench/catalog-bench.mjs` 已有 909 会话 / 238 工具的真实调用样本，
   可把「常驻全量 vs 热常驻 + 冷目录」的驻留阈值做成基因（内存 × 召回）；
-- `layers/l3-suites/capyclaw/workbench/lib/tab-store.mjs` 的每次 `setMeta` 都是同步整表写，可评估
+- `../capyclaw-app-suites/layers/l3-suites/capyclaw/workbench/lib/tab-store.mjs` 的每次 `setMeta` 都是同步整表写，可评估
   reconciler 批量 admit 的持久化合并（需保持 5s 扫描与单写入者规则不变）；
 - service-broker / gateway 的 dispatch 微基准尚未进入基因组。
 

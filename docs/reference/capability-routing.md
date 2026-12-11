@@ -1,4 +1,4 @@
-# 能力路由规范（CAPABILITY-ROUTING）
+﻿# 能力路由规范（CAPABILITY-ROUTING）
 
 **规范性文档。** 一句话：**每个提供工具面的领域，必须声明一张路由卡**——它告诉模型
 「这个领域管什么、用户会怎么说、从哪个工具起步、什么不属于它」。没有卡，模型只能靠
@@ -57,7 +57,7 @@ const registry = toolHost.createRegistry(capabilities, { domain: 'rsp', routing:
 `modeGate.declareRouting(domain, card)`。套件不需要额外调用。
 
 **`domain` 必须等于套件 slug**（`rsp` 套件写 `rsp`、`mail` 写 `mail`、`unkernel` 写 `unkernel`）。
-会话模式锁的 kind 由**认领方**给出——展示墙 `/capyclaw/wall` 按 surfaces 行的 slug 认领，
+会话模式锁的 kind 由**认领方**给出——展示墙 `/__portal_hud__/wall` 按 surfaces 行的 slug 认领，
 `mode_status` 也只能锁「已知 kind」（= 各套件注册的 domain）；而 `modeGate` 判工具可见性用的是
 `domain === lock`。domain 一旦和 slug 不同名，被锁进该领域的会话就**一个工具都看不到**，
 只能靠 HTTP/子代理绕（事故见 §6 最后一条）。
@@ -118,28 +118,27 @@ toolHost.declareRouting('my-domain', ROUTING)   // 直通 modeGate
   ⇒ 工具面被清空，模型只能试不存在的技能名、翻源码、最后写 HTTP 硬调。同一次事故里锁的提示文案
   还在拼 `${kind}_*`，把模型又往死路推了一步——名字必须从卡里取，不能拼。
   回归测试：`test/mode-gate-awareness.test.mjs`（文案取卡上真名）、
-  `layers/l3-suites/unkernel/workbench/test/workbench.test.mjs`（`status.domain === 'unkernel'`）。
+  `../capyclaw-app-suites/layers/l3-suites/unkernel/workbench/test/workbench.test.mjs`（`status.domain === 'unkernel'`）。
 
 ## 7. 现状（2026-11-30）
 
 | 领域 | 卡位置 | order | 入口工具 |
 | --- | --- | --- | --- |
-| rsp | `layers/l3-suites/rsp/workbench/lib/tools.mjs` | 10 | rsp_status → rsp_screen |
-| browser | `layers/l3-suites/browser/src/mcp/tools/index.mjs` | 20 | browser_status → browser_navigate → browser_snapshot |
-| ppt | `layers/l3-suites/ppt/src/mcp/tools/index.mjs` | 30 | ppt_capabilities → ppt_outline → ppt_write |
-| canvas | `layers/l3-suites/canvas/src/mcp/tools/index.mjs` | 40 | canvas_capabilities → canvas_read → canvas_write_document |
-| unkernel | `layers/l3-suites/unkernel/workbench/lib/tools.mjs` | 50 | linux_term_exec |
-| demo | `layers/l3-suites/demo/workbench/lib/routing.mjs` | 500 | demo_text_stats |
+| rsp | `../capyclaw-app-suites/layers/l3-suites/rsp/workbench/lib/tools.mjs` | 10 | rsp_status → rsp_screen |
+| browser | `../capyclaw-app-suites/layers/l3-suites/browser/src/mcp/tools/index.mjs` | 20 | browser_status → browser_navigate → browser_snapshot |
+| ppt | `../capyclaw-app-suites/layers/l3-suites/ppt/src/mcp/tools/index.mjs` | 30 | ppt_capabilities → ppt_outline → ppt_write |
+| canvas | `../capyclaw-app-suites/layers/l3-suites/canvas/src/mcp/tools/index.mjs` | 40 | canvas_capabilities → canvas_read → canvas_write_document |
+| unkernel | `../capyclaw-app-suites/layers/l3-suites/unkernel/workbench/lib/tools.mjs` | 50 | linux_term_exec |
+| demo | `../capyclaw-app-suites/layers/l3-suites/demo/workbench/lib/routing.mjs` | 500 | demo_text_stats |
 
 不在表里的领域，分两种：
 
-- **没有工具面**：`wall`（纯 UI，不注册 MCP 工具）。不适用本规范，无需卡。
-- **有工具面但不走领域路由**：`capyclaw`（`capyclaw_*`，由宿主 capyclaw 环境管理器 `layers/l4-shell/capyclaw/` 提供，源码在本仓）、
-  文件中心（`file_*`，`layers/l4-shell/capyclaw-file-center/lib/host.mjs`）都是直接
+- **没有工具面**：内置空态展示墙 `wall`（纯 UI，不注册 MCP 工具；独立 `wall-suite` 已于 2026-12-11 退役）。不适用本规范，无需卡。
+- **有工具面但不走领域路由**：文件中心（`file_*`，`layers/l4-shell/capyclaw-file-center/lib/host.mjs`）直接
   `ctx.tools.register(...)`，不经 `tool-host` 的 `createRegistry` / `registerWithDsh`，
-  因此没有领域归属、也不会被模式锁过滤。它们属于**跨领域基础设施**（环境自检、文件入库），
+  因此没有领域归属、也不会被模式锁过滤。它属于**跨领域基础设施**（文件入库），
   任何领域都要用，不该被路由表挡掉——这类工具**不需要**卡。
-  **但如果哪天把它们改成走领域注册，就必须同时补卡**，否则运行时只看得到 warn，模型看不到它们。
+  **但如果哪天把它改成走领域注册，就必须同时补卡**，否则运行时只看得到 warn，模型看不到它们。
 
 判据一句话：**工具面走 `tool-host` 领域（会被模式锁过滤/收纳）⇒ 必须有卡；
 走原始 `ctx.tools` 且对所有领域开放 ⇒ 不进路由表。**

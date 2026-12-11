@@ -17,27 +17,25 @@
 
 **遵循目录职责，不跨层放置代码**（完整说明见 [ARCHITECTURE.md](ARCHITECTURE.md)）：
 
-- `layers/l3-suites/` - 产品项目本体（四桥 `ppt/` `canvas/` `browser/` `wall/` + 手写工作台
-  `capyclaw/` `rsp/` `mail/` 等，清单见 [ARCHITECTURE.md](ARCHITECTURE.md)），桥式项目固定
-  `src/`（唯一手写处）· `build/`（本项目构建声明）· `artifacts/`（纯生成物）· `assets/`
-- `tooling/build/` - 构建期基建（四桥共用的唯一流水线 `bridge-build.mjs`，项目清单 `bridges.mjs`）
-- `layers/` - 运行时基建（plugin-kit / suite-kit / foundation 与公共插件）
-- `layers/l4-shell/` - 独立插件本体（在册插件 + `archive/` 归档区；已退役件源码保留在归档区）
-- `tooling/tools/` - 插件工具链（脚手架 / 校验 / 打包）
-- `scripts/` - 仓库运维入口（build-all、assemble、verify、发布闸）
+- `layers/` - 框架运行时源码（l0-foundation / l1-drivers / l2-libraries / l4-shell，分层见
+  [ARCHITECTURE.md](ARCHITECTURE.md)）
+- `tooling/` - 构建期基建（框架拼装 `assemble-framework.mjs`、镜像与工具链）
+- `tooling/tools/` - 插件工具链（校验 / 打包）
+- `scripts/` - 仓库运维入口（checks、release、sandbox 探针）
 - `docs/` - 工程文档（guides / reference / spec / reports）
+
+> app 套件（ppt / canvas / browser / rsp / mail / unkernel / demo）的源码、构建流水线与文档
+> 在独立仓 `../capyclaw-app-suites`，本仓不再有 `layers/l3-suites/`。改套件请去那个仓。
 
 ### 生成物不要手改
 
-`layers/l3-suites/*/artifacts/**` 是**构建产物**（旧叫法「B 段产物」，新旧对照见 [repo-layout.md](repo-layout.md)），全部由 `tooling/build/bridge-build.mjs`
-的 `render*` 生成；`meta/capyclaw-registry.json` 与 `meta/npm-table.md` 由 `gen-registry` /
-`gen-npm-table` 生成。它们都已在 `.gitattributes` 标记为 `linguist-generated`。
+`meta/capyclaw-registry.json` 与 `meta/npm-table.md` 由 `gen-registry` / `gen-npm-table` 生成，
+不要手改。它们都已在 `.gitattributes` 标记为 `linguist-generated`。
 
-- 要改包外壳 / 清单，改 **生成它的模板**（`tooling/build/` 或 `layers/l3-suites/<id>/build/`），
-  不要改产物；否则下一次构建会覆盖，且 `npm run check` 会报漂移。
-- 产物目录里出现构建不产出的文件，构建会直接失败（白名单闸）。
-- **review PR 时请优先看 `layers/l3-suites/<id>/src/` 与 `tooling/build/`**：artifacts 的 diff
-  只是生成结果，随源码改动一起被机械重写。
+- 要改清单/外壳，改**生成它的模板**（`tooling/build/`、`scripts/release/`），不要改产物；
+  否则下一次生成会覆盖，且 `npm run check` 会报漂移。
+- **review PR 时请优先看 `layers/` 与 `tooling/` 源码**：`artifacts/framework/package` 是拼装结果，
+  由 `npm run assemble:framework` 机械重写。
 
 ### 新增目录
 
@@ -219,14 +217,14 @@ npm run validate-plugin -- path/to/plugin
 ### 保持依赖方向
 
 ```
-layers/l3-suites/  → tooling/build/（流水线）+ layers/ → 第三方
 layers/l4-shell/   → layers/ + 第三方
-tooling/tools/     → layers/ + layers/l3-suites/（发现插件、打包、校验）
-scripts/           → layers/ + tooling/tools/ + tooling/build/
+layers/l2-libraries/ → layers/（只向下）
+tooling/           → layers/ + 第三方
+scripts/           → layers/ + tooling/
 ```
 
 **不允许**：
-- `layers/`（基建）依赖 `layers/l3-suites/` 或 `layers/l4-shell/`
+- `layers/` 依赖 `../capyclaw-app-suites/`（跨仓方向只能是套件仓 → 框架仓）
 - 工具链之外的代码模仿 `tooling/tools/` 的深层相对路径引用
 
 ### 实验代码

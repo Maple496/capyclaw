@@ -1,4 +1,4 @@
-# 呈现层接口草案（renderer / layout / skin，v0.1）
+﻿# 呈现层接口草案（renderer / layout / skin，v0.1）
 
 > 状态：**草案，未实现、未接闸**（2026-12-09）。用途是把计划里第 4 条「渲染层做成独立 app」
 > 的讨论收敛成可评审的形状；评审通过后再落声明、闸门与迁移。
@@ -9,7 +9,7 @@
 
 | 目的地 | 谁在写 | 现在的契约 | 缺口 |
 |---|---|---|---|
-| **app 内页面**（嵌在挂载前缀下的工作台页面） | app 自己，`<id>-editor` 静态资产包（ppt 已拆；canvas 仍打在工作台包里） | 双轨契约的 UI 线：`role:'ui'`、`requires{<ns>.runtime}`、`provides{<ns>.editor}`、契约 major 一致、缺资产降级 headless | 只在 ppt 一侧实现（`layers/l3-suites/ppt/src/server/editor-assets.mjs`）；canvas/browser/wall 没有同形的声明，`gate:ui` 也是按项目各写一段 |
+| **app 内页面**（嵌在挂载前缀下的工作台页面） | app 自己，`<id>-editor` 静态资产包（ppt 已拆；canvas 仍打在工作台包里） | 双轨契约的 UI 线：`role:'ui'`、`requires{<ns>.runtime}`、`provides{<ns>.editor}`、契约 major 一致、缺资产降级 headless | 只在 ppt 一侧实现（`../capyclaw-app-suites/layers/l3-suites/ppt/src/server/editor-assets.mjs`）；canvas/browser 没有同形的声明，`gate:ui` 也是按项目各写一段 |
 | **宿主 GUI 外壳**（主区舞台、皮肤、字幕、标签条） | L4 的客户端插件：`portal-hud` / `skin-clean` / `caption-map` / `session-tabs` … | 只有 cordis 的 `inject: ['slots', …]` 和各自的 `ctx.slots.register(...)`；`portal-hud-host` 与浏览器半之间「只有 HTTP，没有事件契约」 | 没有 layout/skin 接口：每个插件自己决定挂哪个 slot、改哪些 DOM、带哪些 CSS；换皮肤 = 改插件；多个插件改同一处只能靠约定 |
 
 结论：**渲染层不是「没有接口」，而是接口只存在于文档线（document apps）一侧，且各写一遍；宿主 GUI 侧完全没有。**
@@ -79,7 +79,7 @@
 
 - 不做通用 UI DSL / 跨进程渲染；不把 layout 变成布局语言。
 - 不在 app 内再造一份主题 token 或槽位清单（第二真源）。
-- 不为了「统一」强制 browser/wall 提供编辑器——`mode:'none'` 是一等公民。
+- 不为了「统一」强制 browser 提供编辑器——`mode:'none'` 是一等公民。
 
 ## 五、需要评审拍板的点
 

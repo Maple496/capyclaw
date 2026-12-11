@@ -154,9 +154,9 @@ Settings → Collaborators and teams
 
 ### 第五层：发布执行安全
 
-> 本仓的 npm 发布由 dsh 内的 `@capyclaw/version-sync` 插件执行（不在 CI、不在仓库脚本）。
-> 凭据模型是**宿主环境透传**：插件直接用 dsh 运行用户的 npm 登录态或 `NODE_AUTH_TOKEN`，
-> 本身不经手/存储 token。真发布工具 `versionsync_publish` 需要显式 `confirm: true`。
+> 本仓的 npm 发布只有框架包：`npm run release:framework -- --publish --confirm`（在发布机上跑，
+> 不在 CI）。凭据模型是**发布机 npm 登录态 / `NODE_AUTH_TOKEN` 透传**，脚本本身不经手/存储 token；
+> 真发布要求显式 `--publish --confirm`，且同版本内容不一致（`dist.integrity`）直接拒绝。
 > 下面的 token/2FA 建议同样适用于这台发布机。
 
 #### 1. 使用 Access Token（而不是密码）
@@ -179,7 +179,7 @@ npm token create --cidr=0.0.0.0/0
 
 仓库里**没有**发布工作流：`.github/workflows/` 只保留 `ci.yml`（跑测试与验证），
 原 `publish-plugins.yml` 已随「构建 → 打包 → 手动发布 npm」流水线收敛而删除。
-发布动作只发生在发布机上，由 dsh 内的 `@capyclaw/version-sync` 插件执行，
+发布动作只发生在发布机上，由 `release:framework` 执行（只发 `@capyclaw/framework`），
 所以上面第 1 条讲的 token 只需要配在发布机，不需要配成 GitHub Actions Secret。
 
 ---

@@ -33,21 +33,21 @@ npm run bootstrap -- --full
 ## 日常命令速查
 
 ```bash
-npm run build            # 构建全部项目产物（ppt + canvas + browser → layers/l3-suites/<id>/artifacts/plugin/）
-npm run check            # 构建漂移 + exports/patches/foundation + 产物位置与新鲜度 + registry 一致性 + npm 清单
-npm run validate-all     # 全部插件结构校验
-npm run test:e2e         # 七层验证（静态/单元/服务/broker/发布/真浏览器/宿主接线）
-npm run verify:install   # 沙箱安装形态验证（见下）
-npm run release          # zip + index + 整源包 + 源校验 + registry/npm 清单（不发布）
-npm run clean            # dist 回收计划（dry-run）；clean:apply 执行
+npm run assemble:framework  # 拼装框架产物 → artifacts/framework/package
+npm run check              # 构建漂移 + exports/patches/foundation + 产物位置与新鲜度 + registry 一致性 + npm 清单
+npm run test:all           # 框架全部包的测试（按 package 逐个 npm test）
+npm run verify:install     # 沙箱安装形态验证（见下）
+npm run release:framework  # 框架包：装配 → pack → 自包含闸 → 真机验证（不发布）
+npm run release            # zip + index + 整源包 + 源校验（离线分发链，保留待退役）
+npm run clean              # dist 回收计划（dry-run）；clean:apply 执行
 ```
 
-> npm 发布不在本仓：由 dsh 内的 `@capyclaw/version-sync` 插件执行（`versionsync_scan`
-> / `versionsync_publish`），见 [PUBLISHING.md](PUBLISHING.md)。
+> npm 上只维护框架包：`npm run release:framework`（装配 → 漂移闸 → pack → 自包含闸 → 真机验证 →
+> 发布）。其它 `@capyclaw/*` 包不再同步到 npm，见 [PUBLISHING.md](PUBLISHING.md)。
 
-> 单元层取舍：L2 只跑 canvas 的 `node --test`（55 项）；ppt/browser 的
-> `src/mcp`、`src/core` 无独立单测层，由 L3 服务冒烟（真实拉起 relay、走
-> /mcp 全链）覆盖——这是有意取舍，新增纯逻辑模块时优先补进 canvas 式单测。
+> 套件的构建、e2e 七层验证、真浏览器验收不在这里：它们在独立仓
+> `../capyclaw-app-suites`（用该仓自己的 `npm run build:ppt` / `test:e2e` 等命令）。
+> 本仓 `test:all` 只覆盖框架包。
 
 行尾：仓库以 `.gitattributes` 锁定 `eol=lf`（lock 的 sha256 与 build --check 的
 字节级比对都依赖确定行尾；Windows 上 `core.autocrlf=true` 的检出会破坏一致性）。
@@ -67,10 +67,11 @@ npm run verify:install -- --skip-browser
 - 沙箱目录名**故意含空格**（`dsh plugin sandbox-*`）——Windows 用户路径的经典翻车点，全程无 shell 拼接
 - 断言：依赖树 0 UNMET、28 插件 cordis 加载、canvas 22 工具真浏览器链路、ppt 27 工具冒烟
 
-### 发布闸（dsh 内 @capyclaw/version-sync 插件，scan 即生效）
+### 发布闸（`release:framework` 内置）
 
-- **同版本漂移闸**：本地 `npm pack` sha1 与 registry `dist.shasum` 不一致 → 拒发并要求 bump（npm 禁止同版本重发）
-- **发布顺序闸**：待发包的 `@capyclaw/*` 依赖闭包必须「registry 已可解析」或「同批发布」，否则拒发——拦截「发了 suite 但 document-workbench 还没发」导致用户安装 404/ETARGET 的顺序手滑
+- **同版本漂移闸**：本地 tarball `dist.integrity` 与 registry 不一致 → 拒发并要求 bump（npm 禁止同版本重发）
+- **自包含闸**：`check-self-contained --framework` 断言框架 tarball 内联了全部成员与底座依赖
+- **真机三阶段**：一次性 sandbox 里装 npm 上的框架 / 框架 + suite / 卸载一套，验证加载与场景
 
 ## 平台差异
 
@@ -81,14 +82,12 @@ npm run verify:install -- --skip-browser
 | Playwright 系统库 | 免 | 缺库时 `sudo npx playwright install-deps chromium` |
 | npm 脚本 | 脚本内部统一 `shell: win32` 处理 | 同一套代码，无需改 |
 
-## 发布（在 dsh 内执行，本仓无发布脚本）
+## 发布（本仓只有框架包）
 
-- 前置：dsh 宿主机 `npm whoami` 已登录 capyclaw 发布账号，或设 `NODE_AUTH_TOKEN`
-- 工具：`versionsync_scan` → `versionsync_publish({ confirm: true })`
-  （工具读当前 dsh profile 里链接的包，不传仓库路径）
-- 顺序纪律由插件的顺序闸自动把守（支撑库先于插件）；同版本号内容变化必须 bump
-  （npm 禁止同版本重发），用 `scripts/release/bump.mjs`（默认 dry-run，`--write` 落盘；
-  `--sync-refs` 收口 suite 引用），详见 PUBLISHING.md
+- 前置：发布机 `npm whoami` 已登录 capyclaw 发布账号，或设 `NODE_AUTH_TOKEN`
+- 命令：`npm run release:framework`（干跑）→ `npm run release:framework -- --publish --confirm`（真发）
+- 同版本号内容变化必须 bump（npm 禁止同版本重发），用 `scripts/release/bump.mjs
+  @capyclaw/framework patch --write`（默认 dry-run），详见 PUBLISHING.md
 
 ## dsh 桌面端联调（可选）
 
@@ -111,7 +110,7 @@ dsh plugin --profile <name> add @capyclaw/canvas-suite
 
 ```bash
 # 1. 未发布包先 pack（等价发布后形态）
-npm pack --pack-destination /tmp/tb layers/l3-suites/browser/artifacts/plugin/capyclaw-browser-skill-api
+npm pack --pack-destination /tmp/tb ../capyclaw-app-suites/layers/l3-suites/browser/artifacts/plugin/capyclaw-browser-skill-api
 
 # 2. 建隔离 profile
 cp -r ~/.dsh/profiles/web ~/.dsh/profiles/realtest

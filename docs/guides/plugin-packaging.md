@@ -1,15 +1,15 @@
-# DSH 插件打包与分发指南
+﻿# DSH 插件打包与分发指南
 
 ## 1. 分发物一览
 
 | 分发物 | 生成方式 | 落点 |
 |---|---|---|
-| npm 包（主渠道） | dsh 内 `@capyclaw/version-sync`（见 [PUBLISHING.md](../PUBLISHING.md)） | npm registry |
+| npm 包（只发框架） | `npm run release:framework -- --publish --confirm`（见 [PUBLISHING.md](../PUBLISHING.md)） | npm registry（仅 `@capyclaw/framework`） |
 | 单插件 ZIP | `pack-plugin` CLI / `dsh-release release` | `<A\|B\|C>/dist/<name>-<version>.zip`（按消费形态分类，见 §1.6） |
 | 源索引 | `npm run release-index`（打包时自动重建） | `index.json` |
 | 整源包 | `npm run release-source`（`npm run release` 已含） | `dist/source/dsh-plugin-source-*.zip` |
 | registry 清单 | `npm run gen-registry` | `meta/capyclaw-registry.json` |
-| suite 拼装包 | `npm run assemble`（`npm run release` 已含） | `artifacts/suites/<bridge>/package/`（自包含） |
+| suite 拼装包 | `npm run assemble`（`npm run release` 已含） | `../capyclaw-app-suites/artifacts/suites/<bridge>/package/`（自包含） |
 
 zip 产物落各组 `artifacts/{dist,publish,publish-c}`，跨类产物（整源包/证据）落仓根 `dist/`，约定见 [PLUGIN_DISTRIBUTION.md](../PLUGIN_DISTRIBUTION.md)；
 `npm run check:outputs` 同时校验位置与新鲜度（索引/整源包不得早于最新插件 zip）。
@@ -20,10 +20,10 @@ zip 产物落各组 `artifacts/{dist,publish,publish-c}`，跨类产物（整源
 A 业务代码 → B 打包（产物零手写） → C 拼装（成员 + 依赖入包） → D 二次打包（zip）
 ```
 
-- **B**：`npm run build` 生成 `layers/l3-suites/<id>/artifacts/plugin/`。包外壳（package.json /
+- **B**：`npm run build` 生成 `../capyclaw-app-suites/layers/l3-suites/<id>/artifacts/plugin/`。包外壳（package.json /
   plugin.mjs / cordis.patch.yml / dsh-suite.json / services.json）全部由 `tooling/build/bridge-build.mjs`
   生成；产物目录里出现任何构建不产出的文件，构建即失败（白名单闸）。
-- **C**：`npm run assemble` 生成 `artifacts/suites/<bridge>/package/`。它把 suite 的成员包与依赖
+- **C**：`npm run assemble` 生成 `../capyclaw-app-suites/artifacts/suites/<bridge>/package/`。它把 suite 的成员包与依赖
   装进包内 `node_modules/`，并把 `dsh-suite.json` 的 `packages[].path` 改写为
   `./node_modules/<包名>`。没有这一步，suite 包只是仓库内的相对路径引用，解压即断。
   拼装时会记录源指纹（`assemble.json.sourceHash`），`npm run check:assemble` 用它判断
@@ -36,7 +36,7 @@ A 业务代码 → B 打包（产物零手写） → C 拼装（成员 + 依赖�
 
 | 类 | 目录 | 判据 | 例子 |
 |---|---|---|---|
-| A 套件 | `artifacts/dist/` | 自己带 suite 清单且清单里有成员 | ppt-suite、canvas-suite、browser-suite、wall-suite，以及 capyclaw / rsp / mail 等带 suite 清单的 app 套件 |
+| A 套件 | `artifacts/dist/` | 自己带 suite 清单且清单里有成员 | ppt-suite、canvas-suite、browser-suite，以及 capyclaw / rsp / mail 等带 suite 清单的 app 套件（wall-suite 已于 2026-12-11 退役） |
 | B 独立 | `artifacts/publish/` | 既不是套件、也不被套件引用 | launchpad、plugin-drop、skin-clean |
 | C 组件 | `artifacts/publish-c/` | 被任一 suite 清单列为成员 | workbench、skill、foundation、service-host |
 

@@ -27,10 +27,11 @@
 | 标准接口 | 25 | 已迁 ABI 的独立插件与服务驱动（明细以 `npm run check:foundation` 输出为准；2026-12-03 portal-hud 拆分后其浏览器半为标准 `client-panel@1`） |
 | raw 逃生舱 | 0 | 2026-12-03 已清空：capyclaw-file-center 迁 `own-server@1` 多前缀 + `service-provider@1` + `native-tools@1`；capyclaw-workbench 迁 `own-server@1` 前缀 + `os.sessions` 状态端口。此前 browser/ppt/canvas/wall 与 mail/rsp/unkernel 已于 2026-12-02 迁 `workbench@1`，gateway 迁 `own-server@1` 多前缀 + `tool-provider@1`；publisher 已于 2026-11-30 归档移出 |
 | driver 驱动层 | 5 | asset-service、editor-host、service-broker、service-host、tool-host |
-| 模糊豁免 | 9 | 均带 until + reason，见 allowlist 的 grandfathered 段 |
+| 模糊豁免 | 10 | 均带 until + reason，见 allowlist 的 grandfathered 段（2026-12-10 移除环境管理器后为 10，含框架 bundle） |
 
 统计口径是 `layers` + `layers/l4-shell` 下带 `dsh.bundle` / `dsh.client` 的包；`-suite` 是分发清单不算插件，
-`@capyclaw/foundation` 自身不计入。`layers/l3-suites/<id>/src` 是四桥（ppt / canvas / browser / wall，清单 `tooling/build/bridges.mjs`）源码，产物在 `artifacts/plugin/`，不进这张表。
+`@capyclaw/foundation` 自身不计入。app 套件（ppt / canvas / browser / rsp / mail / unkernel 等）源码在独立仓
+`../capyclaw-app-suites`，不在本表统计范围。
 
 已落地的基础设施：13 个标准接口（`skill-provider` / `tool-provider` / `native-tools` / `runtime-driver` / `http-router` /
 `ui-panel` / `lifecycle-hook` / `host-event` / `client-panel` / `own-server` / `service-provider` /
@@ -64,7 +65,7 @@ exec / workbench / proc / plugins / assets / caps。
 | 用户态库（libc） | `@capyclaw/foundation/kit`（今 `plugin-kit`） | 已有 |
 | ABI | `apiVersion` + `capabilities` 版本范围 | 已实现并强制（`check:foundation`） |
 | init / 服务管理 | `capyclaw-service-broker` + suite profile | 已有 |
-| 包管理器 | `meta/capyclaw-registry.json` + `@capyclaw/version-sync` | 已有 |
+| 包管理器 | `@capyclaw/framework` 单包（`release:framework`；多包 `version-sync` 已停用） | 已有 |
 | 权限 | 能力声明（requires） | `os.*` 缺失即 mount 失败 |
 | 可观测 | `os.report()` / `failures` / `os.log` | 已有 |
 | 事件总线 | `os.events` + `host-event@1` | 已有 |
@@ -262,7 +263,7 @@ export const { name, inject, apply } = createPlugin({
 并在 `meta/foundation.allowlist.json` 的 `raw` 段登记（当前条目与数量以 `npm run check:foundation` 输出为准）。
 但「一次 apply 装配多个面」的工作台不再属于这一类：用复合接口 `workbench@1`
 （`workbench({ id, mountPath, domain, setup })`）表达，装配由内核适配器完成，
-样板见 `layers/l3-suites/browser`（2026-12-02 从 raw 迁出）。
+样板见 `../capyclaw-app-suites/layers/l3-suites/browser`（2026-12-02 从 raw 迁出；套件源码现已在该独立仓）。
 
 ### 应用插件禁止清单
 

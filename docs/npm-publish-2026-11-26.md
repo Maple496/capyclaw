@@ -1,6 +1,9 @@
-# npm 全量发布轮次报告（2026-11-26）
+﻿# npm 全量发布轮次报告（2026-11-26）
 
-> 2026-11-30 补注：`@capyclaw/publisher` 已归档（源码在 `archive/official/capyclaw-publisher/`），当前发布入口是 dsh 内的 `@capyclaw/version-sync`（`versionsync_scan` / `versionsync_publish`）。下文命令与数字记录的是 2026-11-26 当时的状态；文中提到的 `check-publisher-parity` 脚本也已随 publisher 归档一并删除。
+> 2026-11-30 补注：`@capyclaw/publisher` 已归档（源码在 `archive/official/capyclaw-publisher/`），当时的发布入口是 dsh 内的 `@capyclaw/version-sync`（`versionsync_scan` / `versionsync_publish`）。下文命令与数字记录的是 2026-11-26 当时的状态；文中提到的 `check-publisher-parity` 脚本也已随 publisher 归档一并删除。
+>
+> 2026-12-11 补注：发布策略已收敛为**只发 `@capyclaw/framework`**（`npm run release:framework`，见
+> [PUBLISHING.md](PUBLISHING.md)）；`version-sync` 多包通道同时停用。本文是历史记录，不要再照此发版。
 
 本轮目标（用户原话）：「把所有在 npm 上落后的版本全部推送上去，确保我之后通过 capyclaw
 环境管理器能够直接运行最新版本」。
@@ -23,7 +26,7 @@
 | LOCAL-BEHIND | 0 | 本地落后于 npm 的包：没有 |
 
 3 个「可直接发」是 `@capyclaw/capyclaw@0.14.17`、`session-keeper@0.8.0`、`session-tabs@0.10.0`；
-1 个新包是 `@capyclaw/capyclaw-file-center@0.1.0`（`layers/l3-suites/capyclaw/file-center`，
+1 个新包是 `@capyclaw/capyclaw-file-center@0.1.0`（`../capyclaw-app-suites/layers/l3-suites/capyclaw/file-center`，
 上一轮发布收尾时才随 `capyclaw-suite` 一起纳入成员）。
 
 `publisher_preview` 当时报 `version-drift 55` + `would-publish 4`，与审计口径一致。
@@ -95,7 +98,7 @@ npm 11 的发布走 **staged / processing 管线**：`npm publish` 返回成功�
 `canvas-suite@0.3.49`（20.0 分钟可见）。至此 4 个包全部上架。
 
 补发时复用 publisher 自己的 `preparePublishDir`，保证发出的 tarball 与正式发布路径完全一致
-（suite 用 `artifacts/suites/<id>/package` 的自包含产物，插件走 `stagePlugin` +
+（suite 用 `../capyclaw-app-suites/artifacts/suites/<id>/package` 的自包含产物，插件走 `stagePlugin` +
 `makeSelfContained`）。脚本见 `.tmp/publish-set.mjs`，日志写入
 `.tmp/publish-set-result.json`。
 

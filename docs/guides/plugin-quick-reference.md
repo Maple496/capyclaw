@@ -1,4 +1,4 @@
-# DSH 插件开发快速参考
+﻿# DSH 插件开发快速参考
 
 ## 创建
 
@@ -154,15 +154,15 @@ node tooling/tools/capyclaw-plugin-generator/bin/pack-plugin.mjs my-plugins/my-s
 # 一键发布（build→lint→校验→拼装→zip→index→整源包→独立运行闸→registry）
 npm run release
 
-# 本仓四桥（ppt / canvas / browser / wall）统一流水线，现布局见 docs/repo-layout.md
-npm run build          # 构建：产物零手写（白名单闸）→ layers/l3-suites/<id>/artifacts/plugin/
-npm run assemble       # 拼装：suite 成员与依赖入包 → artifacts/suites/<app>/package/
+# 本仓三桥（ppt / canvas / browser）统一流水线，现布局见 docs/repo-layout.md
+npm run build          # 构建：产物零手写（白名单闸）→ ../capyclaw-app-suites/layers/l3-suites/<id>/artifacts/plugin/
+npm run assemble       # 拼装：suite 成员与依赖入包 → ../capyclaw-app-suites/artifacts/suites/<app>/package/
 npm run verify:standalone   # D：逐个 zip 解压 校验/加载/起服务
 ```
 
 > **发布 suite 必须走拼装产物**：源码目录里的 `dsh-suite.json` 用仓库相对路径引用兄弟包，
 > 直接打 zip 会得到一个「解压即断」的包。`npm run release-all` 会自动改用
-> `artifacts/suites/<bridge>/package/`，`npm run verify:standalone` 会拦住任何漏网的坏包。
+> `../capyclaw-app-suites/artifacts/suites/<bridge>/package/`，`npm run verify:standalone` 会拦住任何漏网的坏包。
 
 ## 调试
 

@@ -1,4 +1,4 @@
-# DSH 服务解耦标准（2026-11-01 起强制）
+﻿# DSH 服务解耦标准（2026-11-01 起强制）
 
 > 一句话：**服务与服务彼此独立；各自只守自己的端口；跨端口调动或拉起
 > 其他服务，一律交给中间件（dsh-service-broker）。**
@@ -125,4 +125,4 @@ token 取 `DSH_BROKER_TOKEN`，没设时从 `$DSH_HOME/broker-token` 读（不�
 - 服务标准件：`layers/l1-drivers/capyclaw-service-host`（`createServiceApp`：路由/静态/
   healthz/metrics/单实例锁/优雅关闭）
 - 合规样板：`archive/official/capyclaw-port-sidebar`（只注入 URL，不拉服务）
-- 已迁移服务：`layers/l3-suites/ppt/artifacts/plugin/capyclaw-ppt-workbench`（relay standalone）
+- 已迁移服务：`../capyclaw-app-suites/layers/l3-suites/ppt/artifacts/plugin/capyclaw-ppt-workbench`（relay standalone）

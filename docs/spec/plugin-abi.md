@@ -1,4 +1,4 @@
-# 插件 ABI 规范（v1）
+﻿# 插件 ABI 规范（v1）
 
 本文是 `@capyclaw/foundation/abi` 的**规范性**文档：定义「插件是什么」、加载器如何装配、
 版本如何演进。实现位于 `layers/l0-foundation/capyclaw-foundation/abi/`，方向性说明见
@@ -262,9 +262,9 @@ loopback origin（凭据中转等必须独立 origin 的场景）：
 
 约束：`workbench@1` 与 `raw@1` 互斥（`exclusive` 语义同 raw 的独占）；应用不得再
 import 装配库（`@capyclaw/suite-kit/workbench-faces` 仅保留兼容导出），只依赖
-`ctx.os.workbench` 端口。样板：`layers/l3-suites/browser`（2026-12-02 迁移）；同日 ppt/canvas/wall
-三个生成模板也按同一开关迁到 `workbench@1`，四个套件工作台现在都是标准插件。
-首个**直连套件**样板是 `layers/l3-suites/mail/workbench`（同日）：`lib/host.mjs` 只导出 `setup`，
+`ctx.os.workbench` 端口。样板：`../capyclaw-app-suites/layers/l3-suites/browser`（2026-12-02 迁移）；同日 ppt/canvas/wall
+三个生成模板也按同一开关迁到 `workbench@1`；wall 套件已于 2026-12-11 退役，现有三个桥套件工作台都是标准插件。
+首个**直连套件**样板是 `../capyclaw-app-suites/layers/l3-suites/mail/workbench`（同日）：`lib/host.mjs` 只导出 `setup`，
 内部用 suite-kit 宿主包模式拉起 Himalaya 运行时，描述符面通过 setup 返回的
 `publishDescriptors({ baseUrl })` 保持 `contract/capabilities.json` 原形状。rsp 同日接续迁出；
 它的「会话模式守卫 + 常驻连接启动」必须在工具面注册之后执行，因此 setup 返回值新增可选
@@ -278,10 +278,10 @@ import 装配库（`@capyclaw/suite-kit/workbench-faces` 仅保留兼容导出�
 `{ apply: function }`。只能单独使用，且必须在 `meta/foundation.allowlist.json` 的
 `raw` 段登记，带 `reason` 与 `until`。2026-12-03 起仓库里 **0 个 raw 插件**（capyclaw-workbench 与 capyclaw-file-center 已迁标准接口组合）：
 1 个套件宿主 workbench（`capyclaw`，自管标签真源 + 4 条 session-tabs exact 路由）
-与 `@capyclaw/capyclaw-file-center`（共享 store + HTTP + 工具面 + 服务）。browser/ppt/canvas/wall
-四个桥套件工作台已于 2026-12-02 迁到 `workbench@1`；同日 `mail`、`rsp`、`unkernel` 三个直连套件
+与 `@capyclaw/capyclaw-file-center`（共享 store + HTTP + 工具面 + 服务）。browser/ppt/canvas
+三个桥套件工作台已于 2026-12-02 迁到 `workbench@1`；同日 `mail`、`rsp`、`unkernel` 三个直连套件
 也按 `workbench@1` 迁出（描述符面经 `publishDescriptors` 保持原形状；rsp/unkernel 另用
-`afterFaces()` 承载工具面就位后的守卫/常驻启动与 pool 释放），四个桥 + 三个直连套件都不再是 raw；
+`afterFaces()` 承载工具面就位后的守卫/常驻启动与 pool 释放），三个桥 + 三个直连套件都不再是 raw；
 `@capyclaw/gateway` 同日迁出（两条顶层前缀走 `own-server@1` 的 `mounts`、`gateway_*` 工具面
 走 `tool-provider@1`），只剩 capyclaw 套件宿主与 file-center 两条。
 
@@ -446,7 +446,7 @@ dispose 幂等；纯同步 disposer 的副作用立即执行；异步回收必�
 
 迁移闸（可直接入 CI）：
 
-1. 应用插件入口不手写 `apply`：`B/` 目录已不存在，改查 `layers/l4-shell/*/index.js`（壳插件入口）、`layers/l3-suites/*/workbench/plugin.mjs`、`layers/l1-drivers/capyclaw-gateway/plugin.mjs` 里没有裸 `export function apply`（入口的 `apply` 只能由 `createPlugin` 解构导出；`raw@1` 豁免除外，现为 0 条）。
+1. 应用插件入口不手写 `apply`：`B/` 目录已不存在，改查 `layers/l4-shell/*/index.js`（壳插件入口）、`../capyclaw-app-suites/layers/l3-suites/*/workbench/plugin.mjs`、`layers/l1-drivers/capyclaw-gateway/plugin.mjs` 里没有裸 `export function apply`（入口的 `apply` 只能由 `createPlugin` 解构导出；`raw@1` 豁免除外，现为 0 条）。
 2. 每个包的 `requires` 与其代码中访问的 `ctx.os.*` 一致。
 3. 15 个 skill 包的 `lib/` 下只剩 `plugin.mjs`。
 4. `ctx.os.report().failures` 为空。

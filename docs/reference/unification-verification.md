@@ -1,4 +1,4 @@
-# 统一重构验证报告（unification-verification）
+﻿# 统一重构验证报告（unification-verification）
 
 > 2026-11-30 补注：`@capyclaw/publisher` 已归档，发布入口现为 dsh 内的 `@capyclaw/version-sync`（`versionsync_scan` / `versionsync_publish`）。下表里的 publisher 命令与命令数是当时（改造完成时）的状态记录。
 
@@ -7,8 +7,8 @@
 
 > **快照说明（2026-11-09 那次跑批的实测值，不要当现状读）**：本文里的工具数（ppt 27 / canvas 22）、
 > 包数（28）、services.json 形态（canvas 单服务 + ppt 双服务）都是当时的数字。此后端口与生命周期
-> 解耦（工作台改宿主进程内插件）、ppt 工具增至 32、`layers/l3-suites/ppt` 补了 13 个自有单测，
-> 现有口径请以 `layers/l3-suites/README.md`、各套件目录下的 README 与 `npm run check` 的实际输出为准
+> 解耦（工作台改宿主进程内插件）、ppt 工具增至 32、`../capyclaw-app-suites/layers/l3-suites/ppt` 补了 13 个自有单测，
+> 现有口径请以 `../capyclaw-app-suites/layers/l3-suites/README.md`、各套件目录下的 README 与 `npm run check` 的实际输出为准
 > （原 `A/README.md` 已随 2026-12-02 布局迁移搬走，新旧对照见 `docs/repo-layout.md`）。
 
 ## 一、端到端验证矩阵（六层 65 项，全绿）
@@ -29,7 +29,7 @@
 
 1. **`resolvePluginDir` 深层包名解析失败**（tooling/tools/capyclaw-plugin-release/lib/index.mjs）：
    只扫三个 base 的第一层，bridges 下 16 个生成包（workbench/suite/skill-*）按包名解析全部
-   抛错 → `dsh-release release <name>` 不可用。修复：查找面加 `layers/l3-suites/*/plugin`
+   抛错 → `dsh-release release <name>` 不可用。修复：查找面加 `../capyclaw-app-suites/layers/l3-suites/*/plugin`
    一层通配（28/28 全命中，L1 回归断言固化）。
 2. **activation-registry 双重嵌套路径**（layers/l2-libraries/capyclaw-suite-kit/src/activation-registry.mjs）：
    新代 services.json 的 `${PACKAGE_DIR}` 被替换为 owner 包目录，产出
@@ -43,9 +43,9 @@
 ## 三、零散功能整合完成度
 
 > 2026-11 更新：仓内 npm 发布脚本已删除（提交 `b73b43d`），发布改由 dsh 内
-> `@capyclaw/publisher` 插件执行；下表「之后」列里的旧命令名仅作历史对照，
-> 当前入口是 `npm run release`（zip + index + 整源包）→ dsh 内 `@capyclaw/version-sync`
-> （`versionsync_scan` / `versionsync_publish`；publisher 已于 2026-11-30 归档）。
+> `@capyclaw/publisher` 插件执行；下表「之后」列里的旧命令名仅作历史对照。
+> 2026-12-11 更新：发布收敛为 `npm run release:framework`（只发 `@capyclaw/framework`），
+> `version-sync` 多包通道停用；`npm run release` 仍是 zip + index + 整源包的构建流水线。
 
 | 整合项 | 之前 | 之后 | 验证 |
 |---|---|---|---|
@@ -74,7 +74,7 @@ check:*、lint、test、test:e2e、分层 e2e）带来的入口细化，不是�
 
 ## 五、遗留与建议
 
-- layers/l3-suites/ppt 仍无自有单测（L3/L4 已覆盖其服务面与 MCP 面；若后续 ppt 核心域改动频繁，
+- ../capyclaw-app-suites/layers/l3-suites/ppt 仍无自有单测（L3/L4 已覆盖其服务面与 MCP 面；若后续 ppt 核心域改动频繁，
   建议参照 canvas relay.test.mjs 的假编辑器模式补 `test/`）。
 - `verify-publishable` 全量（~20 包 × 干净目录安装）仍需手动跑，e2e 默认抽检 2 包。
 - registry `$schema` 指向 deepseek-ai org、包 repository 指向 Maple496/capyclaw——两个
