@@ -70,7 +70,8 @@
     "check:selfcontained": "node scripts/checks/check-self-contained.mjs",
     "check:repro": "node scripts/checks/check-repro.mjs",
     "check:repro:pins": "node scripts/checks/check-repro.mjs --no-build",
-    "verify:framework:web": "node scripts/sandbox/verify-framework-web.mjs"
+    "verify:framework:web": "node scripts/sandbox/verify-framework-web.mjs",
+    "deprecate:legacy": "node scripts/release/deprecate-legacy.mjs"
   },
   "workspaces": [
     "layers/l0-foundation/*",

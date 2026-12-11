@@ -69,12 +69,14 @@ app suite 迁到独立项目后，这 5 个固定版本要继续复用还是一�
   它读 profile 里链接的全部包，与「只发框架」相反；npm 侧永不「退役」，只是不再调用。
 - **`@capyclaw/publisher`**：2026-11-30 退役，源码归档在 `archive/official/capyclaw-publisher/`。
 - **逐包发布**（SUPPORT_LIBS 基建库、`@capyclaw/ppt-bridge` 等桥、skill、workbench、工具链）：
-  2026-12-11 起停止关注。历史版本仍留在 npm，本仓不再发新版；需要时按 npm 政策逐个 deprecate，
-  而不是继续维护一条发布链。
+  2026-12-11 起停止关注。历史版本仍留在 npm，本仓不再发新版；需要时用
+  `node scripts/release/deprecate-legacy.mjs` 干跑列出本仓 44 个 `@capyclaw/*` 非框架包，
+  确认后加 `--apply` 逐个打 deprecate 标记（只打标记、不删包，可随时用
+  `npm deprecate <pkg> ""` 撤销），而不是继续维护一条发布链。
 - **环境清单 pin**：随 `capyclaw` 环境管理器于 2026-12-10 移除，不再存在。
 
 ## 其它套件（app suite）
 
-browser / ppt / canvas / rsp / mail / unkernel / demo 等套件仍在本仓源码里，但**不是发布对象**：
-它们后续整体迁到独立项目。迁移完成前本仓对它们的改动只做维持现状的修复，不新开 app，
-也不为它们单独发 npm 包。
+browser / ppt / canvas / rsp / mail / unkernel / demo 等套件的源码**已迁出本仓**，位于同级独立仓
+`../capyclaw-app-suites`（其内路径仍是 `layers/l3-suites/...`），与本仓通过 `@capyclaw/framework`
+产物衔接；它们不是本仓的发布对象，也不在本仓演进。
