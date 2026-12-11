@@ -1,7 +1,0 @@
-{
-  "$schema": "../../../tooling/build/app-declaration.schema.json",
-  "kind": "direct",
-  "title": "演示工作台",
-  "surface": "@capyclaw/demo-workbench",
-  "hasTools": true
-}

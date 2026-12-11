@@ -55,8 +55,8 @@ const server = http.createServer((req, res) => {
     })
     return
   }
-  /* 探活：ppt/browser/wall 都活着（200）。browser 虽没进 manifest 但台账有+活着 → 并集上墙。 */
-  if (pathname === '/capyclaw/ppt/' || pathname === '/capyclaw/browser/' || pathname === '/capyclaw/wall/') {
+  /* 探活：ppt/browser/example 都活着（200）。browser 虽没进 manifest 但台账有+活着 → 并集上墙。 */
+  if (pathname === '/capyclaw/ppt/' || pathname === '/capyclaw/browser/' || pathname === '/capyclaw/example/') {
     res.writeHead(200, { 'content-type': 'text/html; charset=utf-8' })
     res.end(`<!doctype html><title>${pathname}</title>`)
     return
@@ -72,10 +72,10 @@ const server = http.createServer((req, res) => {
     res.end(JSON.stringify({ workbench: 'browser', mode: 'embedded', mountPath: '/capyclaw/browser', url: `${origin}/capyclaw/browser/`, editorUrl: `${origin}/capyclaw/browser/` }))
     return
   }
-  /* wall 无文档桥（url=入口）：内容探活打不到 /status → 默认放行（选择器永远可摆）。 */
-  if (pathname === '/capyclaw/wall/__host__') {
+  /* example 无文档桥（url=入口）：内容探活打不到 /status → 默认放行（选择器永远可摆）。 */
+  if (pathname === '/capyclaw/example/__host__') {
     res.writeHead(200, { 'content-type': 'application/json' })
-    res.end(JSON.stringify({ workbench: 'wall', mode: 'embedded', mountPath: '/capyclaw/wall', url: `${origin}/capyclaw/wall/`, editorUrl: `${origin}/capyclaw/wall/` }))
+    res.end(JSON.stringify({ workbench: 'example', mode: 'embedded', mountPath: '/capyclaw/example', url: `${origin}/capyclaw/example/`, editorUrl: `${origin}/capyclaw/example/` }))
     return
   }
   /* 内容闸：会话级桥 /status 报这个会话有没有 deck（with-deck 有，其余没有）。 */
@@ -246,17 +246,17 @@ test('mode 与 surfaces 成员/排序解耦：装了 browser 也不改 ppt 会�
   }
 })
 
-test('展示墙注册：idleDefault 透传到 /state surfaces；未认领 modeExplicit=false', async () => {
-  writeProfile(home, 'test', ['@capyclaw/ppt-suite', '@capyclaw/wall-suite'], {
+test('idleDefault 套件注册：idleDefault 透传到 /state surfaces；未认领 modeExplicit=false', async () => {
+  writeProfile(home, 'test', ['@capyclaw/ppt-suite', '@capyclaw/example-suite'], {
     '@capyclaw/ppt-suite': suiteRows('ppt-workbench', '/capyclaw/ppt'),
-    '@capyclaw/wall-suite': [{ id: 'wall-workbench', name: '@capyclaw/wall-workbench', config: { mountPath: '/capyclaw/wall', idleDefault: true } }],
+    '@capyclaw/example-suite': [{ id: 'example-workbench', name: '@capyclaw/example-workbench', config: { mountPath: '/capyclaw/example', idleDefault: true } }],
   })
   resetCache()
   const { json } = await call('state?sid=chat-sess')
-  const wall = json.surfaces.find((one) => one.id === 'wall-workbench')
+  const wall = json.surfaces.find((one) => one.id === 'example-workbench')
   assert.ok(wall, '注册了的展示墙出现')
   assert.equal(wall.idleDefault, true)
-  assert.equal(wall.slug, 'wall')
+  assert.equal(wall.slug, 'example')
   assert.equal(wall.hasContent, true, '选择器无文档桥，内容闸默认放行')
   const ppt = json.surfaces.find((one) => one.id === 'ppt-workbench')
   assert.equal(ppt.idleDefault, false)
@@ -266,9 +266,9 @@ test('展示墙注册：idleDefault 透传到 /state surfaces；未认领 modeEx
 
 test('显式认领豁免内容闸：被选种类哪怕还没内容也 hasContent=true；懒认领不豁免', async () => {
   const { setWorkStore } = __hudInternals
-  writeProfile(home, 'test', ['@capyclaw/ppt-suite', '@capyclaw/wall-suite'], {
+  writeProfile(home, 'test', ['@capyclaw/ppt-suite', '@capyclaw/example-suite'], {
     '@capyclaw/ppt-suite': suiteRows('ppt-workbench', '/capyclaw/ppt'),
-    '@capyclaw/wall-suite': [{ id: 'wall-workbench', name: '@capyclaw/wall-workbench', config: { mountPath: '/capyclaw/wall', idleDefault: true } }],
+    '@capyclaw/example-suite': [{ id: 'example-workbench', name: '@capyclaw/example-workbench', config: { mountPath: '/capyclaw/example', idleDefault: true } }],
   })
   resetCache()
   /* picked-sess 显式认领 ppt（墙上点选）；lazy-sess 懒认领 ppt（工具首写）。
@@ -337,15 +337,15 @@ test('内置墙：没注册 idleDefault 套件时 /state 补一扇 builtin 选�
   assert.doesNotMatch(JSON.stringify(wall), /127\.0\.0\.1|:\d{2,5}\//, '内置行也不带端口')
 })
 
-test('内置墙：注册了 idleDefault 套件就退位（独立 wall-suite 优先）', async () => {
-  writeProfile(home, 'test', ['@capyclaw/ppt-suite', '@capyclaw/wall-suite'], {
+test('内置墙：注册了 idleDefault 套件就退位（独立 idleDefault 套件优先）', async () => {
+  writeProfile(home, 'test', ['@capyclaw/ppt-suite', '@capyclaw/example-suite'], {
     '@capyclaw/ppt-suite': suiteRows('ppt-workbench', '/capyclaw/ppt'),
-    '@capyclaw/wall-suite': [{ id: 'wall-workbench', name: '@capyclaw/wall-workbench', config: { mountPath: '/capyclaw/wall', idleDefault: true } }],
+    '@capyclaw/example-suite': [{ id: 'example-workbench', name: '@capyclaw/example-workbench', config: { mountPath: '/capyclaw/example', idleDefault: true } }],
   })
   resetCache()
   const { json } = await call('state?sid=chat-sess')
   assert.ok(!json.surfaces.some((one) => one.builtin), '有 idleDefault 套件就不补内置墙')
-  assert.ok(json.surfaces.some((one) => one.id === 'wall-workbench'), '套件墙还在')
+  assert.ok(json.surfaces.some((one) => one.id === 'example-workbench'), '套件墙还在')
 })
 
 test('内置墙：mode 认领后仍保留在 surfaces（客户端让位要靠它认回墙）', async () => {

@@ -361,14 +361,14 @@ test('展示墙（idleDefault）：空态兜底摆选择器；真实模式一旦
   const { stateView, defaultSurfaceRow, autoOpenPlan } = internals
   const sid = 'a1b2c3d4-0000-4000-8000-000000000000'
   const empty = { panels: {}, order: [], open: false }
-  const WALL = { id: 'wall-workbench', title: '选择要做什么', path: '/capyclaw/wall/', idleDefault: true }
+  const WALL = { id: 'example-workbench', title: '选择要做什么', path: '/capyclaw/example/', idleDefault: true }
 
   /* 空态（mode=''）+ 注册了展示墙：摆墙，而不是露背景板。墙排在普通工作台后面也认标记。 */
   const idle = stateView({ ok: true, mode: '', surfaces: [PPT, WALL] })
   const pick = defaultSurfaceRow(idle, sid)
-  assert.equal(pick.one.id, 'wall-workbench', '空态兜底挑 idleDefault 那扇')
+  assert.equal(pick.one.id, 'example-workbench', '空态兜底挑 idleDefault 那扇')
   assert.equal(pick.surface, true)
-  assert.equal(autoOpenPlan(empty, idle, sid, false).pick.one.id, 'wall-workbench', '内容闸放行就自动摆墙')
+  assert.equal(autoOpenPlan(empty, idle, sid, false).pick.one.id, 'example-workbench', '内容闸放行就自动摆墙')
   assert.equal(autoOpenPlan(empty, idle, sid, false).done, true)
 
   /* 空态但没注册展示墙：维持旧行为露背景板（不硬塞普通工作台）。 */
@@ -386,7 +386,7 @@ test('展示墙（idleDefault）：空态兜底摆选择器；真实模式一旦
 
   /* 只注册了墙、没别的工作台：空态照样摆墙（选择器列出空清单也是合法空态）。 */
   const onlyWall = stateView({ ok: true, mode: '', surfaces: [WALL] })
-  assert.equal(defaultSurfaceRow(onlyWall, sid).one.id, 'wall-workbench')
+  assert.equal(defaultSurfaceRow(onlyWall, sid).one.id, 'example-workbench')
 })
 
 test('dropSurfaceWindows：只收工作台窗、留会话产物窗；没有可删的返回 null', () => {

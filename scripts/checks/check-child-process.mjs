@@ -63,23 +63,8 @@ const ALLOWED = new Map([
     '基建能力：把服务页面弹到桌面（open/xdg-open/osascript 是唯一手段），不属于应用'],
   ['layers/l2-libraries/capyclaw-portal/lib/portal-darwin.mjs',
     'macOS 桌面弹窗后端：osascript 调系统 UI，平台的进程调用无法避免'],
-  ['layers/l4-shell/capyclaw/index.js',
-    'DSH 宿主侧的 capyclaw 插件：execFile 用于宿主进程隔离/残留清理，是宿主边界'],
-  ['layers/l4-shell/capyclaw/lib/quarantine.mjs',
-    '宿主插件的隔离回收：查出并结束被隔离的宿主进程'],
   /* ── 独立被控端：不在 DSH 宿主里跑 ─────────────────────────────── */
-  ['layers/l3-suites/rsp-agent-win/lib/capture.mjs',
-    'RSP/1 被控端独立进程：抓屏/编码依赖平台命令行工具，跑在被控设备上而非宿主内'],
-  ['layers/l3-suites/rsp-agent-win/lib/hwprobe.mjs',
-    'RSP/1 被控端独立进程：硬件与屏幕探测调平台命令'],
-  ['layers/l3-suites/rsp-agent-win/lib/input.mjs',
-    'RSP/1 被控端独立进程：输入注入调平台命令'],
-  ['layers/l3-suites/rsp-agent-win/lib/pipeline-darwin.mjs',
-    'RSP/1 被控端独立进程：macOS 抓屏管线调系统命令'],
-  ['layers/l3-suites/rsp-agent-win/lib/pipeline.mjs',
-    'RSP/1 被控端独立进程：抓屏管线调系统命令'],
-  ['layers/l3-suites/rsp-agent-win/lib/wake.mjs',
-    'RSP/1 被控端独立进程：唤醒显示器调平台命令'],
+  /* 2026-12-11：rsp-agent-win 随 app 套件迁到 capyclaw-app-suites 项目，框架仓不再登记其 spawn 豁免。 */
 ])
 
 /* 应用层现存的直接 spawn：只告警，迁移到 `os.exec` 后删除条目。

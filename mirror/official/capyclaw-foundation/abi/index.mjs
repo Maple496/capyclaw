@@ -49,6 +49,29 @@ export {
   surfaceLifecycleCapability,
 } from './visibility.mjs'
 export { ASSET_URL_PREFIX, ASSET_REF_PREFIX, assetUrl, assetRef } from './assets.mjs'
+/* app 清单契约：工作区声明与随包清单共用一份字段定义（构建闸、拼装器、安装侧都从这里取）。 */
+export {
+  APP_MANIFEST_FILE,
+  APP_MANIFEST_SCHEMA_VERSION,
+  APP_KINDS,
+  APP_DATA_SCOPES,
+  APP_DECLARATION_FIELDS,
+  APP_RUNTIME_FIELDS,
+  normalizeDataDirPath,
+  validateAppDeclaration,
+  validateRuntimeManifest,
+  buildRuntimeManifest,
+  dataDirRoot,
+} from './app-manifest.mjs'
+/* 平台工具登记表：跨领域基础设施工具的名字、owner 与地基归属（单一真源）。 */
+export {
+  PLATFORM_TOOLS,
+  PLATFORM_TOOL_NAMES,
+  PLATFORM_SUBSTRATE_NAMES,
+  PLATFORM_TOOL_PREFIXES,
+  isPlatformToolName,
+  isPlatformToolNamespace,
+} from './platform-tools.mjs'
 export { validateInterface } from './validate.mjs'
 export { AbiError, ERROR_CODES, isAbiError, toAbiError } from './errors.mjs'
 export { validateSchema } from './schema.mjs'

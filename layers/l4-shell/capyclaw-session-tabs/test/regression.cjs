@@ -480,6 +480,8 @@ async function main() {
       removeChild(c) { el.children = el.children.filter(x => x !== c); c.parentNode = null; return c },
       setAttribute(k, v) { el.attrs[k] = String(v) },
       getAttribute(k) { return Object.prototype.hasOwnProperty.call(el.attrs, k) ? el.attrs[k] : null },
+      removeAttribute(k) { delete el.attrs[k] },
+      hasAttribute(k) { return Object.prototype.hasOwnProperty.call(el.attrs, k) },
       getBoundingClientRect() { return el.rect || { left: 0, top: 0, width: 0, height: 0 } },
       querySelector(sel) { return queryAll(el, sel)[0] || null },
       querySelectorAll(sel) { return queryAll(el, sel) },
@@ -505,12 +507,12 @@ async function main() {
     ;(function rec(n) { n.children.forEach(c => { if (matches(c, sel)) out.push(c); rec(c) }) })(root)
     return out
   }
-  const body2 = makeEl('body'), head2 = makeEl('head')
+  const body2 = makeEl('body'), head2 = makeEl('head'), docEl2 = makeEl('html')
   const docLis2 = {}
   const document2 = {
-    body: body2, head: head2, createElement: t => makeEl(t),
-    querySelector: sel => queryAll(body2, sel)[0] || queryAll(head2, sel)[0] || null,
-    querySelectorAll: sel => queryAll(body2, sel).concat(queryAll(head2, sel)),
+    body: body2, head: head2, documentElement: docEl2, createElement: t => makeEl(t),
+    querySelector: sel => queryAll(body2, sel)[0] || queryAll(head2, sel)[0] || queryAll(panelEl, sel)[0] || null,
+    querySelectorAll: sel => queryAll(body2, sel).concat(queryAll(head2, sel), queryAll(panelEl, sel)),
     addEventListener: (t, fn) => { (docLis2[t] = docLis2[t] || []).push(fn) },
     removeEventListener: (t, fn) => { if (docLis2[t]) docLis2[t] = docLis2[t].filter(f => f !== fn) }
   }
@@ -537,15 +539,18 @@ async function main() {
   const sandbox2 = {
     window: window2, document: document2, localStorage: { getItem: () => null, setItem: () => {} },
     setTimeout, clearTimeout, setInterval, clearInterval, console, MutationObserver: MO2, ResizeObserver: RO2,
-    requestAnimationFrame: cb => setTimeout(cb, 0), cancelAnimationFrame: id => clearTimeout(id)
+    requestAnimationFrame: cb => setTimeout(cb, 4), cancelAnimationFrame: id => clearTimeout(id)
   }
   const hostFlush2 = () => new Promise(r => setTimeout(r, 200))
   vm.createContext(sandbox2)
   vm.runInContext(fs.readFileSync(SRC, 'utf8'), sandbox2, { filename: SRC })
   const api2 = loaded2.factory(requireStub2)
   const opened2 = []
+  let throwOpen = false /* 置 true ⇒ 模拟宿主 openSession 抛错（v0.10 失败还原用例） */
   const keeperSubs2 = new Set()
   let kstate2 = { phase: 'pending', ids: [], activeId: null, sessions: {}, beatAt: 0 }
+  /* 等一帧（rAF=4ms）后再断言揭示：观察循环是逐帧的。 */
+  const waitFrame2 = () => new Promise(r => setTimeout(r, 30))
   const keeper2 = {
     manage: () => {}, unmanage: () => {},
     subscribe: fn => { keeperSubs2.add(fn); return () => keeperSubs2.delete(fn) },
@@ -564,7 +569,7 @@ async function main() {
     sessionKeeper: keeper2, captionExtra: captionExtra2,
     sessions: { using: () => Promise.resolve({ ok: true }) },
     get: () => undefined,
-    uiWorkspace: { openSession: id => opened2.push(id), startSession: () => {} }
+    uiWorkspace: { openSession: id => { opened2.push(id); if (throwOpen) throw new Error('open failed') }, startSession: () => {} }
   }
   const dispose2 = api2.apply(ctx2)
   assert(anchor2.occupied === true, '无 contextMenus 服务（旧版 DSH）⇒ 仍正常装配并占用挂载锚')
@@ -584,22 +589,28 @@ async function main() {
   assert(tabIds(t2).join(',') === 's1,s2', '无 contextMenus 服务 ⇒ 标签照常渲染')
   tabOf(t2, 's2').props.onContextMenu({ preventDefault() {}, stopPropagation() {}, clientX: 7, clientY: 8 })
   assert(texts(t2).indexOf('Beta') >= 0, '无 contextMenus 服务时右键标签 ⇒ 静默不弹菜单、不抛错（增强能力缺席不影响标签条）')
-  tabOf(t2, 's2').props.onClick()
+tabOf(t2, 's2').props.onClick()
   assert(opened2.length === 0, 'DOM 沙箱：paint-first ⇒ 点击任务不同步调宿主')
   assert(addedLayers() === 0, '点击 ⇒ 主区零附加图层（v0.3：宿主默认背景/加载态原样）')
+  assert(docEl2.hasAttribute('data-cst-switching') === true, '宁空不旧：点击任务里同步给根元素打标 ⇒ 旧主区与新高亮同一帧让位')
   assert(head2.children.some(c => c.tagName === 'style'), '样式只进 head，不占主区')
   t2 = render()
   assert(hasClass(tabOf(t2, 's2'), 'cst-active') && hasClass(tabOf(t2, 's2'), 'cst-switching'), '乐观高亮：宿主 activeId 未跟上 ⇒ 点击目标先亮')
   assert(spinOf(tabOf(t2, 's2')) === 0, '切换中不画 spinner（Chrome/Edge 无此中间态；spinner 仅 running）')
   await hostFlush2()
   assert(opened2.join(',') === 's2', '两帧后 ⇒ openSession（宿主交换不挡高亮绘制）')
+  assert(docEl2.hasAttribute('data-cst-switching') === true, '宿主受理但新视图还没落 DOM ⇒ 主区保持让位（宁空不旧）')
+  contentBody.setAttribute('data-conversation-session', 's2') /* 模拟宿主把新视图提交进 DOM */
+  await waitFrame2()
+  assert(docEl2.hasAttribute('data-cst-switching') === false, 'v0.11：新视图一落 DOM ⇒ 立即揭开（不等 keeper 的 retainedBy 投影，实测它 0.9–3.2s 才跟上）')
+  t2 = render()
+  assert(hasClass(tabOf(t2, 's2'), 'cst-active') && hasClass(tabOf(t2, 's2'), 'cst-switching'), '揭开 ≠ 交还高亮：keeper 未跟上 ⇒ 乐观高亮仍在（避免高亮回跳旧标签）')
   setKeeper2(Object.assign({}, kstate2, { activeId: 's2' }))
   t2 = render()
   assert(hasClass(tabOf(t2, 's2'), 'cst-active') && !hasClass(tabOf(t2, 's2'), 'cst-switching'), '宿主跟上 ⇒ 乐观态清除，高亮归 activeId')
-  contentBody.setAttribute('data-conversation-session', 's2')
   contentBody.setAttribute('data-content-phase', 'settling')
   assert(addedLayers() === 0, '宿主历史加载中（settling）⇒ 插件仍不加任何图层、不挡主区')
-  assert(mos2.length === 0 && !winLis.resize, '不挂任何 MutationObserver/resize 监听（零观察开销）')
+  assert(mos2.length === 0 && !winLis.resize, '不挂 MutationObserver/resize（揭开靠切换期间逐帧读主区 DOM，落地即停）')
   /* 连点：选择与高亮跟随最后一次点击，全程无图层堆叠 */
   t2 = render()
   tabOf(t2, 's1').props.onClick()
@@ -608,13 +619,46 @@ async function main() {
   tabOf(t2, 's2').props.onClick()
   t2 = render()
   assert(hasClass(tabOf(t2, 's2'), 'cst-active') && addedLayers() === 0, '连点 ⇒ 高亮归最后目标、全程零图层')
+  assert(docEl2.hasAttribute('data-cst-switching') === false, '点回屏上正显示的会话 ⇒ 没有旧内容可藏，立即揭开')
   await hostFlush2()
   assert(opened2.join(',') === 's2,s2', '连点 latest-wins ⇒ s1 未执行的交换被取消，只最后目标进宿主')
   assert(htmlReads === 0, '点击路径不序列化主区 innerHTML（快照机制已移除）')
+  /* 失败/兜底：宿主抛错 ⇒ 还原；宿主受理但视图与选择都不来 ⇒ 1.2s 看门狗还原（不留永久空白/假高亮） */
+  throwOpen = true
+  tabOf(render(), 's1').props.onClick()
+  t2 = render()
+  assert(hasClass(tabOf(t2, 's1'), 'cst-switching') && docEl2.hasAttribute('data-cst-switching'), '宿主交换前 ⇒ 乐观高亮 + 根标记在位')
+  await hostFlush2()
+  t2 = render()
+  assert(!hasClass(tabOf(t2, 's1'), 'cst-active') && !docEl2.hasAttribute('data-cst-switching'), '宿主 openSession 抛错 ⇒ 还原乐观高亮并揭开')
+  throwOpen = false
+  tabOf(render(), 's1').props.onClick()
+  await hostFlush2()
+  assert(opened2[opened2.length - 1] === 's1' && docEl2.hasAttribute('data-cst-switching'), '宿主受理但视图/选择都没跟上 ⇒ 主区保持让位（宁空不旧）')
+  await new Promise(r => setTimeout(r, 1250))
+  t2 = render()
+  assert(!docEl2.hasAttribute('data-cst-switching') && !hasClass(tabOf(t2, 's1'), 'cst-active'), '1.2s 看门狗 ⇒ 仍未跟上则还原乐观态并揭开（不留空白、不留假高亮）')
+  /* 宿主已摘走旧视图、新视图还在挂载（viewId 空）⇒ 看门狗不还原，继续让位（宁空不旧） */
+  tabOf(render(), 's1').props.onClick()
+  t2 = render()
+  assert(docEl2.hasAttribute('data-cst-switching') === true, '慢视图：点击后先让位')
+  await hostFlush2()
+  contentBody.removeAttribute('data-conversation-session') /* 旧视图卸载、新视图尚未提交 */
+  await new Promise(r => setTimeout(r, 1300))
+  t2 = render()
+  assert(docEl2.hasAttribute('data-cst-switching') === true, '旧视图已摘走但新视图未落 DOM（宿主确实在换）⇒ 看门狗不还原、继续让位')
+  assert(hasClass(tabOf(t2, 's1'), 'cst-active'), '期间高亮保持乐观目标')
+  contentBody.setAttribute('data-conversation-session', 's1')
+  await waitFrame2()
+  assert(docEl2.hasAttribute('data-cst-switching') === false, '新视图提交 ⇒ 立即揭开')
+  setKeeper2(Object.assign({}, kstate2, { activeId: 's1' }))
+  t2 = render()
+  assert(!hasClass(tabOf(t2, 's1'), 'cst-switching'), '宿主跟上 ⇒ 乐观态清除')
   /* 卸载取消在途交换 */
   tabOf(render(), 's1').props.onClick()
   const ob3 = opened2.length
   dispose2()
+  assert(docEl2.hasAttribute('data-cst-switching') === false, '卸载 ⇒ 根标记同步清除（不留空白主区）')
   await hostFlush2()
   assert(opened2.length === ob3, '卸载 ⇒ 取消在途宿主交换')
   assert(addedLayers() === 0 && keeperSubs2.size === 0 && anchor2.occupied === false, '卸载 ⇒ 零图层残留 + 订阅解除 + 锚归还')

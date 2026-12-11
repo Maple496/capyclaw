@@ -18,6 +18,7 @@
 import fs from 'node:fs'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
+import { auditCapabilities, CAPABILITY_KIND } from './lib/capability-audit.mjs'
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', '..')
 const REGISTRY = path.join(ROOT, 'meta', 'plugin-contracts.json')
@@ -71,6 +72,60 @@ for (const base of SCAN_ROOTS) {
   if (fs.existsSync(dir)) indexTree(dir)
 }
 for (const dup of dupPkgs) errors.push(`同一包名有两份实体（会形成第二个实现）：${dup}`)
+
+/**
+ * 套件清单（dsh-suite.json / suite.json）：能力名与版本的真源。
+ *
+ * 只扫 layers（手写源）。archive/b-suites 是被归档的历史套件、mirror/official 是生成镜像，
+ * 两者都不参与契约归属判定——镜像的一致性由 `npm run d:check` 管，不在这里重复。
+ */
+const manifestFiles = []
+function walkManifests(dir) {
+  let entries = []
+  try { entries = fs.readdirSync(dir, { withFileTypes: true }) } catch { return }
+  for (const entry of entries) {
+    const full = path.join(dir, entry.name)
+    if (entry.isDirectory()) {
+      if (['node_modules', '.git', 'dist', 'data'].includes(entry.name)) continue
+      walkManifests(full)
+    } else if (entry.name === 'dsh-suite.json' || entry.name === 'suite.json') {
+      manifestFiles.push(full)
+    }
+  }
+}
+walkManifests(path.join(ROOT, 'layers'))
+
+const provided = new Map()   // capability → Map(pkg → version)
+const required = new Map()   // capability → Map(pkg → range)
+const manifestPkgNames = new Set()
+const manifestRecords = []   // [{ file, key, realName }]：交给 auditCapabilities 判身份
+for (const file of manifestFiles) {
+  let manifest
+  try { manifest = JSON.parse(fs.readFileSync(file, 'utf8')) } catch (error) {
+    errors.push(`套件清单不是合法 JSON：${path.relative(ROOT, file)} → ${error.message}`)
+    continue
+  }
+  const dir = path.dirname(file)
+  for (const [key, pkg] of Object.entries(manifest.packages ?? {})) {
+    /* 身份只认 package.json：清单键与真实包名不一致时，rows/activation 的关联会静默失配。 */
+    const pkgDir = path.resolve(dir, pkg?.path || '.')
+    let realName = key
+    try {
+      const parsed = JSON.parse(fs.readFileSync(path.join(pkgDir, 'package.json'), 'utf8'))
+      if (parsed.name) realName = parsed.name
+    } catch { /* 没有 package.json 时退回清单键，路径存在性由 check:app-standard 兜底 */ }
+    manifestPkgNames.add(realName)
+    manifestRecords.push({ file: path.relative(ROOT, file), key, realName })
+    for (const [cap, version] of Object.entries(pkg?.provides?.capabilities ?? {})) {
+      if (!provided.has(cap)) provided.set(cap, new Map())
+      provided.get(cap).set(realName, String(version))
+    }
+    for (const [cap, range] of Object.entries(pkg?.requires?.capabilities ?? {})) {
+      if (!required.has(cap)) required.set(cap, new Map())
+      required.get(cap).set(realName, String(range))
+    }
+  }
+}
 
 /** 源代码文件清单：只扫手写源码，跳过构建产物与测试。 */
 const sources = []
@@ -126,13 +181,18 @@ for (const { file, pkg } of sources) {
 }
 
 /** 登记表本身的自检。 */
-const declared = { 'ctx-service': new Map(), 'window-global': new Map(), 'window-event': new Map(), 'http-prefix': new Map(), 'prompt-section': new Map() }
+const declared = { 'ctx-service': new Map(), 'window-global': new Map(), 'window-event': new Map(), 'http-prefix': new Map(), 'prompt-section': new Map(), capability: new Map() }
 const CHANNELS = Object.keys(declared)
+const knownPackages = new Set([...pkgDirs.keys(), ...manifestPkgNames])
 for (const entry of registry.contracts ?? []) {
   const kind = entry.kind
   if (!CHANNELS.includes(kind)) { errors.push(`登记表出现未知通道 kind=${kind}`); continue }
-  if (declared[kind].has(entry.name)) errors.push(`登记表重复声明 ${kind} ${entry.name}`)
+  /* 能力契约的结构校验（providers / versionRange / 提供方存在性）由 auditCapabilities 负责，
+   * 那边有单测逐条钉死正反例；这里只做登记与去重。 */
+  const isCapability = kind === CAPABILITY_KIND
+  if (!isCapability && declared[kind].has(entry.name)) errors.push(`登记表重复声明 ${kind} ${entry.name}`)
   declared[kind].set(entry.name, entry)
+  if (isCapability) continue
   if (!pkgDirs.has(entry.owner)) errors.push(`登记的 owner 不存在于仓库：${entry.kind} ${entry.name} → ${entry.owner}`)
   for (const co of entry.coOwners ?? []) {
     if (!pkgDirs.has(co)) errors.push(`登记的 coOwners 不存在：${entry.kind} ${entry.name} → ${co}`)
@@ -153,6 +213,22 @@ for (const [name, owners] of provides) {
 for (const [name, entry] of declared['ctx-service']) {
   if (!provides.has(name) && entry.status !== 'retired') warnings.push(`登记的服务 '${name}' 在源码里找不到 provide（登记过期？）`)
 }
+
+/*
+ * 套件能力：清单里的 provides/requires.capabilities 是对外承诺的接口面，规则与反例
+ * 全部在 scripts/checks/lib/capability-audit.mjs（有单测）；这里只负责把读盘结果喂进去。
+ * 组合期（suite-kit compose）也有检查，但那只覆盖本次组合进来的套件；这里是全仓静态对账。
+ */
+const capabilityAudit = auditCapabilities({
+  contracts: registry.contracts ?? [],
+  manifests: manifestRecords,
+  provided,
+  required,
+  knownPackages,
+  isRetiredPackage,
+})
+errors.push(...capabilityAudit.errors)
+warnings.push(...capabilityAudit.warnings)
 
 /* 浏览器全局与 window 事件：名字必须登记；未登记即报错。 */
 for (const [name, users] of globals) {

@@ -5,7 +5,7 @@
 | 文件 | 作用 | npm 入口 |
 |---|---|---|
 | `bootstrap.mjs` | 干净环境重建（安装 → 构建 → 冒烟） | `npm run bootstrap` |
-| `build-all.mjs` | 并行构建四个 bridge（ppt/canvas/browser/wall，调 `tooling/build`） | `npm run build` |
+| `build-all.mjs` | 并行构建三个 bridge（ppt/canvas/browser，调 `tooling/build`） | `npm run build` |
 | `e2e-all.mjs` | 八层 e2e 入口（L1–L8） | `npm run test:e2e` / `npm run verify:delivery` |
 
 ## 子目录

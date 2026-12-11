@@ -150,7 +150,7 @@ export function aggregateLedger(entries = []) {
 
 /**
  * 健康摘要：窗口内（默认 24h）按 name 汇总 events/errors/degraded/lastAction，
- * 外加 top 指纹（默认 5 条），供 capyclaw_health 一眼看出「谁没在工作/谁在复发」。
+ * 外加 top 指纹（默认 5 条），一眼看出「谁没在工作/谁在复发」。
  */
 export function summarizeLedger(entries = [], { windowMs = 24 * 3600 * 1000, top = 5, now = Date.now() } = {}) {
   const rows = entries.filter((e) => (e.at || 0) >= now - windowMs)

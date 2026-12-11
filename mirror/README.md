@@ -63,7 +63,7 @@ DSH 的 `plugin-manager` 卸载 bundle 时有一道守卫：停用并重载之�
   组件实体化进 `node_modules/@capyclaw/*`，装这一个包 = 基建齐了。
 - 六个组件包：各自只有自己那一行（单独装它们时用得上）。
 - A/B 里的功能包：**只有自己那一行**，彼此不共用任何行。
-- workbench（ppt / canvas / browser / wall 四桥 + capyclaw / conductor / rsp 新套件）是**成员包**：
+- workbench（ppt / canvas / browser 三桥 + capyclaw / rsp 套件）是**成员包**：
   `dsh.member: true`、不带 `cordis.patch.yml`，只随套件分发。入口 `plugin.mjs` 经
   `createPlugin + rawPlugin`（raw@1，登记于基石准入闸）拿原生 ctx，`inject: ['webServer']`，
   编辑器与桥挂在 `/capyclaw/<ns>`，工具经 `registerWithDsh` 注册进 `ctx.tools`。

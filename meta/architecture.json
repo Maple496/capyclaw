@@ -21,12 +21,6 @@
       "title": "库：被套件组合的半成品，自身不挂载"
     },
     {
-      "id": "L3",
-      "rank": 3,
-      "path": "layers/l3-suites",
-      "title": "领域套件：一个业务领域一个 app"
-    },
-    {
       "id": "L4",
       "rank": 4,
       "path": "layers/l4-shell",
@@ -40,27 +34,27 @@
     }
   ],
   "rules": {
-    "sameLayerAllowed": ["L0", "L1", "L2", "L4"],
-    "isolatedLayer": "L3",
+    "sameLayerAllowed": [
+      "L0",
+      "L1",
+      "L2",
+      "L4"
+    ],
     "toolingLayer": "T",
     "note": "依赖只能从 rank 大指向 rank 小；同层默认允许，L3 例外：不同 app 目录之间禁止互相 import（同一 app 的成员包允许）。运行期任何层不得 import tooling/ 或 scripts/；任何层不得 import artifacts/、mirror/、archive/。",
     "sidecarRule": "L3 顶层目录三选一：app（有 capyclaw.app.json）、ignoredPaths 占位（未准入的本地目录）、sidecars 特殊成员（role + reason）。不在三者之内的目录直接红——特殊成员必须显式登记，不得静默存在，也不得伪装成 app。"
   },
-  "forbiddenRoots": ["artifacts", "mirror", "archive"],
-  "runtimeForbiddenRoots": ["tooling", "scripts"],
-  "ignoredPaths": [
-    {
-      "path": "layers/l3-suites/ink",
-      "reason": ".gitignore:67 忽略的占位目录，不是已准入包"
-    }
+  "forbiddenRoots": [
+    "artifacts",
+    "mirror",
+    "archive"
   ],
-  "sidecars": [
-    {
-      "path": "layers/l3-suites/rsp-agent-win",
-      "role": "target-agent",
-      "reason": "RSP/1 被控端插件：把本机变成 rsp 工作台（或任何 rsp/1 控制端）可驱动的目标设备，只以 bundle（cordis.patch.yml）安装，不提供 app 表面与工作台页面，因此不进 app 清单；留在 L3 是因为它是领域侧能力单元，不是宿主驱动（L1）也不是库（L2）。"
-    }
+  "runtimeForbiddenRoots": [
+    "tooling",
+    "scripts"
   ],
+  "ignoredPaths": [],
+  "sidecars": [],
   "exceptions": [
     {
       "from": "@capyclaw/foundation",

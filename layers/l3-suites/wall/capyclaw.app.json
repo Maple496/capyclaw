@@ -1,9 +1,0 @@
-{
-  "$schema": "../../../tooling/build/app-declaration.schema.json",
-  "kind": "bridge",
-  "title": "展示墙",
-  "surface": "@capyclaw/wall-workbench",
-  "suite": "capyclaw-wall-suite",
-  "hasTools": false,
-  "order": 80
-}

@@ -40,9 +40,6 @@
       name: "@capyclaw/chat-slot"
     - id: delegation-channel
       name: "@capyclaw/delegation-channel"
-    - id: capyclaw
-      name: "capyclaw"
-      config: {}
     - id: capyclaw-workbench
       name: "@capyclaw/capyclaw-workbench"
     - id: capyclaw-file-center

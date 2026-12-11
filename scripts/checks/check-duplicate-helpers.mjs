@@ -109,9 +109,6 @@ const RULES = [
 
 /* 允许在别处出现的同形定义。键是相对仓库根的 POSIX 路径，值是理由。 */
 const ALLOWED = new Map([
-  ['layers/l3-suites/ppt/src/core/text.js',
-    'ppt 是独立发包（@capyclaw/ppt-bridge，依赖只有 pptxgenjs），不能反向依赖 capyclaw 基建；'
-    + '包内已收口到这一份，deck-layout 从这里 re-export'],
   ['layers/l4-shell/capyclaw-file-center/lib/host.mjs',
     'file-center 是物化能力的提供方：这里把 store 的物化暴露成 os.files 服务，'
     + '是「唯一适配器」的下游实现，不是消费者侧的第四份副本'],
@@ -178,7 +175,7 @@ function artifactSourceGaps() {
     if (!fs.existsSync(manifest)) continue
     let meta
     try { meta = JSON.parse(fs.readFileSync(manifest, 'utf8')) } catch { continue }
-    /* 桥接套件（browser/wall/ppt/canvas）的成员源码由 tooling/build/bridge-build.mjs 生成在
+    /* 桥接套件（browser/ppt/canvas）的成员源码由 tooling/build/bridge-build.mjs 生成在
      * layers/l3-suites/<id>/artifacts/ 下，本来就不在源目录里——「找不到源目录」对它们是正常状态，
      * 不点名；桥接宿主模板由 ALLOWED 里那条豁免单独盯。 */
     const bridged = BRIDGE_SUITES.has(eventName(meta))
@@ -206,7 +203,7 @@ function eventName(meta) {
   return String(meta.bridge || meta.suite || '').replace(/^@capyclaw\//, '').replace(/-suite$/, '')
 }
 
-const BRIDGE_SUITES = new Set(['browser', 'wall', 'ppt', 'canvas'])
+const BRIDGE_SUITES = new Set(['browser', 'ppt', 'canvas'])
 
 /** 找某个目录下所有 package.json（限深度，跳过 node_modules 等）。 */
 function findPackages(dir, depth = 0, out = []) {

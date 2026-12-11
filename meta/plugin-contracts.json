@@ -6,13 +6,14 @@
     "window-global": "同源浏览器全局 window.__CAPYCLAW_*__；owner 是唯一写入者",
     "window-event": "同源 window 事件 capyclaw:*；owner 是唯一派发者",
     "http-prefix": "DSH webServer 下的根前缀；owner 是唯一挂载者",
-    "prompt-section": "系统提示段（additive，order 决定先后）；owner 是唯一注册者"
+    "prompt-section": "系统提示段（additive，order 决定先后）；owner 是唯一注册者",
+    "capability": "套件清单 provides/requires.capabilities 里的能力名空间；versionRange 是该能力的 ABI 约定（同一 major 内向后兼容），提供方的声明版本必须落在区间里，消费者的 requires 区间必须能被至少一个提供方满足。多提供方（doc.model / editor.bridge）共享同一 ABI，版本不一致会被闸报出来。"
   },
   "retired": [
     {
-      "name": "portal",
       "kind": "package",
-      "reason": "空转：broker 的 services.json 为空，无任何 patch 激活其 row；2026-11-30 已从 core/broker 依赖与 profile 摘除，源码保留"
+      "name": "@capyclaw/portal",
+      "reason": "窗口外壳已退役：主区舞台由 @capyclaw/portal-hud 独占，2026-11-30 从 core/broker 依赖与 profile 链接摘除；仅保留活动台账写入（recordActivity/closeServiceWindow），由 broker 与 foundation 按需动态 import，源码与发布保留。（合并自旧的两条 'portal' / '@capyclaw/portal'，同一包的第二次登记＝第二份真源。）"
     },
     {
       "name": "@capyclaw/chat-dock",
@@ -23,6 +24,11 @@
       "name": "@capyclaw/wall-suite",
       "kind": "package",
       "reason": "已退役，主区空态并入 @capyclaw/portal-hud"
+    },
+    {
+      "name": "@capyclaw/wall-workbench",
+      "kind": "package",
+      "reason": "已退役（2026-12-11，随 ../capyclaw-app-suites/layers/l3-suites/wall 删除）；主区空态选择器由 @capyclaw/portal-hud-host 的内置墙承担，不再有独立展示墙套件"
     },
     {
       "name": "@capyclaw/caption-map-macos",
@@ -153,14 +159,6 @@
       "note": "独占全局，卸载归还"
     },
     {
-      "kind": "window-global",
-      "name": "__CAPYCLAW_RENDER_SUSPENDED__",
-      "owner": "@capyclaw/ppt-bridge",
-      "status": "source-only",
-      "readers": "无（只写不读）",
-      "note": "ppt-bridge 与 canvas-bridge 各写一份，当前没有任何读取方；两条桥用它做「窗口不可见时暂停渲染」的暗示，但真正生效的是各桥自己的 visibility 处理。保留是因为将来可能由 portal-hud 统一读。"
-    },
-    {
       "kind": "window-event",
       "name": "capyclaw:stage",
       "owner": "@capyclaw/portal-hud",
@@ -181,17 +179,6 @@
       "owner": "@capyclaw/delegation-channel",
       "status": "installed",
       "note": "系统提示段名（delegation-channel 注册）；与 window 事件同名空间但不同通道"
-    },
-    {
-      "kind": "window-event",
-      "name": "capyclaw:render-visibility",
-      "owner": "@capyclaw/ppt-bridge",
-      "status": "source-only",
-      "readers": "ppt/canvas 编辑器",
-      "note": "co-owner @capyclaw/canvas-bridge：同一协议在两条桥里各实现一份",
-      "coOwners": [
-        "@capyclaw/canvas-bridge"
-      ]
     },
     {
       "kind": "http-prefix",
@@ -248,6 +235,66 @@
       "status": "installed",
       "readers": "@capyclaw/session-keeper",
       "note": "tab-store 的只读投影 + 三动作端点"
+    },
+    {
+      "kind": "capability",
+      "name": "assets.store",
+      "providers": [
+        "@capyclaw/asset-service"
+      ],
+      "versionRange": "^1.0.0",
+      "status": "installed",
+      "note": "sha256 内容寻址对象仓：字节层唯一真源"
+    },
+    {
+      "kind": "capability",
+      "name": "editor.host",
+      "providers": [
+        "@capyclaw/editor-host"
+      ],
+      "versionRange": "^1.0.0",
+      "status": "installed",
+      "note": "编辑器静态托管 + 在场租约 + 心跳"
+    },
+    {
+      "kind": "capability",
+      "name": "host.http",
+      "providers": [
+        "@capyclaw/service-host"
+      ],
+      "versionRange": "^1.0.0",
+      "status": "installed",
+      "note": "HTTP 监听/路由/healthz/单实例锁：服务宿主对外的那一面"
+    },
+    {
+      "kind": "capability",
+      "name": "service.broker",
+      "providers": [
+        "@capyclaw/service-broker"
+      ],
+      "versionRange": "^1.0.0",
+      "status": "installed",
+      "note": "按清单以独立进程拉起/守护/发现服务，并暴露控制端点"
+    },
+    {
+      "kind": "capability",
+      "name": "tools.descriptors",
+      "providers": [
+        "@capyclaw/tool-host"
+      ],
+      "versionRange": "^1.1.0",
+      "status": "installed",
+      "note": "能力描述符的注册与发现（listSurfaces 是表面成员资格真源）"
+    },
+    {
+      "kind": "capability",
+      "name": "tools.registry",
+      "providers": [
+        "@capyclaw/tool-host"
+      ],
+      "versionRange": "^1.0.0",
+      "status": "installed",
+      "note": "工具注册表 + 模式锁/路由闸：AI 工具面的唯一入口"
     }
   ]
 }

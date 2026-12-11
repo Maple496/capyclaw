@@ -1,17 +1,15 @@
 /**
- * `check:layers` 的契约测试：层定义、归层、依赖方向、L3 隔离、豁免格式与真实仓库结果。
+ * `check:layers` 的契约测试：层定义、归层、依赖方向、豁免格式与真实仓库结果。
  * 跑法：node --test scripts/checks/check-layers.test.mjs（已挂到 npm run test:layers 与 test:scripts）。
+ *
+ * 2026-12-11：app 套件迁出本仓（用户规则，见 AGENTS.md），框架仓只剩 L0/L1/L2/L4 + 工具层，
+ * L3（套件层）与套件准入规则不再属于框架；对应断言随实现一起删除，不是放宽。
  */
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import fs from 'node:fs'
-import os from 'node:os'
-import path from 'node:path'
 
 import {
-  appKeyOfRelPath,
   ROOT,
-  checkSuiteAdmission,
   classifyEdge,
   layerOfRelPath,
   loadManifest,
@@ -28,9 +26,9 @@ const layer = (id) => {
 }
 const pkg = (name, layerId, rel) => ({ name, layer: layer(layerId), rel })
 
-test('层定义覆盖五层 + 工具层，rank 唯一且有序', () => {
-  assert.deepEqual(manifest.layers.map((entry) => entry.id), ['L0', 'L1', 'L2', 'L3', 'L4', 'T'])
-  assert.deepEqual(manifest.layers.map((entry) => entry.rank), [0, 1, 2, 3, 4, 5])
+test('层定义覆盖框架四层 + 工具层，rank 唯一且有序', () => {
+  assert.deepEqual(manifest.layers.map((entry) => entry.id), ['L0', 'L1', 'L2', 'L4', 'T'])
+  assert.deepEqual(manifest.layers.map((entry) => entry.rank), [0, 1, 2, 4, 5])
   assert.ok(manifest.phase, '清单必须声明当前阶段')
 })
 
@@ -38,9 +36,9 @@ test('路径归层：按目录前缀匹配，不误吞同前缀目录', () => {
   assert.equal(layerOfRelPath(manifest, 'layers/l0-foundation/capyclaw-foundation').id, 'L0')
   assert.equal(layerOfRelPath(manifest, 'layers/l1-drivers/capyclaw-tool-host').id, 'L1')
   assert.equal(layerOfRelPath(manifest, 'layers/l2-libraries/capyclaw-suite-kit').id, 'L2')
-  assert.equal(layerOfRelPath(manifest, 'layers/l3-suites/ppt/workbench').id, 'L3')
   assert.equal(layerOfRelPath(manifest, 'layers/l4-shell/capyclaw-session-tabs').id, 'L4')
   assert.equal(layerOfRelPath(manifest, 'tooling/build').id, 'T')
+  assert.equal(layerOfRelPath(manifest, 'layers/l3-suites/ppt/workbench'), null)
   assert.equal(layerOfRelPath(manifest, 'meta/architecture.json'), null)
   assert.equal(layerOfRelPath(manifest, 'scripts/checks/check-layers.mjs'), null)
 })
@@ -55,19 +53,8 @@ test('依赖方向：只允许 rank 大指向 rank 小', () => {
     /逆向依赖/,
   )
   assert.match(
-    classifyEdge(manifest, pkg('@t/l2', 'L2', 'layers/l2-libraries/y'), pkg('@t/l3', 'L3', 'layers/l3-suites/ppt')),
+    classifyEdge(manifest, pkg('@t/l2', 'L2', 'layers/l2-libraries/y'), pkg('@t/l4', 'L4', 'layers/l4-shell/x')),
     /逆向依赖/,
-  )
-})
-
-test('L3 同层隔离：跨 app 禁止，同一 app 内允许', () => {
-  assert.match(
-    classifyEdge(manifest, pkg('@t/ppt', 'L3', 'layers/l3-suites/ppt'), pkg('@t/canvas', 'L3', 'layers/l3-suites/canvas')),
-    /跨 app 依赖/,
-  )
-  assert.equal(
-    classifyEdge(manifest, pkg('@t/ppt-bridge', 'L3', 'layers/l3-suites/ppt'), pkg('@t/ppt-host', 'L3', 'layers/l3-suites/ppt/workbench')),
-    null,
   )
 })
 
@@ -110,12 +97,6 @@ test('说明符解析：静态/动态/require 都算，包名剥子路径', () =
   assert.equal(packageNameOfSpecifier(''), null)
 })
 
-test('app 归属只从 L3 路径取第一段', () => {
-  assert.equal(appKeyOfRelPath('layers/l3-suites/ppt/workbench'), 'ppt')
-  assert.equal(appKeyOfRelPath('layers/l3-suites/rsp/workbench'), 'rsp')
-  assert.equal(appKeyOfRelPath('layers/l2-libraries/ppt'), null)
-})
-
 test('豁免表：阶段合法、理由非空、from/to 齐全', () => {
   const phases = ['P0', 'P1', 'P2', 'P3', 'P4', 'P5']
   for (const entry of manifest.exceptions) {
@@ -131,54 +112,9 @@ test('当前仓库通过层间依赖闸', () => {
   assert.ok(result.stats.packages > 0, '应至少扫描到一个包')
 })
 
-test('套件层准入：app / 占位 / 特殊成员三种形式放行，未登记目录变红', (t) => {
-  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'capyclaw-suite-admission-'))
-  t.after(() => fs.rmSync(root, { recursive: true, force: true }))
-  const write = (rel, files = {}) => {
-    fs.mkdirSync(path.join(root, rel), { recursive: true })
-    for (const [name, content] of Object.entries(files)) fs.writeFileSync(path.join(root, rel, name), content)
-  }
-  write('layers/l3-suites/ok-app', { 'capyclaw.app.json': '{}' })
-  write('layers/l3-suites/placeholder')
-  write('layers/l3-suites/special-member', { 'package.json': '{}' })
-  write('layers/l3-suites/rogue', { 'package.json': '{}' })
-  const fixture = {
-    ...manifest,
-    ignoredPaths: [{ path: 'layers/l3-suites/placeholder', reason: 'fixture 占位' }],
-    sidecars: [{ path: 'layers/l3-suites/special-member', role: 'target-agent', reason: 'fixture 特殊成员登记理由' }],
-  }
-  const { errors, stats } = checkSuiteAdmission(fixture, root)
-  assert.equal(errors.length, 1, errors.join('\n'))
-  assert.match(errors[0], /layers\/l3-suites\/rogue/)
-  assert.equal(stats.apps, 1)
-  assert.equal(stats.sidecars, 1)
-  assert.equal(stats.ignored, 1)
-})
-
-test('特殊成员必须登记 role/reason，且不得与 app 重复', (t) => {
-  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'capyclaw-suite-sidecar-'))
-  t.after(() => fs.rmSync(root, { recursive: true, force: true }))
-  fs.mkdirSync(path.join(root, 'layers/l3-suites/a-app'), { recursive: true })
-  fs.writeFileSync(path.join(root, 'layers/l3-suites/a-app', 'capyclaw.app.json'), '{}')
-  const fixture = {
-    ...manifest,
-    ignoredPaths: [],
-    sidecars: [
-      { path: 'layers/l3-suites/a-app', role: 'target-agent', reason: '重复登记应被拒绝的理由' },
-      { path: 'layers/l3-suites/missing', role: 'x', reason: '目录不存在的理由足够长' },
-    ],
-  }
-  const { errors } = checkSuiteAdmission(fixture, root)
-  assert.ok(errors.some((line) => /重复登记/.test(line)), errors.join('\n'))
-  assert.ok(errors.some((line) => /不存在/.test(line)), errors.join('\n'))
-})
-
-test('真实清单：sidecars 条目齐全且当前仓库通过套件准入', () => {
-  for (const entry of manifest.sidecars) {
-    assert.ok(entry.path && entry.role, `特殊成员登记不完整：${JSON.stringify(entry)}`)
-    assert.ok(typeof entry.reason === 'string' && entry.reason.trim().length >= 10, `特殊成员必须写清 reason：${entry.path}`)
-    assert.ok(!fs.existsSync(path.join(ROOT, entry.path, 'capyclaw.app.json')), `特殊成员不得同时是 app：${entry.path}`)
-  }
-  const { errors } = checkSuiteAdmission(manifest)
-  assert.deepEqual(errors, [])
+test('框架清单不含套件层与套件登记', () => {
+  assert.ok(!manifest.layers.some((entry) => entry.id === 'L3'), '框架仓不得再声明 L3 套件层')
+  assert.deepEqual(manifest.sidecars ?? [], [], '框架仓不再登记套件特殊成员')
+  assert.deepEqual(manifest.ignoredPaths ?? [], [], '框架仓不再登记套件占位目录')
+  assert.ok(!ROOT.endsWith('l3-suites'))
 })

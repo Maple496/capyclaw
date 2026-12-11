@@ -4,7 +4,7 @@
 任何需要"先看清要改什么、让用户拍板、再实时显示改到哪一步"的 DSH 插件（环境装配、批量迁移、
 依赖升级、清理卸载……）都可以直接套用这套结构，而不必重新发明同意绑定与进度语义。
 
-> 来源：环境管理器 `capyclaw`（npm 包，源码不在本仓；曾位于 `layers/l4-shell/capyclaw` 的
+> 来源：环境管理器 `capyclaw`（2026-12-10 已从本仓与框架移除；原位于 `layers/l4-shell/capyclaw` 的
 > `lib/jobs.mjs` + `index.js` 的 `wizardHandler` + `client/client.js`）。
 > 该实现已通过真实 Cordis E2E（含真实联网 install→upgrade→remove）与 54 项单测。
 

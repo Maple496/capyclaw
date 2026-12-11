@@ -14,7 +14,7 @@
    与进程内注册表探活——没挂载的一律不出现。
 2. **内置空态展示墙**：前缀路由 `/__portal_hud__/wall/` serve `wall/` 下的静态页
    （`/__portal_hud__/wall/s/<sid>/` 由舞台把会话写在地址里，宿主摘掉 `/s/<sid>` 映射回静态文件）。
-   装了 `idleDefault:true` 的套件（如独立 `wall-suite`）时优先用它，内置墙自动退位。
+   装了 `idleDefault:true` 的套件时优先用它，内置墙自动退位。
 3. **`POST /__portal_hud__/claim`**：显式认领（`work-store.claimSessionMode(..., {explicit:true})`），
    只在用户点墙卡片时发生；这是本包唯一写入口，其它全是只读。
 4. 诊断出口 `globalThis.__DSH_PORTAL_HUD__`：控制台可见宿主读到的行，卸载时归还；

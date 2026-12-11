@@ -35,7 +35,7 @@
  * 不再露背景板，而是摆一扇内置的选择墙（`/__portal_hud__/wall/`，静态页在本包 wall/）。
  * 墙列出此刻注册的工作台类型，点选 → `POST /__portal_hud__/claim` 显式认领会话模式
  * （调 work-store 的 claimSessionMode，opts.explicit=true），舞台随后收墙、摆真实工作台。
- * 装了带 idleDefault 的套件（如独立 wall-suite）时优先用它，内置墙自动退位。
+ * 装了带 idleDefault 的套件时优先用它，内置墙自动退位。
  *
  * 边界：不开系统窗口、不记调用次数、本包自己不写任何文件；读侧只有 GET，唯一的写入口
  * 是 claim——它把「写会话模式锁」委托给 work-store 底座，本包不直接碰存储。
@@ -187,6 +187,18 @@ function mountToPath(mount) {
 }
 
 /**
+ * 表面 slug 的唯一派生点（宿主半）：`ppt-workbench` → `ppt`。
+ *
+ * 客户端 `client.js` 的 `surfaceSlug()` 只在「行上缺 slug」的旧数据/台账上按同一条
+ * 规则兜底；除此之外两边都不认识具体工作台类型——认的是这个不透明 slug
+ * （约定见 docs/SURFACE-LIFECYCLE-STANDARD.md §6）。本函数是宿主里唯一的派生点，
+ * 别再在调用点旁边另算一次。
+ */
+function surfaceSlugOf(id) {
+  return String(id || '').replace(/-workbench$/i, '')
+}
+
+/**
  * 台账候选的挂载路径：同源 URL 直接收路径；URL 端口是记录时的旧端口（重启换端口后
  * 会过期）→ 按 id 推 `/capyclaw/<slug>/`（`ppt-workbench`→`ppt`）。最终通不通由探活裁决，
  * 所以推错的路径（chatbox / 别 profile 的残留）探不通自然丢掉。
@@ -194,7 +206,7 @@ function mountToPath(mount) {
 function ledgerPath(entry) {
   const direct = sameOriginPath(entry && entry.url)
   if (direct) return direct
-  const slug = String((entry && entry.id) || '').replace(/-workbench$/i, '')
+  const slug = surfaceSlugOf(entry && entry.id)
   if (!/^[a-z0-9][a-z0-9._-]*$/i.test(slug)) return ''
   return `/capyclaw/${slug}/`
 }
@@ -317,7 +329,7 @@ async function surfaceRows() {
   for (const entry of readLedger().entries) if (entry.id) ledgerById.set(entry.id, entry)
   /* 成员资格 = 此刻真挂载在本进程（下面探活裁决）；候选取「注册表 ∪ manifest ∪ 台账」并集。
    * 注册表（tool-host 描述符面）是富化主源，但**不能**在它在场时短路掉 manifest/台账：
-   * 混装世代里老工作台（rsp/wall）根本不注册描述符，热重载后新表也只含重载过的套件，
+   * 混装世代里老工作台（rsp）根本不注册描述符，热重载后新表也只含重载过的套件，
    * 只认注册表会把活着的工作台静默丢掉（「墙上只剩 ppt」的根因）。并集后统一探活：
    * 没挂载的（卸载/别 profile 残留）探不通自然丢掉；挂着的无论哪源登记都上墙 →
    * 「要消失一起消失（宿主死、全探不通），要不消失一起不消失（活着都上墙)」。 */
@@ -336,7 +348,7 @@ async function surfaceRows() {
     if (!one || !one.path) continue
     const prev = byPath.get(one.path)
     const enrich = ledgerById.get(one.id)
-    const slug = String(one.id || '').replace(/-workbench$/i, '')
+    const slug = surfaceSlugOf(one.id)
     byPath.set(one.path, {
       id: (prev && prev.id) || one.id || one.path,
       title: one.title || (prev && prev.title) || (enrich && enrich.title) || `${slug} 工作台`,
@@ -354,7 +366,7 @@ async function surfaceRows() {
   for (const one of candidates) {
     if (await probe(one.path)) {
       const desc = await describeFn(one.path)
-      rows.push(Object.assign({}, one, { slug: String(one.id).replace(/-workbench$/i, ''), bridgePath: (desc && desc.bridgePath) || '' }))
+      rows.push(Object.assign({}, one, { slug: surfaceSlugOf(one.id), bridgePath: (desc && desc.bridgePath) || '' }))
     }
   }
   surfaceCache = { at: Date.now(), key, rows }
@@ -588,7 +600,7 @@ async function handleState(req, res) {
     const modeInfo = sessionModeInfo(sid)
     const surfaces = await withContent(await surfaceRows(), sid, modeInfo)
     /* 内置空态墙：有真实工作台、又没注册任何 idleDefault 套件时补一扇内置选择墙。
-     * 装了 idleDefault 套件（独立 wall-suite）就优先它，内置墙不出现。
+     * 装了 idleDefault 套件就优先它，内置墙不出现（独立 wall-suite 已于 2026-12-11 退役，现由内置墙承担空态）。
      * 注意：mode 已认领后也保留这行——客户端「模式让位」要靠它在 surfaces 里认回
      * 摆着的墙（idleDefault）才能收掉；抽掉它墙就收不掉了。 */
     if (surfaces.length && !surfaces.some((r) => r && r.idleDefault)) surfaces.push(builtinWallRow())

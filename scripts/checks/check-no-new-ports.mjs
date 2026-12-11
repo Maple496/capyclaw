@@ -60,10 +60,6 @@ const ALLOWED = new Map([
     'own-server@1 的回退路径：宿主没有 os.web 时才退回独立 loopback origin'],
   /* ── 独立进程 / 调试入口 ──────────────────────────────────────── */
   /* ── 本地调试 CLI ─────────────────────────────────────────────── */
-  ['layers/l3-suites/ppt/src/manuscript/cli.mjs',
-    '稿件预览 CLI：本地调试工具，不随插件分发；要预览就自己开一个临时端口'],
-  ['layers/l3-suites/rsp-agent-win/lib/agent.mjs',
-    'RSP/1 被控端独立进程：跑在被控设备上，必须自己监听端口供控制端连接（画面流 + 操控通道），不装进 DSH 宿主'],
   ['layers/l2-libraries/capyclaw-suite-kit/src/host.mjs',
     '新套件宿主共享脚手架（P1-9，capyclaw/conductor/rsp 三宿主胶水收敛于此）：app 是 service-host createServiceApp 的产物，app.listen({webServer,basePath}) 内嵌模式不监听；独立模式为调试入口'],
   ['layers/l2-libraries/capyclaw-suite-kit/src/workbench.mjs',

@@ -43,6 +43,7 @@
  */
 
 import { sessionState } from '@capyclaw/plugin-kit/store/session-state'
+import { PLATFORM_SUBSTRATE_NAMES } from '@capyclaw/foundation/abi'
 import { createToolCatalog } from './tool-catalog.mjs'
 
 /**
@@ -74,11 +75,14 @@ export function createModeGate({ getWorkStore, catalog: catalogConfig } = {}) {
   /* ===== 工具面收窄（restrict，见文件头「第五道闸」）=====
    * 地基工具：任何领域的会话都要用的跨领域基础设施。这份清单是**唯一**的一份——when / guard /
    * restrict / 感知文本都从它取，不要在套件里另写一份「我还能用什么」。
+   * 平台工具的名字与地基归属登记在 `@capyclaw/foundation/abi` 的 PLATFORM_TOOLS（单一真源），
+   * 这里只展开其中 substrate:true 的部分，不重复写字面量；命名空间由
+   * `npm run check:platform-tools` 守着（领域套件不得注册 file_* / capyclaw_* 同名工具）。
    * 刻意不含：write / edit / pwsh（万能钥匙，能写文件、跑脚本、起浏览器，留着等于没封）、
    * office_*（历史绕过路径）、mode_lock（锁终生固化，锁完不再需要）、各领域工具。 */
   const SUBSTRATE_TOOLS = Object.freeze([
     'read', 'grep', 'glob',
-    'file_put', 'file_path', 'file_stat', 'file_list', 'file_delete', 'file_update',
+    ...PLATFORM_SUBSTRATE_NAMES,
     'todo_write', 'compress', 'decompress', 'search_context', 'acp_status',
     'skill', 'present', 'ask_user_question',
     'subagent', 'subagent_fork', 'send_message', 'list_agents',

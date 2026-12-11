@@ -1,12 +1,13 @@
 /**
- * bump 的两个版本源必须一起动。
+ * bump 的版本源必须一起动：框架包同时有 package.json 与 dsh-suite.json 自条目。
  *
- * 背景：suite 的 dsh-suite.json 从成员 package.json 派生，而构建期的
- * check-suite-drift 又要求「成员 package.json 版本 === 它自己 suite 里的自条目」。
- * 只改 package.json 会让下一次 `npm run build` 直接失败（suite 元数据漂移）。
- * 2026-11-09 发基建批次时实际踩到过：editor-host 0.1.3 -> 0.1.4 只改了一半。
+ * 背景：公共插件的 dsh-suite.json 自条目里记着自己的版本，构建期拼装（assemble-framework）
+ * 与发布闸都要求「package.json 版本 === 自条目版本」；只改一半会让下一次拼装直接失败。
+ * （2026-11-09 发基建批次时实际踩到过：editor-host 0.1.3 -> 0.1.4 只改了一半。）
+ *
+ * 2026-12-11：app 套件迁出本仓，桥套件的 suiteVersion 断言随桥构建一起离开本仓；
+ * 框架包的 package.json + dsh-suite.json 双版本源仍然在，继续钉住。
  */
-
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { spawnSync } from 'node:child_process'
@@ -35,32 +36,9 @@ function componentsWithSelfEntry() {
   return found
 }
 
-test('bump 能改 suiteVersion 的两种写法（内联属性 / 提成的常量）', () => {
-  /* 2026-11-10 实测：ppt 把 suiteVersion 提成 `const SUITE_VERSION = '…'` 之后，
-   * bump 只认 `suiteVersion: '…'`，于是 `bump @capyclaw/ppt-suite` 直接报
-   * 「未找到 suiteVersion 声明」——版本就再也改不动了。这里两种形态都验一遍。 */
-  const suites = [
-    { pkg: '@capyclaw/ppt-suite', file: 'layers/l3-suites/ppt/build/build-plugin.mjs', form: /const SUITE_VERSION\s*=\s*'[^']+'/ },
-    { pkg: '@capyclaw/canvas-suite', file: 'layers/l3-suites/canvas/build/build-plugin.mjs', form: /suiteVersion:\s*'[^']+'/ },
-  ]
-  for (const suite of suites) {
-    const source = fs.readFileSync(path.join(ROOT, suite.file), 'utf8')
-    assert.match(source, suite.form, `${suite.file} 应有可被 bump 识别的版本声明`)
-    const result = spawnSync(process.execPath, ['scripts/release/bump.mjs', suite.pkg, '--set', '9.9.9'], {
-      cwd: ROOT,
-      encoding: 'utf8',
-      windowsHide: true,
-      timeout: 60_000,
-    })
-    assert.equal(result.status, 0, `${suite.pkg}: ${result.stderr || result.stdout}`)
-    assert.match(`${result.stdout}${result.stderr}`, /suiteVersion /,
-      `${suite.pkg} 的计划里应有 suiteVersion（否则版本源会在 bump 时漏掉）`)
-  }
-})
-
 test('bump 同时改 package.json 与 dsh-suite.json 自条目（dry-run 即可看出计划）', () => {
   const targets = componentsWithSelfEntry()
-  assert.ok(targets.length > 0, '应至少有一个带自条目的公共插件')
+  assert.ok(targets.length > 0, '应至少有一个带自条目的框架插件')
 
   for (const target of targets) {
     const result = spawnSync(process.execPath, ['scripts/release/bump.mjs', target.name, 'patch'], {
@@ -74,6 +52,10 @@ test('bump 同时改 package.json 与 dsh-suite.json 自条目（dry-run 即可�
     assert.match(out, new RegExp(`layers/${target.layer}/${target.dir}/package\\.json: version `),
       `${target.name} 的计划里应有 package.json`)
     assert.match(out, new RegExp(`layers/${target.layer}/${target.dir}/dsh-suite\\.json: 自条目 `),
-      `${target.name} 的计划里应有 dsh-suite.json 自条目，否则下一次 build 会报 suite 元数据漂移`)
+      `${target.name} 的计划里应有 dsh-suite.json 自条目，否则下一次拼装会报版本漂移`)
   }
+})
+
+test('框架仓不再有 app 套件的桥构建脚本（套件已迁出）', () => {
+  assert.equal(fs.existsSync(path.join(ROOT, 'layers/l3-suites')), false)
 })

@@ -285,6 +285,9 @@ export function attachSurfaceFace({ webServer = null, mountPath, suite, push = (
   }
 }
 
+/* 分层例外：portal 目前不是 ctx 服务，下面的 profile 兜底动态 import 已登记在
+ * meta/architecture.json 的 exceptions（until P1 平台服务改造）。新增同类兜底前先改例外表。 */
+
 /**
  * 活动台账（embedded 形态没有端口，记 url 即可）：台账只供主区舞台补标题/最近使用时间，
  * 开不开窗由舞台的内容闸决定。portal 缺席（独立运行/测试）时静默跳过。

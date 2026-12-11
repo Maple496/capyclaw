@@ -133,12 +133,12 @@ test('DSH_PROFILE 缺席：注册表读不到，同源台账兜底候选（桌�
 test('profileContext 服务在场：桌面宿主 env 无 DSH_PROFILE 仍读得到注册（根因修复）', async () => {
   /* 桌面宿主进程 env 不带 DSH_PROFILE（它只注入 shell 子进程），但 runProfile 进程内
    * 必提供 profileContext{name,dir}。profileDir 优先认服务 dir → readRegistration 读得到
-   * manifest → 老工作台（rsp）经并集上墙，wall 的 idleDefault 读出 → 内置墙退位。 */
+   * manifest → 老工作台（rsp）经并集上墙，example 的 idleDefault 读出 → 内置墙退位。 */
   writeRegistration(
-    ['@capyclaw/rsp-suite', '@capyclaw/wall-suite'],
+    ['@capyclaw/rsp-suite', '@capyclaw/example-suite'],
     {
       '@capyclaw/rsp-suite': suiteRows('rsp-workbench', '/capyclaw/rsp'),
-      '@capyclaw/wall-suite': [{ id: 'wall-workbench', name: '@capyclaw/wall-workbench', config: { mountPath: '/capyclaw/wall', idleDefault: true } }],
+      '@capyclaw/example-suite': [{ id: 'example-workbench', name: '@capyclaw/example-workbench', config: { mountPath: '/capyclaw/example', idleDefault: true } }],
     },
   )
   writeLedger([])
@@ -147,15 +147,15 @@ test('profileContext 服务在场：桌面宿主 env 无 DSH_PROFILE 仍读得�
   process.env.DSH_PROFILE = '' /* 桌面宿主 env 无 profile 变量 */
   setProfileContext({ name: 'test', dir: path.join(home, 'profiles', 'test') })
   setToolHost({ listSurfaces: () => [{ id: 'ppt-workbench', title: 'PPT 工作台', path: '/capyclaw/ppt/', suite: 'ppt', lastAt: '' }] })
-  const alive = new Set(['/capyclaw/ppt/', '/capyclaw/rsp/', '/capyclaw/wall/'])
+  const alive = new Set(['/capyclaw/ppt/', '/capyclaw/rsp/', '/capyclaw/example/'])
   setProbe(async (target) => alive.has(target))
   resetCache()
   try {
     const reg = readRegistration()
-    assert.deepEqual(reg.map((one) => one.path).sort(), ['/capyclaw/rsp/', '/capyclaw/wall/'], 'env 缺席也能经服务 dir 读到注册')
+    assert.deepEqual(reg.map((one) => one.path).sort(), ['/capyclaw/example/', '/capyclaw/rsp/'], 'env 缺席也能经服务 dir 读到注册')
     const rows = await surfaceRows()
-    assert.deepEqual(rows.map((one) => one.path).sort(), ['/capyclaw/ppt/', '/capyclaw/rsp/', '/capyclaw/wall/'], '老工作台 rsp 经并集上墙')
-    const wall = rows.find((one) => one.id === 'wall-workbench')
+    assert.deepEqual(rows.map((one) => one.path).sort(), ['/capyclaw/example/', '/capyclaw/ppt/', '/capyclaw/rsp/'], '老工作台 rsp 经并集上墙')
+    const wall = rows.find((one) => one.id === 'example-workbench')
     assert.equal(wall.idleDefault, true, 'manifest 的 idleDefault 读出 → 内置墙退位')
   } finally {
     process.env.DSH_PROFILE = saved
@@ -216,24 +216,24 @@ test('探不通的注册工作台直接不出现，行里只有相对路径', as
 
 test('idleDefault 标记透传：展示墙行带 idleDefault:true，普通工作台不带', async () => {
   writeRegistration(
-    ['@capyclaw/ppt-suite', '@capyclaw/wall-suite'],
+    ['@capyclaw/ppt-suite', '@capyclaw/example-suite'],
     {
       '@capyclaw/ppt-suite': suiteRows('ppt-workbench', '/capyclaw/ppt'),
       /* 展示墙：config.idleDefault=true，类型无关只认标记。 */
-      '@capyclaw/wall-suite': [{ id: 'wall-workbench', name: '@capyclaw/wall-workbench', config: { mountPath: '/capyclaw/wall', idleDefault: true } }],
+      '@capyclaw/example-suite': [{ id: 'example-workbench', name: '@capyclaw/example-workbench', config: { mountPath: '/capyclaw/example', idleDefault: true } }],
     },
   )
   setProbe(async () => true)
   const reg = readRegistration()
-  const wallReg = reg.find((one) => one.id === 'wall-workbench')
+  const wallReg = reg.find((one) => one.id === 'example-workbench')
   assert.equal(wallReg.idleDefault, true, '注册行读出 idleDefault')
   const pptReg = reg.find((one) => one.id === 'ppt-workbench')
   assert.equal(pptReg.idleDefault, false, '普通工作台不带标记')
 
   const rows = await surfaceRows()
-  const wall = rows.find((one) => one.id === 'wall-workbench')
+  const wall = rows.find((one) => one.id === 'example-workbench')
   assert.equal(wall.idleDefault, true, 'surfaceRows 透传 idleDefault')
-  assert.equal(wall.slug, 'wall', 'slug 仍是 id 去 -workbench')
+  assert.equal(wall.slug, 'example', 'slug 仍是 id 去 -workbench')
   const ppt = rows.find((one) => one.id === 'ppt-workbench')
   assert.equal(ppt.idleDefault, false)
 })
@@ -318,26 +318,26 @@ test('toolHost 缺席（standalone/老宿主）：回退 manifest 派生，行�
 })
 
 test('回归·只剩ppt：热重载后注册表只含重载过的套件，活着的老工作台经并集仍上墙', async () => {
-  /* 复现线上：注册表只有 ppt（重载后重新登记），browser/rsp/wall 是老构建不注册描述符、
+  /* 复现线上：注册表只有 ppt（重载后重新登记），browser/rsp/example 是老构建不注册描述符、
    * 但挂载活着（manifest 有 mountPath）。并集+探活必须把它们都摆出来，而不是只剩 ppt。 */
   writeRegistration(
-    ['@capyclaw/ppt-suite', '@capyclaw/browser-suite', '@capyclaw/rsp-suite', '@capyclaw/wall-suite'],
+    ['@capyclaw/ppt-suite', '@capyclaw/browser-suite', '@capyclaw/rsp-suite', '@capyclaw/example-suite'],
     {
       '@capyclaw/ppt-suite': suiteRows('ppt-workbench', '/capyclaw/ppt'),
       '@capyclaw/browser-suite': suiteRows('browser-workbench', '/capyclaw/browser'),
       '@capyclaw/rsp-suite': suiteRows('rsp-workbench', '/capyclaw/rsp'),
-      '@capyclaw/wall-suite': [{ id: 'wall-workbench', name: '@capyclaw/wall-workbench', config: { mountPath: '/capyclaw/wall', idleDefault: true } }],
+      '@capyclaw/example-suite': [{ id: 'example-workbench', name: '@capyclaw/example-workbench', config: { mountPath: '/capyclaw/example', idleDefault: true } }],
     },
   )
   writeLedger([])
   const { setToolHost } = __hudInternals
   setToolHost({ listSurfaces: () => [{ id: 'ppt-workbench', title: 'PPT 工作台', path: '/capyclaw/ppt/', suite: 'ppt', lastAt: '' }] })
-  const alive = new Set(['/capyclaw/ppt/', '/capyclaw/browser/', '/capyclaw/rsp/', '/capyclaw/wall/'])
+  const alive = new Set(['/capyclaw/ppt/', '/capyclaw/browser/', '/capyclaw/rsp/', '/capyclaw/example/'])
   setProbe(async (target) => alive.has(target))
   try {
     const rows = await surfaceRows()
-    assert.deepEqual(rows.map((one) => one.path).sort(), ['/capyclaw/browser/', '/capyclaw/ppt/', '/capyclaw/rsp/', '/capyclaw/wall/'])
-    const wall = rows.find((one) => one.id === 'wall-workbench')
+    assert.deepEqual(rows.map((one) => one.path).sort(), ['/capyclaw/browser/', '/capyclaw/example/', '/capyclaw/ppt/', '/capyclaw/rsp/'])
+    const wall = rows.find((one) => one.id === 'example-workbench')
     assert.equal(wall.idleDefault, true, 'manifest 的 idleDefault 跨源保留')
   } finally {
     setToolHost(null)

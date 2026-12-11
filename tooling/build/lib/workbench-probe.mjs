@@ -357,7 +357,7 @@ export async function probeWorkbench(app, {
       faces.routes = seal({ ...f, ran: true, keys, expected: routeKeys, missing, prefixCount })
     }
 
-    /* 面 2：原生工具面。期望来自 app 的声明（wall 声明 hasTools:false ⇒ 'none'）。 */
+    /* 面 2：原生工具面。期望来自 app 的声明（hasTools:false ⇒ 'none'；wall 退役前是唯一实例）。 */
     {
       const f = face()
       const names = [...dsh.nativeTools.keys()]

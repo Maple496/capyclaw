@@ -46,7 +46,8 @@ function assert(cond, msg) {
 const keeperDir = path.join(__dirname, '..')
 const keeperSrc = fs.readFileSync(path.join(keeperDir, 'client', 'client.js'), 'utf8')
 const tabsSrc = fs.readFileSync(path.join(keeperDir, '..', 'capyclaw-session-tabs', 'client', 'client.js'), 'utf8')
-const workbenchDir = path.join(keeperDir, '..', '..', '..', 'layers', 'l3-suites', 'capyclaw', 'workbench')
+/* 宿主真源在 l4-shell（2026-12-11 用户授权：套件迁到 ../capyclaw-app-suites 后只改路径，断言不变）。 */
+const workbenchDir = path.join(keeperDir, '..', 'capyclaw-workbench')
 const hostSrc = fs.readFileSync(path.join(workbenchDir, 'lib', 'host.mjs'), 'utf8')
 const storeSrc = fs.readFileSync(path.join(workbenchDir, 'lib', 'tab-store.mjs'), 'utf8')
 const runningSrc = fs.readFileSync(path.join(workbenchDir, 'lib', 'running-tabs.mjs'), 'utf8')

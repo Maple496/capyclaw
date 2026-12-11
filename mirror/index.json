@@ -1,7 +1,7 @@
 {
   "schema": 1,
   "channel": "stable",
-  "generatedAt": "2026-12-02T22:57:35.656Z",
+  "generatedAt": "2026-12-10T11:32:39.931Z",
   "plugins": [
     {
       "name": "@capyclaw/asset-service",
@@ -15,8 +15,8 @@
       "dsh": "^0.2.0-rc.2",
       "class": "D",
       "file": "mirror/dist/capyclaw-asset-service-0.1.11.zip",
-      "sha256": "c6d84a76ba279865fb4a5a34d339849058f9b0814f4c4e00c78490fd1dd7fe80",
-      "size": 438559,
+      "sha256": "8d1abbcc1f4ff8764084e9d9a406777f4106c017a4170a615569795de55b7b89",
+      "size": 486596,
       "latest": true
     },
     {
@@ -111,8 +111,8 @@
       "dsh": "^0.2.0-rc.2",
       "class": "D",
       "file": "mirror/dist/capyclaw-core-0.1.19.zip",
-      "sha256": "ed5b14e238ab59c57af447497b0f6f14c80c09aaeda1c8597f6a404277354753",
-      "size": 1211831,
+      "sha256": "5de8d03117b03b3d2f989e2d224269a8e1ff050820daddf2b40b8e90c49b2986",
+      "size": 1262708,
       "latest": true
     },
     {
@@ -175,8 +175,8 @@
       "dsh": "^0.2.0-rc.2",
       "class": "D",
       "file": "mirror/dist/capyclaw-editor-host-0.1.12.zip",
-      "sha256": "0c5fd641318863339520ab30583a7143435e0972955b7d62c181b08d02692c1a",
-      "size": 411842,
+      "sha256": "034cd8c4e3ed61fa06dfca93db4d93e8c1bc86806047436ccd985fd975d07ddd",
+      "size": 459879,
       "latest": true
     },
     {
@@ -271,8 +271,8 @@
       "dsh": "^0.2.0-rc.2",
       "class": "D",
       "file": "mirror/dist/capyclaw-foundation-0.1.29.zip",
-      "sha256": "c594a2c90739ed41924f654254d788215ddfa36e5acd563187beb6d971124e44",
-      "size": 397235,
+      "sha256": "f8ba5c9df571ffcacd76d6cfba7e0b9cb817ccb2dcd6befc0751bc10c6518d0e",
+      "size": 445000,
       "latest": true
     },
     {
@@ -543,8 +543,8 @@
       "dsh": "^0.2.0-rc.2",
       "class": "D",
       "file": "mirror/dist/capyclaw-service-broker-0.2.32.zip",
-      "sha256": "bc2d41d71aa121d78578a3277cf67e6c36e84e9354f92b87220bd8cc78ce4a0c",
-      "size": 528822,
+      "sha256": "f28452957f78c6d2b80be51a45d82cdc05fcf77e5ddadeb4ce131b08ce81b9be",
+      "size": 577059,
       "latest": true
     },
     {
@@ -639,8 +639,8 @@
       "dsh": "^0.2.0-rc.2",
       "class": "D",
       "file": "mirror/dist/capyclaw-service-host-0.1.14.zip",
-      "sha256": "3c7a7df9527e39462f9a67259acf4d1e1e993bb4cf46731d3e8c7181f03d2e69",
-      "size": 453689,
+      "sha256": "bd2a3107279cf30495bfd329ba546b82f3a832924a20bd21a2116ed6253b1e5f",
+      "size": 501726,
       "latest": true
     },
     {
@@ -735,8 +735,8 @@
       "dsh": "^0.2.0-rc.2",
       "class": "D",
       "file": "mirror/dist/capyclaw-tool-host-0.3.8.zip",
-      "sha256": "1610e0ccae87d3016fbfcd8bbc699b999628cc1a5d9cbea1c52ddd5f8fec6eaa",
-      "size": 506978,
+      "sha256": "fba254a2fc0984fc63e4b5c159b34c1f7c783274a52a71d1cf2b43e69e92a9e0",
+      "size": 557655,
       "latest": true
     },
     {

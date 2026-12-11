@@ -4,7 +4,7 @@
  *
  * 单一真源：`layers/l0-foundation/capyclaw-foundation/abi/platform-tools.mjs`
  *   - 每个平台工具登记 name / owner / purpose / substrate
- *   - 两个保留命名空间：file_*（@capyclaw/file-center）、capyclaw_*（@capyclaw/capyclaw）
+ *   - 保留命名空间：file_*（@capyclaw/file-center）
  *
  * 规则：
  *   1. 保留命名空间里出现的工具名必须已登记；未登记即失败（防止抢注）。
@@ -29,7 +29,6 @@ const MODE_GATE_REL = 'layers/l1-drivers/capyclaw-tool-host/src/mode-gate.mjs'
 /** owner 包 → 源码目录（注册点只能落在这里）。 */
 const OWNER_DIRS = new Map([
   ['@capyclaw/file-center', 'layers/l4-shell/capyclaw-file-center'],
-  ['@capyclaw/capyclaw', 'layers/l4-shell/capyclaw'],
 ])
 
 const SCAN_ROOTS = ['layers']

@@ -12,7 +12,8 @@
  *   3. pack            `npm pack` 到 dist/framework/，记录 sha256 / 大小
  *   4. self-contained  把真实 tarball 的依赖闭包验一遍（框架包是分发件，装完不得回 registry）
  *   5. verify          真机 dsh/Cordis 三阶段激活：本地 tarball 装进干净 DSH_HOME（--fast 跳过）
- *   6. publish         仅当 --publish --confirm；同版本已存在则中止（npm 不允许覆盖）
+ *   6. publish         仅当 --publish --confirm；同版本已存在时按 dist.integrity 比对字节
+ *                      （一致 = 已发过，跳过；不一致 = 拒绝覆盖，需先升版本）
  *
  * 用法：
  *   npm run release:framework                          # 构建 + 打包 + 真机验证（不发布）

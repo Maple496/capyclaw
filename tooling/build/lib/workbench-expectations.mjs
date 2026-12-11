@@ -17,7 +17,8 @@
  * 现状（2026-12-09 由探针实测，命令：node tooling/build/check-workbench-conformance.mjs）：
  *   rsp / mail / unkernel / ppt / canvas / browser / demo 七个 app 七面全齐，基础假宿主（toolHost /
  *   serviceHost / webServer / tools / profileContext，见 createFakeDsh）就够，不需要 services；
- *   wall 靠声明 hasTools:false 通过（0 工具，路由卡与 MCP 面不适用）——所以表目前是空的。
+ *   零工具工作台靠声明 hasTools:false 通过（0 工具，路由卡与 MCP 面不适用；wall 退役后已无实例）
+ *   ——所以表目前是空的。
  *   capyclaw 表面入口是 own-server，不是 workbench ⇒ 结构上不适用（locateWorkbenchEntry 判定），不是 skip。
  * 哪个 app 以后在假宿主下起不来，先判断是 app 的真实缺陷（回传，不在这里放宽）还是缺宿主能力
  * （写 services 或 skipReason，并写明缺什么）。

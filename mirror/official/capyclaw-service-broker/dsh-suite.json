@@ -5,7 +5,7 @@
   "title": "Service Broker",
   "description": "服务中间件：按清单/结构化命令以独立进程拉起各服务，负责守护、发现与控制端点。",
   "packages": {
-    "dsh-service-broker": {
+    "@capyclaw/service-broker": {
       "role": "runtime",
       "version": "^0.2.0",
       "path": ".",
@@ -23,7 +23,7 @@
   "rows": [
     {
       "id": "service-broker",
-      "name": "dsh-service-broker"
+      "name": "@capyclaw/service-broker"
     }
   ],
   "checks": []

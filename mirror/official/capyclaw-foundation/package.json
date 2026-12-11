@@ -7,6 +7,7 @@
   "exports": {
     ".": "./lib/host.mjs",
     "./abi": "./abi/index.mjs",
+    "./app-manifest": "./abi/app-manifest.mjs",
     "./kit": "./kit/index.mjs",
     "./runtime": "./runtime/index.mjs",
     "./service": "./lib/ctx-service.mjs",

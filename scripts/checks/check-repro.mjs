@@ -31,13 +31,11 @@ import path from 'node:path'
 import { fileURLToPath } from 'node:url'
 
 import { diffManifests, manifestDigest, resolveBuildEpoch, treeManifest } from '../../tooling/build/lib/repro.mjs'
-import { BRIDGES, bridgeDir } from '../../tooling/build/bridges.mjs'
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', '..')
 const args = process.argv.slice(2)
 const noBuild = args.includes('--no-build')
 const once = args.includes('--once')
-const skipBridges = args.includes('--skip-bridges')
 const fingerprintOutIndex = args.indexOf('--fingerprint-out')
 const fingerprintOut = fingerprintOutIndex >= 0 && args[fingerprintOutIndex + 1]
   ? path.resolve(process.cwd(), args[fingerprintOutIndex + 1])
@@ -203,23 +201,11 @@ function checkLockCoverage() {
 
 /* ---------------------------------------------------------------- B 段 */
 
-const BUILD_STEPS = (() => {
-  const steps = []
-  /* 受限环境（DSH 沙箱）里 esbuild 的服务进程用管道 stdio，会被 EPERM 挡住；
-   * 此时 --skip-bridges 只验装配段（assemble 是纯进程内拷贝，不 spawn）。CI/无限制环境跑全链。 */
-  if (!skipBridges) {
-    for (const bridge of BRIDGES) {
-      steps.push({
-        label: `四桥构建 · ${bridge.id}`,
-        cwd: path.join(ROOT, 'layers/l3-suites', bridge.dir),
-        args: [path.join(ROOT, bridgeDir(bridge.id), 'build', 'build-plugin.mjs')],
-      })
-    }
-  }
-  steps.push({ label: '套件装配', cwd: ROOT, args: [path.join(ROOT, 'tooling/build/assemble-app.mjs'), '--all'] })
-  steps.push({ label: '框架装配', cwd: ROOT, args: [path.join(ROOT, 'tooling/build/assemble-framework.mjs')] })
-  return steps
-})()
+/* 2026-12-11 起 app 套件源码在独立项目（capyclaw-app-suites），本仓只复现框架产物：
+ * 四桥 / 套件装配不再属于框架构建链，只保留 assemble-framework 这一步。 */
+const BUILD_STEPS = (() => [
+  { label: '框架装配', cwd: ROOT, args: [path.join(ROOT, 'tooling/build/assemble-framework.mjs')] },
+])()
 
 function artifactDirs() {
   const dirs = []

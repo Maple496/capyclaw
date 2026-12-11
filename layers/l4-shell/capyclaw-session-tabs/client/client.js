@@ -35,6 +35,10 @@
   *   ② 双 rAF 让高亮先绘制一帧，随后立即执行宿主切换，不额外等待静置窗口；帧间新点击
   *     取消尚未执行的交换，极快连点只提交最后目标，避免主线程重活抢首次视觉反馈。
  *   ③ 激活条滚入视野只调 .cst-scroll 自身 scrollLeft，不再 scrollIntoView 连带祖先容器。
+ * v0.10 宁空不旧（2026-12-10 用户要求：主区跟不上时宁可空着，也不显示上一个会话的内容）：
+ *   乐观高亮移走的同一帧，给根元素打 data-cst-switching，由 CSS 把旧会话主区设为
+ *   visibility:hidden（零节点/零遮罩/零观察器，布局保留）。宿主新视图提交后的下一帧揭开；
+ *   点回屏上正显示的会话立即揭开；宿主 1s 内未跟上（异常/被拦截）则还原乐观态并揭开。
  * v0.8 拖拽排序（Chrome 同款左右拖标签换序）：
  *   ① HTML5 原生 DnD：draggable 标签 + dragstart/dragover/drop/dragend；dragover 以
  *     中线判 before/after，放置指示画在标签自身 inset box-shadow 与滚动口右缘（end），
@@ -72,11 +76,178 @@ window.__ModuleLoader__.load({
       }
     }
 
+    /* ================= TEMP 切换探针（2026-12-10 临时埋点，测完即删；不属产品行为） =================
+       只读 performance / document 与 keeper 的只读投影，不加图层、不改切换时序、不出 toast；数据经
+       sendBeacon 发往本机 127.0.0.1:47911（无采集器时静默丢弃）。
+       记录（相对按下时刻 ms）：host=宿主 openSession 耗时；micro=返回后首个微任务里新视图是否已落
+       DOM/当时是否仍遮挡；idx/frame/nodes/covAtFrame=逐帧采样里新视图首次出现的序号/时刻/节点数/当时
+       是否仍遮挡；follow=keeper.activeId 首次跟上的时刻；coverOff=遮挡首次消失的时刻；
+       gaps=[起点,时长] 采样帧间隔>40ms；tasks=[起点,时长] longtask。 */
+    function createProbe() {
+      var perf = typeof performance !== 'undefined' && typeof performance.now === 'function' ? performance : null
+      var doc = typeof document !== 'undefined' && typeof document.querySelector === 'function' ? document : null
+      var nav = typeof navigator !== 'undefined' ? navigator : null
+      if (!perf || !doc || !nav || typeof nav.sendBeacon !== 'function') return null
+      var url = 'http://127.0.0.1:47911/perf'
+      var raf = typeof requestAnimationFrame === 'function' ? requestAnimationFrame : null
+      function shown() {
+        var roots = doc.querySelectorAll('[data-conversation-session]')
+        for (var i = 0; i < roots.length; i++) return roots[i].getAttribute('data-conversation-session')
+        return null
+      }
+      function covered() {
+        var root = doc.documentElement
+        return !!(root && typeof root.hasAttribute === 'function' && root.hasAttribute('data-cst-switching'))
+      }
+      function end(click, id, from, host0, host1, active) {
+        var rec = {
+          id: id, from: from, host: Math.round(host1 - host0), micro: null, idx: null, frame: null, nodes: null,
+          covAtFrame: null, follow: null, coverOff: null, gaps: [], tasks: []
+        }
+        var done = false
+        var po = null
+        var kill = null
+        function send() {
+          if (done) return
+          done = true
+          if (kill) { clearTimeout(kill); kill = null }
+          if (po) { try { po.takeRecords(); po.disconnect() } catch (err) {} }
+          try { nav.sendBeacon(url, JSON.stringify(rec)) } catch (err) {}
+        }
+        try {
+          if (typeof PerformanceObserver === 'function') {
+            po = new PerformanceObserver(function (list) {
+              list.getEntries().forEach(function (en) {
+                if (rec.tasks.length < 60) rec.tasks.push(Math.round(en.startTime - click), Math.round(en.duration))
+              })
+            })
+            po.observe({ type: 'longtask' })
+          }
+        } catch (err) { po = null }
+        if (!raf) { send(); return }
+        try {
+          Promise.resolve().then(function () {
+            rec.micro = [shown() === id ? 1 : 0, covered() ? 1 : 0, Math.round(perf.now() - click)]
+          })
+        } catch (err) {}
+        var n = 0
+        var last = perf.now()
+        var wasCovered = covered()
+        function frame() {
+          if (done) return
+          var now = perf.now()
+          n++
+          if (now - last > 40 && rec.gaps.length < 40) rec.gaps.push(Math.round(last - click), Math.round(now - last))
+          last = now
+          var cur = shown()
+          var cov = covered()
+          if (cov) wasCovered = true
+          if (rec.frame === null && cur === id) {
+            rec.idx = n
+            rec.frame = Math.round(now - click)
+            rec.covAtFrame = cov ? 1 : 0
+            var body = doc.querySelector('[data-conversation-content]')
+            rec.nodes = body && typeof body.querySelectorAll === 'function' ? body.querySelectorAll('*').length : null
+          }
+          if (rec.follow === null && active() === id) rec.follow = Math.round(now - click)
+          if (rec.coverOff === null && wasCovered && !cov) rec.coverOff = Math.round(now - click)
+          if (now - click > 3000) { send(); return }
+          raf(frame)
+        }
+        kill = setTimeout(send, 4000)
+        raf(frame)
+      }
+      return { begin: function () { return perf.now() }, end: end }
+    }
+
     /* ================= 用户意图翻译（只经 keeper + 宿主 UI/停止 API） ================= */
     function createBridge(ctx, keeper, local) {
       var noticeTimer = null
+      var probe = createProbe() || { begin: function () { return null }, end: function () {} }
       var pendingOpen = null /* {id,cancel}：latest-wins，连点只保留最后一次宿主交换 */
       var disposed = false
+/* v0.10/v0.11 宁空不旧：切换在途期间给根元素打 data-cst-switching，由 CSS 把旧会话主区设为
+         visibility:hidden（不加节点/不加遮罩/不存快照；布局保留 ⇒ 旧视图卸载时的几何与滚动记忆
+         不受扰）。打标与乐观高亮在同一个按下任务里同步完成 ⇒ 「新标签亮起」与「旧内容让位」
+         是同一帧。
+         v0.11 揭开不再等 keeper 的 retainedBy 投影（它要等整段历史装进视图才跟上，实测 0.9–3.2s）：
+         切换期间逐帧读主区 DOM 的 data-conversation-session，宿主新视图一落 DOM 就揭开
+         （实测 0.1–0.5s）；标签高亮仍由乐观态保持，等 keeper 跟上再交还，避免高亮回跳。
+         代价：切换期间每帧一次 querySelectorAll，揭开即停。 */
+      var coverTarget = null
+      var coverWatch = null
+      var coverGuard = null
+      var coverFrom = null
+      function viewId() {
+        var doc = typeof document !== 'undefined' ? document : null
+        if (!doc || typeof doc.querySelectorAll !== 'function') return null
+        var els = doc.querySelectorAll('[data-conversation-session]')
+        for (var i = 0; i < els.length; i++) {
+          var v = els[i] && typeof els[i].getAttribute === 'function' ? els[i].getAttribute('data-conversation-session') : null
+          if (v) return v
+        }
+        return null
+      }
+      function showing(id) {
+        var doc = typeof document !== 'undefined' ? document : null
+        if (!doc || typeof doc.querySelectorAll !== 'function') return false
+        var els = doc.querySelectorAll('[data-conversation-session]')
+        for (var i = 0; i < els.length; i++) {
+          var el = els[i]
+          if (el && typeof el.getAttribute === 'function' && el.getAttribute('data-conversation-session') === id) return true
+        }
+        return false
+      }
+      function stopWatch() {
+        var caf = typeof cancelAnimationFrame === 'function' ? cancelAnimationFrame : null
+        if (coverWatch && caf) { try { caf(coverWatch) } catch (err) {} }
+        coverWatch = null
+        coverTarget = null
+      }
+      /* 逐帧等宿主把新视图提交进 DOM；一看到就揭开（同帧，不额外报废一帧）。 */
+      function startWatch(id) {
+        var raf = typeof requestAnimationFrame === 'function' ? requestAnimationFrame : null
+        if (!raf) return
+        function step() {
+          coverWatch = null
+          if (disposed || coverTarget !== id) return
+          if (showing(id)) { uncover(); return }
+          coverWatch = raf(step)
+        }
+        coverWatch = raf(step)
+      }
+      function uncover() {
+        if (coverGuard) { clearTimeout(coverGuard); coverGuard = null }
+        coverFrom = null
+        stopWatch()
+        var root = typeof document !== 'undefined' ? document.documentElement : null
+        if (root && typeof root.removeAttribute === 'function') root.removeAttribute('data-cst-switching')
+      }
+      function clearSwitch() {
+        local.setSwitchTo(null)
+        uncover()
+      }
+      /* 兜底看门狗：到点还没揭开 ⇒ 视图已落 DOM 就揭开（投影慢不影响），视图/选择都没来就还原
+         乐观态（不留空白、不留假高亮）。 */
+      function armGuard(id, ms) {
+        if (coverGuard) clearTimeout(coverGuard)
+        coverGuard = setTimeout(function () {
+          coverGuard = null
+          if (disposed || coverTarget !== id) return
+          if (keeper.getState().activeId === id || showing(id)) { uncover(); return }
+          if (viewId() !== coverFrom) { armGuard(id, 1200); return }
+          clearSwitch()
+        }, ms || 1200)
+      }
+      function coverOn(id) {
+        stopWatch()
+        coverFrom = viewId()
+        coverTarget = id
+        var root = typeof document !== 'undefined' ? document.documentElement : null
+        if (root && typeof root.setAttribute === 'function') root.setAttribute('data-cst-switching', '')
+        armGuard(id)
+        startWatch(id)
+      }
       function notifyFail() {
         local.setNotice('停止会话失败，标签已保留。')
         if (noticeTimer) clearTimeout(noticeTimer)
@@ -87,7 +258,7 @@ window.__ModuleLoader__.load({
       }
       /* paint-first（v0.9）：先让乐观高亮绘制一帧，再执行宿主的同步视图切换。
          双 rAF 期间的新点击仍 latest-wins；单击不再承担人为静置延迟。 */
-      function scheduleHost(id) {
+      function scheduleHost(id, mark, from) {
         cancelPending()
         var done = false
         var cancels = []
@@ -95,8 +266,15 @@ window.__ModuleLoader__.load({
           if (done || disposed) return
           done = true
           pendingOpen = null
-          try { ctx.uiWorkspace.openSession(id) } catch (err) {}
+          var failed = false
+          var t0 = probe.begin()
+          try { ctx.uiWorkspace.openSession(id) } catch (err) { failed = true }
+          var t1 = probe.begin()
           keeper.manage(id, 'user-open')
+          if (mark !== undefined && from !== id) probe.end(mark, id, from, t0, t1, function () { return keeper.getState().activeId })
+          /* 宿主没换成（抛错）⇒ 还原乐观高亮并揭开，不装作切过去了；换成则由 coverOn 的逐帧观察
+             在新视图落 DOM 时揭开，兜底看门狗负责异常。 */
+          if (failed) clearSwitch()
         }
         function afterPaint() {
           run()
@@ -124,10 +302,16 @@ window.__ModuleLoader__.load({
       function open(id) {
         if (disposed) return
         /* 点当前标签＝零操作（Chrome 同款）：不重复触发宿主换选择/重建。 */
-        if (keeper.getState().activeId === id && !pendingOpen) { local.setSwitchTo(null); return }
+        /* 「当前屏上显示的是谁」以主区 DOM 为准（keeper 的 retainedBy 投影要等历史装完才跟上）。 */
+        var from = viewId() || keeper.getState().activeId
+        if (from === id && !pendingOpen) { local.setSwitchTo(null); uncover(); return }
         local.setSwitchTo(id) /* 乐观高亮立即进 DOM，先画 */
+        /* 宁空不旧：高亮移走的同时旧会话视图同步让位（同一帧）。点回屏上正显示的会话
+           （撤销在途切换）则没有旧内容可藏，立即揭开、不记探针。 */
+        if (id === from) uncover()
+        else coverOn(id)
         if (pendingOpen && pendingOpen.id === id) return
-        scheduleHost(id)
+        scheduleHost(id, id === from ? undefined : probe.begin(), from)
       }
       /* v0.5 独立新建：宿主 startSession 会复用工作区内首个可复用空白，
          已有空白标签时再点"+"只回到同一空白、不产生新标签。这里绕开复用：
@@ -220,10 +404,17 @@ window.__ModuleLoader__.load({
             }).catch(function () { notifyFail() })
           } else closeNow(id)
         },
+        /* 宿主选择已跟上点击目标（apply 里的 keeper 订阅调用）：高亮交还给 activeId，剩下只等
+           新视图落 DOM；揭开仍由逐帧观察负责（通常同一帧），这里只把兜底缩短到 400ms。 */
+        settle: function () {
+          if (coverGuard) { clearTimeout(coverGuard); coverGuard = null }
+          if (coverTarget !== null) armGuard(coverTarget, 400)
+        },
         dispose: function () {
           disposed = true
           cancelPending()
           if (noticeTimer) { clearTimeout(noticeTimer); noticeTimer = null }
+          uncover()
         }
       }
     }
@@ -249,6 +440,9 @@ window.__ModuleLoader__.load({
       '.cst-tab.cst-drop-before{box-shadow:inset 2px 0 0 0 var(--dsw-alias-state-business-primary,#3b82f6);}',
       '.cst-tab.cst-drop-after{box-shadow:inset -2px 0 0 0 var(--dsw-alias-state-business-primary,#3b82f6);}',
       '.cst-scroll.cst-drop-end{box-shadow:inset -2px 0 0 0 var(--dsw-alias-state-business-primary,#3b82f6);}',
+      /* v0.10 宁空不旧：切换在途时隐藏旧会话主区（根属性 data-cst-switching 由 bridge 打/揭）。
+         visibility:hidden 保留布局；不加节点、不加遮罩，等待期就是宿主默认背景。 */
+      'html[data-cst-switching] [data-phase="settling"],html[data-cst-switching] [data-phase="hero"],html[data-cst-switching] [data-phase="active"]{visibility:hidden !important;}',
       /* 橙圈=疑似停滞：同款 spinner 但转速比蓝圈慢三倍（.8s→2.4s/圈），
          视觉上"转得吃力"，与正常运行的快蓝圈一眼可分。 */
       '.cst-tab.cst-stalled .cst-spin{border-top-color:var(--dsw-alias-state-warn-primary,#f5a524);animation-duration:2.4s;}',
@@ -547,7 +741,7 @@ window.__ModuleLoader__.load({
         /* 宿主选择跟上点击目标后清乐观高亮。 */
         var unSwitch = keeper.subscribe(function () {
           var sw = local.getState().switchTo
-          if (sw && keeper.getState().activeId === sw) local.setSwitchTo(null)
+          if (sw && keeper.getState().activeId === sw) { local.setSwitchTo(null); bridge.settle() }
         })
         /* 挂载锚同步：mount 节点出现/消失/重建时重挂 React 根；缺席则不渲染。 */
         var root = null

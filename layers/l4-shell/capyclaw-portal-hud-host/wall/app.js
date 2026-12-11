@@ -108,7 +108,7 @@
   function render(surfaces) {
     cardsEl.textContent = ''
     var others = surfaces.filter(function (row) {
-      /* 滤掉墙自己（内置行 slug='wall'；独立套件 wall-workbench 也一并滤）。 */
+      /* 滤掉墙自己（内置行 slug='wall'；历史独立套件 wall-workbench 的残留行也一并滤）。 */
       return row && row.slug !== 'wall' && row.id !== 'wall-workbench'
     })
     if (!others.length) {
