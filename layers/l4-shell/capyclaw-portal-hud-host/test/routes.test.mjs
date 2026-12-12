@@ -475,12 +475,15 @@ test('claim：已固化别种 → lockedTo；无底座 → skipped 降级', asyn
   assert.equal(degraded.json.skipped, true)
 })
 
-test('一个都没注册、台账也空：surfaces 为空（主区露宿主背景板）', async () => {
+test('一个都没注册、台账也空：仍摆内置墙（空态也要有入口，不露空白）', async () => {
   writeFileSync(path.join(home, 'portal-ledger.json'), JSON.stringify({ version: 1, ports: [] }), 'utf8')
   writeProfile(home, 'test', [], {})
   resetCache()
   const { json } = await call('state')
-  assert.equal(json.surfaces.length, 0, '没注册任何工作台就不摆窗，露背景')
+  assert.equal(json.surfaces.length, 1, '没有工作台也要留一扇可选入口')
+  assert.equal(json.surfaces[0].id, 'wall-builtin')
+  assert.equal(json.surfaces[0].idleDefault, true)
+  assert.equal(json.surfaces[0].builtin, true)
 })
 
 test('卸载时路由被释放', () => {

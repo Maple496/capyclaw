@@ -109,6 +109,16 @@ test('成员资格=此刻挂载：同源台账候选没挂载也不出现', asyn
   assert.deepEqual(rows.map((one) => one.path), ['/capyclaw/ppt/'])
 })
 
+test('静态入口 404、挂载自描述 `__host__` 200：仍算挂着，照常上墙', async () => {
+  /* 2026-12-11 的形状：工作台真挂在本进程（`__host__` 200，API/桥都活着），但静态 UI 路由
+   * 这一拍读不到文件（404）。若成员资格只看静态入口，整面墙会被抽空、主区连入口都没有。
+   * 规则：入口或自描述任一通 = 挂着。 */
+  writeRegistration(['@capyclaw/ppt-suite'], { '@capyclaw/ppt-suite': suiteRows('ppt-workbench', '/capyclaw/ppt') })
+  setProbe(async (target) => String(target).startsWith('/capyclaw/ppt/') && String(target).endsWith('__host__'))
+  const rows = await surfaceRows()
+  assert.deepEqual(rows.map((one) => one.path), ['/capyclaw/ppt/'])
+})
+
 test('DSH_PROFILE 缺席：注册表读不到，同源台账兜底候选（桌面进程场景）', async () => {
   writeLedger([
     /* 端口是记录时的旧端口（重启换端口后过期）→ 靠 id 推挂载路径，探活裁决。 */
@@ -180,7 +190,7 @@ test('注册多个工作台都呈现，类型无关（ppt/canvas/excel 同一条
   assert.deepEqual(rows.map((one) => one.path).sort(), ['/capyclaw/canvas/', '/capyclaw/excel/', '/capyclaw/ppt/'])
 })
 
-test('一个都没注册、也没挂载：surfaces 为空（主区露宿主背景板）', async () => {
+test('一个都没注册、也没挂载：surfaceRows 为空（墙由 handleState 恒补，不在这里造）', async () => {
   writeLedger([]) /* 无历史候选 */
   writeRegistration([], {}) /* 也没注册任何套件 */
   setProbe(async () => true)
@@ -297,7 +307,8 @@ test('卸载即下墙：探活不通就下掉，台账有历史也不兜底', as
   try {
     assert.equal((await surfaceRows()).length, 2)
     surfaces = surfaces.filter((one) => one.suite !== 'conductor') /* 模拟卸载/反注册 */
-    setProbe(async (target) => target !== '/capyclaw/conductor/') /* 卸载=不再挂载，探活不通 */
+    /* 卸载=不再挂载：入口与挂载自描述两个信号都不通。 */
+    setProbe(async (target) => !String(target).startsWith('/capyclaw/conductor/'))
     resetCache()
     const rows = await surfaceRows()
     assert.deepEqual(rows.map((one) => one.path), ['/capyclaw/capyclaw/'], '台账里有 conductor 历史但探不通也不兜底')

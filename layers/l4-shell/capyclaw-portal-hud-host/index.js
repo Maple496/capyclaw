@@ -362,13 +362,27 @@ async function surfaceRows() {
   candidates.sort((a, b) => String(b.lastAt).localeCompare(String(a.lastAt)))
   const key = candidates.map((one) => one.path).join('|')
   if (key === surfaceCache.key && Date.now() - surfaceCache.at < SURFACE_TTL_MS) return surfaceCache.rows
-  const rows = []
-  for (const one of candidates) {
-    if (await probe(one.path)) {
-      const desc = await describeFn(one.path)
-      rows.push(Object.assign({}, one, { slug: surfaceSlugOf(one.id), bridgePath: (desc && desc.bridgePath) || '' }))
-    }
+  /* 成员资格取两个信号的或：静态入口 `/x/` 能开（200），**或**挂载自描述 `/x/__host__` 能答。
+   * 只看静态入口时，「工作台真挂着、这一拍静态面读不到 / 还没起来」会把整面墙抽空——2026-12-11
+   * 套件目录迁移后运行中的旧宿主就是这种形状（六个工作台 __host__ 全 200、静态入口全 404，
+   * 主区连默认展示墙都没了）。两者都不通的（反注册 / 卸载 / 别 profile 残留）照旧下墙。
+   *
+   * 探测分两轮跑：第一轮并行探所有入口（健康宿主只花这一轮）；只有入口不通的才补探自描述，
+   * 避免坏一整排时 Σ(timeout) 把 `/state` 拖过客户端的看门狗。 */
+  const entryOk = await Promise.all(candidates.map((one) => probe(one.path)))
+  const dark = candidates.filter((one, i) => !entryOk[i])
+  const selfOk = new Set()
+  if (dark.length) {
+    const verdicts = await Promise.all(dark.map((one) => probe(`${one.path}__host__`)))
+    dark.forEach((one, i) => { if (verdicts[i]) selfOk.add(one.path) })
   }
+  const alive = candidates.filter((one, i) => entryOk[i] || selfOk.has(one.path))
+  const rows = await Promise.all(
+    alive.map(async (one) => {
+      const desc = await describeFn(one.path)
+      return Object.assign({}, one, { slug: surfaceSlugOf(one.id), bridgePath: (desc && desc.bridgePath) || '' })
+    }),
+  )
   surfaceCache = { at: Date.now(), key, rows }
   return rows
 }
@@ -599,11 +613,12 @@ async function handleState(req, res) {
      * modeExplicit=显式认领（展示墙点选）：被选种类豁免内容闸（withContent）。 */
     const modeInfo = sessionModeInfo(sid)
     const surfaces = await withContent(await surfaceRows(), sid, modeInfo)
-    /* 内置空态墙：有真实工作台、又没注册任何 idleDefault 套件时补一扇内置选择墙。
-     * 装了 idleDefault 套件就优先它，内置墙不出现（独立 wall-suite 已于 2026-12-11 退役，现由内置墙承担空态）。
+    /* 内置空态墙：**恒在**——哪怕这一拍一个工作台都没探到（宿主刚起、套件目录搬家、
+     * 探活全线下、profile 里还没装 app），主区也要有这扇入口和它的自动重试，不能露空白。
+     * 装了自己的 idleDefault 套件就优先它，内置墙退位。
      * 注意：mode 已认领后也保留这行——客户端「模式让位」要靠它在 surfaces 里认回
      * 摆着的墙（idleDefault）才能收掉；抽掉它墙就收不掉了。 */
-    if (surfaces.length && !surfaces.some((r) => r && r.idleDefault)) surfaces.push(builtinWallRow())
+    if (!surfaces.some((r) => r && r.idleDefault)) surfaces.push(builtinWallRow())
     /* 把探内容用的 sid 原样回给客户端：它只认「为当前会话探过的那份」，
      * 换会话后旧数据先别动窗（见客户端内容闸 effect）。 */
     send(res, 200, { ok: true, sid, mode: modeInfo.kind, modeExplicit: modeInfo.explicit, surfaces })
