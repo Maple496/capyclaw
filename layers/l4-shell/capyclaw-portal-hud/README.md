@@ -266,9 +266,14 @@ z 值 `auto` 的元素永远输给带层号的定位元素，所以这几枚会�
 
 - 别页的盒子**不在主区容器的直接子节点上**：dsh 在中间套了一层 `display: contents` 的壳，
   壳自己量出来 0×0，真正的页面在壳底下（`_panelHost` 1000×800 → `_root` 1000×772）。只量
-  直接子节点，插件市场永远判成「没占着」，宿主就一直压着它。现在往下挖三层
+  直接子节点，插件市场永远判成「没占着」，宿主就一直压着它。现在往下挖五层
   （`subtreeShowsPage()`），一路跳过 `[data-capyclaw-embedded-host]` 和包着
   `[data-conversation-content]` 的容器。
+- **全局面板是显式判据**（`globalPanelActive()`）：插件页等全局面板激活时，不等几何测量直接让位。
+  优先读布局服务的 `layout.panelInfo.getSnapshot().activePanelId !== null && !== undefined`
+  （DSH 0.3 AppFrame 的 MainPanel 此时渲染 `data-global-panel`；chat-slot 的 `globalPanelActive` 用同一判据），
+  读不到服务再退回 DOM 上的 `[data-global-panel]`。原生兜底墙（没挂上 React 宿主时那条路径）也走这道让位，
+  不再在插件页上叠出「选择要做什么」。
 - 占着 → 宿主 `display: none`；回到会话（主区只剩会话，或会话被搬走后留下的空壳）→ 再显示出来。
   用隐藏而不是卸载：回来时 iframe 不重载、deck 不丢。
 - 实测（真实 dsh 界面，1280×800，经反向代理注入探针）：工作台铺满主区 → 点「插件市场」
@@ -278,7 +283,7 @@ z 值 `auto` 的元素永远输给带层号的定位元素，所以这几枚会�
 用户的原话：「为什么不能和原生的那个聊天窗口的行为一样呢? 该隐藏就隐藏?」
 
 **巡检开销优化（判定逻辑不动，只降频/跳过）**：让位判定要 `getBoundingClientRect` 强制布局 +
-往下挖三层，原先不管状态一律 5Hz 跑。现在：① 整页隐藏（`document.hidden`，切走应用）直接跳过，
+往下挖五层，原先不管状态一律 5Hz 跑。现在：① 整页隐藏（`document.hidden`，切走应用）直接跳过，
 回到可见由 `visibilitychange` 立即补查一次；② 已让位（别页占着主区）时降到每 2 拍查一次
 （≈400ms，回来仍够快）；正在展示时保持每拍查（要尽快发现别页抢占）。500ms 重挂看门狗同样在
 隐藏时跳过 `isConnected` 检查。实测 60s 强制布局读：可见+已让位 300→150（−50%）、整页隐藏

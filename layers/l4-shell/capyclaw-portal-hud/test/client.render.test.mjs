@@ -162,7 +162,7 @@ function loadPlugin(options = {}) {
 }
 
 /** 跑 apply()，按插槽收集注册项（同一个插槽可以有多个注册项）。 */
-function mount(loaded) {
+function mount(loaded, services = {}) {
   const registered = {}
   const slots = {
     inject(slot, callback) { callback() },
@@ -172,8 +172,14 @@ function mount(loaded) {
       return () => {}
     },
   }
-  /* 0.3 的客户端 ctx 只经 get 取服务；插槽是可选运行时能力，桩按同一入口给。 */
-  loaded.moduleExports.apply({ slots, get: name => (name === 'slots' ? slots : undefined) })
+  /* 0.3 的客户端 ctx 只经 get 取服务；插槽是可选运行时能力，桩按同一入口给。
+   * 其他宿主服务（如 layout）经第二参与 reflect 注入，供全局面板判据用例使用。 */
+  const lookup = (name) => (name === 'slots' ? slots : services[name])
+  loaded.moduleExports.apply({
+    slots,
+    get: lookup,
+    reflect: { get: (name) => lookup(name) },
+  })
   return registered
 }
 
@@ -500,6 +506,209 @@ test('主区被别页占着：看得见的盒子在 display:contents 壳下面�
   assert.equal(mainShowingOtherPage(), false, '包着会话正文的容器整体不算别页')
 
   delete doc.querySelectorAll
+})
+
+test('全局面板显式判据：layout.panelInfo 快照 activePanelId 非空即让位，不依赖几何', () => {
+  let snapshot = { activePanelId: 'plugins' }
+  const loaded = loadPlugin()
+  mount(loaded, { layout: { panelInfo: { getSnapshot: () => snapshot } } })
+  const { mainShowingOtherPage, globalPanelActive } = loaded.moduleExports.__internals
+  const doc = globalThis.document
+  /* 面板子节点全是量不出大盒子的空壳；只有全局面板判据能判出「被占着」。 */
+  const panel = fakeEl([1000, 800], { children: [fakeEl([0, 0], { children: [fakeEl([0, 0])] })] })
+  doc.querySelectorAll = (selector) => (selector.indexOf('_mainPanel') >= 0 ? [panel] : [])
+  assert.equal(globalPanelActive(), true, 'activePanelId 非空 → 全局面板激活')
+  assert.equal(mainShowingOtherPage(), true, '全局面板激活 → 让位，不等子节点几何')
+
+  snapshot = { activePanelId: null }
+  assert.equal(globalPanelActive(), false, 'activePanelId 为 null → 未激活')
+  assert.equal(mainShowingOtherPage(), false, '没有全局面板、几何也量不出别页 → 不让位')
+
+  snapshot = { activePanelId: undefined }
+  assert.equal(globalPanelActive(), false, 'activePanelId 为 undefined 也算未激活')
+  delete doc.querySelectorAll
+})
+
+test('全局面板显式判据：读不到 layout 服务时退回 DOM 的 [data-global-panel]', () => {
+  const loaded = loadPlugin()
+  mount(loaded)
+  const { mainShowingOtherPage, globalPanelActive } = loaded.moduleExports.__internals
+  const doc = globalThis.document
+  const panel = fakeEl([1000, 800], { children: [] })
+  doc.querySelectorAll = (selector) => (selector.indexOf('_mainPanel') >= 0 ? [panel] : [])
+  doc.querySelector = (selector) => (selector === '[data-global-panel]' ? { nodeType: 1 } : null)
+  assert.equal(globalPanelActive(), true, 'AppFrame 的 MainPanel 带 data-global-panel → 激活')
+  assert.equal(mainShowingOtherPage(), true, '面板子节点为空也判被占')
+
+  doc.querySelector = () => null
+  assert.equal(globalPanelActive(), false, '没有 data-global-panel → 未激活')
+  assert.equal(mainShowingOtherPage(), false, '主区子节点为空 → 不让位')
+  delete doc.querySelectorAll
+  delete doc.querySelector
+})
+
+/**
+ * 给原生兜底墙用例装一套够用的假 DOM：可增删子节点、带 style/属性，fake body 记账。
+ * 只覆盖 ensureImperativeWall 会走到的 API；测试结束调用 cleanup() 还原到极简夹具。
+ */
+function installImperativeStageDom(options = {}) {
+  const doc = globalThis.document
+  const body = doc.body
+  const WALL_ID = 'capyclaw-imperative-wall'
+  const bodyChildren = []
+  const created = []
+  let globalPanel = !!options.globalPanel
+  let hostNode = null
+  if (options.emptyHost) {
+    hostNode = { nodeType: 1, childNodes: [], children: [] }
+  }
+
+  const makeNode = (tag) => {
+    const node = {
+      nodeType: 1,
+      tagName: String(tag || 'div').toUpperCase(),
+      id: '',
+      attributes: {},
+      style: { cssText: '' },
+      textContent: '',
+      childNodes: [],
+      children: [],
+      parentNode: null,
+      setAttribute(name, value) {
+        this.attributes[name] = String(value)
+        if (name === 'id') this.id = String(value)
+      },
+      getAttribute(name) {
+        return Object.prototype.hasOwnProperty.call(this.attributes, name) ? this.attributes[name] : null
+      },
+      hasAttribute(name) { return Object.prototype.hasOwnProperty.call(this.attributes, name) },
+      appendChild(child) {
+        if (child.parentNode && child.parentNode !== this && typeof child.parentNode.removeChild === 'function') {
+          child.parentNode.removeChild(child)
+        }
+        child.parentNode = this
+        this.childNodes.push(child)
+        this.children.push(child)
+        return child
+      },
+      removeChild(child) {
+        const at = this.childNodes.indexOf(child)
+        if (at >= 0) {
+          this.childNodes.splice(at, 1)
+          const bi = this.children.indexOf(child)
+          if (bi >= 0) this.children.splice(bi, 1)
+          child.parentNode = null
+        }
+        return child
+      },
+      get firstChild() { return this.childNodes[0] || null },
+      getBoundingClientRect() { return { x: 0, y: 0, width: 0, height: 0, left: 0, top: 0, right: 0, bottom: 0 } },
+    }
+    created.push(node)
+    return node
+  }
+
+  doc.createElement = (tag) => makeNode(tag)
+  body.appendChild = function (el) {
+    if (el.parentNode && el.parentNode !== body && typeof el.parentNode.removeChild === 'function') {
+      el.parentNode.removeChild(el)
+    }
+    el.parentNode = body
+    bodyChildren.push(el)
+    return el
+  }
+  body.removeChild = function (el) {
+    const at = bodyChildren.indexOf(el)
+    if (at >= 0) bodyChildren.splice(at, 1)
+    el.parentNode = null
+    return el
+  }
+  body.childNodes = bodyChildren
+
+  doc.getElementById = (id) => bodyChildren.find((one) => one.id === id) || null
+  doc.querySelectorAll = (selector) => {
+    if (selector === '[class*="_mainPanel"]') return []
+    if (selector === '[data-conversation-content]') return []
+    return []
+  }
+  doc.querySelector = (selector) => {
+    if (selector === '[data-global-panel]') return globalPanel ? { nodeType: 1 } : null
+    if (selector === '[data-capyclaw-embedded-host]') return hostNode
+    if (selector === '[data-capyclaw-portal-fallback]') return null
+    if (selector === '[data-conversation-content]') return null
+    if (selector === '[class*="_frame"]') return null
+    return null
+  }
+
+  let wall = null
+  if (options.precreateWall) {
+    wall = makeNode('div')
+    wall.id = WALL_ID
+    wall.setAttribute('data-capyclaw-imperative-wall', '')
+    body.appendChild(wall)
+  }
+
+  return {
+    bodyChildren,
+    wall: () => bodyChildren.find((one) => one.id === WALL_ID) || null,
+    makeNode,
+    setGlobalPanel(value) { globalPanel = !!value },
+    cleanup() {
+      delete doc.getElementById
+      delete doc.querySelectorAll
+      delete doc.querySelector
+      delete doc.createElement
+      delete body.appendChild
+      delete body.removeChild
+      delete body.childNodes
+      doc.createElement = () => ({ attributes: {}, setAttribute(name, value) { this.attributes[name] = String(value) }, parentNode: null })
+      body.appendChild = function (el) { el.parentNode = this }
+      body.removeChild = function () {}
+    },
+  }
+}
+
+test('全局面板激活且没有可用 React 宿主：原生兜底墙不创建、已有则移除', () => {
+  const loaded = loadPlugin()
+  const dom = installImperativeStageDom({ globalPanel: true, precreateWall: true })
+  mount(loaded)
+  const { ensureImperativeWall } = loaded.moduleExports.__internals
+  ensureImperativeWall()
+  assert.equal(dom.wall(), null, '全局面板激活时已有的 #capyclaw-imperative-wall 必须被移除')
+  assert.equal(dom.bodyChildren.length, 0, '不再往 body 里挂兜底墙')
+  dom.cleanup()
+
+  /* 无宿主 + 没有旧墙：直接不创建。 */
+  const loaded2 = loadPlugin()
+  const dom2 = installImperativeStageDom({ globalPanel: true, precreateWall: false })
+  mount(loaded2)
+  loaded2.moduleExports.__internals.ensureImperativeWall()
+  assert.equal(dom2.wall(), null, '全局面板激活时不得创建 #capyclaw-imperative-wall')
+  assert.equal(dom2.bodyChildren.length, 0, 'body 保持干净')
+  dom2.cleanup()
+
+  /* 宿主节点存在但没有子节点（空壳）不算可用宿主，同样要让位移除旧墙。 */
+  const loaded3 = loadPlugin()
+  const dom3 = installImperativeStageDom({ globalPanel: true, precreateWall: true, emptyHost: true })
+  mount(loaded3)
+  loaded3.moduleExports.__internals.ensureImperativeWall()
+  assert.equal(dom3.wall(), null, '空壳宿主 + 全局面板激活 → 旧墙被移除')
+  assert.equal(dom3.bodyChildren.length, 0)
+  dom3.cleanup()
+})
+
+test('回归：没有全局面板时，原生兜底墙仍然会出现', () => {
+  const loaded = loadPlugin()
+  const dom = installImperativeStageDom({ globalPanel: false, precreateWall: false })
+  mount(loaded)
+  loaded.moduleExports.__internals.ensureImperativeWall()
+  const wall = dom.wall()
+  assert.ok(wall, '没有全局面板、没有 React 宿主 → 原生兜底墙应创建')
+  assert.equal(wall.id, 'capyclaw-imperative-wall')
+  assert.equal(wall.parentNode, globalThis.document.body)
+  assert.ok(wall.firstChild, '墙里应有 iframe')
+  assert.equal(wall.firstChild.tagName, 'IFRAME')
+  dom.cleanup()
 })
 
 test('窗口常量与 univer-office 的浮窗一致（只有 WINDOW_KIT 这一份表）', () => {

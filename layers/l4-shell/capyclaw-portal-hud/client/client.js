@@ -974,7 +974,9 @@ window.__ModuleLoader__.load({ id: '@capyclaw/portal-hud', factory: (require) =>
    */
   var OTHER_PAGE_MIN_WIDTH = 120
   var OTHER_PAGE_MIN_HEIGHT = 80
-  var OTHER_PAGE_MAX_DEPTH = 3
+  /* 0.3 的全局面板把页面包在更深的 display:contents 壳里，挖三层到不了真正的盒子（macOS 上
+   * 插件页与展示墙抢主区），加深到五层；有上限，免得每次轮询扫一整页。 */
+  var OTHER_PAGE_MAX_DEPTH = 5
 
   /* 这块节点（或它下面几层）铺出够大一块看得见的盒子吗？
    * 会话正文与自己的嵌入宿主都不算「别页」：前者是主区本来该有的东西，
@@ -1093,6 +1095,9 @@ window.__ModuleLoader__.load({ id: '@capyclaw/portal-hud', factory: (require) =>
   }
 
   function mainShowingOtherPage() {
+    /* 全局面板激活（插件页等）时主区必然被占：AppFrame 的 MainPanel 此时带 data-global-panel，
+     * 布局服务 panelInfo.activePanelId 也非空。显式判据优先，免得子节点几何量不出来就漏判。 */
+    if (globalPanelActive()) return true
     var kit = WINDOW_KIT
     var panel = pickStagePanel()
     if (!panel || !panel.children) return false
@@ -1613,6 +1618,60 @@ window.__ModuleLoader__.load({ id: '@capyclaw/portal-hud', factory: (require) =>
 
   /* 当前会话 id 的副本：开窗从一个异步点击里进来，拿不到 Hook 的闭包。 */
   var hudSid = ''
+  /* apply 收到的 ctx：异步路径（轮询 / 兜底墙 / 判据函数）拿不到 Hook 闭包，靠它读宿主服务。 */
+  var hudCtx = null
+  /* 兜底墙的实现挂在 apply 闭包里，单测经 __internals.ensureImperativeWall() 直接驱动。 */
+  var imperativeWallRef = null
+
+  /*
+   * 按「首段取服务、其余段按属性走」解析宿主服务（与 useActiveSession 里的 service(name) 同一逻辑）。
+   * Cordis 的 reflect.get(name) 是字面量键查找、不展开点路径，所以首段交给 reflect（避开 inject 门禁），
+   * 后续属性在已解析对象上走；ctx.get 兜底老宿主。
+   */
+  function resolveService(ctx, name) {
+    var segs = String(name || '').split('.')
+    if (!segs[0]) return null
+    var value = null
+    try {
+      var reflect = ctx && ctx.reflect
+      if (reflect && typeof reflect.get === 'function') value = reflect.get(segs[0], false) || null
+    } catch (error) { /* 老宿主：落到 ctx.get */ }
+    if (!value) {
+      try {
+        value = ctx && typeof ctx.get === 'function' ? ctx.get(segs[0]) : null
+      } catch (error) {
+        value = null
+      }
+    }
+    for (var at = 1; at < segs.length && value; at += 1) {
+      try { value = value[segs[at]] } catch (error) { return null }
+    }
+    return value || null
+  }
+
+  /*
+   * 主区是不是被全局面板占着（插件页 / 插件市场等）？
+   *
+   * 优先读宿主布局服务的 panelInfo 快照：activePanelId !== null && !== undefined 即为激活。
+   * 依据：DSH 0.3 AppFrame 的 MainPanel 在 activePanelId !== null 时渲染 data-global-panel 属性；
+   * chat-slot client.js 的 globalPanelActive（约 L750-759）用同一判据。读不到服务再退回 DOM
+   * 上的 [data-global-panel]（AppFrame 直接渲染的属性）。整段 try/catch：判据失败只当没有。
+   */
+  function globalPanelActive() {
+    try {
+      var layout = resolveService(hudCtx, 'layout')
+      var panelInfo = layout && layout.panelInfo
+      if (panelInfo && typeof panelInfo.getSnapshot === 'function') {
+        var info = panelInfo.getSnapshot()
+        var id = info ? info.activePanelId : null
+        if (id !== null && id !== undefined) return true
+      }
+    } catch (error) { /* 读不到布局服务就退回 DOM 判据 */ }
+    try {
+      return !!(typeof document !== 'undefined' && typeof document.querySelector === 'function' &&
+        document.querySelector('[data-global-panel]'))
+    } catch (error) { return false }
+  }
 
   /*
    * 0.3 把「这一屏是哪个会话」直接写在正文节点上：
@@ -2146,6 +2205,7 @@ window.__ModuleLoader__.load({ id: '@capyclaw/portal-hud', factory: (require) =>
     inject: [],
     apply: function (ctx) {
       markPhase('apply')
+      hudCtx = ctx
       /* 已经删掉的那个「主区画布」留下的账本键：读都没人读了，直接清掉。 */
       try { window.localStorage.removeItem('capyclaw.surface.main.v2') } catch (error) { /* 忽略 */ }
       /* 舞台大脑（order 90，无界面）+ 窗口层（order 91）挂整帧浮层；窗口层自己 portal 到 body。
@@ -2293,6 +2353,12 @@ window.__ModuleLoader__.load({ id: '@capyclaw/portal-hud', factory: (require) =>
             if (node && node.parentNode) node.parentNode.removeChild(node)
             return
           }
+          /* 全局面板（插件页等）激活或主区被别页占着：原生兜底墙也让位，不跟主区抢。
+           * 此前这条兜底路径没有让位判断，插件页上会叠出「选择要做什么」。 */
+          if (globalPanelActive() || mainShowingOtherPage()) {
+            if (node && node.parentNode) node.parentNode.removeChild(node)
+            return
+          }
           if (document.querySelector('[data-capyclaw-portal-fallback]')) return
           /* 量不到区域不再「换一套定位」，而是让 region 自己退化成 fixed 口径（仍然只有一套摆放函数）。 */
           if (!region) region = fallbackStageRegion()
@@ -2316,6 +2382,7 @@ window.__ModuleLoader__.load({ id: '@capyclaw/portal-hud', factory: (require) =>
           if (child && child.getAttribute && sid && child.getAttribute('src') !== url) child.setAttribute('src', url)
         } catch (error) { /* 保底路径自身失败：正常那条路径继续跑，不把异常抛给宿主 */ }
       }
+      imperativeWallRef = ensureImperativeWall
       /*
        * 舞台面的**唯一刷新通道**：一个 700ms 的 reconciler。
        *
@@ -2423,6 +2490,10 @@ window.__ModuleLoader__.load({ id: '@capyclaw/portal-hud', factory: (require) =>
       conversationShown: conversationShown,
       /* 「主区被别页占着」的判据：嵌入页让位就靠它，单测直接调这一条。 */
       mainShowingOtherPage: mainShowingOtherPage,
+      globalPanelActive: globalPanelActive,
+      resolveService: resolveService,
+      /* 原生兜底墙的单测入口（实现在 apply 闭包里）。 */
+      ensureImperativeWall: function () { return imperativeWallRef ? imperativeWallRef() : undefined },
       retargetSurfaces: retargetSurfaces,
       dropSurfaceWindows: dropSurfaceWindows,
       stateView: stateView,
