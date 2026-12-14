@@ -182,3 +182,26 @@ test('识别的是「前缀已被占用」这件事，不是某一句文案', as
     fs.rmSync(dir, { recursive: true, force: true })
   }
 })
+
+/* 回归 2026-12-14：DSH 0.3.0-rc.1 升级后 webServer 路由默认 `auth: 'required'`，只认桌面
+ * 会话 cookie（桌面端 `dsh-desktop-session`，只在 Electron 主进程与浏览器里）。工作台桥客户端
+ * 是纯 Node fetch，没有 cookie ⇒ 所有 ppt/canvas 工具 401。嵌入式挂载必须显式声明 anonymous。 */
+test('嵌入式前缀挂载显式声明 auth: anonymous（DSH 0.2.2+ 默认 required）', async () => {
+  const dir = mkDir()
+  const seen = []
+  const app = makeApp()
+  const webServer = {
+    port: 18771,
+    register(route) { seen.push(route); return () => {} },
+  }
+  try {
+    await app.listen({ webServer, basePath: '/capyclaw/ppt', ledgerFile: path.join(dir, 'l.jsonl') })
+    assert.equal(seen.length, 1)
+    assert.equal(seen[0].kind, 'prefix')
+    assert.equal(seen[0].path, '/capyclaw/ppt')
+    assert.equal(seen[0].auth, 'anonymous', '无 cookie 的 AI 侧桥客户端必须能通过路由准入')
+  } finally {
+    await app.close()
+    fs.rmSync(dir, { recursive: true, force: true })
+  }
+})

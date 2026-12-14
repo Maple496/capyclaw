@@ -173,6 +173,8 @@ ctx.os.exec    // ✅ 一次性命令：spawn() / execFile()（超时/杀进程/
 ctx.os.workbench // ✅ 工作台面装配：工具/描述符/自检/握手/台账/释放（实现在内核，宿主服务现查）
 ctx.os.assets  // ✅ 资源：put / get / url
 ctx.os.sessions // ✅ 会话/工作区状态（可选）：listSessions / agentStatus / listWorkspaces / attachSession
+ctx.os.profile // ✅ profile 目录（只读，可选）：dir()（桌面宿主 env 无 DSH_PROFILE）
+ctx.os.surfaces // ✅ 已挂载工作台描述符（只读投影，可选）：list()（注册/卸载仍走 tool-host）
 ctx.os.events  // ✅ 事件：on / once / emit
 ctx.os.log     // ✅ 日志：child({ plugin }) → { debug, info, warn, error }
 ctx.os.caps    // ✅ 能力：list() / has() / version() / report()

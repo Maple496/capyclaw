@@ -126,6 +126,29 @@ export function createDshHost(ctx) {
     // 共享文件通道（file-center）：跨插件交接产物的唯一总线，一律以 @file/<id> 引用。
     // 缺席返回 null（消费者降级为只接受本机路径，不得自建目录标准）。
     files: () => getService(ctx, 'fileCenter'),
+    // profile 目录（只读）：profileContext.dir 可能是字段或 getter，这里统一包成 dir()。
+    // 缺席返回 null（能力不宣告）；只交出目录字符串，不转发 profileContext 的其余字段。
+    profile: () => {
+      const service = getService(ctx, 'profileContext')
+      if (!service) return null
+      return {
+        dir: () => {
+          try { return String(service.dir || '') } catch { return '' }
+        },
+      }
+    },
+    // 已挂载工作台描述符（只读投影）：toolHost.listSurfaces() 的原样转发，不写第二份台账。
+    // 缺席或没有该读口时返回 null（能力不宣告），消费者继续走 manifest/台账兜底。
+    surfaces: () => {
+      const toolHost = getService(ctx, 'toolHost')
+      if (!toolHost || typeof toolHost.listSurfaces !== 'function') return null
+      return {
+        list: () => {
+          const rows = toolHost.listSurfaces()
+          return Array.isArray(rows) ? rows : []
+        },
+      }
+    },
     // 工作台「面」装配端口所需的服务集合（ctx.os.workbench 用）。缺席项为 undefined，
     // 端口侧的 resolve 会把它当成「宿主没有这个面」优雅降级。
     workbench: () => ({

@@ -36,20 +36,15 @@ writeProfile(home, 'test', ['@capyclaw/ppt-suite'], {
   '@capyclaw/ppt-suite': suiteRows('ppt-workbench', '/capyclaw/ppt'),
 })
 
-const { apply, __hudInternals } = await import('../index.js')
-const { resetCache } = __hudInternals
-
-const routes = []
-function remove(route) {
-  const at = routes.indexOf(route)
-  if (at >= 0) routes.splice(at, 1)
-}
+const { __hudInternals } = await import('../index.js')
+const { resetCache, route, bindOrigin, activate } = __hudInternals
 
 const server = http.createServer((req, res) => {
   const pathname = new URL(req.url, 'http://127.0.0.1').pathname
-  const hit = routes.find((one) => (one.kind === 'prefix' ? pathname.startsWith(one.path) : one.path === pathname))
-  if (hit) {
-    Promise.resolve(hit.handler(req, res)).catch((error) => {
+  /* /__portal_hud__/* 走真实的分发器（与 own-server 的单一前缀挂载完全同一条路径）。 */
+  if (pathname === '/__portal_hud__' || pathname.startsWith('/__portal_hud__/')) {
+    Promise.resolve(route(req, res)).catch((error) => {
+      if (res.writableEnded) return
       res.writeHead(500, { 'content-type': 'application/json' })
       res.end(JSON.stringify({ ok: false, error: String((error && error.message) || error) }))
     })
@@ -86,22 +81,20 @@ const server = http.createServer((req, res) => {
     res.end(JSON.stringify({ bridge: 'ppt-workbench', has_deck: has, slides: has ? 3 : 0 }))
     return
   }
+  /* 鉴权拒绝：路由命中、但请求未认证（DSH 0.3 形状：401 + no-store）。 */
+  if (pathname === '/capyclaw/gated/' || pathname === '/capyclaw/gated/__host__') {
+    res.writeHead(401, { 'content-type': 'text/plain', 'cache-control': 'no-store' })
+    res.end('unauthorized')
+    return
+  }
   res.writeHead(404, { 'content-type': 'application/json' })
   res.end(JSON.stringify({ ok: false, error: 'no route' }))
 })
 await new Promise((resolve) => server.listen(0, '127.0.0.1', resolve))
 const origin = `http://127.0.0.1:${server.address().port}`
 
-apply({
-  webServer: {
-    getOrigin: () => origin,
-    register(route) {
-      routes.push(route)
-      return () => remove(route)
-    },
-  },
-  effect(fn) { fn() },
-})
+bindOrigin(() => origin)
+activate({})
 
 const base = `${origin}/__portal_hud__`
 
@@ -486,12 +479,29 @@ test('一个都没注册、台账也空：仍摆内置墙（空态也要有入�
   assert.equal(json.surfaces[0].builtin, true)
 })
 
-test('卸载时路由被释放', () => {
-  /* 三条：/state 只读表面行、/wall 前缀 serve 内置选择页、/claim 显式认领（唯一写入口）。 */
-  const paths = routes.map((route) => route.path).sort()
-  assert.deepEqual(paths, ['/__portal_hud__/claim', '/__portal_hud__/state', '/__portal_hud__/wall'])
-  for (const route of routes.slice()) remove(route)
-  assert.equal(routes.length, 0)
+test('鉴权拒绝（401/403）不当作卸载：命中路由=挂着，照常上墙', async () => {
+  /* DSH 0.3 的 webServer 先命中命名路由、再拒绝未认证请求（401 + no-store）。
+   * 宿主侧自探活没有渲染端凭据，只能看到 401；若当它「没挂载」，整面墙会空掉。 */
+  writeProfile(home, 'test', ['@capyclaw/gated-suite', '@capyclaw/gone-suite'], {
+    '@capyclaw/gated-suite': suiteRows('gated-workbench', '/capyclaw/gated'),
+    '@capyclaw/gone-suite': suiteRows('gone-workbench', '/capyclaw/gone'),
+  })
+  resetCache()
+  const { json } = await call('state')
+  const real = json.surfaces.filter((one) => !one.builtin)
+  assert.deepEqual(real.map((one) => one.path), ['/capyclaw/gated/'], '401 的已挂载工作台上墙；404 的没挂载工作台不上墙')
+  assert.equal(real[0].hasContent, true, '内容探活同样 401 → 默认放行，不误伤卡片')
+})
+
+test('单前缀分发：state / claim / wall 各归其位，未知路径 404', async () => {
+  /* 0.3 起只有一条前缀挂载（own-server 负责注册/卸载），三条路径在 route() 内分派。 */
+  assert.equal(__hudInternals.PREFIX, '/__portal_hud__')
+  assert.equal(__hudInternals.WALL_PREFIX, '/__portal_hud__/wall')
+  assert.equal(typeof route, 'function')
+  const unknown = await fetch(`${base}/nope`)
+  assert.equal(unknown.status, 404)
+  const state = await fetch(`${base}/state`)
+  assert.equal(state.status, 200)
 })
 
 test.after(() => {

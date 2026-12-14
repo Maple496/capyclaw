@@ -265,22 +265,41 @@ window.__ModuleLoader__.load({
     }
 
     return {
-      inject: ['slots', 'locale'],
+      /* 0.3：slots / locale 都不写成必需注入（0.3 没有 slots 服务，locale 也未必装配；
+         必需项缺席 ⇒ 整个插件 pending，连 tab 都静默消失）。一律运行时按路径取：
+         ctx.reflect.get(path, false) 优先（不受 inject 门禁、缺服务给 undefined），
+         单段名再退 ctx.get。 */
+      inject: [],
       apply(ctx) {
-        ctx.effect(() => ctx.locale.register(NS, 'en', DICT.en), 'plugin-drop: en dictionary')
-        ctx.effect(() => ctx.locale.register(NS, 'zh', DICT.zh), 'plugin-drop: zh dictionary')
-        const label = ctx.locale.bind(NS)
-        ctx.slots.inject('plugins.tab', () =>
-          ctx.slots.register(
+        const svc = (name) => {
+          try {
+            const reflect = ctx && ctx.reflect
+            if (reflect && typeof reflect.get === 'function') {
+              const hit = reflect.get(name, false)
+              if (hit) return hit
+            }
+          } catch (error) { /* 老宿主：落到 ctx.get */ }
+          try { return typeof ctx.get === 'function' ? ctx.get(name) : null } catch (error) { return null }
+        }
+        const locale = svc('locale')
+        if (locale && typeof locale.register === 'function') {
+          ctx.effect(() => locale.register(NS, 'en', DICT.en), 'plugin-drop: en dictionary')
+          ctx.effect(() => locale.register(NS, 'zh', DICT.zh), 'plugin-drop: zh dictionary')
+        }
+        const label = locale && typeof locale.bind === 'function' ? locale.bind(NS) : (key) => key
+        const slots = svc('slots')
+        if (!slots) return
+        ctx.effect(() => slots.inject('plugins.tab', () =>
+          slots.register(
             {
               name: 'plugins.tab',
               id: 'plugin-drop',
               order: 40,
               label: () => label('tab'),
             },
-            (props) => h(DropTab, { install: props.install, locale: ctx.locale }),
+            (props) => h(DropTab, { install: props.install, locale: locale }),
           ),
-        )
+        ), 'plugin-drop: plugins tab')
       },
     }
   },

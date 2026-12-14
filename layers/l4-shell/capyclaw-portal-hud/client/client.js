@@ -41,8 +41,26 @@ window.__ModuleLoader__.load({ id: '@capyclaw/portal-hud', factory: (require) =>
    * 用来把窗口层 createPortal 到 document.body —— 见下方 PortalLayer 的注释。
    * 拿不到它时退回原地渲染，功能不至于整块消失。
    */
+  /*
+   * React 18 起 `createRoot` 不在 `react-dom` 里，而在 `react-dom/client`：
+   * 只 require('react-dom') 时 createRoot 是 undefined，自建 body 根的降级路径会
+   * 静默什么都不渲染（noteMount('failed')），主区就永远空着——2026-12-13 那次
+   * 「重启后一片黑、重载又偶尔正常」的真正分水岭就在这一行。
+   * createPortal 仍在 `react-dom` 上，所以两者要合起来用：createRoot 取 client，
+   * createPortal 取 legacy，缺哪个就退哪个。
+   */
   var ReactDOM = (function () {
-    try { return require('react-dom') } catch (error) { return null }
+    var legacy = null
+    var modern = null
+    try { legacy = require('react-dom') } catch (error) { legacy = null }
+    try { modern = require('react-dom/client') } catch (error) { modern = null }
+    if (modern && typeof modern.createRoot === 'function') {
+      if (legacy && typeof legacy.createPortal === 'function' && typeof modern.createPortal !== 'function') {
+        try { modern.createPortal = legacy.createPortal } catch (error) { /* 只读对象就退回 legacy */ }
+      }
+      return typeof modern.createPortal === 'function' ? modern : legacy
+    }
+    return legacy
   })()
 
 
@@ -60,6 +78,33 @@ window.__ModuleLoader__.load({ id: '@capyclaw/portal-hud', factory: (require) =>
   var SLOT = 'shell.overlay'
   var PREFIX = '/__portal_hud__'
   var POLL_MS = 1500
+  /* 冷启动排查探针：模块装载 / apply / 挂载结果各留一条落盘记录。
+     页面一旦被判 hidden，DevTools 控制台就不可靠；而 localStorage 会立刻进 leveldb，
+     事后可以直接从磁盘读出来，判断「重启后到底走到哪一步就停了」。 */
+  function markPhase(name, extra) {
+    try {
+      window.localStorage.setItem('capy.phase.' + name, String(Date.now()) + (extra ? '|' + extra : ''))
+    } catch (error) { /* 忽略 */ }
+  }
+  markPhase('module')
+  /* StageDriver 是否真的被渲染过（slots 登记成功 ≠ 壳会渲染）。 */
+  var stageAlive = false
+  /* 保底空态墙的节点 id（见 apply 里的 ensureImperativeWall）。 */
+  var IMPERATIVE_WALL_ID = 'capyclaw-imperative-wall'
+  /* 挂载形态写进显式注册表：slots（0.2 浮层插槽）/ fallback（0.3 自建 body 根）/ failed。
+     0.3 上这是「主区为什么空着」唯一能一眼看到的自证信息。 */
+  function noteMount(mode, error) {
+    try {
+      var ns = window.__capyclaw || (window.__capyclaw = {})
+      if (!ns.boot) ns.boot = {}
+      ns.boot.portalHud = {
+        mount: mode,
+        error: error ? String((error && error.message) || error) : '',
+        at: Date.now(),
+      }
+      markPhase('mount', mode)
+    } catch (ignored) { /* 诊断记录失败不影响主流程 */ }
+  }
   /*
    * v5：窗口键从「服务 id」变成「会话/条目」。v4 记的是老式直连地址的几何，
    * 与现在的同源路径键对不上，直接丢弃比留下一堆错位的空窗口干净。
@@ -740,7 +785,12 @@ window.__ModuleLoader__.load({ id: '@capyclaw/portal-hud', factory: (require) =>
       /* 老面板只记了 path（没记带会话段的 url）：退回 path 也好过一扇空白窗。 */
       src: frameSrc,
       ref: function (el) { frameRef.current = el; if (bridge) bridge.bindFrame(el) },
-      onLoad: function () { loadedRef.current = true; if (bridge) bridge.notifyLoad() },
+      onLoad: function () {
+        loadedRef.current = true
+        /* 观测：墙的 iframe 什么时候真正装载完（排查「加载慢 / 闪一下」用）。 */
+        try { localStorage.setItem('capy.t.frame', String(Math.round(typeof performance !== 'undefined' ? performance.now() : 0))) } catch (error) { /* 忽略 */ }
+        if (bridge) bridge.notifyLoad()
+      },
       referrerPolicy: 'no-referrer',
       title: (one.title || one.path || one.id || 'surface') + ' 预览',
       style: { width: '100%', height: '100%', border: '0', display: 'block', background: C.base },
@@ -773,11 +823,19 @@ window.__ModuleLoader__.load({ id: '@capyclaw/portal-hud', factory: (require) =>
      * 窗口缩放也自动跟着。浮窗外壳那条路已经删掉；会话副窗的外壳（WindowFrame）
      * 现在住在 @capyclaw/chat-dock，本包不画任何窗框。
      */
+    /*
+     * 卡片的定位必须**只依赖宿主**，不能依赖祖先有没有定位：
+     * 之前是 `position:absolute; inset:0`，一旦宿主的祖先链上没有定位元素，
+     * 它的包含块就一路上溯到 `_frame`（那块把聊天列也包进去的大盒子），
+     * 于是页面「跑到左侧聊天区」；`_frame` 上再有浮层，就变成「跑到涂层后面」；
+     * 宿主被 React 换掉时又「不显示」。三种症状是同一个依赖造成的。
+     * 现在用文档流 + 100%×100%：盒子由宿主决定，跟祖先有没有定位无关。
+     */
     return e('div', {
       'data-capyclaw-embedded-card': one.id || one.url || '',
       style: {
-        position: 'absolute', inset: 0, display: 'flex', flexDirection: 'column',
-        background: C.base, overflow: 'hidden',
+        position: 'relative', width: '100%', height: '100%', display: 'flex',
+        flexDirection: 'column', background: C.base, overflow: 'hidden',
       },
     }, body)
   }
@@ -939,9 +997,104 @@ window.__ModuleLoader__.load({ id: '@capyclaw/portal-hud', factory: (require) =>
     return false
   }
 
+  /*
+   * 选「主区这一列」的容器。
+   *
+   * kit.mainPanel() 取的是**面积最大**的 `[class*="_mainPanel"]`，这在 0.3 里不够稳：
+   * 打开插件市场 / 离线页时，那一页自己的根节点同样带 `_mainPanel`，面积比聊天列大，
+   * 于是舞台宿主被塞进一个**横跨聊天列**的宽盒子 —— 用户看到的就是「背景跑到左侧
+   * 聊天区」。宿主再按 100%×100% 铺满，正好把聊天盖掉。
+   *
+   * 这里收紧一步：先按「不和侧栏列横向重叠」过滤（主区在侧栏右边），再取面积最大；
+   * 过滤后一个都不剩（侧栏收起 / 主区就是整片）才退回 kit.mainPanel()。
+   */
+  function pickStagePanel() {
+    var kit = WINDOW_KIT
+    var fallback = typeof kit.mainPanel === 'function' ? kit.mainPanel() : null
+    var nodes = null
+    try { nodes = document.querySelectorAll('[class*="_mainPanel"]') } catch (error) { nodes = null }
+    if (!nodes || !nodes.length) return fallback
+    /*
+     * 舞台区域的锚点用**聊天列**，不用侧栏：`[data-conversation-content]` 是 0.3 官方的
+     * 会话正文节点（会话 id 也挂在它身上），它一定在聊天列里。往上走到「还没横跨整窗」
+     * 的最宽祖先，就是聊天列；它的右边缘就是主区的左边界。
+     * 之前用 sidebarPanel 的右边缘：空会话/侧栏收起时那个值不可靠，主区被误排除，
+     * 于是「面积最大」选回了聊天列——墙跑到左边的观感就是这么来的。
+     */
+    var chatRight = null
+    try {
+      var probe = document.querySelector('[data-conversation-content]')
+      var viewport = (typeof window !== 'undefined' && window.innerWidth) || 0
+      var cursor = probe
+      while (probe && cursor && cursor !== document.body && cursor.parentElement) {
+        var cb = cursor.getBoundingClientRect()
+        if (!cb || !isFinite(cb.width)) break
+        if (viewport > 0 && cb.width > viewport * 0.75) break
+        chatRight = cb.right
+        cursor = cursor.parentElement
+      }
+    } catch (error) { chatRight = null }
+    var best = null
+    var rightmost = null
+    for (var i = 0; i < nodes.length; i += 1) {
+      var node = nodes[i]
+      var box = null
+      try { box = node.getBoundingClientRect() } catch (error) { box = null }
+      if (!box || !isFinite(box.width) || !isFinite(box.height)) continue
+      if (box.width < 160 || box.height < 120) continue
+      if (!rightmost || box.left > rightmost.left + 4) rightmost = { node: node, area: box.width * box.height, left: box.left }
+      /* 落在聊天列里（或横跨聊天列）⇒ 不是主区。 */
+      if (chatRight !== null && box.left < chatRight - 8) continue
+      var area = box.width * box.height
+      /* 主区是聊天列右边那块**最大**的区域。 */
+      if (!best || area > best.area) {
+        best = { node: node, area: area, left: box.left }
+      }
+    }
+    /* 量不到聊天列（宿主页还没画出来）时退回「最右那列」：右侧永远是主区方向，
+     * 而「面积最大」在空会话里会选回聊天列——那是这次墙跑到左边的直接原因。 */
+    if (!best) return rightmost ? rightmost.node : fallback
+    return best ? best.node : fallback
+  }
+
+  /*
+   * 舞台区域：**容器 + 左边界 + 上边界**，全部按几何量出来，不认类名。
+   * 容器优先取应用内容框架 `[class*="_frame"]`；量不到就沿聊天节点往上找「横跨整窗」的祖先。
+   * 左边界取聊天列右边缘；聊天列 = `[data-conversation-content]` 往上、还没横跨整窗的最宽祖先。
+   * 量不到聊天列时返回 left:null，由调用方取框架宽度的 45% —— 宁可靠右，不靠左。
+   */
+  function stageRegion() {
+    var frame = null
+    try { frame = document.querySelector('[class*="_frame"]') } catch (error) { frame = null }
+    var chat = null
+    try { chat = document.querySelector('[data-conversation-content]') } catch (error) { chat = null }
+    var chatBox = chat && typeof chat.getBoundingClientRect === 'function' ? chat.getBoundingClientRect() : null
+    var viewport = (typeof window !== 'undefined' && window.innerWidth) || 0
+    if (!frame && chat) {
+      var el = chat
+      while (el && el !== document.body && el.parentElement) {
+        var b = el.getBoundingClientRect()
+        if (viewport > 0 && b.width >= viewport * 0.85) { frame = el; break }
+        el = el.parentElement
+      }
+    }
+    if (!frame || typeof frame.getBoundingClientRect !== 'function') return null
+    var frameBox = frame.getBoundingClientRect()
+    if (!frameBox || !isFinite(frameBox.width) || frameBox.width < 300 || frameBox.height < 200) return null
+    var left = null
+    if (chatBox && isFinite(chatBox.right) && chatBox.right > frameBox.left + 40 && chatBox.right < frameBox.right - 120) {
+      left = chatBox.right
+    }
+    var top = frameBox.top
+    if (chatBox && isFinite(chatBox.top) && chatBox.top > frameBox.top && chatBox.top < frameBox.top + frameBox.height) {
+      top = chatBox.top
+    }
+    return { frame: frame, box: frameBox, left: left, top: top }
+  }
+
   function mainShowingOtherPage() {
     var kit = WINDOW_KIT
-    var panel = typeof kit.mainPanel === 'function' ? kit.mainPanel() : null
+    var panel = pickStagePanel()
     if (!panel || !panel.children) return false
     var kids = panel.children
     for (var i = 0; i < kids.length; i += 1) {
@@ -1047,40 +1200,113 @@ window.__ModuleLoader__.load({ id: '@capyclaw/portal-hud', factory: (require) =>
         } catch (error) { /* 忽略 */ }
         marked = null
       }
+      /* 主区必须是定位元素，宿主的 absolute 子内容才有确定的包含块。
+       * 用 try/catch 单独成函数：react 重渲染会把内联 style 打回去，所以每拍都要复核一次。 */
+      function ensurePositioned(panel) {
+        if (!panel || !panel.style) return
+        try {
+          if (window.getComputedStyle(panel).position !== 'static') return
+        } catch (error) { /* 拿不到计算样式就按需要补一次 */ }
+        if (marked && marked.panel === panel) {
+          try { panel.style.position = 'relative' } catch (error) { /* 忽略 */ }
+          return
+        }
+        try {
+          var prevPos = panel.style.position || ''
+          panel.style.position = 'relative'
+          if (panel.dataset) panel.dataset.capyclawPosition = '1'
+          marked = { panel: panel, prev: prevPos }
+        } catch (error) { /* 忽略 */ }
+      }
       function attach() {
-        var kit = WINDOW_KIT
-        var panel = typeof kit.mainPanel === 'function' ? kit.mainPanel() : null
+        var panel = pickStagePanel()
         if (!panel) return null
         /* 主区被换掉（切会话）：先把旧主区上补的 relative 还回去，别留在脱挂节点上。 */
         if (marked && marked.panel !== panel) unmark()
+        ensurePositioned(panel)
         var node = document.createElement('div')
         node.setAttribute('data-capyclaw-embedded-host', '')
-        /* 宿主铺满主区；主区若不是定位元素就补一个 relative（卸载时还回去）。 */
-        node.style.position = 'absolute'
-        node.style.inset = '0'
+        /*
+         * 舞台区域**由我们自己定**，不再靠 `_mainPanel` 这个类名去猜：
+         *  - 容器 = 应用内容框架（`[class*="_frame"]`，量不到就沿聊天节点往上找「横跨整窗」的祖先）；
+         *  - 左边界 = 聊天列的右边缘（聊天列 = `[data-conversation-content]` 往上、还没横跨整窗
+         *    的最宽祖先）；量不到聊天列时取框架宽度的 45%，宁可靠右也不靠左；
+         *  - 上边界 = 聊天列的顶边，右/下贴满框架。
+         * 这样即使壳把 `_mainPanel` 换到别处、或者空会话时根本没有会话正文节点，舞台也只会出现在
+         * 「聊天列右侧那块」，不会落进聊天列（那正是反复报障的「墙跑到左边」）。
+         */
+        var region = stageRegion()
+        var container = region ? region.frame : panel
+        if (region) {
+          var regionLeft = region.left !== null ? region.left : (region.box.left + region.box.width * 0.45)
+          node.style.position = 'absolute'
+          node.style.left = Math.round(regionLeft - region.box.left) + 'px'
+          node.style.top = Math.round(Math.max(0, region.top - region.box.top)) + 'px'
+          node.style.right = '0'
+          node.style.bottom = '0'
+        } else {
+          /* 兜底：量不到框架时退回「占位铺满主区」。
+           * 用 relative + 100% 而不是 absolute inset:0——后者在主区没有定位祖先时会以更外层
+           * 盒子为基准，舞台会跑到聊天列上。 */
+          node.style.position = 'relative'
+          node.style.width = '100%'
+          node.style.height = '100%'
+          node.style.top = '0'
+          node.style.left = '0'
+        }
+        node.style.boxSizing = 'border-box'
+        node.style.overflow = 'hidden'
+        /* 裁剪 + 独立布局：即使里面画得比盒子大，也不会溢出到聊天列。 */
+        node.style.contain = 'layout paint'
+        /* 独立层叠上下文：里面的 z-index 永远出不了这个区域。 */
+        node.style.isolation = 'isolate'
+        /* 宿主自己先铺一层底：墙打开前那一瞬不会透出壳的底色，看上去就不闪。 */
+        node.style.background = C.base
         /* 抬到 dsh 聊天浮标之上（「回到底部」是 8）、输入框底座之下（底座由 SEAT_CSS 抬到 10）。
          * 见 SEAT_CSS 上面的注释：这一页在的时候，页面独占这块地方。 */
         node.style.zIndex = HOST_Z
+        ensurePositioned(container)
+        container.appendChild(node)
+        /*
+         * 区域隔离的运行时断言：宿主盒必须**落在聊天列右侧、框架之内**（容差 4px）。
+         * 不满足就不画——让重试 / 保底墙接住。错了就静默画上去是最难查的那种。
+         */
         try {
-          if (panel.style && window.getComputedStyle(panel).position === 'static') {
-            var prevPos = panel.style.position || ''
-            panel.dataset ? (panel.dataset.capyclawPosition = '1') : null
-            panel.style.position = 'relative'
-            marked = { panel: panel, prev: prevPos }
+          var hostBox = node.getBoundingClientRect ? node.getBoundingClientRect() : null
+          var frameBox = container.getBoundingClientRect ? container.getBoundingClientRect() : null
+          if (hostBox && frameBox && hostBox.width > 0) {
+            var tooLeft = region && region.left !== null && hostBox.left < region.left - 4
+            var outOfFrame = hostBox.left < frameBox.left - 4 || hostBox.right > frameBox.right + 4
+            if (tooLeft || outOfFrame) {
+              if (node.parentNode === container) container.removeChild(node)
+              return null
+            }
           }
-        } catch (error) { /* 拿不到计算样式就算了，主区多数本来就是定位元素 */ }
-        panel.appendChild(node)
+        } catch (error) { /* 量不到几何就按通过处理，不因断言把功能关掉 */ }
         return node
       }
       el = attach()
       hostRef.current = el
       setHost(el)
-      /* 主区容器被 React 换掉过（切会话）：重新挂一次，别渲染进一个脱离文档的宿主。 */
+      /* 主区容器被 React 换掉过（切会话）：重新挂一次，别渲染进一个脱离文档的宿主。
+       * 判据从「在文档里」收紧到「仍然是当前主区的子节点」——切会话时旧主区可能整块
+       * 还在文档里（只是不再显示），只判 isConnected 会一直挂着一个看不见的宿主。 */
       var timer = typeof window.setInterval === 'function'
         ? window.setInterval(function () {
           /* 整页隐藏时不查 isConnected：反正看不见，回到可见后下一拍（≤500ms）再补挂。 */
           if (typeof document !== 'undefined' && document.hidden) return
-          if (el && el.isConnected) return
+          var region = stageRegion()
+          var holder = region ? region.frame : pickStagePanel()
+          /* 每拍复核一次「容器是不是定位元素」：react 重渲染会把它打回 static，
+           * 一旦打回，absolute 子内容就会跑出容器（“背景跑到聊天区”那条报障）。 */
+          ensurePositioned(holder)
+          /* 布局变了（窗口缩放 / 侧栏开合）就同步一次区域边界，别等窗口事件。 */
+          if (region && el && el.style) {
+            var regionLeft = region.left !== null ? region.left : (region.box.left + region.box.width * 0.45)
+            el.style.left = Math.round(regionLeft - region.box.left) + 'px'
+            el.style.top = Math.round(Math.max(0, region.top - region.box.top)) + 'px'
+          }
+          if (el && el.isConnected && holder && el.parentNode === holder) return
           if (el && el.parentNode) el.parentNode.removeChild(el)
           el = attach()
           hostRef.current = el
@@ -1286,21 +1512,43 @@ window.__ModuleLoader__.load({ id: '@capyclaw/portal-hud', factory: (require) =>
    * 两个都没有才返回空串——工作台退回「全局一扇窗」，不能让一块可选能力把整个
    * 浮标拖下水。
    *
-   * 走 `ctx.get()` 而不是 `ctx.sidebarRight`：Cordis 的 ctx 是 Proxy，没在
-   * `inject` 里声明过的服务直接点属性会抛错（docs/reports/real-dsh-verification.md
-   * §3.2），而 `ctx.get()` 对没装配的服务只返回 undefined。
+   * 按路径取而不是 `ctx.sidebarRight`：Cordis 的 ctx 是 Proxy，没在 inject 里
+   * 声明过的服务直接点属性会抛错；`ctx.reflect.get(name, false)` 是 Cordis 自带的
+   * 「按服务名读取、不受 inject 门禁」入口（缺服务给 undefined），单段名再退 ctx.get。
    */
   function useActiveSession(ctx) {
     var pair = React.useState('')
     var sid = pair[0]
     var setSid = pair[1]
     React.useEffect(function () {
+      /*
+       * 按「首段取服务、其余段按属性走」解析，不能把整条点分名交给 reflect。
+       *
+       * Cordis 的 `reflect.get(name)` 是**字面量键查找**（`ctx[symbols.isolate][name]`），
+       * 不展开点路径：`reflect.get('uiSession.adapter.current')` 恒 undefined。
+       * 2026-12-13 事故：这里传完整路径 ⇒ 两个来源都取不到 ⇒ sources 为空 ⇒
+       * `sid` 恒 '' ⇒ autoOpenPlan 每 1.5s 空转 ⇒ 主区一扇窗都不开，整片黑且不报错。
+       * 首段名（`uiSession`）由 reflect 取，既避开 inject 门禁，后续属性在已解析对象上走。
+       */
       function service(name) {
+        var segs = String(name || '').split('.')
+        if (!segs[0]) return null
+        var value = null
         try {
-          return ctx && typeof ctx.get === 'function' ? ctx.get(name) : null
-        } catch (error) {
-          return null
+          var reflect = ctx && ctx.reflect
+          if (reflect && typeof reflect.get === 'function') value = reflect.get(segs[0], false) || null
+        } catch (error) { /* 老宿主：落到 ctx.get */ }
+        if (!value) {
+          try {
+            value = ctx && typeof ctx.get === 'function' ? ctx.get(segs[0]) : null
+          } catch (error) {
+            value = null
+          }
         }
+        for (var at = 1; at < segs.length && value; at += 1) {
+          try { value = value[segs[at]] } catch (error) { return null }
+        }
+        return value || null
       }
       /* 第一优先：`uiSession.adapter.current` —— 聊天视图当前绑定的那个会话。
        * 它的快照是 Session 绑定对象，`key` 就是会话 id（absent 时 key 为 undefined）。
@@ -1309,36 +1557,55 @@ window.__ModuleLoader__.load({ id: '@capyclaw/portal-hud', factory: (require) =>
        * `show(panelInfo.activePanelId === null ? selected?.sessionId : void 0)`，
        * 右栏有活动面板时会被置成 undefined —— 只看它，浮标会以为「不知道在哪个会话」，
        * 舞台就一直停在旧会话那一页。 */
-      var sources = []
-      var ui = service('uiSession')
-      var current = ui && ui.adapter && ui.adapter.current
-      if (current && typeof current.getSnapshot === 'function') sources.push(current)
-      var sidebar = service('sidebarRight')
-      var mounted = sidebar && sidebar.mounted
-      if (mounted && typeof mounted.getSnapshot === 'function') sources.push(mounted)
-      if (!sources.length) return undefined
-      function pick(source) {
-        var value
-        try { value = source.getSnapshot() } catch (error) { return '' }
-        return sessionIdOfSnapshot(value)
+      /*
+       * 第三来源（也是兜底）：0.3 把「这一屏是哪个会话」直接写在正文节点上——
+       * `[data-conversation-content][data-conversation-session]`。它和锚点解析用的是
+       * 同一个记号，**不依赖任何 Cordis 服务**，服务名/门禁再变也不会把 sid 打空。
+       * 2026-12-13 事故：两个服务来源都取不到时这里原本直接 return，`sid` 永久为空，
+       * autoOpenPlan 每 1.5s 空转、主区一扇窗都不开（整片黑且零报错）。
+       */
+      function domSid() {
+        return sessionIdFromDom()
       }
-      function read() {
-        var chosen = ''
-        for (var index = 0; index < sources.length; index += 1) {
-          chosen = pick(sources[index])
-          if (chosen) break
+      function serviceSid() {
+        var current = service('uiSession.adapter.current')
+        if (current && typeof current.getSnapshot === 'function') {
+          var value = ''
+          try { value = sessionIdOfSnapshot(current.getSnapshot()) } catch (error) { value = '' }
+          if (value) return value
         }
-        setSid(chosen)
+        var mounted = service('sidebarRight.mounted')
+        if (mounted && typeof mounted.getSnapshot === 'function') {
+          var other = ''
+          try { other = sessionIdOfSnapshot(mounted.getSnapshot()) } catch (error) { other = '' }
+          if (other) return other
+        }
+        return ''
       }
-      read()
-      var unsubscribes = []
-      for (var index = 0; index < sources.length; index += 1) {
-        if (typeof sources[index].subscribe === 'function') unsubscribes.push(sources[index].subscribe(read))
+      /*
+       * 每 500ms 重算一次，只有变了才 setState。不用 `subscribe`：客户端插件可能在
+       * `uiSession` 供给之前就 apply（本插件 inject: []，不等待任何服务），订阅一次拿到的
+       * 可能是空壳；轮询同时覆盖「服务来源晚到」和「宿主换了正文节点」两种情形。
+       */
+      function tick() {
+        /* 任一步抛错都不许把 effect 带走：effect 一旦抛，React 就不装 500ms 定时器，
+         * sid 会永久停在 ''，主区整片黑且只在控制台留一条没人看的错。 */
+        var next = ''
+        try { next = serviceSid() || domSid() || '' } catch (error) { next = '' }
+        if (!next) {
+          try { next = sessionIdFromDom() } catch (error) { next = '' }
+        }
+        /* 诊断出口：重启后主区空着时，先看这两个值就能分清「effect 没跑」和「sid 取空」。 */
+        try {
+          window.__CAPYCLAW_SID = next || ''
+          window.__CAPYCLAW_SID_AT = Date.now()
+        } catch (error) { /* 忽略 */ }
+        setSid(function (prev) { return prev === next ? prev : next })
       }
+      tick()
+      var timer = typeof window.setInterval === 'function' ? window.setInterval(tick, 500) : 0
       return function () {
-        for (var at = 0; at < unsubscribes.length; at += 1) {
-          if (typeof unsubscribes[at] === 'function') unsubscribes[at]()
-        }
+        if (timer) window.clearInterval(timer)
       }
     }, [])
     return sid
@@ -1346,6 +1613,20 @@ window.__ModuleLoader__.load({ id: '@capyclaw/portal-hud', factory: (require) =>
 
   /* 当前会话 id 的副本：开窗从一个异步点击里进来，拿不到 Hook 的闭包。 */
   var hudSid = ''
+
+  /*
+   * 0.3 把「这一屏是哪个会话」直接写在正文节点上：
+   * `[data-conversation-content][data-conversation-session]`。
+   * 它不依赖任何 Cordis 服务，是 sid 最靠得住的一来源，也是 Hook 之外的第二道兜底
+   * （StageDriver 直接读它，免得 effect 没跑起来时整条链一起哑掉）。
+   */
+  function sessionIdFromDom() {
+    try {
+      var node = document.querySelector('[data-conversation-content]')
+      var attr = node && node.getAttribute ? node.getAttribute('data-conversation-session') : ''
+      return attr ? String(attr) : ''
+    } catch (error) { return '' }
+  }
 
   /* /state 里最近一次的「这个工作区有哪些表面」：外部只给 id 的那一趟（api.open），
    * 标题和地址要按 id 从这份快照里补回来，否则开出来的是一扇空窗。 */
@@ -1493,6 +1774,8 @@ window.__ModuleLoader__.load({ id: '@capyclaw/portal-hud', factory: (require) =>
     }
     /* 内容闸：这一页这个会话没内容（has_deck=false）→ 不摆窗、露板；
      * 内容之后建出来了（下一轮探到 has_deck=true）再自动摆。 */
+    /* 内容闸只管「真工作台」：空态墙（idleDefault）由 StageDriver 的 2.5s 兜底单独摆，
+     * 不从这里走，免得把「没内容就别自动摆窗」这条产品契约改掉。 */
     if (pick.one && pick.one.hasContent === false) return { done: false, pick: null }
     return { done: true, pick: pick }
   }
@@ -1504,7 +1787,13 @@ window.__ModuleLoader__.load({ id: '@capyclaw/portal-hud', factory: (require) =>
    */
   function StageDriver(props) {
     var ctx = props && props.ctx
-    var sid = useActiveSession(ctx)
+    /* 「我真的被渲染出来了」的自证：apply 里登记 slots 只代表 inject 成功，
+       冷启动时壳可能压根不渲染这个插槽（entry 登记成功、树永远不挂 —— 主区全黑的真因）。
+       这个 effect 一跑就置 true，apply 侧据此判断要不要撤掉 slots 改挂 body 根。 */
+    stageAlive = true
+    /* Hook 取不到时直接读正文节点的会话记号：重启后 Effect 还没跑、或服务来源晚到，
+     * 这一拍也不许把 sid 当成 ''（那会让 autoOpenPlan 一直等，主区空着）。 */
+    var sid = useActiveSession(ctx) || sessionIdFromDom()
     var dataState = React.useState({ ok: true, surfaces: [] })
     var data = dataState[0]; var setData = dataState[1]
 
@@ -1576,6 +1865,74 @@ window.__ModuleLoader__.load({ id: '@capyclaw/portal-hud', factory: (require) =>
      */
     var lastSidRef = React.useRef(null)
     var lastModeRef = React.useRef(null)
+    /*
+     * 兜底：装载后 2.5s 主区还空着，就把内置空态墙摆上。
+     *
+     * 正常路径是「轮询 /state → 内容闸 → autoOpenPlan」，但重启后这条链上任何一环
+     * 慢一拍（数据没回来、echo 的 sid 还没对齐、页面隐藏时轮询让位），用户看到的就是
+     * 一片黑——2026-12-13 反复复发的就是这个形态。空态墙只是「这个会话还没挑工作台」
+     * 的占位，摆上去永远比空着正确；真工作台认领后上面的模式认领分支会把它收掉。
+     */
+    /*
+     * 摆空态墙的兜底动作，可重入：
+     *  - 装载后 2.5s 摆一次；
+     *  - **每次换会话也重新摆一次**（之前只挂在 mount 上，所以「有些会话显示、有些不显示」：
+     *    切过去的会话如果没内容、墙又被内容闸收过，就再也不会被摆回来）。
+     */
+    function armIdleWall(delayMs) {
+      return setTimeout(function () {
+        try {
+          try { localStorage.setItem('capy.fallback.at', String(Date.now())) } catch (error) { /* 忽略 */ }
+          if (store.get().order.length) return
+          openSurfaceWindow({
+            id: 'wall-builtin',
+            title: '选择要做什么',
+            path: '/__portal_hud__/wall/',
+            idleDefault: true,
+            hasContent: true,
+          })
+          try { localStorage.setItem('capy.t.wall', String(Math.round(performance.now()))) } catch (error) { /* 忽略 */ }
+          try { localStorage.setItem('capy.fallback.list', String(store.get().order.length)) } catch (error) { /* 忽略 */ }
+        } catch (error) { /* 兜底失败不报死：正常那条路径继续跑 */ }
+      }, delayMs)
+    }
+    /*
+     * 兜底改成「每 300ms 看一眼、空着就摆」，而不是一次性 setTimeout：
+     * 一次性定时器挂在 [sid] 上，换会话 / sid 晚到都会把它清掉重排，实测墙要 3 秒才出来
+     * （用户报「加载这么慢」）。现在装载 900ms 后只要主区还空着就摆，摆上就自然停下；
+     * 换会话后空着也会补摆——这正是「有些会话不显示」的那条。
+     */
+    React.useEffect(function () {
+      /* 有限次重试，不是永久 interval：每会话最多试 6 次（0.3~8s），成或不成都会停。
+       * 永久 interval 会把测试进程吊住不退出（实测挂死 200s+），而且页面关掉才随文档销毁。 */
+      var timers = []
+      var attempts = [300, 700, 1400, 2600, 5000, 8000]
+      var cancelled = false
+      function tryOnce() {
+        if (cancelled) return
+        if (store.get().order.length) return
+        if (lastModeRef.current) return /* 已认领工作台：等真工作台，别先闪一张空态墙 */
+        /* 会话 id 取「内存里的」或「DOM 上的」，任一有就够：只用 hudSid 会在服务晚到 /
+         * 轮询没跑起来时永远为空，墙就永远不摆（用户看到的「直接不显示」）。 */
+        if (!(hudSid || sessionIdFromDom())) return
+        try { localStorage.setItem('capy.t.wall', String(Math.round(performance.now()))) } catch (error) { /* 忽略 */ }
+        try {
+          openSurfaceWindow({
+            id: 'wall-builtin',
+            title: '选择要做什么',
+            path: '/__portal_hud__/wall/',
+            idleDefault: true,
+            hasContent: true,
+          })
+        } catch (error) { /* 兜底失败不报死：正常那条路径继续跑 */ }
+      }
+      for (var i = 0; i < attempts.length; i += 1) timers.push(setTimeout(tryOnce, attempts[i]))
+      return function () {
+        cancelled = true
+        for (var j = 0; j < timers.length; j += 1) clearTimeout(timers[j])
+      }
+    }, [sid])
+
     React.useEffect(function () {
       var dataSid = (data && data.sid) || ''
       if (dataSid !== (sid || '')) return /* 旧会话的数据，等内容闸探回来 */
@@ -1594,7 +1951,9 @@ window.__ModuleLoader__.load({ id: '@capyclaw/portal-hud', factory: (require) =>
           }
           /* 展示墙例外：新会话也没绑定模式时，墙跟着指过去（它是空态占位，不是模式窗）。 */
           var idleKeep = !!(shownRow && shownRow.idleDefault) && !modeNow
-          if (!shownRow || shownRow.hasContent === false || (surfaceSlug(shownRow) !== modeNow && !idleKeep)) {
+          /* 空态墙同样豁免内容闸（同上：它是占位，不是该会话的内容窗）。 */
+          var contentOk = !(shownRow && shownRow.hasContent === false) || idleKeep
+          if (!shownRow || !contentOk || (surfaceSlug(shownRow) !== modeNow && !idleKeep)) {
             /* 那扇窗现在没注册（不在 surfaces 里）、新会话没内容、或新会话绑定的模式不是它：
              * 收掉露背景板。没注册还留着旧窗，就违背「按注册呈现、没注册露 dsh 背景」；
              * 模式不符还 retarget，就会把 browser 窗硬塞进 ppt 会话——正是要修的框架病。 */
@@ -1781,19 +2140,221 @@ window.__ModuleLoader__.load({ id: '@capyclaw/portal-hud', factory: (require) =>
 
   module.exports = {
     name: 'portal-hud',
-    inject: ['slots'],
+    /* 0.3：**不得**把 slots 写进 inject。DSH 0.3 没有 slots 服务（asar 里 "slots" 零命中），
+       写成必需注入 ⇒ 本插件永久 pending、主区舞台宿主根本不创建（零日志、零窗口）。
+       插槽改运行时 ctx.get('slots') 可空获取；缺席时降级为自建 body 根渲染同一棵 React 树。 */
+    inject: [],
     apply: function (ctx) {
+      markPhase('apply')
       /* 已经删掉的那个「主区画布」留下的账本键：读都没人读了，直接清掉。 */
       try { window.localStorage.removeItem('capyclaw.surface.main.v2') } catch (error) { /* 忽略 */ }
       /* 舞台大脑（order 90，无界面）+ 窗口层（order 91）挂整帧浮层；窗口层自己 portal 到 body。
        * 会话副窗（order 93）现在由 @capyclaw/chat-dock 自己挂，本包不再注册它。 */
       function StageDriverWithContext() { return e(StageDriver, { ctx: ctx }) }
       /* mountOverlay 经 ctx.slots.inject 登记（cordis 随 ctx 卸载自动撤），另返回一个幂等
-       * 手动 disposer：收下来在卸载 effect 里再调一次，确保即使脱离 ctx 自动拆卸也收干净。 */
-      var overlayDisposer = WINDOW_KIT.mountOverlay(ctx, SLOT, [
-        { spec: { name: SLOT, id: 'capyclaw-portal-hud', order: 90 }, render: StageDriverWithContext },
-        { spec: { name: SLOT, id: 'capyclaw-portal-windows', order: 91 }, render: PortalWindows },
-      ])
+       * 手动 disposer：收下来在卸载 effect 里再调一次，确保即使脱离 ctx 自动拆卸也收干净。
+       * 这里不直接调，交给下面的 attemptMount()（需要重试，见那段注释）。 */
+      var overlayDisposer = null
+      /* 插槽缺席的降级：舞台大脑 + 窗口层只需要一个 React 根，插槽只是「根挂哪」。
+         自建 body 根渲染同一棵树；窗口层与 EmbeddedPanel 自己 portal 到主区/body，
+         所以行为与插槽版一致（0.3 上这是唯一可走的路）。挂不上时留可见记录。 */
+      var fallbackEl = null
+      var fallbackRoot = null
+      /*
+       * 2026-12-13 的两次事故把这里逼成「必须重试」：
+       *  - 冷启动时本插件 apply 得早，`ctx.get('slots')` 往往还拿不到 ⇒ mountOverlay 返回 null；
+       *    退到自建 body 根，而这份壳给的 `react-dom` 上没有 createRoot（React 18 起在
+       *    react-dom/client），于是 `typeof createRoot !== 'function'`，静默什么都没挂上：
+       *    主区全黑、连 localStorage 标记都写不出来。
+       *  - 手动 reload 时 slots 已经就绪 ⇒ 走插槽 ⇒ 一切正常。这就是「刚才是好的、重启又黑」。
+       * 所以：插槽优先、自建根兜底，两者都没挂上就每 500ms 重试一次（最多 20s）。
+       * 一旦挂上任何一条就停止重试，保证永远只有一棵树。
+       */
+      function mountViaSlots() {
+        if (overlayDisposer) return true
+        var disposer = WINDOW_KIT.mountOverlay(ctx, SLOT, [
+          { spec: { name: SLOT, id: 'capyclaw-portal-hud', order: 90 }, render: StageDriverWithContext },
+          { spec: { name: SLOT, id: 'capyclaw-portal-windows', order: 91 }, render: PortalWindows },
+        ])
+        if (!disposer) return false
+        overlayDisposer = disposer
+        noteMount('slots')
+        return true
+      }
+      function mountViaBody() {
+        if (fallbackRoot) return true
+        if (!ReactDOM) return false
+        try {
+          fallbackEl = document.createElement('div')
+          fallbackEl.setAttribute('data-capyclaw-portal-fallback', '')
+          fallbackEl.style.cssText = 'position:fixed;inset:0;width:0;height:0;overflow:visible;pointer-events:none;'
+          document.body.appendChild(fallbackEl)
+          var tree = e(React.Fragment, null, e(StageDriverWithContext), e(PortalWindows))
+          if (typeof ReactDOM.createRoot === 'function') {
+            fallbackRoot = ReactDOM.createRoot(fallbackEl)
+            fallbackRoot.render(tree)
+          } else if (typeof ReactDOM.render === 'function') {
+            /* 这套壳里若只给到 react-dom（没有 react-dom/client），createRoot 就是 undefined，
+             * 但 legacy `render` 仍在（React 18 保留）。用它挂同一棵树，效果一样，
+             * 只是控制台会有一条 legacy 警告——比「主区永远空着」强。 */
+            ReactDOM.render(tree, fallbackEl)
+            fallbackRoot = { legacy: true }
+          } else {
+            try { document.body.removeChild(fallbackEl) } catch (error) { /* 忽略 */ }
+            fallbackEl = null
+            return false
+          }
+          noteMount('fallback')
+          return true
+        } catch (error) {
+          noteMount('failed', error)
+          return false
+        }
+      }
+      /*
+       * 只登记一次，登记成功就不再动它。
+       *
+       * 曾经加过「1.5s 没渲染就撤掉改挂 body 根」的自愈：实测有害——壳对我们的插槽是
+       * 延迟渲染的，1.5s 撤掉正好把马上要渲染的那条登记删了，表现为「重启后主区一直空」。
+       * 壳没给 createRoot / render（react-dom 只有 createPortal），body 根这条路本来也挂不上，
+       * 所以这里退回最朴素的行为：slots 拿不到就重试，拿到就停。
+       */
+      var mountTries = 0
+      function pump() {
+        if (stageAlive || overlayDisposer) return true
+        if (mountViaSlots()) return true
+        return mountViaBody()
+      }
+      pump()
+      /*
+       * ── 可见性保底：React 那条路（slots 登记 / 自建根）没起来时，用自己的 DOM 摆空态墙 ──
+       *
+       * 为什么需要它：冷启动（整机重启应用，不是刷新页面）时壳经常**根本不渲染**我们登记进
+       * `shell.overlay` 的那两条 entry —— 登记成功、树永远不挂，主区全黑；刷新页面又正常。
+       * 墙本身只是一个 iframe（`/__portal_hud__/wall/s/<sid>/`），不需要 React 也能画。
+       * React 那条路一旦真的挂上（出现 `data-capyclaw-embedded-host`），这里立刻把
+       * 保底节点摘掉，保证任何时刻主区只有一层。
+       */
+      /*
+       * 舞台面的**唯一摆放函数**：React 宿主和原生墙都走这里，坐标口径只有一套
+       * （`stageRegion()` 的容器 + 左/上边界；量不到时由调用方给的退化区域显式标 fixed）。
+       */
+      function placeStageNode(node, region) {
+        if (!node || !node.style || !region || !region.frame) return false
+        if (typeof region.frame.appendChild !== 'function') return false
+        if (region.fixed) {
+          node.style.position = 'fixed'
+          node.style.left = Math.round(region.left) + 'px'
+          node.style.top = Math.round(region.top) + 'px'
+        } else {
+          node.style.position = 'absolute'
+          var anchor = region.left !== null ? region.left : (region.box.left + region.box.width * 0.45)
+          node.style.left = Math.round(anchor - region.box.left) + 'px'
+          node.style.top = Math.round(Math.max(0, region.top - region.box.top)) + 'px'
+        }
+        node.style.right = '0'
+        node.style.bottom = '0'
+        node.style.zIndex = HOST_Z
+        if (node.parentNode !== region.frame) region.frame.appendChild(node)
+        return true
+      }
+
+      function fallbackStageRegion() {
+        var vw = (typeof window !== 'undefined' && window.innerWidth) || 1280
+        var vh = (typeof window !== 'undefined' && window.innerHeight) || 800
+        var body = typeof document !== 'undefined' ? document.body : null
+        return {
+          frame: body,
+          box: { left: 0, top: 0, width: vw, height: vh, right: vw, bottom: vh },
+          left: Math.round(vw * 0.45),
+          top: 76,
+          fixed: true,
+        }
+      }
+
+      function ensureImperativeWall() {
+        try {
+          /* 测试用的是极简假 DOM，连 getElementById 都未必有；这里全程按「能力探测」写，
+           * 缺哪个 API 就当这条路不可用，绝不往测试进程里抛异步异常。 */
+          var node = typeof document.getElementById === 'function'
+            ? document.getElementById(IMPERATIVE_WALL_ID)
+            : (typeof document.querySelector === 'function' ? document.querySelector('#' + IMPERATIVE_WALL_ID) : null)
+          /*
+           * 所有者判定只有一条：React 宿主**画出了内容**才算数。
+           * 只「存在节点」不算——空壳宿主存在时主区照样是黑的，那正是之前的假阳性。
+           */
+          var host = typeof document.querySelector === 'function'
+            ? document.querySelector('[data-capyclaw-embedded-host]') : null
+          var hostReady = !!(host && host.childNodes && host.childNodes.length > 0)
+          var region = null
+          try { region = stageRegion() } catch (error) { region = null }
+          if (hostReady) {
+            if (region) placeStageNode(host, region)
+            if (node && node.parentNode) node.parentNode.removeChild(node)
+            return
+          }
+          if (document.querySelector('[data-capyclaw-portal-fallback]')) return
+          /* 量不到区域不再「换一套定位」，而是让 region 自己退化成 fixed 口径（仍然只有一套摆放函数）。 */
+          if (!region) region = fallbackStageRegion()
+          var container = region && region.frame
+          if (!container || typeof container.appendChild !== 'function' || typeof document.createElement !== 'function') return
+          var sid = hudSid || sessionIdFromDom()
+          var url = PREFIX + '/wall/' + (sid ? 's/' + encodeURIComponent(sid) + '/' : '')
+          if (!node) {
+            node = document.createElement('div')
+            node.id = IMPERATIVE_WALL_ID
+            node.setAttribute('data-capyclaw-imperative-wall', '')
+            node.style.cssText = 'box-sizing:border-box;overflow:hidden;background:' + C.base
+            var frame = document.createElement('iframe')
+            frame.setAttribute('data-capyclaw-imperative-frame', '')
+            frame.style.cssText = 'width:100%;height:100%;border:0;display:block;background:' + C.base
+            frame.src = url
+            node.appendChild(frame)
+          }
+          if (!placeStageNode(node, region)) return
+          var child = node.firstChild
+          if (child && child.getAttribute && sid && child.getAttribute('src') !== url) child.setAttribute('src', url)
+        } catch (error) { /* 保底路径自身失败：正常那条路径继续跑，不把异常抛给宿主 */ }
+      }
+      /*
+       * 舞台面的**唯一刷新通道**：一个 700ms 的 reconciler。
+       *
+       * 之前这里是三条通道（首次调用 / MutationObserver / 有限定时器链），每条都带自己的
+       * 早退条件（hasHost、hasWall、12 秒期限）。切换标签时壳会重建主区、把我们的节点摘掉，
+       * 三条通道那时早已各自停下，于是主区黑到下次刷新 —— 用户看到的「切几次标签又黑」。
+       *
+       * 现在只有一个循环、每次重新对齐、不记「已经挂过」这种结论：
+       *   宿主画出来 → 宿主当所有者；没画出来 → 原生墙占位。两者用同一个 placeStageNode()。
+       *
+       * 用 setTimeout 而不是 rAF：窗口被盖住 / 最小化时 Chromium 会停 rAF（DevTools 一开就是）。
+       * 测试环境没有 window.requestAnimationFrame，整段跳过，不会把 `node --test` 吊住。
+       */
+      try { ensureImperativeWall() } catch (error) { /* 忽略 */ }
+      try {
+        if (typeof window !== 'undefined' && typeof window.requestAnimationFrame === 'function') {
+          var stageTicker = 0
+          var stageTick = function () {
+            try { ensureImperativeWall() } catch (error) { /* 忽略 */ }
+            stageTicker = setTimeout(stageTick, 700)
+          }
+          stageTicker = setTimeout(stageTick, 700)
+          ctx.effect(function () {
+            return function () { try { clearTimeout(stageTicker) } catch (error) { /* 忽略 */ } }
+          })
+        }
+      } catch (error) { /* 忽略 */ }
+      if (!stageAlive) {
+        var mountTimer = setInterval(function () {
+          mountTries += 1
+          var done = pump()
+          if (done || mountTries > 40) clearInterval(mountTimer)
+        }, 500)
+        try {
+          ctx.effect(function () {
+            return function () { try { clearInterval(mountTimer) } catch (error) { /* 忽略 */ } }
+          })
+        } catch (error) { /* 忽略 */ }
+      }
       /* 通用链接拦截：产物页 / 工作台链接点一下开进主区舞台（捕获阶段，修饰键放行）。
        * 同上：清理放进 return 的函数，否则装载当场就把刚加的 click 监听摘掉、拦截永不生效。 */
       try {
@@ -1833,6 +2394,8 @@ window.__ModuleLoader__.load({ id: '@capyclaw/portal-hud', factory: (require) =>
             if (typeof overlayDisposer === 'function') {
               try { overlayDisposer() } catch (error) { /* 忽略 */ }
             }
+            try { if (fallbackRoot) { fallbackRoot.unmount(); fallbackRoot = null } } catch (error) { /* 忽略 */ }
+            try { if (fallbackEl && fallbackEl.parentNode) fallbackEl.parentNode.removeChild(fallbackEl) } catch (error) { /* 忽略 */ }
             try { if (window.__CAPYCLAW_SURFACE_UI__ === surfaceUi) delete window.__CAPYCLAW_SURFACE_UI__ } catch (error) { /* 忽略 */ }
             try { if (window.__CAPYCLAW_PORTAL_HUD__ === portalHud) delete window.__CAPYCLAW_PORTAL_HUD__ } catch (error) { /* 忽略 */ }
           }

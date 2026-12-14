@@ -23,6 +23,10 @@ import { dirname, join } from 'node:path'
 
 const HERE = dirname(fileURLToPath(import.meta.url))
 const SOURCE = await readFile(join(HERE, '..', 'client', 'client.js'), 'utf8')
+const WINDOW_KIT_SOURCE = await readFile(
+  join(HERE, '..', '..', '..', 'l2-libraries', 'capyclaw-window-kit', 'client', 'client.js'),
+  'utf8',
+)
 
 /* ── 假 DOM ─────────────────────────────────────────────────────────────── */
 
@@ -170,9 +174,9 @@ function makeKit(state) {
 }
 
 function load(sourceText, options = {}) {
-  const doc = makeDocument()
+  const doc = options.document || makeDocument()
   const state = { box: null, chat: null, styles: new Map(), disposed: 0 }
-  const kit = makeKit(state)
+  const kit = options.kit || makeKit(state)
   const registration = {}
   const sandboxWindow = { __ModuleLoader__: { load: entry => { registration.entry = entry } } }
   /* 装载失败（mount 抛错）走 console.warn，用例里默认吞掉；要排查时把它接出来。 */
@@ -201,7 +205,8 @@ function load(sourceText, options = {}) {
     }
     throw new Error('unexpected require: ' + spec)
   })
-  const ctx = { labels: [] }
+  /* 0.3 的客户端 ctx 只经 get 取服务；用例在后面会往这个对象上挂 layout 等桩。 */
+  const ctx = { labels: [], get: name => ctx[name] }
   return { doc, state, kit, module, ctx }
 }
 
@@ -624,5 +629,118 @@ test('一级锚点在场时优先用它（diagnose 报 foot）', () => {
   const env = fallbackScene('foot')
   const dispose = env.module.install(env.ctx)
   assert.equal(env.module.diagnose().columnSource, 'foot', '精确锚点优先，兜底不许抢')
+  dispose()
+})
+
+/* ── 0.3 会话面板锚点 ────────────────────────────────────────────────────
+ * 0.3 的 DOM（@deepseek-ai/dsh-client-ui-conversation 实读）：
+ *   div.root[data-phase]                     ← 面板根（ConversationMainPanel）
+ *     ├─ header[data-window-drag] → … → div.viewTabs[data-conversation-tabs]
+ *     └─ div.body[data-conversation-content][data-conversation-session]
+ * 页签与正文分居两棵子树，「content 的父节点」不再是面板根；下面钉死新判据，
+ * 以及 window-kit 与内联兜底必须命中同一个节点（判据只有一份）。 */
+
+/** 用真 client.js 字节装载 window-kit：确认外部底座与内联兜底同序同阈值。 */
+function loadWindowKit(doc) {
+  let captured = null
+  const sandboxWindow = { __ModuleLoader__: { load(entry) { captured = entry } } }
+  const factory = new Function('window', 'document', 'console', WINDOW_KIT_SOURCE)
+  factory(sandboxWindow, doc, { warn() {}, info() {}, log() {} })
+  assert.equal(captured.id, '@capyclaw/window-kit')
+  return captured.factory(() => { throw new Error('window-kit 不应 require 任何东西') })
+}
+
+/** 0.3 形态的最小会话页：页签在 header、正文在 0 高的 display:contents 包装里。 */
+function scene03(opts = {}) {
+  const doc = makeDocument()
+  const column = sized(new FakeNode('div'), 0, 76, 420, 964)
+  const foot = sized(new FakeNode('div'), 0, 1000, 420, 40)
+  foot.setAttribute('class', '_footArea_x1y2z')
+  column.appendChild(foot)
+  doc.body.appendChild(column)
+
+  const mainPanel = sized(new FakeNode('div'), 420, 76, 1500, 964)
+  const root = sized(new FakeNode('div'), 420, 76, 1500, 964)
+  root.setAttribute('data-phase', 'idle')
+  const header = sized(new FakeNode('div'), 420, 76, 1500, 64)
+  header.setAttribute('data-window-drag', '')
+  const tabs = sized(new FakeNode('div'), 500, 90, 210, 28)
+  tabs.setAttribute('data-conversation-tabs', '')
+  header.appendChild(tabs)
+  const wrap = sized(new FakeNode('div'), 420, 140, 1500, 0) /* display:contents 量出 0×0 */
+  const content = sized(new FakeNode('div'), 420, 140, 1500, 888)
+  content.setAttribute('data-conversation-content', '')
+  content.setAttribute('data-conversation-session', 's1')
+  if (opts.content !== false) wrap.appendChild(content)
+  root.appendChild(header)
+  root.appendChild(wrap)
+  mainPanel.appendChild(root)
+  doc.body.appendChild(mainPanel)
+
+  if (opts.titlebar !== false) {
+    doc.documentElement.setAttribute('data-windows-titlebar', '')
+    doc.documentElement.setAttribute('data-windows-menu', '')
+  }
+  const realKit = opts.realKit ? loadWindowKit(doc) : undefined
+  const env = load(SOURCE, { document: doc, kit: realKit, externalKit: opts.externalKit })
+  env.state.chat = opts.content === false ? null : root
+  env.state.box = {
+    el: column,
+    foot,
+    rect: column.rect,
+    footRect: { top: 1000, bottom: 1040, height: 40, width: 420, left: 0, right: 420 },
+    footRelocated: false,
+  }
+  return { ...env, column, panel: root, root, wrap, content, mainPanel, header, tabs }
+}
+
+test('0.3 结构：内联兜底（macOS 不加载 window-kit）把面板根当锚点，不钉在 0×0 包装上', () => {
+  const env = scene03({ externalKit: false })
+  const dispose = env.module.install(env.ctx)
+  assert.ok(env.root.hasAttribute(env.module.PANEL_ATTR), '面板根要被标记')
+  assert.equal(env.wrap.hasAttribute(env.module.PANEL_ATTR), false, '0×0 包装不许被当成面板')
+  assert.equal(env.content.hasAttribute(env.module.PANEL_ATTR), false, '正文节点不是面板根')
+  const diag = env.module.diagnose()
+  assert.equal(diag.anchorLevel, 'tabs+content', 'diagnose 要说清是页签+正文的共同祖先')
+  assert.equal(dockVars(env.doc).width, '420px')
+  dispose()
+})
+
+test('0.3 结构：外部 window-kit 与内联兜底命中同一个节点（判据只有一份）', () => {
+  const env = scene03({ realKit: true })
+  const kitAnchor = env.kit.conversationAnchor()
+  assert.equal(kitAnchor.node, env.root)
+  assert.equal(kitAnchor.level, 'tabs+content')
+
+  const dispose = env.module.install(env.ctx)
+  const diag = env.module.diagnose()
+  assert.equal(diag.anchorLevel, kitAnchor.level, '两边级数必须一致')
+  assert.ok(env.root.hasAttribute(env.module.PANEL_ATTR), '外部底座也把面板根标记上')
+  dispose()
+})
+
+test('hero（无正文、有页签）：继续等，不弹「找不到会话面板」红条', () => {
+  const env = scene03({ realKit: true, content: false })
+  const dispose = env.module.install(env.ctx)
+  for (let i = 0; i < 20; i++) fire()
+
+  assert.equal(noticesOf(env.doc).length, 0, '有会话壳就不许 12 拍报死')
+  assert.equal(env.module.diagnose().anchorLevel, 'shell')
+  assert.equal(env.root.hasAttribute(env.module.PANEL_ATTR), false, 'hero 期间不强行停靠')
+  dispose()
+})
+
+test('真丢了面板：红条文案带每级实测尺寸，截图就能定位卡在哪一级', () => {
+  const env = scene03({ realKit: true })
+  env.mainPanel.removeChild(env.root) /* 全局面板占位时会话面板被整棵卸载 */
+  env.state.chat = null
+  const dispose = env.module.install(env.ctx)
+  for (let i = 0; i < 12; i++) fire()
+
+  const notices = noticesOf(env.doc)
+  assert.equal(notices.length, 1)
+  assert.match(notices[0].textContent, /找不到会话面板：候选 /, '报死必须带上候选实测尺寸')
+  assert.equal(env.module.diagnose().anchorLevel, null)
+  assert.match(env.module.diagnose().anchorSummary, /候选 /)
   dispose()
 })

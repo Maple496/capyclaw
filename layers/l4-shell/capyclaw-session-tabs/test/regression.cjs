@@ -155,8 +155,15 @@ const contextMenus = { open: (t, p) => { menuOpens.push({ t, p }) } }
 const ctx = { sessionKeeper: keeper, captionExtra, sessions, workspaces, uiWorkspace: { openSession: id => opened.push(id), startSession: () => { created++ } } }
 Object.defineProperty(ctx, 'remote', { get() { throw new Error('薄 UI 不应订阅 remote') } })
 Object.defineProperty(ctx, 'slots', { get() { throw new Error('薄 UI 不应再走宿主 slots/overlay') } })
-/* 真实 Cordis 里未注入的服务直接点属性会抛，只能经 ctx.get 取：这里把属性做成陷阱。 */
-ctx.get = name => (name === 'contextMenus' ? contextMenus : undefined)
+/* 真实 0.3：服务只能经 ctx.get 取；未注入属性直接点会抛。这里把服务只挂在 get 里、
+   属性全做成陷阱——证明 inject 清空后，keeper/captionExtra/宿主服务仍能按需取到。 */
+const uiWorkspaceRef = ctx.uiWorkspace
+const ctxServices = { contextMenus: contextMenus, sessionKeeper: keeper, captionExtra: captionExtra, sessions: sessions, workspaces: workspaces, uiWorkspace: uiWorkspaceRef }
+ctx.get = name => (Object.prototype.hasOwnProperty.call(ctxServices, name) ? ctxServices[name] : undefined)
+Object.keys(ctxServices).forEach(name => {
+  if (name === 'contextMenus') return
+  Object.defineProperty(ctx, name, { get() { throw new Error('未注入的服务不应直接点属性: ' + name) } })
+})
 Object.defineProperty(ctx, 'contextMenus', { get() { throw new Error('未注入的服务不应直接点属性') } })
 
 const sandbox = { window: windowStub, document: documentStub, localStorage: localStorageStub, setTimeout, clearTimeout, console }
@@ -164,7 +171,8 @@ vm.createContext(sandbox)
 vm.runInContext(fs.readFileSync(SRC, 'utf8'), sandbox, { filename: SRC })
 assert(loaded && loaded.id === '@capyclaw/session-tabs', '模块注册 id 正确')
 const api = loaded.factory(requireStub)
-assert(api.inject.join(',') === 'uiWorkspace,sessions,sessionKeeper,captionExtra,workspaces', 'inject 含唯一接口 sessionKeeper、挂载锚 captionExtra 与导航定位 workspaces')
+assert(api.inject.length === 0, 'inject 必须为空：0.3 里 captionExtra 等按需注册，任何必需注入缺席都会让整个插件永久 pending（零标签、零报错）')
+assert(api.inject.indexOf('captionExtra') < 0, 'captionExtra 不得写成必需注入：caption-map 只在 Windows 标题栏模式注册它')
 assert(api.inject.indexOf('contextMenus') < 0, 'contextMenus 不得写成必需注入：旧版 DSH 没有该服务，必需注入会让本插件 pending 并拖垮整页启动（2026-12-10 Windows「找不到会话面板」事故）')
 const dispose = api.apply(ctx)
 assert(anchor.occupied === true, 'apply ⇒ 向挂载锚 acquire')
@@ -568,7 +576,8 @@ async function main() {
   const ctx2 = {
     sessionKeeper: keeper2, captionExtra: captionExtra2,
     sessions: { using: () => Promise.resolve({ ok: true }) },
-    get: () => undefined,
+    /* 0.3 只经 ctx.get 取服务；这里只把 contextMenus 抽掉，其余照常可见。 */
+    get: name => (name === 'contextMenus' ? undefined : ctx2[name]),
     uiWorkspace: { openSession: id => { opened2.push(id); if (throwOpen) throw new Error('open failed') }, startSession: () => {} }
   }
   const dispose2 = api2.apply(ctx2)
@@ -663,6 +672,143 @@ tabOf(t2, 's2').props.onClick()
   assert(opened2.length === ob3, '卸载 ⇒ 取消在途宿主交换')
   assert(addedLayers() === 0 && keeperSubs2.size === 0 && anchor2.occupied === false, '卸载 ⇒ 零图层残留 + 订阅解除 + 锚归还')
   assert((docLis2.click || []).length === 0 && (docLis2.keydown || []).length === 0, 'DOM 沙箱：卸载 ⇒ 侧栏委托监听清零')
+  await extras()
   console.log('\nPASS ' + passed + ' assertions')
 }
+/* ================= 0.3 降级锚回归 =================
+   0.3 里 captionExtra 是按需注册的（caption-map 只在 Windows 标题栏模式提供）。这里覆盖三条
+   真实路径：① 标题栏模式 ⇒ 自建 fixed 标签栏（从系统菜单右缘起）；② 什么都没有 ⇒ 可见红条
+   说明「找不到顶栏挂载点」；③ keeper 晚到 ⇒ 先红条、就绪后自动接上。 */
+function makeNode(tag) {
+  const el = {
+    tagName: tag, children: [], parentNode: null, attrs: {}, style: {},
+    setAttribute: (k, v) => { el.attrs[k] = String(v) },
+    getAttribute: k => (k in el.attrs ? el.attrs[k] : null),
+    hasAttribute: k => k in el.attrs,
+    appendChild: c => { c.parentNode = el; el.children.push(c); return c },
+    removeChild: c => { el.children = el.children.filter(x => x !== c); c.parentNode = null },
+    contains: c => c === el || el.children.some(x => x.contains(c)),
+    addEventListener: () => {},
+    removeEventListener: () => {},
+    getBoundingClientRect: () => ({ left: 0, top: 0, width: 0, height: 0, right: 0 })
+  }
+  return el
+}
+function makeDom(opts) {
+  const body = makeNode('body')
+  const html = makeNode('html')
+  if (opts && opts.titlebar) html.attrs['data-windows-titlebar'] = ''
+  const menu = makeNode('div')
+  menu.getBoundingClientRect = () => ({ left: 48, top: 0, width: 110, height: 28, right: 158 })
+  const doc = {
+    documentElement: html,
+    body,
+    createElement: makeNode,
+    querySelector: sel => (sel === '[data-windows-menu]' ? menu : null),
+    querySelectorAll: () => [],
+    addEventListener: () => {},
+    removeEventListener: () => {},
+    head: makeNode('head')
+  }
+  return { doc, body, html }
+}
+function makeKeeper() {
+  const subs = new Set()
+  let st = { phase: 'ready', ids: ['s1'], activeId: 's1', beatAt: 1, sessions: { s1: { title: 'Alpha', running: false, status: 'alive' } } }
+  return {
+    subs,
+    manage() {}, unmanage() {}, move() {},
+    subscribe: fn => { subs.add(fn); return () => subs.delete(fn) },
+    getState: () => st
+  }
+}
+function loadSandbox(doc, patchWindow) {
+  const win = { __ModuleLoader__: { load: d => { loaded = d } } }
+  if (typeof patchWindow === 'function') patchWindow(win)
+  const sb = { window: win, document: doc, localStorage: localStorageStub, setTimeout, clearTimeout, console }
+  vm.createContext(sb)
+  vm.runInContext(fs.readFileSync(SRC, 'utf8'), sb, { filename: SRC })
+  return loaded.factory(requireStub)
+}
+const findAnchorHost = body => body.children.filter(c => c.attrs && c.attrs['data-cst-anchor-host'])[0]
+const findBanner = body => body.children.filter(c => c.attrs && ('data-cst-anchor-banner' in c.attrs))[0]
+
+async function extras() {
+  /* ① Windows 标题栏模式：captionExtra 缺席 ⇒ 自建降级宿主，标签条照常渲染 */
+  {
+    const dom = makeDom({ titlebar: true })
+    const api3 = loadSandbox(dom.doc)
+    const keeper3 = makeKeeper()
+    const before = renderCount
+    const dispose3 = api3.apply({ get: name => (name === 'sessionKeeper' ? keeper3 : name === 'contextMenus' ? contextMenus : undefined) })
+    const host = findAnchorHost(dom.body)
+    assert(!!host, '0.3：captionExtra 缺席 + data-windows-titlebar ⇒ 自建降级标签栏宿主（不再永久 pending）')
+    assert(host.attrs['data-cst-anchor-host'] === 'titlebar' && host.style.cssText.indexOf('left:170px') >= 0, '降级栏从系统菜单右缘 +12px 起，不压菜单按钮')
+    const mount = host.children[0]
+    assert(!!mount && mount.attrs['data-cst-anchor-mount'] !== undefined && mount === mountedEl, '降级宿主内的 mount 才是 React 根（标签条正常渲染）')
+    assert(renderCount > before && texts(render()).indexOf('Alpha') >= 0, '降级挂载下标签照常渲染（Alpha）')
+    assert(texts(render()).indexOf('⚠ 顶栏降级') >= 0, '降级模式在标签条里可见标注，不静默')
+    dispose3()
+    assert(findAnchorHost(dom.body) === undefined, '卸载 ⇒ 自建降级宿主整块移除')
+  }
+  /* ② 无 captionExtra / 无标题栏 / 无会话面板 ⇒ 红条说明，而不是零标签无报错 */
+  {
+    const dom = makeDom({ titlebar: false })
+    const api4 = loadSandbox(dom.doc)
+    const keeper4 = makeKeeper()
+    const before = renderCount
+    const dispose4 = api4.apply({ get: name => (name === 'sessionKeeper' ? keeper4 : undefined) })
+    const banner = findBanner(dom.body)
+    assert(!!banner && banner.textContent.indexOf('找不到顶栏挂载点') >= 0, '无任何锚点 ⇒ 可见红条写明「找不到顶栏挂载点」，不静默')
+    assert(renderCount === before, '无锚点 ⇒ 不创建 React 根（不崩页）')
+    dispose4()
+    assert(findBanner(dom.body) === undefined, '卸载 ⇒ 降级红条移除')
+  }
+  /* ③ keeper 晚到：先红条，就绪后自动接上（500ms 轮询） */
+  {
+    const dom = makeDom({ titlebar: true })
+    const api5 = loadSandbox(dom.doc)
+    const keeper5 = makeKeeper()
+    let online = false
+    const dispose5 = api5.apply({ get: name => (online && name === 'sessionKeeper' ? keeper5 : undefined) })
+    const banner = findBanner(dom.body)
+    assert(!!banner && banner.textContent.indexOf('sessionKeeper 服务未就绪') >= 0, 'keeper 缺席 ⇒ 红条写明缺哪个服务')
+    online = true
+    await new Promise(r => setTimeout(r, 700))
+    assert(mountedEl && mountedEl.attrs && mountedEl.attrs['data-cst-anchor-mount'] !== undefined, 'keeper 晚到 ⇒ 轮询接上并挂载标签条')
+    assert(findBanner(dom.body) === undefined, '接上后红条自动消失')
+    dispose5()
+  }
+  /* ④ Cortis 服务不可见（ctx.get 拿不到）⇒ 读 keeper 的显式全局注册表 */
+  {
+    const dom = makeDom({ titlebar: true })
+    const keeper6 = makeKeeper()
+    const api6 = loadSandbox(dom.doc, win => { win.__capyclaw = { services: { sessionKeeper: keeper6 } } })
+    const before = renderCount
+    const dispose6 = api6.apply({ get: () => undefined })
+    assert(renderCount > before && texts(render()).indexOf('Alpha') >= 0, 'ctx.get 取不到 ⇒ 全局注册表兜底接上标签条')
+    assert(findBanner(dom.body) === undefined, '全局注册表接上 ⇒ 不显示 red 降级条')
+    dispose6()
+    assert(findAnchorHost(dom.body) === undefined, '卸载 ⇒ 全局注册表模式下挂载整块移除')
+  }
+  /* ⑤ 降级文案可分辨卡层：模块已加载但未激活 + 失败原因 */
+  {
+    const dom = makeDom({ titlebar: true })
+    const api7 = loadSandbox(dom.doc, win => { win.__capyclaw = { boot: { keeper: { loaded: true, applied: false, error: 'boom' } } } })
+    const dispose7 = api7.apply({ get: () => undefined })
+    const banner = findBanner(dom.body)
+    assert(!!banner && banner.textContent.indexOf('已加载但未激活') >= 0 && banner.textContent.indexOf('boom') >= 0, '红条写明「已加载但未激活」并带失败原因（不再一律说未就绪）')
+    dispose7()
+  }
+  /* ⑥ 模块压根没执行 ⇒ 文案指向 bundle，而不是服务 */
+  {
+    const dom = makeDom({ titlebar: true })
+    const api8 = loadSandbox(dom.doc)
+    const dispose8 = api8.apply({ get: () => undefined })
+    const banner = findBanner(dom.body)
+    assert(!!banner && banner.textContent.indexOf('客户端模块未加载') >= 0, '红条写明「客户端模块未加载」（bundle 未执行）')
+    dispose8()
+  }
+}
+
 main().catch(err => { console.error('FAIL:', err); process.exit(1) })

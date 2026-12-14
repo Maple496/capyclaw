@@ -113,6 +113,13 @@ DOM 节点**——React 仍拥有这些节点；席位内未来新增注册项�
 共存于同一占位场（互不覆盖、单独释放不影响他人），这就是本栏位的可拓展点。让位（drawer/卸载/纯 web）
 时所有 `getMount()` 转 `null`，消费者应 unmount 旧根；恢复后锚按租约重建新节点并广播，消费者重挂。
 
+**服务注册的降级语义（2026-12-13，DSH 0.3）**：`provide('captionExtra', svc)` 依次尝试
+`ctx.provide` → `ctx.reflect.provide` → `ctx.set`（0.3 客户端 ctx 位置会变，不能只认一种）。
+三者都不可用时**不再静默 null**：`console.warn` + 左下角红条
+「会话标签未挂载：caption-map 无法提供 captionExtra 锚服务（宿主 ctx 无 provide/set）」，
+消费者因此看得见「锚没注册」，而不是永远 pending。服务存在时消费者应改用运行时
+`ctx.get('captionExtra')` 获取，不要把 `captionExtra` 写进 `inject`（0.3 的 `inject` 无「可选」语义）。
+
 - 几何：编排器把排布后的 cursor 传给它（展开态 = `more.pass` 返回的「更多」右缘，
   折叠态 = `others.pass` 返回的「其他」右缘）+ GAP；标题栏行垂直居中（28px 高，同触发按钮款）；
   占用后外盒靠 `left`（编排器钉）+ `right:150px`（预留区左缘）拉伸占满标题栏剩余宽度

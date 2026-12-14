@@ -236,6 +236,8 @@ export function attachHostProbe({ webServer = null, mountPath, payload, push = (
   const dispose = webServer.register({
     kind: 'exact',
     path: `${mountPath}/__host__`,
+    /* DSH 0.2.2-rc.2 起路由默认 required；本地自检面不经过浏览器，没有桌面会话 cookie。 */
+    auth: 'anonymous',
     handler: (req, res) => {
       Promise.resolve()
         .then(() => payload())
@@ -273,7 +275,7 @@ export function attachSurfaceFace({ webServer = null, mountPath, suite, push = (
   try {
     const surfaceApp = {
       get: (routePath, handler) => {
-        const dispose = webServer.register({ kind: 'exact', path: mountPath + routePath, handler })
+        const dispose = webServer.register({ kind: 'exact', path: mountPath + routePath, handler, auth: 'anonymous' })
         push(dispose)
       },
     }

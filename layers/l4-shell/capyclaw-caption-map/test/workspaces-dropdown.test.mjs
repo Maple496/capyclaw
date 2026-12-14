@@ -956,9 +956,12 @@ function setupChain() {
   new Function('window', 'document', 'localStorage', 'setTimeout', 'clearTimeout', 'setInterval', 'clearInterval', 'console', 'fetch', 'location', KEEPER_SRC)(
     kWin, doc, lsMock, setTimeout, clearTimeout, fn => { beatFns.push(fn); return beatFns.length }, () => {}, cons,
     fetchStub, { origin: 'http://chain.test' })
+  const keeperWorkspace = { archiveSession: id => { archives.push(id); return Promise.resolve() } }
   const keeperDispose = kWin._mod.factory(() => { throw new Error('keeper should not require') }).apply({
     sessions, provide: (n, sv) => { registry[n] = sv; return () => { delete registry[n] } },
-    uiWorkspace: { archiveSession: id => { archives.push(id); return Promise.resolve() } },
+    /* 0.3 的客户端 ctx 只经 get 取服务（直属性会抛），桩同形。 */
+    get: n => ({ sessions, uiWorkspace: keeperWorkspace })[n],
+    uiWorkspace: keeperWorkspace,
   })
   const fire = () => storeSubs.forEach(f => f())
   fire()
@@ -971,6 +974,8 @@ function setupChain() {
     get sessionKeeper() { return registry.sessionKeeper },
     get captionExtra() { return registry.captionExtra },
     sessions,
+    /* 同上：0.3 只走 ctx.get。 */
+    get: n => (n === 'sessionKeeper' ? registry.sessionKeeper : n === 'captionExtra' ? registry.captionExtra : n === 'sessions' ? sessions : undefined),
     uiWorkspace: { openSession: id => opened.push(id), startSession: () => { created++ } },
   })
   return { s, cap, registry, ls, host, getSnap: () => snap, setSnap: v => { snap = v }, fire, retained, released, archives, stubs, opened, getCreated: () => created, keeperDispose, tabsDispose, beatFns }

@@ -1,6 +1,6 @@
 {
   "name": "@capyclaw/framework",
-  "version": "0.1.9",
+  "version": "0.1.10",
   "description": "CapyClaw 环境框架：一个包提供全部非 app 环境（基建服务 + 桌面外壳 + 顶栏会话标签宿主 + 文件中心），app 套件保持独立安装。",
   "type": "module",
   "dsh": {
@@ -36,7 +36,7 @@
     "README.md"
   ],
   "engines": {
-    "dsh": "^0.2.0-rc.2",
+    "dsh": "^0.3.0-rc.1",
     "node": ">=18"
   },
   "author": "CapyClaw",

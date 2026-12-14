@@ -66,6 +66,24 @@ DSH Web shell 的**顶栏标签只读投影 + 会话保活 + 心跳判活**—�
 
 ## 唯一对外接口：`ctx.sessionKeeper`
 一个 cordis 服务，仅五个成员（写入全部转交宿主，客户端不做本地集合修改）：
+
+**暴露方式（2026-12-13，DSH 0.3）**：`inject: []`；服务在 apply 里经 `ctx.provide('sessionKeeper', …)`
+（旧宿主 `ctx.reflect.provide`）注册，**同时**写一份显式全局注册表
+`window.__capyclaw.services.sessionKeeper`，并把装载阶段记在 `window.__capyclaw.boot.keeper`
+（`{loaded, applied, error, lastError, servicesAt, at}`）。0.3 里 Cordis 的 `ctx.get('sessionKeeper')`
+取决于提供方 fiber 状态，可能「已 provide 但消费方读不到」；对端（session-tabs）先
+`ctx.reflect.get('sessionKeeper', false)`，取不到再读全局表，读时校验 `getState`/`subscribe` 形状。
+**读服务成员必须按完整路径**：traceable 代理按 `uiSession.sessionStatus` 这类完整路径检查 inject，
+`ctx.get('uiSession').sessionStatus` 会抛 `cannot get property "uiSession.sessionStatus" without inject`
+（2026-12-13 keeper applied=false 的实测死因）。所以本包所有第二跳都走
+`ctx.reflect.get(path, false)`（第二参 false = 不受 inject 门禁、缺服务返回 undefined），单段名再退
+`ctx.get`。为什么不用「让消费方 inject」：0.3 的 `inject` 没有可选语义，任一服务缺席就整插件永久
+`pending`（零标签、零报错），所以依赖一律运行时取、缺席降级可见。`boot.keeper.servicesAt` 是
+apply 结束时的服务名快照，控制台可直接读回定位「哪一层没注册上」。dispose 时仅当全局表里仍是本实例
+才删除，避免二次装载误删。
+
+`window.__capyclaw` 的另外两处读者：`boot.keeper` 只用于降级文案分辨「模块未加载 / 已加载未激活 /
+服务不可见」三层。
 - `manage(id, source)`：转交 `admit`。非法来源由**宿主**拒绝并回 `ok:false`（客户端 `console.warn`）。
 - `unmanage(id)`：转交 `close`；另做上面那一处「关空白即归档」。
 - `move(id, toIndex)`：转交 `move`（拖拽排序的序也由宿主持有）。
@@ -90,7 +108,8 @@ DSH Web shell 的**顶栏标签只读投影 + 会话保活 + 心跳判活**—�
 
 ## 边界（不做什么）
 不渲染 UI；不持久化标签；不推断用户手势；不包装宿主方法；不取消/停止会话；
-`uiWorkspace` 仅用于「关空白即归档」。`inject:['sessions','uiSession','uiWorkspace']`
+`uiWorkspace` 仅用于「关空白即归档」。`inject: []`（2026-12-13 起）——`sessions`/`uiSession`/
+`uiWorkspace` 全部运行时 `ctx.get(...)`，缺失不 pending；心跳每 5s 重读，服务晚到自愈。
 （uiSession 缺席 awaiting 恒 false；uiWorkspace 缺席则不归档，照常投影）。
 
 ## 安装 / 回滚

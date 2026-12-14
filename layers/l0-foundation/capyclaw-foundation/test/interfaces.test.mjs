@@ -309,6 +309,9 @@ test('own-server@1：mounts 多前缀直接挂宿主网页端口，start/stop �
   const handle = loader.mount(spec, {}, { os: { marker: true } })
   await handle.waitUntilReady()
   assert.deepEqual(registered.map((route) => [route.kind, route.path]), [['prefix', '/s'], ['prefix', '/__gateway__']])
+  /* DSH 0.2.2-rc.2 起 webServer 路由默认 `auth: 'required'`，无桌面 cookie 的本地客户端
+   * （AI 侧桥、宿主自检）会被 401。本地 app 面必须显式声明 anonymous。 */
+  assert.deepEqual(registered.map((route) => route.auth), ['anonymous', 'anonymous'])
   assert.deepEqual(calls[0], ['start', ['/s', '/__gateway__']])
 
   /* handler 收到完整 req.url（前缀由 webServer 按段匹配，不剥前缀）。 */

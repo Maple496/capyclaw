@@ -21,8 +21,9 @@
  *   客户端不参与、不提交 running。
  * 标签集合真源在宿主（capyclaw tab-store），keeper 只是只读投影：本插件与 keeper
  *   都不持久化、不合并、不推断纳入。
- * 放置：经 ctx.captionExtra（@capyclaw/caption-map 预留栏位挂载锚）acquire 一枚 mount
- *   节点，用 react-dom/client createRoot 挂进去；锚缺席/让位时不渲染、不崩页。
+ * 放置：优先经 ctx.captionExtra（@capyclaw/caption-map 预留栏位挂载锚）acquire 一枚 mount
+ *   节点；该服务在 0.3 里是按需注册的，缺席时自建降级宿主（系统标题栏预留位 / 会话面板
+ *   顶部），全都没有则留一条可见红条说明原因——绝不静默。用 react-dom/client createRoot 挂进去。
  * 切换体验（v0.3 起无任何附加图层）：宿主 openSession 同步换选择，历史拉取/渲染在
  *   视图内异步完成。点击标签只做立即乐观高亮（switchTo），主区完全交给宿主自己的
  *   默认背景/加载态——不盖遮罩、不存快照、不挂观察器、不挡任何点击（用户明确要求）。
@@ -268,7 +269,11 @@ window.__ModuleLoader__.load({
           pendingOpen = null
           var failed = false
           var t0 = probe.begin()
-          try { ctx.uiWorkspace.openSession(id) } catch (err) { failed = true }
+          var workspace = softService(ctx, 'uiWorkspace')
+          try {
+            if (workspace && typeof workspace.openSession === 'function') workspace.openSession(id)
+            else failed = true
+          } catch (err) { failed = true }
           var t1 = probe.begin()
           keeper.manage(id, 'user-open')
           if (mark !== undefined && from !== id) probe.end(mark, id, from, t0, t1, function () { return keeper.getState().activeId })
@@ -321,7 +326,8 @@ window.__ModuleLoader__.load({
          open（paint-first）；失败/无工作区回退宿主 startSession，按钮永不卡死。 */
       function targetWorkspace() {
         try {
-          var wl = ctx.workspaces && ctx.workspaces.list
+          var wss = softService(ctx, 'workspaces')
+          var wl = wss && wss.list
           var snap = wl && typeof wl.getSnapshot === 'function' ? wl.getSnapshot() : null
           if (!snap || snap.phase !== 'ready' || !Array.isArray(snap.items) || !snap.items.length) return null
           var st = keeper.getState()
@@ -344,13 +350,17 @@ window.__ModuleLoader__.load({
           return best || snap.items[0].workspaceId
         } catch (err) { return null }
       }
-      function fallbackCreate() { try { ctx.uiWorkspace.startSession() } catch (err) {} }
+      function fallbackCreate() {
+        var ws = softService(ctx, 'uiWorkspace')
+        try { if (ws && typeof ws.startSession === 'function') ws.startSession() } catch (err) {}
+      }
       function create() {
         if (disposed) return
         var target = targetWorkspace()
         if (!target) { fallbackCreate(); return }
         var pr = null
-        try { pr = ctx.sessions.create({ workspaceId: target }) } catch (err) {}
+        var ss = softService(ctx, 'sessions')
+        try { if (ss && typeof ss.create === 'function') pr = ss.create({ workspaceId: target }) } catch (err) { pr = null }
         if (pr && typeof pr.then === 'function') {
           pr.then(function (id) {
             if (disposed || !id) return
@@ -387,15 +397,17 @@ window.__ModuleLoader__.load({
           if (!id) return
           /* 先 best-effort 停止运行中子代理（上卷来源），再走父会话 cancel 流程。 */
           var subs = (keeper.getState().sessions[id] || {}).subagents || []
+          var sessionsSvc = softService(ctx, 'sessions')
           subs.forEach(function (cid) {
             try {
-              var cp = ctx.sessions.using(cid, { source: 'controllerOperation' }, function (ref) { return ref.binding.session.cancel() })
+              if (!sessionsSvc || typeof sessionsSvc.using !== 'function') return
+              var cp = sessionsSvc.using(cid, { source: 'controllerOperation' }, function (ref) { return ref.binding.session.cancel() })
               if (cp && typeof cp.catch === 'function') cp.catch(function () {})
             } catch (err) {}
           })
           var pr = null
           try {
-            pr = ctx.sessions.using(id, { source: 'controllerOperation' }, function (ref) { return ref.binding.session.cancel() })
+            if (sessionsSvc && typeof sessionsSvc.using === 'function') pr = sessionsSvc.using(id, { source: 'controllerOperation' }, function (ref) { return ref.binding.session.cancel() })
           } catch (err) {}
           if (pr && typeof pr.then === 'function') {
             pr.then(function (res) {
@@ -481,15 +493,15 @@ window.__ModuleLoader__.load({
        服务（@deepseek-ai/dsh-client-ui-context-menu）。此前把它写成必需注入，旧版 DSH 上本插件永远
        pending，连带整页插件启动失败——主区空白、chat-slot 报「找不到会话面板」。菜单只是增强能力：
        拿不到就不弹，标签条本身照常工作。ctx 是 Cordis Proxy，未注入的服务直接点属性会抛，
-       所以先走 ctx.get()（未装配只返回 undefined）。 */
+       所以按路径取：`ctx.reflect.get(name, false)` 优先，退回 ctx.get()。 */
     function hostMenus(ctx) {
       try {
-        var menus = (typeof ctx.get === 'function' ? ctx.get('contextMenus') : null) || ctx.contextMenus
+        var menus = softService(ctx, 'contextMenus')
         return (menus && typeof menus.open === 'function') ? menus : null
       } catch (error) { return null }
     }
 
-    function makeTopBarView(keeper, local, bridge, getMenus) {
+    function makeTopBarView(keeper, local, bridge, getMenus, getAnchor) {
       return function TopBarView() {
         var setTick = React.useState(0)[1]
         var ks = keeper.getState()
@@ -668,7 +680,15 @@ window.__ModuleLoader__.load({
           className: 'cst-scroll' + (ls.dropHint && ls.dropHint.side === 'end' ? ' cst-drop-end' : ''),
           onDragOver: dragOverEnd, onDrop: dropOnEnd
         }, (tabs.length ? tabs : [e('span', { key: '__e', className: 'cst-empty' }, emptyText)]).concat(warnBtn ? [warnBtn] : []).concat([newBtn]))
-        var bar = e('div', { className: 'cst-top', role: 'tablist' }, scroll)
+        /* 降级挂载可见化：没走 caption-map 预留位时，标签条自己说明（title 写原因），
+           用户和排查者都能一眼看出「标签条在，只是没长在标题栏里」。 */
+        var ad = typeof getAnchor === 'function' ? (getAnchor() || {}) : {}
+        var dropChip = ad.mode && ad.mode !== 'caption' ? e('span', {
+          key: '__a', className: 'cst-warn', role: 'status',
+          title: ad.reason || '标签条降级挂载',
+          style: { flex: '0 0 auto', marginLeft: '6px', fontSize: '11px', whiteSpace: 'nowrap', cursor: 'help' }
+        }, '⚠ 顶栏降级') : null
+        var bar = e('div', { className: 'cst-top', role: 'tablist' }, dropChip, scroll)
 
         var modal = null
         if (ls.pendingClose) {
@@ -696,18 +716,302 @@ window.__ModuleLoader__.load({
       }
     }
 
+    /* ================= 挂载锚（0.3：captionExtra 可选 + 自带降级宿主） ================= */
+    var ANCHOR_POLL_MS = 500
+    var ANCHOR_BAR_H = 28
+    var ANCHOR_MIN_W = 120
+    var ANCHOR_MIN_H = 80
+    /* 0.3 客户端服务不能写进 inject：任一必需服务缺席 ⇒ 整个插件永久 pending（零标签、零报错）。
+       captionExtra 由 caption-map 按需注册（仅 Windows 标题栏模式），所以运行时按路径取。
+       取法：`ctx.reflect.get(path, false)`（Cordis 自带、不受 inject 门禁、缺服务给 undefined）
+       优先，单段名再退 `ctx.get`；未 inject 的服务直接读属性会抛
+       `cannot get property "x" without inject`（在订阅器里抛还会带崩状态链）。 */
+    function softService(ctx, name) {
+      if (!ctx) return null
+      try {
+        var reflect = ctx.reflect
+        if (reflect && typeof reflect.get === 'function') {
+          var hit = reflect.get(name, false)
+          if (hit) return hit
+        }
+      } catch (err) { /* 老宿主没有 reflect：落到 ctx.get */ }
+      try {
+        if (typeof ctx.get === 'function') return ctx.get(name) || null
+      } catch (err) { return null }
+      return null
+    }
+    /* 与 session-keeper 的显式全局注册表对接：Cordis 的 ctx.get 在 0.3 里取决于提供方
+       fiber 状态，可能「已 provide 但读不到」；keeper 同时把只读服务投影到这里。
+       读写都带形状校验，不信任任意全局对象。 */
+    function globalService(name) {
+      try {
+        var ns = typeof window !== 'undefined' ? window.__capyclaw : null
+        var svc = ns && ns.services ? ns.services[name] : null
+        if (svc && typeof svc.getState === 'function' && typeof svc.subscribe === 'function') return svc
+      } catch (err) { /* 无全局注册表：按缺席处理 */ }
+      return null
+    }
+    function keeperService(ctx) { return softService(ctx, 'sessionKeeper') || globalService('sessionKeeper') }
+    function keeperBoot() {
+      try {
+        var ns = typeof window !== 'undefined' ? window.__capyclaw : null
+        return (ns && ns.boot && ns.boot.keeper) || null
+      } catch (err) { return null }
+    }
+    /* 订阅器/定时器自保：0.3 里消费方在回调中摸到未注入服务就会抛，
+       单拍抛错只记录，不让 apply 链或整条渲染链被带崩。 */
+    function noteTabsError(err) {
+      try {
+        var ns = typeof window !== 'undefined' ? window.__capyclaw : null
+        if (!ns) return
+        if (!ns.boot) ns.boot = {}
+        var b = ns.boot.tabs || (ns.boot.tabs = {})
+        b.lastError = err && err.message ? err.message : String(err)
+        b.at = Date.now()
+      } catch (e) { /* 诊断记录失败不影响主流程 */ }
+    }
+    function safeCall(fn) {
+      try { return fn() } catch (err) { noteTabsError(err) }
+    }
+    function keeperMissingReason() {
+      var b = keeperBoot()
+      if (!b || !b.loaded) return 'capyclaw-session-keeper 客户端模块未加载（bundle 未执行）'
+      if (!b.applied) return 'capyclaw-session-keeper 已加载但未激活' + (b.error ? '：' + b.error : '（apply 未运行）')
+      return 'sessionKeeper 已提供但读取不到（Cordis 服务不可见，且无全局注册）'
+    }
+    function anchorService(svc) {
+      return !!svc && typeof svc.acquire === 'function' && typeof svc.getMount === 'function' && typeof svc.subscribe === 'function'
+    }
+    function visibleRect(el) {
+      if (!el || typeof el.getBoundingClientRect !== 'function') return null
+      var r = el.getBoundingClientRect()
+      if (!r || r.width < ANCHOR_MIN_W || r.height < ANCHOR_MIN_H) return null
+      var cs = null
+      try { cs = typeof window.getComputedStyle === 'function' ? window.getComputedStyle(el) : null } catch (err) { cs = null }
+      if (cs && (cs.display === 'none' || cs.visibility === 'hidden' || cs.opacity === '0')) return null
+      return r
+    }
+    /* 0.3 的「标题+页签+正文+输入框」整块 = [data-conversation-tabs] 与
+       [data-conversation-content] 的最近共同祖先（ConversationMainPanel 的 div[data-phase]）；
+       页签缺席时退回 content 的最近可见大祖先，最后才用 [data-global-panel]。 */
+    function findPanelHost() {
+      var tabs = null, content = null
+      try { tabs = document.querySelector('[data-conversation-tabs]') } catch (err) { tabs = null }
+      try { content = document.querySelector('[data-conversation-content]') } catch (err) { content = null }
+      if (content && tabs) {
+        var p = content.parentElement
+        while (p && p !== document.body && !(typeof p.contains === 'function' && p.contains(tabs))) p = p.parentElement
+        if (p && p !== document.body) return visibleRect(p) ? p : null
+      }
+      if (content) {
+        var q = content.parentElement
+        while (q && q !== document.body) { if (visibleRect(q)) return q; q = q.parentElement }
+      }
+      var panel = null
+      try { panel = document.querySelector('[data-global-panel]') } catch (err) { panel = null }
+      return panel && visibleRect(panel) ? panel : null
+    }
+    function createAnchorPort(ctx) {
+      var subs = new Set()
+      var bannerEl = null
+      var hostEl = null, mountEl = null
+      var svc = null, svcUnsub = null
+      var mode = 'none'
+      var reason = '页面尚未就绪'
+      var sig = ''
+      var disposed = false
+      var timer = null
+
+      function banner(text) {
+        try {
+          if (!text) {
+            if (bannerEl && bannerEl.parentNode) bannerEl.parentNode.removeChild(bannerEl)
+            bannerEl = null
+            return
+          }
+          if (!bannerEl) {
+            if (!document.body || typeof document.body.appendChild !== 'function') return
+            bannerEl = document.createElement('div')
+            if (bannerEl.setAttribute) bannerEl.setAttribute('data-cst-anchor-banner', '')
+            if (bannerEl.style) bannerEl.style.cssText = 'position:fixed;left:12px;bottom:12px;z-index:1600;max-width:380px;padding:6px 10px;border:1px solid #c0392b;border-radius:6px;background:rgba(192,57,43,.12);color:#c0392b;font:12px/1.5 system-ui,-apple-system,sans-serif;pointer-events:none;-webkit-app-region:no-drag;'
+            document.body.appendChild(bannerEl)
+          }
+          bannerEl.textContent = text
+        } catch (err) {}
+      }
+      function dropHost() {
+        if (hostEl && hostEl.parentNode) { try { hostEl.parentNode.removeChild(hostEl) } catch (err) {} }
+        hostEl = null; mountEl = null
+      }
+      function place(rect, kind) {
+        if (!hostEl) {
+          if (!document.body || typeof document.body.appendChild !== 'function') return
+          hostEl = document.createElement('div')
+          if (hostEl.setAttribute) hostEl.setAttribute('data-cst-anchor-host', kind)
+          mountEl = document.createElement('div')
+          if (mountEl.setAttribute) mountEl.setAttribute('data-cst-anchor-mount', '')
+          mountEl.style.cssText = 'display:flex;align-items:center;min-width:0;max-width:100%;height:100%;pointer-events:auto;'
+          hostEl.appendChild(mountEl)
+          document.body.appendChild(hostEl)
+        }
+        if (hostEl.setAttribute) hostEl.setAttribute('data-cst-anchor-host', kind)
+        /* 锚点模式写进 DOM：截图/控制台一眼看出标签条是「captionExtra 预留位」还是降级宿主。 */
+        if (hostEl.setAttribute) hostEl.setAttribute('data-cst-anchor-mode', kind)
+        var base = 'position:fixed;box-sizing:border-box;display:flex;align-items:center;z-index:1090;pointer-events:none;-webkit-app-region:no-drag;overflow:hidden;'
+        if (kind === 'titlebar') {
+          var left = 48
+          try {
+            var menu = document.querySelector('[data-windows-menu]')
+            var mr = menu && typeof menu.getBoundingClientRect === 'function' ? menu.getBoundingClientRect() : null
+            if (mr && mr.width > 0) left = mr.right + 12
+          } catch (err) {}
+          hostEl.style.cssText = base + 'top:0;height:var(--dsh-windows-titlebar-height,40px);left:' + Math.round(left) + 'px;right:150px;'
+          sig = 'titlebar:' + Math.round(left)
+        } else if (rect) {
+          hostEl.style.cssText = base + 'top:' + Math.round(rect.top) + 'px;left:' + Math.round(rect.left) + 'px;width:' + Math.round(rect.width) + 'px;height:' + ANCHOR_BAR_H + 'px;'
+          sig = 'panel:' + [rect.left, rect.top, rect.width].map(Math.round).join(',')
+        }
+      }
+      function notify() { subs.forEach(function (fn) { try { fn() } catch (err) {} }) }
+      function hookSvc() {
+        if (svcUnsub) { try { svcUnsub() } catch (err) {} }
+        svcUnsub = null
+        try { svcUnsub = svc.subscribe(function () { notify() }) } catch (err) { svcUnsub = null }
+      }
+      function resolve() {
+        var next = softService(ctx, 'captionExtra')
+        if (anchorService(next)) {
+          if (next !== svc) {
+            if (svc && typeof svc.release === 'function') { try { svc.release() } catch (err) {} }
+            svc = next
+            dropHost()
+            sig = ''
+            try { svc.acquire() } catch (err) { reason = 'captionExtra.acquire 抛错：' + ((err && err.message) || err) }
+            hookSvc()
+          }
+          mode = 'caption'; reason = ''
+          return mode
+        }
+        if (svc) {
+          if (svcUnsub) { try { svcUnsub() } catch (err) {} ; svcUnsub = null }
+          try { svc.release() } catch (err) {}
+          svc = null
+        }
+        var html = document.documentElement
+        var windowsTitlebar = !!(html && typeof html.hasAttribute === 'function' && html.hasAttribute('data-windows-titlebar'))
+        if (windowsTitlebar) {
+          place(null, 'titlebar')
+          mode = 'titlebar'
+          reason = 'caption-map 未注册 captionExtra，标签条挂在系统标题栏预留位（Windows 标题栏模式）'
+          return sig
+        }
+        var panel = findPanelHost()
+        if (panel) {
+          place(panel.getBoundingClientRect(), 'panel')
+          mode = 'panel'
+          reason = 'captionExtra 未注册，标签条浮在会话面板顶部（降级）'
+          return sig
+        }
+        dropHost()
+        mode = 'none'
+        sig = 'none'
+        reason = '找不到顶栏挂载点：captionExtra 未注册，页面无 data-windows-titlebar，也没有会话面板/global panel'
+        return sig
+      }
+      function tick() {
+        if (disposed) return
+        try {
+          var before = mode + '|' + sig
+          resolve()
+          if (mode + '|' + sig !== before || mode === 'none') notify()
+        } catch (err) { noteTabsError(err) }
+        if (!disposed) timer = setTimeout(tick, ANCHOR_POLL_MS)
+      }
+      safeCall(resolve)
+      timer = setTimeout(tick, ANCHOR_POLL_MS)
+      return {
+        acquire: function () {
+          resolve()
+          if (svc && typeof svc.acquire === 'function') { try { svc.acquire() } catch (err) {} }
+        },
+        release: function () {
+          if (svc && typeof svc.release === 'function') { try { svc.release() } catch (err) {} }
+          if (svcUnsub) { try { svcUnsub() } catch (err) {} ; svcUnsub = null }
+          dropHost()
+        },
+        getMount: function () {
+          resolve()
+          if (mode === 'caption') { try { return svc.getMount() } catch (err) { return null } }
+          return mountEl
+        },
+        subscribe: function (fn) {
+          subs.add(fn)
+          return function () { subs.delete(fn) }
+        },
+        describe: function () { return { mode: mode, reason: reason } },
+        setBanner: banner,
+        dispose: function () {
+          disposed = true
+          if (timer) { clearTimeout(timer); timer = null }
+          if (svcUnsub) { try { svcUnsub() } catch (err) {} ; svcUnsub = null }
+          dropHost()
+          banner(null)
+        }
+      }
+    }
+
     /* ================= 装配 ================= */
     var api = {
       name: '@capyclaw/session-tabs',
-      /* contextMenus 故意不在此列：必需注入会让旧版 DSH 上的本插件永远 pending、拖垮整页启动
-         （见 hostMenus 注释）。菜单服务点击时经 ctx.get 按需取。 */
-      inject: ['uiWorkspace', 'sessions', 'sessionKeeper', 'captionExtra', 'workspaces'],
+      /* 0.3 起 inject 必须为空：任何必需注入缺席 ⇒ 整个插件永久 pending（零标签、零报错）。
+         sessionKeeper / captionExtra 都是「本仓插件按需注册」的服务（captionExtra 还只在本
+         Windows 标题栏模式注册），会话/工作区服务也都是可选增强；一律运行时用 softService
+         （ctx.get 优先，兼容旧宿主直接挂 ctx）取，缺了降级 + 可见提示，而不是把整条标签链拖死
+         （2026-12-10 Windows「顶栏零标签且无报错」事故形状；同一修法见 hostMenus）。 */
+      inject: [],
       apply: function (ctx) {
-        var keeper = ctx.sessionKeeper
-        var anchor = ctx.captionExtra
-        var local = createLocal()
-        var bridge = createBridge(ctx, keeper, local)
-        var View = makeTopBarView(keeper, local, bridge, function () { return hostMenus(ctx) })
+        var anchor = createAnchorPort(ctx)
+        var keeper = null
+        var disposed = false
+        var retryTimer = null
+        var teardown = null
+        var root = null, rootEl = null, View = null
+        /* 缺服务时的可见降级：红条文案说清是哪一层缺、缺什么，绝不静默留空栏。 */
+        function paint() {
+          if (disposed) return
+          if (!keeper) {
+            anchor.setBanner('会话标签：sessionKeeper 服务未就绪 — ' + keeperMissingReason() + '；标签条暂停，就绪后自动接上')
+            return
+          }
+          var d = anchor.describe()
+          var el = null
+          try { el = anchor.getMount() } catch (err) { el = null }
+          if (el) { anchor.setBanner(''); return }
+          if (d.mode === 'none') anchor.setBanner('会话标签未挂载：' + d.reason)
+          else anchor.setBanner('')
+        }
+        function sync() {
+          if (disposed) return
+          var el = null
+          try { el = keeper ? anchor.getMount() : null } catch (err) { el = null }
+          if (el !== rootEl) {
+            if (root) { root.unmount(); root = null }
+            rootEl = el
+            if (el) { root = ReactDOM.createRoot(el); root.render(e(View)) }
+          }
+          paint()
+        }
+        function boot() {
+          var k = keeperService(ctx)
+          if (!k) {
+            paint()
+            if (!disposed) retryTimer = setTimeout(function () { retryTimer = null; boot() }, ANCHOR_POLL_MS)
+            return null
+          }
+          keeper = k
+          var local = createLocal()
+          var bridge = createBridge(ctx, keeper, local)
+          View = makeTopBarView(keeper, local, bridge, function () { return hostMenus(ctx) }, function () { return anchor.describe() })
         /* 侧栏点开⇒默认固定（2026-11-25 用户规则）：document 委托监听会话树行的
            click / Enter / Space。行 DOM 自带 data-row-key="session:<id>"（宿主侧栏
            Rows.tsx），是显式手势、非 activeId 推断。操作条/改名 stopPropagation 不
@@ -740,22 +1044,14 @@ window.__ModuleLoader__.load({
         document.addEventListener('keydown', onSidebarKey)
         /* 宿主选择跟上点击目标后清乐观高亮。 */
         var unSwitch = keeper.subscribe(function () {
-          var sw = local.getState().switchTo
-          if (sw && keeper.getState().activeId === sw) { local.setSwitchTo(null); bridge.settle() }
+          safeCall(function () {
+            var sw = local.getState().switchTo
+            if (sw && keeper.getState().activeId === sw) { local.setSwitchTo(null); bridge.settle() }
+          })
         })
-        /* 挂载锚同步：mount 节点出现/消失/重建时重挂 React 根；缺席则不渲染。 */
-        var root = null
-        var rootEl = null
-        function sync() {
-          var el = anchor.getMount()
-          if (el === rootEl) return
-          if (root) { root.unmount(); root = null }
-          rootEl = el
-          if (el) { root = ReactDOM.createRoot(el); root.render(e(View)) }
-        }
         anchor.acquire()
-        var unSub = anchor.subscribe(sync)
-        sync()
+        var unSub = anchor.subscribe(function () { safeCall(sync) })
+        safeCall(sync)
         return function () {
           sidebarDisposed = true
           document.removeEventListener('click', onSidebarClick)
@@ -765,6 +1061,17 @@ window.__ModuleLoader__.load({
           if (root) { root.unmount(); root = null; rootEl = null }
           anchor.release()
           bridge.dispose()
+        }
+        }
+        try { teardown = boot() } catch (err) {
+          noteTabsError(err)
+          if (!disposed) retryTimer = setTimeout(function () { retryTimer = null; safeCall(function () { teardown = boot() }) }, ANCHOR_POLL_MS)
+        }
+        return function () {
+          disposed = true
+          if (retryTimer) { clearTimeout(retryTimer); retryTimer = null }
+          if (teardown) { teardown(); teardown = null }
+          anchor.dispose()
         }
       }
     }

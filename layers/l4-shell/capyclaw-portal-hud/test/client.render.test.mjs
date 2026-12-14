@@ -164,16 +164,16 @@ function loadPlugin(options = {}) {
 /** 跑 apply()，按插槽收集注册项（同一个插槽可以有多个注册项）。 */
 function mount(loaded) {
   const registered = {}
-  loaded.moduleExports.apply({
-    slots: {
-      inject(slot, callback) { callback() },
-      register(options, Component) {
-        if (!registered[options.name]) registered[options.name] = []
-        registered[options.name].push({ options, Component })
-        return () => {}
-      },
+  const slots = {
+    inject(slot, callback) { callback() },
+    register(options, Component) {
+      if (!registered[options.name]) registered[options.name] = []
+      registered[options.name].push({ options, Component })
+      return () => {}
     },
-  })
+  }
+  /* 0.3 的客户端 ctx 只经 get 取服务；插槽是可选运行时能力，桩按同一入口给。 */
+  loaded.moduleExports.apply({ slots, get: name => (name === 'slots' ? slots : undefined) })
   return registered
 }
 
@@ -224,7 +224,9 @@ test('bundle 以 __ModuleLoader__ 协议装载并声明 name/inject', () => {
   const { moduleExports, id } = loadPlugin()
   assert.equal(id, '@capyclaw/portal-hud')
   assert.equal(moduleExports.name, 'portal-hud')
-  assert.deepEqual(moduleExports.inject, ['slots'])
+  /* 0.3 没有 slots 服务：写进 inject 会让整插件永久 pending（主区永远空）。
+     插槽改成运行时 ctx.get('slots') 可选获取，缺席时降级自建根。 */
+  assert.deepEqual(moduleExports.inject, [])
 })
 
 test('浮标、窗口层注册在整帧浮层，两条独立注册（会话副窗归 chat-dock）', () => {

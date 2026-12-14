@@ -39,7 +39,7 @@
     "description": "公共服务的唯一提供方：所有 CapyClaw 插件依赖它，而不是各自重复声明。"
   },
   "engines": {
-    "dsh": "^0.2.0-rc.2",
+    "dsh": "^0.3.0-rc.1",
     "node": ">=18"
   },
   "author": "CapyClaw",

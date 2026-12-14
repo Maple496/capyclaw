@@ -89,6 +89,10 @@ export function createOwnServerAdapter({ host, log }) {
           const dispose = web.register({
             kind: 'prefix',
             path: mount.path,
+            /* 与 service-host 同一原因：DSH 0.2.2-rc.2 起路由默认 required，
+             * 无桌面会话 cookie 的本地客户端（AI 侧桥、宿主内自检）会被 401。
+             * 本面是本地 app 面，显式声明 anonymous（见 service-host 同一处注释）。 */
+            auth: 'anonymous',
             handler: watchHandler((req, res) => mount.handler(req, res, {
               spec, config, log, os: context?.os, url: req.url, mount: mount.path, embedded: true,
             }), failResponse),

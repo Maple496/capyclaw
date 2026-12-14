@@ -21,20 +21,12 @@ const home = mkdtempSync(path.join(tmpdir(), 'portal-hud-surfaces-'))
 process.env.DSH_HOME = home
 process.env.DSH_PROFILE = 'test'
 
-const { apply, __hudInternals } = await import('../index.js')
+const { __hudInternals } = await import('../index.js')
 
 const origin = 'http://127.0.0.1:10170'
-const routes = []
-apply({
-  webServer: {
-    getOrigin: () => origin,
-    register(route) {
-      routes.push(route)
-      return () => {}
-    },
-  },
-  effect(fn) { fn() },
-})
+/* 只测选择行/内容闸逻辑：origin 直接绑，服务面留空（getService 对空 ctx 返回 undefined）。 */
+__hudInternals.bindOrigin(() => origin)
+__hudInternals.activate({})
 
 const {
   sameOriginPath, mountToPath, readRegistration,

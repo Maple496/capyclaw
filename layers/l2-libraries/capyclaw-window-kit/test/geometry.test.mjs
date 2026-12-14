@@ -255,3 +255,131 @@ test('finiteRect fuzz：2000 组随机半残对象，要么 null 要么四元有
     for (const k of ['x', 'y', 'w', 'h']) assert.ok(typeof r[k] === 'number' && Number.isFinite(r[k]), `step${i} ${k} 非有限`)
   }
 })
+
+/* ── 0.3 会话面板锚点 ────────────────────────────────────────────────────
+ * 0.3 的 DOM（@deepseek-ai/dsh-client-ui-conversation / 本仓 asar 实读）：
+ *   div.root[data-phase]                       ← 面板根（ConversationMainPanel）
+ *     ├─ header[data-window-drag] → … → div.viewTabs[data-conversation-tabs]
+ *     └─ div.body[data-conversation-content][data-conversation-session]
+ * 页签与正文分居两棵子树 ⇒「content 的父节点」不再是面板根；这里钉死新判据。 */
+
+const ATTR_SELECTOR = /^\[([^\]=*^$~|]+)(?:([*^$~|]?)=["']?([^"']*)["']?)?\]$/
+
+function matchesSelector(node, selector) {
+  const m = ATTR_SELECTOR.exec(selector)
+  if (!m) return false
+  if (!node.attrs.has(m[1])) return false
+  if (!m[2]) return true
+  const actual = node.attrs.get(m[1]) || ''
+  if (m[2] === '*') return actual.indexOf(m[3]) >= 0
+  if (m[2] === '^') return actual.indexOf(m[3]) === 0
+  if (m[2] === '=') return actual === m[3]
+  return false
+}
+
+function fakeEl(rect, attrs = {}, children = []) {
+  const node = {
+    attrs: new Map(Object.entries(attrs)),
+    children: [],
+    parentElement: null,
+    getBoundingClientRect: () => ({ left: rect.left || 0, top: rect.top || 0, width: rect.width, height: rect.height }),
+    getAttribute(name) { return node.attrs.has(name) ? node.attrs.get(name) : null },
+    hasAttribute(name) { return node.attrs.has(name) },
+    setAttribute(name, value) { node.attrs.set(name, value == null ? '' : String(value)) },
+    querySelectorAll(selector) {
+      const parts = String(selector).split(',').map(s => s.trim()).filter(Boolean)
+      const out = []
+      const walk = parent => {
+        for (const child of parent.children) {
+          if (parts.some(part => matchesSelector(child, part)) && !out.includes(child)) out.push(child)
+          walk(child)
+        }
+      }
+      walk(node)
+      return out
+    },
+    querySelector(selector) { return node.querySelectorAll(selector)[0] || null },
+  }
+  for (const child of children) {
+    child.parentElement = node
+    node.children.push(child)
+  }
+  return node
+}
+
+function fakePage(children) {
+  const html = fakeEl({ width: 0, height: 0 })
+  const body = fakeEl({ width: 1500, height: 964 }, {}, children)
+  html.children.push(body)
+  body.parentElement = html
+  return {
+    html,
+    body,
+    querySelectorAll: selector => html.querySelectorAll(selector),
+    querySelector: selector => html.querySelector(selector),
+  }
+}
+
+/** 0.3 真实形态：页签在 header 里、正文在 display:contents 包装里（量出 0 高）。 */
+function dsh03Page({ tabs = true, content = true } = {}) {
+  const header = fakeEl({ width: 1500, height: 64 }, { 'data-window-drag': '' })
+  if (tabs) {
+    const tab = fakeEl({ width: 210, height: 28 }, { 'data-conversation-tabs': '' })
+    tab.parentElement = header
+    header.children.push(tab)
+  }
+  const wrap = fakeEl({ width: 1500, height: 0 }, { 'data-display': 'contents' })
+  if (content) wrap.children.push(fakeEl({ width: 1500, height: 888 }, { 'data-conversation-content': '', 'data-conversation-session': 's1' }))
+  wrap.children.forEach(node => { node.parentElement = wrap })
+  const root = fakeEl({ width: 1500, height: 964 }, { 'data-phase': 'idle' }, [header, wrap])
+  const mainPanel = fakeEl({ width: 1500, height: 964 }, { class: 'x_mainPanel_y' }, [root])
+  const column = fakeEl({ width: 420, height: 964 }, {}, [
+    fakeEl({ width: 420, height: 40 }, { class: 'q_footArea_r' }),
+  ])
+  return { doc: fakePage([column, mainPanel]), root, wrap, header, mainPanel }
+}
+
+test('conversationAnchor：页签与正文分居两棵子树 → 取最近共同祖先（面板根）', () => {
+  const { doc, root, wrap } = dsh03Page()
+  const kit = loadKit(doc)
+  const anchor = kit.conversationAnchor()
+  assert.equal(anchor.node, root, '必须命中 ConversationMainPanel 的根，而不是 display:contents 包装')
+  assert.equal(anchor.level, 'tabs+content')
+  assert.notEqual(anchor.node, wrap)
+  assert.deepEqual(anchor.box, { width: 1500, height: 964 })
+  assert.equal(kit.conversationRoot(), root)
+  assert.equal(kit.conversationShown(), true)
+})
+
+test('conversationAnchor：没有页签时沿正文向上找第一个可见且 ≥120×80 的祖先', () => {
+  const { doc, root, wrap } = dsh03Page({ tabs: false })
+  const kit = loadKit(doc)
+  const anchor = kit.conversationAnchor()
+  assert.equal(anchor.node, root)
+  assert.equal(anchor.level, 'ancestor')
+  assert.notEqual(anchor.node, wrap, '0×0 的包装节点不算「看得见」')
+})
+
+test('conversationAnchor：hero（无正文、有页签）给 shell 壳，不判死也不拿整块主区顶替', () => {
+  const { doc, root, mainPanel } = dsh03Page({ content: false })
+  const kit = loadKit(doc)
+  const anchor = kit.conversationAnchor()
+  assert.equal(anchor.node, null, '没有正文就没有能停靠的面板')
+  assert.equal(anchor.level, null)
+  assert.equal(anchor.shell, root, '壳取页签附近第一个真的占地方的面板，不是 AppFrame 的 _mainPanel')
+  assert.notEqual(anchor.shell, mainPanel)
+  assert.equal(kit.conversationRoot(), null)
+  assert.equal(kit.conversationShown(), false)
+})
+
+test('conversationAnchor：全局面板页（没有任何会话记号）不误认，返回 null + 实测摘要', () => {
+  const plugin = fakeEl({ width: 1500, height: 964 }, { class: 'x_mainPanel_y', 'data-global-panel': '' }, [
+    fakeEl({ width: 1500, height: 900 }, {}),
+  ])
+  const kit = loadKit(fakePage([plugin]))
+  const anchor = kit.conversationAnchor()
+  assert.equal(anchor.node, null)
+  assert.equal(anchor.shell, null)
+  assert.match(anchor.summary, /候选 /)
+  assert.equal(anchor.tried.length, 0, '没有会话记号时不该把插件页当候选去量')
+})

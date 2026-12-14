@@ -483,6 +483,13 @@ export function createServiceApp(options = {}) {
         const registerPrefix = () => webServer.register({
           kind: 'prefix',
           path: prefix,
+          /* DSH 0.2.2-rc.2 起 webServer 路由默认 `auth: 'required'`：没有桌面会话 cookie
+           * （桌面端是 `dsh-desktop-session`，只存在于浏览器，AI 侧桥客户端是纯 Node fetch）
+           * 的请求会被 401 拒掉——2026-12-14 所有 ppt/canvas 工具就是这么坏掉的
+           * （DSH 0.3.0-rc.1 桌面端内嵌宿主端口，此前用的是独立 relay 端口不受这条策略约束）。
+           * 工作台面是本地 app 面，按 DSH 的迁移指引显式声明 anonymous；需要凭据的管理面
+           * 各自在 handler 里做来源校验（见 plugin-drop 的 isLocalCaller）。 */
+          auth: 'anonymous',
           handler: (req, res) => Promise.resolve(app.dispatch(req, res, prefix)).catch((error) => {
             record('dispatch-error', false, { code: 'dispatch-error', message: String((error && error.message) || error), stackTop: (error && error.stack) || null, url: req.url }, listenOptions.ledgerFile)
             try {

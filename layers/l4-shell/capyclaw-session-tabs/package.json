@@ -23,7 +23,7 @@
     "@capyclaw/foundation": "^0.1.14"
   },
   "engines": {
-    "dsh": "^0.2.0-rc.2"
+    "dsh": "^0.3.0-rc.1"
   },
   "meta": {
     "title": "会话标签页",

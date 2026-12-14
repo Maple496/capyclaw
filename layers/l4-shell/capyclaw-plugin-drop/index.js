@@ -27,7 +27,7 @@ export function apply(ctx) {
   const webServer = ctx.webServer
   const route = (name, handler) =>
     ctx.effect(
-      () => webServer.register({ kind: 'exact', path: `${ROUTE_PREFIX}/${name}`, handler }),
+      () => webServer.register({ kind: 'exact', path: `${ROUTE_PREFIX}/${name}`, handler, auth: 'anonymous' }),
       `plugin-drop: ${name} route`,
     )
 

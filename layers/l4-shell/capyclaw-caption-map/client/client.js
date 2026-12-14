@@ -539,11 +539,56 @@ window.__ModuleLoader__.load({
           }
         })()
 
-        /* 挂载锚服务：cordis provide，卸载对称 unprovide（消费者 inject 随之失效）。 */
+        /* 挂载锚服务：cordis provide，卸载对称 unprovide（消费者随之失效）。
+           0.3 客户端 ctx 的 provide 位置会变（ctx.provide / ctx.reflect.provide /
+           ctx.set），这里逐一尝试而不是只认一种；全都不可用时**显式降级**：
+           左下角红条 + console.warn —— 服务缺席若静默 null，消费者会永远
+           pending（标签条整条不出现且无任何提示），那正是 2026-12-13 的事故形状。 */
         ctx.effect(function () {
           var svc = extraSlot.service
-          var un = (typeof ctx.provide === 'function') ? ctx.provide('captionExtra', svc)
-            : (ctx.reflect && typeof ctx.reflect.provide === 'function') ? ctx.reflect.provide('captionExtra', svc) : null
+          var un = null
+          var registered = false
+          /* 0.3 客户端 ctx 的服务注册位置不只一种形状：provide（Cordis 正典）/ set（部分
+             客户端 ctx 门面）/ reflect 上的同两个方法。逐个 try 且**每个对象两种方法都试**，
+             任一抛错都不终止后续尝试；注册成功的判据是「拿到注销函数」或「回读得到同一个
+             对象」，避免「调用没抛错但服务其实没建」被当成成功。 */
+          function resolvesOn(o) {
+            try {
+              if (typeof o.get === 'function') return o.get('captionExtra') === svc
+              return o.captionExtra === svc
+            } catch (err) { return false }
+          }
+          /* 0.3 的 ctx 是受限门面：读未声明属性（含 `ctx.reflect`）会抛，不会给 undefined。
+             候选表与每个属性读取都必须单独 try，否则第一下就把整个 apply 掀翻。 */
+          var tries = []
+          try { if (ctx) tries.push(ctx) } catch (err) { /* ctx 本身都读不了 */ }
+          try { if (ctx && ctx.reflect) tries.push(ctx.reflect) } catch (err) { /* 0.3 没有 reflect */ }
+          for (var i = 0; i < tries.length && !registered; i++) {
+            var o = tries[i]
+            if (!o) continue
+            var fns = ['provide', 'set']
+            for (var j = 0; j < fns.length && !registered; j++) {
+              var fn = null
+              try { fn = o[fns[j]] } catch (err) { fn = null }
+              if (typeof fn !== 'function') continue
+              var u = null
+              try { u = fn.call(o, 'captionExtra', svc) } catch (err) { u = null }
+              if (typeof u === 'function') { un = u; registered = true }
+              else if (resolvesOn(o)) { registered = true }
+            }
+          }
+          if (!registered) {
+            console.warn('[caption-map] 宿主 ctx 未暴露 provide/set：captionExtra 锚服务无法注册，'
+              + '会话标签等消费者将无法挂载。')
+            var warn = document.createElement('div')
+            warn.setAttribute('data-caption-map-notice', 'provide-missing')
+            warn.textContent = '会话标签未挂载：caption-map 无法提供 captionExtra 锚服务（宿主 ctx 无 provide/set）'
+            warn.style.cssText = 'position:fixed;left:12px;bottom:12px;z-index:1600;max-width:46vw;'
+              + 'padding:6px 10px;border-radius:6px;background:#3a1114;color:#ffb4b4;'
+              + 'border:1px solid #8a2a2f;font:12px/1.5 system-ui,sans-serif;pointer-events:none'
+            document.body.appendChild(warn)
+            return function () { if (warn.parentNode) warn.parentNode.removeChild(warn) }
+          }
           return function () { if (typeof un === 'function') un() }
         }, 'caption-map: extra slot mount service')
 

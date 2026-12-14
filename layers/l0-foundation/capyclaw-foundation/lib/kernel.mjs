@@ -172,6 +172,31 @@ export function createKernel(ctx, config = {}, options = {}) {
       },
     },
 
+    /** profile 目录（只读）：宿主半读 profile 注册表/台账用。能力缺席返回空串。 */
+    profile: {
+      dir: () => {
+        try {
+          const service = typeof host.profile === 'function' ? host.profile() : null
+          return service && typeof service.dir === 'function' ? String(service.dir() || '') : ''
+        } catch {
+          return ''
+        }
+      },
+    },
+
+    /** 已挂载工作台描述符（只读投影）：主区 HUD 展示墙用。能力缺席返回空数组。 */
+    surfaces: {
+      list: () => {
+        try {
+          const service = typeof host.surfaces === 'function' ? host.surfaces() : null
+          const rows = service && typeof service.list === 'function' ? service.list() : []
+          return Array.isArray(rows) ? rows : []
+        } catch {
+          return []
+        }
+      },
+    },
+
     /** 进程门面：长驻服务由宿主 broker 持有。 */
     proc: {
       start: (spec, options) => hostService('proc', 'os.proc').start(spec, options),

@@ -120,6 +120,11 @@ function makeCtx() {
   const registered = {}
   const ctx = {
     name: 'portal-hud-test',
+    /* 0.3 的 ctx 是 Cordis Proxy：slots 只能运行时 ctx.get 拿，不能直接 ctx.slots。
+     * 这里用 get() 模拟同一契约，mountOverlay 才会走真实登记路径。 */
+    get(name) {
+      return name === 'slots' ? ctx.slots : undefined
+    },
     slots: {
       inject(slot, cb) {
         const undo = cb()
@@ -223,25 +228,19 @@ test('宿主半 __DSH_PORTAL_HUD__ 装载设置、卸载归还（身份校验）
   writeProfile(home, 'test', ['@capyclaw/ppt-suite'], {
     '@capyclaw/ppt-suite': suiteRows('ppt-workbench', '/capyclaw/ppt'),
   })
-  const { apply } = await import('../index.js')
-  const routes = []
+  const { __hudInternals } = await import('../index.js')
   const disposers = []
   const ctx = {
-    webServer: {
-      getOrigin: () => 'http://127.0.0.1:10170',
-      register(route) { routes.push(route); return () => { const at = routes.indexOf(route); if (at >= 0) routes.splice(at, 1) } },
-    },
     effect(cb) { const d = cb(); if (typeof d === 'function') disposers.push(d) },
   }
-  apply(ctx)
+  __hudInternals.activate(ctx)
   assert.ok(globalThis.__DSH_PORTAL_HUD__, '装载应设诊断出口')
-  assert.equal(routes.length, 3, 'state/wall/claim 三条路由')
+  assert.equal(typeof __hudInternals.route, 'function', '单一前缀分发器存在（state/wall/claim 由它分派）')
   const mine = globalThis.__DSH_PORTAL_HUD__
   for (const fn of disposers.splice(0).reverse()) fn()
   assert.equal(globalThis.__DSH_PORTAL_HUD__, undefined, '卸载应归还诊断出口')
-  assert.equal(routes.length, 0, '卸载应撤路由')
   /* 身份校验：换了新实例就不删。 */
-  apply(ctx)
+  __hudInternals.activate(ctx)
   const sentinel = { marker: 'second' }
   globalThis.__DSH_PORTAL_HUD__ = sentinel
   for (const fn of disposers.splice(0).reverse()) fn()

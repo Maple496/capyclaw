@@ -32,6 +32,31 @@ window.__ModuleLoader__.load({
     var ACTION_PATH = '/capyclaw/session-tabs/'
     var POLL_BACKOFF_MS = 30000
 
+    /* 0.3 起 inject 不得写成必需项：任一服务缺席 ⇒ 整个插件永久 pending（零标签、零报错，
+       2026-12-13 「sessionKeeper 未就绪」事故）。服务一律运行时用 ctx.get 取（Cordis 文档语义：
+       get 不要求 inject），缺席就按「这一拍没有列表/状态」降级，插件照常激活。
+       同时把只读服务投影到 window.__capyclaw.services，供不依赖 Cordis 服务机制的消费方读取。 */
+    var hostWindow = typeof window !== 'undefined' ? window : (typeof globalThis !== 'undefined' ? globalThis : null)
+    function registry() {
+      if (!hostWindow) return null
+      var ns = hostWindow.__capyclaw || (hostWindow.__capyclaw = {})
+      if (!ns.services) ns.services = {}
+      if (!ns.boot) ns.boot = {}
+      return ns
+    }
+    function noteBoot(stage, detail) {
+      var ns = registry()
+      if (!ns) return
+      var b = ns.boot.keeper || (ns.boot.keeper = { loaded: false, applied: false })
+      if (stage === 'loaded') b.loaded = true
+      if (stage === 'applied') b.applied = true
+      if (stage === 'disposed') b.applied = false
+      if (stage === 'error') b.lastError = detail ? String(detail) : 'subscriber error'
+      if (stage === 'failed') b.error = detail ? String(detail) : 'apply failed'
+      b.at = Date.now()
+    }
+    noteBoot('loaded')
+
     function createKeeper(ctx) {
       var listeners = []
       var refs = {}          // id -> 保活引用
@@ -39,6 +64,42 @@ window.__ModuleLoader__.load({
       var feeds = {}         // id -> {source,un}
       var lastSig = null
       var disposed = false
+      /* 可选服务：缺席不阻塞激活，每次用时现取（服务可能晚于本插件就绪）。
+         **按路径取**：0.3 的 Cordis traceable 代理按**完整路径**检查 inject，
+         `ctx.get('uiSession').sessionStatus` 这一跳会抛
+         `cannot get property "uiSession.sessionStatus" without inject`
+         （2026-12-13 keeper applied:false 的实测死因）。Cordis 自带的
+         `ctx.reflect.get(path, false)` 第二参 false = 不受 inject 门禁，
+         缺服务返回 undefined；单段名再退回 ctx.get。 */
+      function svcPath(path) {
+        if (!ctx || !path) return null
+        try {
+          var reflect = ctx.reflect
+          if (reflect && typeof reflect.get === 'function') {
+            var hit = reflect.get(path, false)
+            if (hit) return hit
+          }
+        } catch (err) { /* 老宿主没有 reflect / 该路径未提供 */ }
+        try {
+          if (typeof ctx.get === 'function') {
+            var svc = ctx.get(path)
+            if (svc) return svc
+          }
+        } catch (err) { /* 未提供 */ }
+        return null
+      }
+      /* 取「服务.成员」：先按完整路径直取，再退到服务对象上读成员（成员读取也 try）。 */
+      function svcMember(service, member) {
+        try {
+          if (service && typeof service[member] !== 'undefined') return service[member]
+        } catch (err) { /* traceable 代理仍可能按路径拒绝 */ }
+        return null
+      }
+      function snapshotServices() {
+        var ns = registry()
+        if (!ns || !ns.boot || !ns.boot.keeper) return
+        try { ns.boot.keeper.servicesAt = Object.keys(ns.services || {}).sort() } catch (err) { /* 忽略 */ }
+      }
       var state = {
         phase: 'pending',
         ids: [],             // 宿主权威投影（客户端不持有真源）
@@ -65,16 +126,28 @@ window.__ModuleLoader__.load({
         var s = sig()
         if (s === lastSig) return
         lastSig = s
-        listeners.forEach(function (fn) { fn(state) })
+        /* 单个订阅器抛错（0.3 里常见：消费方在订阅器里摸到未注入服务）不得带崩
+           发布链，否则后面所有订阅者收不到更新。记在 boot.keeper.lastError 里可见。 */
+        listeners.forEach(function (fn) {
+          try { fn(state) } catch (err) { recordError(err) }
+        })
+      }
+      function recordError(err) {
+        noteBoot('error', err && err.message ? err.message : err)
+      }
+      function guarded(fn) {
+        return function () {
+          if (disposed) return
+          try { return fn.apply(null, arguments) } catch (err) { recordError(err) }
+        }
       }
       function readList() {
-        var list = ctx.sessions && ctx.sessions.list
+        var list = svcPath('sessions.list') || svcMember(svcPath('sessions'), 'list')
         if (list && typeof list.getSnapshot === 'function') return list.getSnapshot()
         return null
       }
       function readPending() {
-        var us = ctx.uiSession
-        var store = us && us.sessionStatus
+        var store = svcPath('uiSession.sessionStatus') || svcMember(svcPath('uiSession'), 'sessionStatus')
         if (store && typeof store.getSnapshot === 'function') {
           var snap = store.getSnapshot()
           if (snap && typeof snap.get === 'function') return snap
@@ -89,7 +162,9 @@ window.__ModuleLoader__.load({
       function retain(id) {
         if (refs[id]) return
         try {
-          refs[id] = ctx.sessions.retain(id, { source: 'sessionKeeper' })
+          var sessions = svcPath('sessions')
+          if (!sessions || typeof sessions.retain !== 'function') return
+          refs[id] = sessions.retain(id, { source: 'sessionKeeper' })
         } catch (err) {
           console.warn('[session-keeper] retain failed for', id, err)
         }
@@ -100,8 +175,12 @@ window.__ModuleLoader__.load({
         if (ref && typeof ref.release === 'function') ref.release()
       }
       function watchFeed(id) {
-        var sessions = ctx.sessions
-        var b = (sessions && typeof sessions.binding === 'function') ? sessions.binding(id) : null
+        var sessions = svcPath('sessions')
+        var b = null
+        /* traceable 代理上读成员可能按路径拒绝：方法读取也放 try，读不到就不订阅实时流。 */
+        try {
+          b = (sessions && typeof sessions.binding === 'function') ? sessions.binding(id) : null
+        } catch (err) { b = null }
         var src = b && b.eventSource
         if (!src || typeof src.subscribe !== 'function') { unwatchFeed(id); return }
         if (feeds[id] && feeds[id].source === src) return
@@ -243,8 +322,9 @@ window.__ModuleLoader__.load({
         try {
           var snap = readList()
           var row = snap && snap.byId ? snap.byId[id] : null
-          if (row && row.blank && !row.running && ctx.uiWorkspace && typeof ctx.uiWorkspace.archiveSession === 'function') {
-            var pr = ctx.uiWorkspace.archiveSession(id)
+          var ws = svcPath('uiWorkspace')
+          if (row && row.blank && !row.running && ws && typeof ws.archiveSession === 'function') {
+            var pr = ws.archiveSession(id)
             if (pr && typeof pr.catch === 'function') pr.catch(function () { /* 尽力而为 */ })
           }
         } catch (err) { /* 忽略 */ }
@@ -267,14 +347,31 @@ window.__ModuleLoader__.load({
       var service = { manage: manage, unmanage: unmanage, move: move, subscribe: subscribe, getState: getState }
 
       // 装配：暴露接口 + 周期投影/判活 + 列表变更即时补一拍
-      var provideFn = typeof ctx.provide === 'function'
-        ? ctx.provide.bind(ctx)
-        : (ctx.reflect && ctx.reflect.provide ? ctx.reflect.provide.bind(ctx.reflect) : null)
-      var unprovide = provideFn ? provideFn('sessionKeeper', service) : null
+      /* 0.3 的客户端 ctx 是受限门面：读未声明的属性会直接抛
+         `cannot get property "provide" without inject`，**不会**温和地给 undefined。
+         所以这里每一步都必须在 try 里探，任何一处抛出都要落到「没有 provide」，
+         由下面的显式全局注册表兜底 —— 否则 createKeeper 整体抛出，连注册表都写不到。 */
+      var provideFn = null
+      try {
+        if (ctx && typeof ctx.provide === 'function') provideFn = ctx.provide.bind(ctx)
+      } catch (err) { provideFn = null }
+      if (!provideFn) {
+        try {
+          var reflect = ctx && ctx.reflect
+          if (reflect && typeof reflect.provide === 'function') provideFn = reflect.provide.bind(reflect)
+        } catch (err) { provideFn = null }
+      }
+      /* Cordis 服务是双写之一：0.3 客户端里 provide 存在但可能因注入时序不可见，
+         所以同时写显式全局注册表（消费方优先 ctx.get，再退这里）。 */
+      var unprovide = null
+      try { unprovide = provideFn ? provideFn('sessionKeeper', service) : null } catch (err) { unprovide = null }
+      var ns = registry()
+      if (ns) ns.services.sessionKeeper = service
+      snapshotServices()
       var timer = null
       function tick() { beat(); pullState() }
       function startTimer() {
-        if (timer === null && !disposed) timer = setInterval(tick, BEAT_MS)
+        if (timer === null && !disposed) timer = setInterval(guarded(tick), BEAT_MS)
       }
       function stopTimer() {
         if (timer !== null) { clearInterval(timer); timer = null }
@@ -286,25 +383,31 @@ window.__ModuleLoader__.load({
         else { startTimer(); tick() }
       }
       var canVis = !!(visDoc && typeof visDoc.addEventListener === 'function')
-      if (canVis) visDoc.addEventListener('visibilitychange', onVisibility)
+      var guardedVisibility = guarded(onVisibility)
+      if (canVis) visDoc.addEventListener('visibilitychange', guardedVisibility)
       if (!visDoc || !visDoc.hidden) startTimer()
-      var list = ctx.sessions && ctx.sessions.list
-      var unList = (list && typeof list.subscribe === 'function') ? list.subscribe(beat) : null
-      var statusStore = ctx.uiSession && ctx.uiSession.sessionStatus
-      var unStatus = (statusStore && typeof statusStore.subscribe === 'function') ? statusStore.subscribe(beat) : null
-      beat()
+      var sessions = svcPath('sessions')
+      var list = svcPath('sessions.list') || svcMember(sessions, 'list')
+      var unList = (list && typeof list.subscribe === 'function') ? list.subscribe(guarded(beat)) : null
+      var uiSession = svcPath('uiSession')
+      var statusStore = svcPath('uiSession.sessionStatus') || svcMember(uiSession, 'sessionStatus')
+      var unStatus = (statusStore && typeof statusStore.subscribe === 'function') ? statusStore.subscribe(guarded(beat)) : null
+      guarded(beat)()
       pullState()
 
       function dispose() {
         if (disposed) return
         disposed = true
         stopTimer()
-        if (canVis) visDoc.removeEventListener('visibilitychange', onVisibility)
+        if (canVis) visDoc.removeEventListener('visibilitychange', guardedVisibility)
         if (typeof unList === 'function') unList()
         if (typeof unStatus === 'function') unStatus()
         Object.keys(refs).forEach(release)
         Object.keys(feeds).forEach(forgetFeed)
         listeners.length = 0
+        var ns = registry()
+        if (ns && ns.services && ns.services.sessionKeeper === service) delete ns.services.sessionKeeper
+        snapshotServices()
         if (typeof unprovide === 'function') unprovide()
       }
       return { service: service, dispose: dispose }
@@ -312,10 +415,22 @@ window.__ModuleLoader__.load({
 
     var api = {
       name: '@capyclaw/session-keeper',
-      inject: ['sessions', 'uiSession', 'uiWorkspace'],
+      /* 0.3：inject 必须为空。sessions / uiSession / uiWorkspace 都改成运行时可选获取，
+         任一缺席不再让整条标签链 pending（2026-12-13 事故：顶栏零标签且只有红条）。 */
+      inject: [],
       apply: function (ctx) {
-        var keeper = createKeeper(ctx)
-        return keeper.dispose
+        var keeper = null
+        try {
+          keeper = createKeeper(ctx)
+        } catch (err) {
+          noteBoot('failed', err && err.message ? err.message : err)
+          throw err
+        }
+        noteBoot('applied')
+        return function () {
+          noteBoot('disposed')
+          keeper.dispose()
+        }
       }
     }
     return api

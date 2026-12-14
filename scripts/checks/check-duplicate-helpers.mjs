@@ -115,6 +115,20 @@ const ALLOWED = new Map([
   ['layers/l4-shell/capyclaw-file-center/src/tools.mjs',
     'file-center 自己的 file_path 工具：它的职责就是把引用物化成路径并回给调用方，'
     + '属于提供方工具面，不经过基石层适配器（否则适配器调用自己）'],
+  /* 浏览器半是跨边界例外：DSH 客户端的单文件 bundle 包在 window.__ModuleLoader__ 里，
+   * require 只提供 react/react-dom，无法 import 宿主侧 @capyclaw/foundation/service。
+   * 页面侧读宿主服务（含跨隔离分支）只能走 Cordis 反射，这是唯一可用形态，
+   * 不是「第四份宿主实现」；新客户端请复用这一段形状，不要再发明新写法。 */
+  ['layers/l4-shell/capyclaw-chat-slot/client/client.js',
+    '浏览器半：页面侧单文件客户端，经 Cordis 反射取宿主服务，无法 import 宿主 Node 模块'],
+  ['layers/l4-shell/capyclaw-plugin-drop/client.js',
+    '浏览器半：页面侧单文件客户端，经 Cordis 反射取宿主服务，无法 import 宿主 Node 模块'],
+  ['layers/l4-shell/capyclaw-portal-hud/client/client.js',
+    '浏览器半：页面侧单文件客户端，经 Cordis 反射取宿主服务，无法 import 宿主 Node 模块'],
+  ['layers/l4-shell/capyclaw-session-keeper/client/client.js',
+    '浏览器半：页面侧单文件客户端，经 Cordis 反射取宿主服务，无法 import 宿主 Node 模块'],
+  ['layers/l4-shell/capyclaw-session-tabs/client/client.js',
+    '浏览器半：页面侧单文件客户端，经 Cordis 反射取宿主服务，无法 import 宿主 Node 模块'],
   ])
 
 const SKIP_DIRS = new Set([

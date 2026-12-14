@@ -26,6 +26,10 @@ export function createMemoryHost(options = {}) {
     assets: new Map(),
     bundles: [],
     plugins: [],
+    /* profile 目录与已挂载工作台描述符：只读，供 os.profile / os.surfaces 的参考实现。
+     * 测试可直接改 state，或建宿主时传 profileDir / surfaces。 */
+    profileDir: String(options.profileDir || ''),
+    surfaces: Array.isArray(options.surfaces) ? [...options.surfaces] : [],
   }
   const log = options.log ?? NOOP_LOG
   const maxAssets = Number(options.maxAssets) > 0 ? Number(options.maxAssets) : DEFAULT_MAX_ASSETS
@@ -102,6 +106,8 @@ export function createMemoryHost(options = {}) {
       'os.ui': '1.0.0',
       'os.plugins': '1.0.0',
       'os.assets': '1.0.0',
+      'os.profile': '1.0.0',
+      'os.surfaces': '1.0.0',
     }),
     log: () => log,
     skills: () => ({
@@ -182,6 +188,13 @@ export function createMemoryHost(options = {}) {
         state.assets.clear()
         return { removed }
       },
+    }),
+    profile: () => ({
+      dir: () => state.profileDir,
+    }),
+    surfaces: () => ({
+      /* 只读投影：返回浅拷贝，调用方改数组/对象不污染宿主状态。 */
+      list: () => state.surfaces.map((row) => (row && typeof row === 'object' ? { ...row } : row)),
     }),
   }
 }

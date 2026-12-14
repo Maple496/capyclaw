@@ -20,6 +20,163 @@ window.__ModuleLoader__.load({
   factory: function (require) {
     var module = { exports: {} }
 
+    /* ── 会话面板锚点（0.3 起「页签」与「正文」分居两棵子树）──────────────────
+     * 目标节点 =「标题 + 页签 + 正文 + 输入框 + 统计」那一整块面板根
+     * （0.3 里就是 ConversationMainPanel 的 `div.root[data-phase]`）。
+     *
+     * 0.3 的 DOM 事实（@deepseek-ai/dsh-client-ui-conversation）：
+     *   div.root[data-phase]
+     *     ├─ header[data-window-drag] → … → div.viewTabs[data-conversation-tabs]
+     *     └─ div.body[data-conversation-content][data-conversation-session]
+     * 两者**最近的共同祖先**才是面板根；`[data-conversation-content]` 的父节点可能只是
+     * 一层 `display:contents` 包装（量出来恒 0×0）——旧判据「content 的父节点」正是死在这里。
+     *
+     * 候选顺序（先命中先赢；同级取面积最大；每级都判 display/visibility + 非零面积）：
+     *   ① 页签与正文的最近共同祖先      ② 正文的父节点
+     *   ③ 正文往上第一个可见且 ≥120×80 的祖先
+     *   ④ 含会话记号的 [data-global-panel]  ⑤ 含会话记号的 [class*="_mainPanel"]
+     * 都不到阈值时 node 返回 null，但每一级的实测尺寸都留在 tried 里，红条文案直接用。
+     */
+    var CONVERSATION_CONTENT = '[data-conversation-content]'
+    var CONVERSATION_TABS = '[data-conversation-tabs]'
+    var CONVERSATION_MARKERS = '[data-conversation-content],[data-conversation-tabs],[data-conversation-session]'
+    var CONVERSATION_SHELL_MARKERS = '[data-conversation-tabs],[data-conversation-session]'
+    var CONVERSATION_MIN_WIDTH = 120
+    var CONVERSATION_MIN_HEIGHT = 80
+    /* 页签若在这么远的上方才算「不属于这块面板」（例如被搬去标题栏），
+     * 此时不以它定共同祖先，改走「正文最近的可见大面板」，免得把整个应用外壳当面板。 */
+    var CONVERSATION_TABS_MAX_DEPTH = 8
+    var CONVERSATION_WALK_MAX_DEPTH = 40
+
+    function kitQueryAll(selector) {
+      try {
+        if (typeof document !== 'undefined' && document && typeof document.querySelectorAll === 'function') {
+          return Array.prototype.slice.call(document.querySelectorAll(selector))
+        }
+      } catch (error) { /* 选择器不被接受时当作没有 */ }
+      return []
+    }
+
+    /*
+     * 量一个节点：宽度/高度 + 是否真的**看得见**。
+     * 非有限数（脱挂 / 半残）、display:none、visibility:hidden、零面积一律不算看得见；
+     * display:contents 的包装层也会量出 0×0，因此继续往上爬到真正的面板根。
+     */
+    function kitMeasure(node) {
+      if (!node || typeof node.getBoundingClientRect !== 'function') return null
+      var box = null
+      try { box = node.getBoundingClientRect() } catch (error) { return null }
+      if (!box || typeof box.width !== 'number' || typeof box.height !== 'number') return null
+      if (!isFinite(box.width) || !isFinite(box.height)) return null
+      var display = ''
+      var visibility = ''
+      try {
+        if (typeof getComputedStyle === 'function') {
+          var style = getComputedStyle(node)
+          if (style) { display = style.display || ''; visibility = style.visibility || '' }
+        }
+      } catch (error) { /* 量尺寸成功、样式算不出来：按尺寸判 */ }
+      var styleHidden = display === 'none' || visibility === 'hidden' || visibility === 'collapse'
+      return {
+        width: box.width,
+        height: box.height,
+        display: display,
+        visibility: visibility,
+        visible: !styleHidden && box.width > 0 && box.height > 0
+      }
+    }
+
+    function kitIsPageRoot(node) {
+      if (!node) return true
+      try {
+        if (typeof document !== 'undefined' && document) {
+          if (document.body && node === document.body) return true
+          if (document.documentElement && node === document.documentElement) return true
+        }
+      } catch (error) { /* 忽略 */ }
+      return false
+    }
+
+    /* 节点子树里有没有**看得见**的页签（页签被 display:none 藏起来不算面板证据）。 */
+    function kitHasVisibleTabs(node) {
+      if (!node || typeof node.querySelectorAll !== 'function') return false
+      var tabs = []
+      try { tabs = Array.prototype.slice.call(node.querySelectorAll(CONVERSATION_TABS)) } catch (error) { tabs = [] }
+      for (var index = 0; index < tabs.length; index += 1) {
+        var size = kitMeasure(tabs[index])
+        if (size && size.visible) return true
+      }
+      return false
+    }
+
+    /* ① 正文与页签的最近共同祖先（从正文往上找，第一个子树里有可见页签的祖先）。 */
+    function kitConversationLca(content) {
+      var node = content && content.parentElement ? content.parentElement : null
+      var depth = 0
+      while (node && depth < CONVERSATION_TABS_MAX_DEPTH && !kitIsPageRoot(node)) {
+        if (kitHasVisibleTabs(node)) return node
+        node = node.parentElement
+        depth += 1
+      }
+      return null
+    }
+
+    /* ④/⑤ 的候选：容器本身要含会话记号，否则全局插件页也会被当成会话面板。 */
+    function kitContainersWithConversation(selector) {
+      var list = kitQueryAll(selector)
+      var out = []
+      for (var index = 0; index < list.length; index += 1) {
+        var node = list[index]
+        var has = false
+        try { has = typeof node.querySelector === 'function' && !!node.querySelector(CONVERSATION_MARKERS) } catch (error) { has = false }
+        if (has) out.push(node)
+      }
+      return out
+    }
+
+    /*
+     * 在一个候选级别里挑「面积最大且过阈值」的那个；每个节点只记账一次（跨级也去重）。
+     * `tried` 是给用户看的诊断：哪一级、量到多大、为什么不算。
+     */
+    function kitPickAnchor(level, nodes, tried, seen) {
+      var best = null
+      for (var index = 0; index < nodes.length; index += 1) {
+        var node = nodes[index]
+        if (!node || seen.indexOf(node) >= 0) continue
+        var size = kitMeasure(node)
+        seen.push(node)
+        var ok = !!(size && size.visible && size.width >= CONVERSATION_MIN_WIDTH && size.height >= CONVERSATION_MIN_HEIGHT)
+        tried.push({
+          level: level,
+          width: size ? Math.round(size.width) : 0,
+          height: size ? Math.round(size.height) : 0,
+          display: size ? size.display : '',
+          ok: ok
+        })
+        if (!ok) continue
+        var area = size.width * size.height
+        if (!best || area > best.area) best = { node: node, level: level, size: size, area: area }
+      }
+      return best
+    }
+
+    function kitAnchorSizeText(entry) {
+      if (!entry) return '无尺寸'
+      var text = entry.width + '×' + entry.height
+      /* display:contents 的包装层永远量出 0×0，把原因写出来，截图一眼就知道卡在哪。 */
+      if (entry.display === 'contents') text += '(contents)'
+      return text
+    }
+
+    function kitAnchorSummary(tried) {
+      var biggest = null
+      for (var index = 0; index < tried.length; index += 1) {
+        var entry = tried[index]
+        if (!biggest || entry.width * entry.height > biggest.width * biggest.height) biggest = entry
+      }
+      return '候选 ' + kitAnchorSizeText(biggest) + ' / ' + tried.length + ' 个'
+    }
+
     var WINDOW_KIT = {
       GUTTER: 12,
       MIN_WIDTH: 360,
@@ -172,18 +329,110 @@ window.__ModuleLoader__.load({
       },
 
       /*
+       * 会话面板锚点：返回 { node, level, box, shell, tried, summary }，绝不抛错。
+       * `node` 为 null = 这一拍没有能停靠的面板；`tried`/`summary` 说明卡在哪一级（红条用）。
+       * `shell` 只在**没有正文**但还留着页签/会话记号时给出（hero / 首屏渲染中）：
+       * 调用方据此「继续等」而不是 12 拍报死。
+       */
+      conversationAnchor: function () {
+        var tried = []
+        var seen = []
+        var contents = kitQueryAll(CONVERSATION_CONTENT)
+        var best = null
+        var index
+
+        /* ① 页签与正文的最近共同祖先：多份正文时取面积最大的一份。 */
+        for (index = 0; index < contents.length; index += 1) {
+          var lca = kitConversationLca(contents[index])
+          if (!lca) continue
+          var lcaHit = kitPickAnchor('tabs+content', [lca], tried, seen)
+          if (lcaHit && (!best || lcaHit.area > best.area)) best = lcaHit
+        }
+
+        /* ② 正文的父节点（0.2 的形态；0.3 里可能是 display:contents 包装，会落到 ③）。 */
+        if (!best && contents.length) {
+          var parents = []
+          for (index = 0; index < contents.length; index += 1) {
+            if (contents[index].parentElement) parents.push(contents[index].parentElement)
+          }
+          best = kitPickAnchor('parent', parents, tried, seen)
+        }
+
+        /* ③ 正文往上第一个「可见且 ≥120×80」的祖先。 */
+        if (!best && contents.length) {
+          var ancestors = []
+          for (index = 0; index < contents.length; index += 1) {
+            var up = contents[index].parentElement
+            var depth = 0
+            while (up && depth < CONVERSATION_WALK_MAX_DEPTH && !kitIsPageRoot(up)) {
+              var size = kitMeasure(up)
+              if (size && size.visible) {
+                ancestors.push(up)
+                if (size.width >= CONVERSATION_MIN_WIDTH && size.height >= CONVERSATION_MIN_HEIGHT) break
+              }
+              up = up.parentElement
+              depth += 1
+            }
+          }
+          best = kitPickAnchor('ancestor', ancestors, tried, seen)
+        }
+
+        /* ④ 全局面板容器 / ⑤ 主区外壳（都只在确实含会话记号时才认，否则插件页或
+         *    hero 的整块主区会被错当会话面板）。这两级只在**有正文**时兜底：
+         *    正文在、但它的祖先都量不出来（粘在 display:contents 链上）才轮到外壳。 */
+        if (!best && contents.length) {
+          best = kitPickAnchor('panel', kitContainersWithConversation('[data-global-panel]'), tried, seen)
+          if (!best) best = kitPickAnchor('main', kitContainersWithConversation('[class*="_mainPanel"]'), tried, seen)
+        }
+
+        /* 没有正文时：有页签/会话记号 = 会话还在（hero 或首屏）。shell 取「页签附近
+         * 第一个真的占地方的面板壳」，没有就退到记号节点的父节点；上层只等不报死。 */
+        var shell = null
+        if (!contents.length) {
+          var markers = kitQueryAll(CONVERSATION_SHELL_MARKERS)
+          if (markers.length) {
+            shell = markers[0].parentElement || markers[0]
+            var shellUp = markers[0].parentElement
+            var shellDepth = 0
+            while (shellUp && shellDepth < CONVERSATION_TABS_MAX_DEPTH && !kitIsPageRoot(shellUp)) {
+              var shellSize = kitMeasure(shellUp)
+              if (shellSize && shellSize.visible &&
+                shellSize.width >= CONVERSATION_MIN_WIDTH && shellSize.height >= CONVERSATION_MIN_HEIGHT) {
+                shell = shellUp
+                break
+              }
+              shellUp = shellUp.parentElement
+              shellDepth += 1
+            }
+          }
+        }
+
+        return {
+          node: best ? best.node : null,
+          level: best ? best.level : null,
+          box: best ? { width: Math.round(best.size.width), height: Math.round(best.size.height) } : null,
+          shell: shell,
+          tried: tried,
+          summary: kitAnchorSummary(tried)
+        }
+      },
+
+      /*
        * 会话面板的根节点（「标题 + 页签 + 正文」那一整块）。
        * 主区判断「会话还在不在屏幕上」、副窗把这块钉成停泊窗，判据必须同一个。
        */
       conversationRoot: function () {
-        var hit = WINDOW_KIT.largestVisible('[data-conversation-content]', 120, 80, function (body) {
-          return body.parentElement || body
-        })
-        return hit ? hit.node : null
+        var anchor = WINDOW_KIT.conversationAnchor()
+        return anchor && anchor.node ? anchor.node : null
       },
 
-      /* 会话还在屏幕上吗（点侧栏的「插件」「自动化任务」时 dsh 会把整个会话视图卸掉）。 */
+      /* 会话还在屏幕上吗（点侧栏的「插件」「自动化任务」时 dsh 会把整个会话视图卸掉）。
+         先看「有没有可见的正文」，再看锚点能不能解析出来：0.3 里正文在、但 tabs 已被
+         宿主换成别的页时，锚点可能解析不出；那不等于会话不在屏幕上。 */
       conversationShown: function () {
+        try {
+          if (WINDOW_KIT.largestVisible('[data-conversation-content]', 120, 80)) return true
+        } catch (error) { /* 老宿主没有这个方法：退回锚点判据 */ }
         return !!WINDOW_KIT.conversationRoot()
       },
 
@@ -194,6 +443,18 @@ window.__ModuleLoader__.load({
        */
       mountOverlay: function (ctx, slot, entries) {
         var list = entries || []
+        /* 服务只能 ctx.get：0.3 的 ctx 是 Cordis Proxy，ctx.slots 会抛
+           `cannot get property "slots" without inject`，而且 0.3 根本没有 slots 服务。
+           拿不到就返回 null，由调用方决定降级（不代表失败，只是这套插槽机制缺席）。 */
+    var slots = null
+    try {
+      var reflect = ctx && ctx.reflect
+      if (reflect && typeof reflect.get === 'function') slots = reflect.get('slots', false) || null
+    } catch (error) { slots = null }
+    if (!slots) {
+      try { slots = ctx && typeof ctx.get === 'function' ? ctx.get('slots') : null } catch (error) { slots = null }
+    }
+        if (!slots || typeof slots.inject !== 'function' || typeof slots.register !== 'function') return null
         /* 同一页里只能有一份：宿主把插件 apply 两次（重复登记、热更没清干净）时，
          * 两份浮层会各画一层。见过的 id 记在 ctx 上，两个模块实例共用同一个 ctx 也认得彼此。 */
         var seen = null
@@ -214,7 +475,7 @@ window.__ModuleLoader__.load({
         }
         var undoInject = null
         try {
-          undoInject = ctx.slots.inject(slot, function () {
+          undoInject = slots.inject(slot, function () {
             for (var index = 0; index < list.length; index += 1) {
               var one = list[index]
               var key = one.spec && one.spec.id
@@ -223,7 +484,7 @@ window.__ModuleLoader__.load({
                 seen[key] = true
                 mine.push(key)
               }
-              disposers.push(ctx.slots.register(one.spec, one.render))
+              disposers.push(slots.register(one.spec, one.render))
             }
             return undoEntries
           })

@@ -45,5 +45,10 @@ export function detectDshCapabilities(ctx) {
   // 各自在 Host 适配器里按服务存在性降级（会话列表是本端口的主用途）。
   if (hasMethods(getService(ctx, 'sessionQuery'), 'listSessions')
     || hasMethods(getService(ctx, 'sessions'), 'list')) capabilities['os.sessions'] = '1.0.0'
+  // HUD 这类宿主形态插件的两个最小只读输入：profile 目录与已挂载工作台描述符。
+  // 探测形状与 Host 契约逐项对齐（dir 字段 / listSurfaces 方法），缺席即不宣告。
+  const profileContext = getService(ctx, 'profileContext')
+  if (profileContext && 'dir' in profileContext) capabilities['os.profile'] = '1.0.0'
+  if (hasMethods(getService(ctx, 'toolHost'), 'listSurfaces')) capabilities['os.surfaces'] = '1.0.0'
   return capabilities
 }

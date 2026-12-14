@@ -187,6 +187,8 @@ test('自检端点：200/500 JSON，禁用缓存', async () => {
   assert.equal(ok, true)
   const route = webServer.routes.find((r) => r.path === '/capyclaw/demo/__host__')
   assert.ok(route, '自检端点必须挂在 mountPath/__host__')
+  /* DSH 0.2.2-rc.2 起路由默认 required；自检面不经过浏览器，必须显式 anonymous。 */
+  assert.equal(route.auth, 'anonymous')
   const res = mockResponse()
   route.handler({}, res)
   await new Promise((resolve) => setImmediate(resolve))
@@ -214,6 +216,8 @@ test('表面握手：/embed.js 由 foundation/client 提供，/api/surface 报�
   const embedRoute = webServer.routes.find((r) => r.path === '/capyclaw/demo/embed.js')
   const surfaceRoute = webServer.routes.find((r) => r.path === '/capyclaw/demo/api/surface')
   assert.ok(embedRoute && surfaceRoute, '必须同时挂 embed.js 与 api/surface')
+  assert.equal(embedRoute.auth, 'anonymous', '嵌入握手面必须显式 anonymous（否则无 cookie 客户端 401）')
+  assert.equal(surfaceRoute.auth, 'anonymous')
   const embedRes = mockResponse()
   embedRoute.handler({}, embedRes)
   assert.match(embedRes.body, /CapyclawEmbed/)

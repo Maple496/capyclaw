@@ -21,8 +21,8 @@
  * （`profiles/<profile>/package.json` 的 `dsh.profile.bundles`），
  * 每个套件 `dsh-suite.json` 里带 `config.mountPath` 的行就是一扇
  * 注册了的工作台（ppt / canvas / excel …认挂载路径，不认具体类型）。
- * profile 目录优先认进程内 `profileContext` 服务的 dir（runProfile 必提供），
- * `DSH_PROFILE` env 仅兜底——桌面宿主进程 env 不带它（只注入 shell 子进程）。
+ * profile 目录优先认 ABI 的 `os.profile.dir()`（内核从宿主 `profileContext` 归一的只读端口，
+ * runProfile 必提供），`DSH_PROFILE` env 仅兜底——桌面宿主进程 env 不带它（只注入 shell 子进程）。
  * 注册表读不到时用台账补**候选**；
  * 成员资格最终由「此刻真的挂载在本进程」探活决定 —— 没挂载的一律不
  * 出现，一个活的都没有就一行都没有，主区露宿主自己的主题背景板。
@@ -47,11 +47,8 @@ import os from 'node:os'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
 
-import { getService } from '@capyclaw/foundation/service'
+import { createPlugin, ownServer } from '@capyclaw/foundation/abi'
 import { sessionState } from '@capyclaw/plugin-kit/store/session-state'
-
-export const name = 'portal-hud'
-export const inject = ['webServer']
 
 const PREFIX = '/__portal_hud__'
 /** 内置展示墙页面挂载前缀（宿主半 serve 静态选择页）。 */
@@ -94,7 +91,7 @@ function readLedger() {
   }
 }
 
-/* 宿主源在 apply 时拿到；懒取是为了 `getOrigin()` 之后才可用。 */
+/* 宿主源在 own-server 的 start({ os }) 时拿到；懒取是为了 `getOrigin()` 之后才可用。 */
 let getOrigin = () => ''
 /* 作品底座（work-store）同样懒取：它是核心基建，但本包不硬 inject——缺席就降级，
  * 主区选择退回「没有绑定模式」，露聊天窗，绝不因缺底座而报错或乱摆窗。 */
@@ -103,14 +100,10 @@ let getWorkStore = () => null
  * 它在场时其 surface 投影（listSurfaces）参与候选并集；但混装世代/热重载会让部分活着的
  * 工作台不在注册表里，故 manifest 与台账（探活 gated）始终并入，见 surfaceRows。 */
 let getToolHost = () => null
-/* profile 上下文（runProfile 进程内必提供的 profileContext 服务，带 name/dir）。
+/* profile 目录（经 ABI 只读端口 `os.profile.dir()`，内核从宿主 profileContext 归一）。
  * 桌面宿主进程的 env 未必带 DSH_PROFILE——它只由 dsh-shell-env 注入到 shell 子进程，
- * 宿主自身读不到。故 profile 目录优先认这个服务，env 仅作兜底（CLI / 测试）。 */
+ * 宿主自身读不到。故优先认这个端口，env 仅作兜底（CLI / 测试）。 */
 let getProfileContext = () => null
-
-/* 可选服务的取法统一走 foundation 的 getService（唯一真源：ctx.get → reflect.get →
- * 跨隔离 store 扫描；缺席返回 undefined，绝不抛）。此处原有一份内联的 reflect.get 版本，
- * 与三桥 embedded 宿主各写一遍——2026-11-27 收口，勿再复制回来。 */
 
 /**
  * 这个会话绑定的主区模式（ppt / browser / canvas …），由 work-store 的会话模式锁给出。
@@ -249,7 +242,12 @@ function readRegistration() {
   return out
 }
 
-/** 探一次「这个相对路径在宿主源下还通不通」。 */
+/** 探一次「这个相对路径在宿主源下还通不通」。
+ *
+ * 401/403 也算「通」：DSH 0.3 的 webServer 先按命名路由匹配、再做准入鉴权
+ * （没命中的路径走 fallback → 404；准入拒绝带 `cache-control: no-store`）。
+ * 宿主侧自探活不带渲染端凭据，启用凭据验证后只能看到 401——把它当「没挂载」，
+ * 整面墙会被抽空。鉴权放不放行不影响「这个前缀此刻挂在本进程上」这个事实。 */
 function probePath(pathname, timeoutMs = PROBE_TIMEOUT_MS) {
   const base = origin()
   if (!base || !pathname) return Promise.resolve(false)
@@ -257,7 +255,7 @@ function probePath(pathname, timeoutMs = PROBE_TIMEOUT_MS) {
     const req = http.get(`${base}${pathname}`, { timeout: timeoutMs }, (res) => {
       res.resume()
       const status = Number(res.statusCode)
-      resolve(status >= 200 && status < 400)
+      resolve((status >= 200 && status < 400) || status === 401 || status === 403)
     })
     req.on('timeout', () => {
       req.destroy()
@@ -628,19 +626,33 @@ async function handleState(req, res) {
   }
 }
 
-export function apply(ctx) {
-  getOrigin =
-    ctx && ctx.webServer && typeof ctx.webServer.getOrigin === 'function'
-      ? () => String(ctx.webServer.getOrigin() || '')
-      : () => ''
+/**
+ * 0.3 接线（2026-12-13）：不再 `inject: ['webServer']`、不再自己 register。
+ * 唯一前缀挂载交给 @capyclaw/foundation 的 own-server 适配器（webServer 本体只在
+ * 宿主内核里，插件拿不到）；本包只给 handler(req,res) + start/stop。
+ * `os.web.origin()` 是插件可读的宿主源，register 本体不下放——这正是 0.3 的契约。
+ *
+ * 宿主服务同样只经 ABI 的只读端口：`os.profile.dir()`（profile 目录）与
+ * `os.surfaces.list()`（此刻挂载的工作台描述符），由内核从宿主 profileContext /
+ * toolHost 归一；两端口缺席时 requires 先在装配期拦下，本包不做服务探测。
+ */
+function bindOrigin(next) {
+  getOrigin = typeof next === 'function' ? next : () => ''
+}
+
+let installedDiagnostics = null
+
+/** 把 ABI 只读端口接到本包的读取函数上。
+ * `ports.os` 来自 own-server 的 start({ os })；`ports.effect` 只给测试模拟卸载。 */
+function activate(ports = {}) {
+  const osPorts = ports && typeof ports === 'object' ? ports.os : null
   getWorkStore = () => sessionState()
-  getToolHost = () => getService(ctx, 'toolHost') ?? null
-  getProfileContext = () => getService(ctx, 'profileContext') ?? null
-  const disposers = [
-    ctx.webServer.register({ kind: 'exact', path: `${PREFIX}/state`, handler: handleState }),
-    ctx.webServer.register({ kind: 'prefix', path: WALL_PREFIX, handler: handleWall }),
-    ctx.webServer.register({ kind: 'exact', path: `${PREFIX}/claim`, handler: handleClaim }),
-  ]
+  getToolHost = () => (osPorts && osPorts.surfaces && typeof osPorts.surfaces.list === 'function'
+    ? { listSurfaces: () => osPorts.surfaces.list() }
+    : null)
+  getProfileContext = () => (osPorts && osPorts.profile && typeof osPorts.profile.dir === 'function'
+    ? { dir: osPorts.profile.dir() }
+    : null)
   /* 诊断出口：控制台里 `__DSH_PORTAL_HUD__` 能看到宿主半当前读到的行。
    * 捕获成常量，卸载时按身份归还（只删自己装的那份，二次装载的新实例不误删）。 */
   const diagnostics = {
@@ -652,26 +664,89 @@ export function apply(ctx) {
     surfaces: () => surfaceRows(),
     mode: (sid) => sessionMode(sid),
   }
+  installedDiagnostics = diagnostics
   globalThis.__DSH_PORTAL_HUD__ = diagnostics
-  ctx.effect(() => () => {
-    for (const dispose of disposers) {
+  if (ports && typeof ports.effect === 'function') {
+    ports.effect(() => () => {
       try {
-        dispose()
+        if (globalThis.__DSH_PORTAL_HUD__ === diagnostics) delete globalThis.__DSH_PORTAL_HUD__
       } catch {
-        /* 卸载期重复释放忽略 */
+        /* 忽略 */
       }
+    })
+  }
+}
+
+/** 服务卸载时归还诊断出口；identity 校验与 effect 分支一致。 */
+function deactivate() {
+  try {
+    if (installedDiagnostics && globalThis.__DSH_PORTAL_HUD__ === installedDiagnostics) {
+      delete globalThis.__DSH_PORTAL_HUD__
     }
-    try {
-      if (globalThis.__DSH_PORTAL_HUD__ === diagnostics) delete globalThis.__DSH_PORTAL_HUD__
-    } catch {
-      /* 忽略 */
-    }
-  })
+  } catch {
+    /* 忽略 */
+  }
+  installedDiagnostics = null
+}
+
+/** 单前缀分发：own-server 挂在 `/__portal_hud__`，handler 收到**完整** req.url，
+ * 所以 state / claim / wall 三条路径在这里按 pathname 分派（前缀常量不改，客户端同源硬编码）。 */
+function route(req, res) {
+  let pathname = '/'
+  try {
+    pathname = new URL(String(req.url || '/'), 'http://127.0.0.1').pathname
+  } catch {
+    pathname = '/'
+  }
+  const exact = pathname.replace(/\/+$/, '')
+  if (exact === `${PREFIX}/state`) return handleState(req, res)
+  if (exact === `${PREFIX}/claim`) return handleClaim(req, res)
+  if (pathname === WALL_PREFIX || pathname.startsWith(`${WALL_PREFIX}/`)) return handleWall(req, res)
+  return send(res, 404, { ok: false, error: 'not found' })
+}
+
+/* 插件名必须与浏览器半 `@capyclaw/portal-hud` 区分开：0.3 的 ABI 按 name 查重
+ * （E_DUP_PLUGIN「插件 portal-hud 已挂载」），两半同名会让宿主半永远挂不上。
+ * 这是 2026-12-13 主区 404 的第二个根因（第一个是包在解析链上找不到）。 */
+const plugin = createPlugin({
+  name: 'capyclaw-portal-hud-host',
+  requires: ['os.web@^1.0.0', 'os.profile@^1.0.0', 'os.surfaces@^1.0.0'],
+  implements: [
+    ownServer({
+      id: 'capyclaw-portal-hud',
+      mounts: [{ path: PREFIX, handler: route }],
+      start({ os }) {
+        activate({ os })
+        bindOrigin(() => {
+          try {
+            return String((os && os.web && typeof os.web.origin === 'function' && os.web.origin()) || '')
+          } catch {
+            return ''
+          }
+        })
+      },
+      stop() {
+        deactivate()
+        bindOrigin(null)
+      },
+    }),
+  ],
+}, import.meta.url)
+
+export const { name, inject, spec } = plugin
+
+export function apply(ctx, config) {
+  /* 不在这里碰宿主服务：两个只读端口由 own-server 的 start({ os }) 注入。 */
+  return plugin.apply(ctx, config)
 }
 
 /* 测试用：探活可以注入（真探活只认宿主源）。 */
 export const __hudInternals = {
   PREFIX,
+  route,
+  bindOrigin,
+  activate,
+  deactivate,
   readLedger,
   profileDir,
   mountToPath,

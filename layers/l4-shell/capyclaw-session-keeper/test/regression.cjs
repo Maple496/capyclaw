@@ -131,6 +131,7 @@ function makeStore(initial) {
 function makeCtx(store, opts) {
   opts = opts || {}
   const retains = [], releases = [], provided = {}, archives = [], created = [], opened = [], started = []
+  const pathTable = Object.assign({}, opts.paths || {})
   const ctx = {
     sessions: {
       list: store,
@@ -138,9 +139,19 @@ function makeCtx(store, opts) {
     },
     provide: (name, svc) => { provided[name] = svc; return () => { delete provided[name] } }
   }
+  /* 0.3 的第二跳入口：`ctx.reflect.get(path, false)` 按完整服务名直取，
+     不受 inject 门禁、缺服务给 undefined。桩只认显式 pathTable，
+     单段名仍由 ctx.get 兜底。 */
+  ctx.reflect = {
+    get: (path) => (Object.prototype.hasOwnProperty.call(pathTable, path) ? pathTable[path] : null)
+  }
+  if (opts.noSessions) delete ctx.sessions
+  /* 0.3 的客户端 ctx 一定带 get：服务只经它取。桩也要有同形入口，
+     否则测的是「没有 get 的 ctx」这种现实中不存在的形状。 */
+  ctx.get = opts.get || (name => (ctx[name] || null))
   if (opts.uiSession) ctx.uiSession = { sessionStatus: opts.uiSession }
   if (opts.binding) ctx.sessions.binding = opts.binding
-  ctx.sessions.create = (req) => { created.push(req); return Promise.resolve('fresh-' + created.length) }
+  if (ctx.sessions) ctx.sessions.create = (req) => { created.push(req); return Promise.resolve('fresh-' + created.length) }
   if (!opts.noWorkspace) {
     ctx.uiWorkspace = Object.assign({
       archiveSession: id => { archives.push(id); return Promise.resolve() },
@@ -169,12 +180,62 @@ const directory = (ids, over) => {
   assert(b.loaded && b.loaded.id === '@capyclaw/session-keeper', '模块注册 id 正确')
   const store = makeStore({ ids: [], byId: {}, phase: 'pending' })
   const { api, keeper } = start(b, store)
-  assert(api.inject.join(',') === 'sessions,uiSession,uiWorkspace', 'inject = sessions + uiSession + uiWorkspace')
+  assert(api.inject.length === 0, 'inject 必须为空：0.3 里任一服务缺席都会让插件永久 pending（零标签、零报错，2026-12-13 事故）')
   assert(keeper && ['manage', 'unmanage', 'move', 'subscribe', 'getState'].every(k => typeof keeper[k] === 'function'), '唯一接口五成员')
   assert(Object.keys(keeper).length === 5, '接口成员数=5（无多余对外面）')
+  const ns = b.sandbox.window.__capyclaw
+  assert(ns && ns.services.sessionKeeper === keeper, '同时写显式全局注册表 window.__capyclaw.services.sessionKeeper')
+  assert(ns.boot.keeper.loaded === true && ns.boot.keeper.applied === true, '全局注册表记录 loaded/applied 两个阶段（降级文案可分辨卡在哪层）')
+  assert(Array.isArray(ns.boot.keeper.servicesAt) && ns.boot.keeper.servicesAt.indexOf('sessionKeeper') >= 0, 'boot.keeper.servicesAt 快照已注册服务名（控制台可直接读回）')
   assert(b.intervals.length === 1 && b.intervals[0].ms === 5000, '心跳定时器 5s 已装')
   assert(keeper.getState().phase === 'pending', 'pending 快照 ⇒ phase pending')
   assert(b.stateCalls().length === 1, '装配即拉一次宿主投影')
+}
+
+/* ==== 组 0b：服务可选（0.3 Cordis）——缺席不 pending，get 也不要求 inject ==== */
+{
+  const b = boot({ host: makeHost(['s1']) })
+  const store = makeStore(directory(['s1']))
+  const sessionsSvc = {
+    list: store,
+    retain: () => ({ release: () => {} }),
+    binding: () => null
+  }
+  const h = makeCtx(store, { noSessions: true, get: name => (name === 'sessions' ? sessionsSvc : undefined) })
+  const api = b.loaded.factory(() => { throw new Error('keeper 不应 require 任何模块') })
+  const dispose = api.apply(h.ctx)
+  await flush()
+  const keeper = b.sandbox.window.__capyclaw.services.sessionKeeper
+  assert(!!keeper && typeof keeper.getState === 'function', '服务经 ctx.get 取得：缺直接属性也照常激活并暴露接口')
+  assert(keeper.getState().ids.join(',') === 's1', 'ctx.get 得到的 sessions.list 仍驱动投影')
+  dispose()
+  assert(!b.sandbox.window.__capyclaw.services.sessionKeeper, 'dispose 摘掉全局注册（不留悬空服务）')
+  assert(b.sandbox.window.__capyclaw.boot.keeper.applied === false, 'dispose 后全局 applied=false')
+}
+
+/* ==== 组 0c：第二跳必须走 ctx.reflect.get(path,false)（2026-12-13 实测死因） ==== */
+{
+  const b = boot({ host: makeHost(['s1']) })
+  const store = makeStore(directory(['s1']))
+  const pend = { getSnapshot: () => new Map(), subscribe: () => () => {} }
+  const h = makeCtx(store, {
+    noSessions: true,
+    paths: { 'sessions.list': store, 'uiSession.sessionStatus': pend },
+    get: name => {
+      /* 模拟 traceable 代理：第二跳（service.member）按完整路径检查 inject 抛错。 */
+      if (name === 'uiSession') throw new Error('cannot get property "uiSession.sessionStatus" without inject')
+      return null
+    }
+  })
+  const api = b.loaded.factory(() => { throw new Error('keeper 不应 require 任何模块') })
+  const dispose = api.apply(h.ctx)
+  await flush()
+  const keeper = b.sandbox.window.__capyclaw.services.sessionKeeper
+  assert(!!keeper && typeof keeper.getState === 'function', '嵌套服务经 reflect 路径读到：keeper 不因 inject 门禁抛错而死')
+  assert(keeper.getState().ids.join(',') === 's1', 'sessions.list 路径读取仍驱动投影')
+  assert(b.sandbox.window.__capyclaw.boot.keeper.applied === true, 'apply 成功（applied=true）')
+  assert(h.ctx.reflect && typeof h.ctx.reflect.get === 'function', '桩按 0.3 形状提供 reflect.get')
+  dispose()
 }
 
 /* ==== 组 1：规则一——客户端零持久化、零本地集合 ==== */

@@ -79,6 +79,8 @@ export function createNet(host, config = {}) {
               lateDispose = web.register({
                 kind: 'prefix',
                 path: prefix,
+                /* DSH 0.2.2-rc.2 起路由默认 required；本地 app 面无桌面 cookie 会被 401。 */
+                auth: 'anonymous',
                 handler: (req, res) => app.dispatch(req, res, prefix),
               })
               embedded = true

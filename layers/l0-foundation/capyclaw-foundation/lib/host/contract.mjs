@@ -19,6 +19,12 @@ export const HOST_SERVICE_CONTRACT = {
   // 会话/工作区状态端口：顶栏标签真源这类宿主形态插件需要读「哪些会话在跑、归属哪个工作区」。
   // 只暴露归一化后的纯数据 + 一个工作区归属补登记动作，不泄漏 DSH 的 sessionController/settings。
   'os.sessions': ['sessions', ['listSessions', 'agentStatus', 'listWorkspaces', 'attachSession']],
+  // profile 目录（只读）：桌面宿主的 env 不带 DSH_PROFILE，宿主形态插件要读 profile 的
+  // 注册表与台账只能靠 profileContext.dir；这里只交出一个目录字符串，不泄漏其余字段。
+  'os.profile': ['profile', ['dir']],
+  // 已挂载工作台描述符（只读投影）：主区 HUD 要把「此刻活着的工作台」并进展示墙。
+  // 注册/卸载仍走 tool-host 自己的入口，这里只读，不构成第二份工作台真源。
+  'os.surfaces': ['surfaces', ['list']],
 }
 
 function invalid(path, expectation) {

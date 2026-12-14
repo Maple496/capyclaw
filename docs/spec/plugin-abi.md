@@ -1,4 +1,4 @@
-﻿# 插件 ABI 规范（v1）
+# 插件 ABI 规范（v1）
 
 本文是 `@capyclaw/foundation/abi` 的**规范性**文档：定义「插件是什么」、加载器如何装配、
 版本如何演进。实现位于 `layers/l0-foundation/capyclaw-foundation/abi/`，方向性说明见
@@ -378,6 +378,8 @@ dispose 幂等；纯同步 disposer 的副作用立即执行；异步回收必�
 | `os.plugins` | `ctx.pluginManager.listBundles/listPlugins/setBundleEnabled/setPluginEnabled` | dsh 原生 pluginManager |
 | `os.assets` | `ctx.assets.put/get` | asset-service |
 | `os.sessions` | `ctx.sessionQuery.listSessions` 或 `ctx.sessions.list`（至少能列出会话；agentStatus/listWorkspaces/attachSession 按服务存在性降级为 undefined/空数组/false） | dsh 会话服务（可选；只暴露归一化纯数据，不泄漏 sessionController/settings） |
+| `os.profile` | `ctx.profileContext.dir`（字段或 getter；只读目录字符串） | dsh profile 上下文（可选；不转发其余字段） |
+| `os.surfaces` | `ctx.toolHost.listSurfaces` | tool-host（可选；只读描述符投影，注册/卸载仍归 tool-host） |
 
 `os.state` / `os.fs` / `os.config` 在适配器落地前不会出现在能力表里。
 

@@ -67,6 +67,182 @@ window.__ModuleLoader__.load({
         var hit = largestVisible('[class*="_mainPanel"]', 160, 120)
         return hit ? hit.node : null
       }
+      /* ── 会话面板锚点（与 window-kit 的 conversationAnchor 同序、同阈值）───────
+       * 0.3 起「页签」在 header 子树、「正文」在 body 子树，面板根 = 两者最近的共同
+       * 祖先；正文的父节点可能只是 display:contents 包装（量出 0×0），旧判据「正文
+       * 的父节点」就是死在这一层。候选：① 共同祖先 ② 正文父节点
+       * ③ 正文往上第一个可见且 ≥120×80 的祖先 ④ 含会话记号的 [data-global-panel]
+       * ⑤ 含会话记号的 [class*="_mainPanel"]。都不到阈值 → node:null + 每级实测尺寸。
+       *
+       * macOS 的 boot graph 不加载 window-kit，所以这份内联移植必须存在；顺序与阈值由
+       * test/chat-slot.test.mjs 的 parity 用例和底座逐级对齐——改一边就会红。 */
+      var ANCHOR_CONTENT = '[data-conversation-content]'
+      var ANCHOR_TABS = '[data-conversation-tabs]'
+      var ANCHOR_MARKERS = '[data-conversation-content],[data-conversation-tabs],[data-conversation-session]'
+      var ANCHOR_SHELL = '[data-conversation-tabs],[data-conversation-session]'
+      var ANCHOR_MIN_W = 120
+      var ANCHOR_MIN_H = 80
+      var ANCHOR_TABS_DEPTH = 8
+      var ANCHOR_WALK_DEPTH = 40
+
+      function anchorNodes(selector) {
+        try { return document.querySelectorAll ? Array.prototype.slice.call(document.querySelectorAll(selector)) : [] } catch (error) { return [] }
+      }
+      function anchorMeasure(node) {
+        if (!node || typeof node.getBoundingClientRect !== 'function') return null
+        var box = null
+        try { box = node.getBoundingClientRect() } catch (error) { return null }
+        if (!box || typeof box.width !== 'number' || typeof box.height !== 'number') return null
+        if (!isFinite(box.width) || !isFinite(box.height)) return null
+        var display = ''
+        var visibility = ''
+        try {
+          if (typeof getComputedStyle === 'function') {
+            var style = getComputedStyle(node)
+            if (style) { display = style.display || ''; visibility = style.visibility || '' }
+          }
+        } catch (error) { /* 量到尺寸就够 */ }
+        var hidden = display === 'none' || visibility === 'hidden' || visibility === 'collapse'
+        return { width: box.width, height: box.height, display: display, visible: !hidden && box.width > 0 && box.height > 0 }
+      }
+      function anchorIsRoot(node) {
+        try {
+          if (document.body && node === document.body) return true
+          if (document.documentElement && node === document.documentElement) return true
+        } catch (error) { /* 忽略 */ }
+        return false
+      }
+      function anchorHasTabs(node) {
+        if (!node || typeof node.querySelectorAll !== 'function') return false
+        var tabs = []
+        try { tabs = Array.prototype.slice.call(node.querySelectorAll(ANCHOR_TABS)) } catch (error) { tabs = [] }
+        for (var i = 0; i < tabs.length; i += 1) {
+          var size = anchorMeasure(tabs[i])
+          if (size && size.visible) return true
+        }
+        return false
+      }
+      function anchorLca(content) {
+        var node = content && content.parentElement ? content.parentElement : null
+        var depth = 0
+        while (node && depth < ANCHOR_TABS_DEPTH && !anchorIsRoot(node)) {
+          if (anchorHasTabs(node)) return node
+          node = node.parentElement
+          depth += 1
+        }
+        return null
+      }
+      function anchorWithMarkers(selector) {
+        var list = anchorNodes(selector)
+        var out = []
+        for (var i = 0; i < list.length; i += 1) {
+          var has = false
+          try { has = typeof list[i].querySelector === 'function' && !!list[i].querySelector(ANCHOR_MARKERS) } catch (error) { has = false }
+          if (has) out.push(list[i])
+        }
+        return out
+      }
+      function anchorPick(level, nodes, tried, seen) {
+        var best = null
+        for (var i = 0; i < nodes.length; i += 1) {
+          var node = nodes[i]
+          if (!node || seen.indexOf(node) >= 0) continue
+          var size = anchorMeasure(node)
+          seen.push(node)
+          var ok = !!(size && size.visible && size.width >= ANCHOR_MIN_W && size.height >= ANCHOR_MIN_H)
+          tried.push({
+            level: level,
+            width: size ? Math.round(size.width) : 0,
+            height: size ? Math.round(size.height) : 0,
+            display: size ? size.display : '',
+            ok: ok,
+          })
+          if (!ok) continue
+          var area = size.width * size.height
+          if (!best || area > best.area) best = { node: node, level: level, size: size, area: area }
+        }
+        return best
+      }
+      function anchorSummary(tried) {
+        var biggest = null
+        for (var i = 0; i < tried.length; i += 1) {
+          if (!biggest || tried[i].width * tried[i].height > biggest.width * biggest.height) biggest = tried[i]
+        }
+        if (!biggest) return '候选 无尺寸 / 0 个'
+        var text = biggest.width + '×' + biggest.height
+        if (biggest.display === 'contents') text += '(contents)'
+        return '候选 ' + text + ' / ' + tried.length + ' 个'
+      }
+      function conversationAnchor() {
+        var tried = []
+        var seen = []
+        var contents = anchorNodes(ANCHOR_CONTENT)
+        var best = null
+        var i
+
+        for (i = 0; i < contents.length; i += 1) {
+          var lca = anchorLca(contents[i])
+          if (!lca) continue
+          var hit = anchorPick('tabs+content', [lca], tried, seen)
+          if (hit && (!best || hit.area > best.area)) best = hit
+        }
+        if (!best && contents.length) {
+          var parents = []
+          for (i = 0; i < contents.length; i += 1) {
+            if (contents[i].parentElement) parents.push(contents[i].parentElement)
+          }
+          best = anchorPick('parent', parents, tried, seen)
+        }
+        if (!best && contents.length) {
+          var ancestors = []
+          for (i = 0; i < contents.length; i += 1) {
+            var up = contents[i].parentElement
+            var depth = 0
+            while (up && depth < ANCHOR_WALK_DEPTH && !anchorIsRoot(up)) {
+              var size = anchorMeasure(up)
+              if (size && size.visible) {
+                ancestors.push(up)
+                if (size.width >= ANCHOR_MIN_W && size.height >= ANCHOR_MIN_H) break
+              }
+              up = up.parentElement
+              depth += 1
+            }
+          }
+          best = anchorPick('ancestor', ancestors, tried, seen)
+        }
+        /* ④/⑤ 只在有正文时兜底：否则 hero 的整块主区会被错当会话面板。 */
+        if (!best && contents.length) {
+          best = anchorPick('panel', anchorWithMarkers('[data-global-panel]'), tried, seen)
+          if (!best) best = anchorPick('main', anchorWithMarkers('[class*="_mainPanel"]'), tried, seen)
+        }
+        var shell = null
+        if (!contents.length) {
+          var markers = anchorNodes(ANCHOR_SHELL)
+          if (markers.length) {
+            shell = markers[0].parentElement || markers[0]
+            var shellUp = markers[0].parentElement
+            var shellDepth = 0
+            while (shellUp && shellDepth < ANCHOR_TABS_DEPTH && !anchorIsRoot(shellUp)) {
+              var shellSize = anchorMeasure(shellUp)
+              if (shellSize && shellSize.visible &&
+                shellSize.width >= ANCHOR_MIN_W && shellSize.height >= ANCHOR_MIN_H) {
+                shell = shellUp
+                break
+              }
+              shellUp = shellUp.parentElement
+              shellDepth += 1
+            }
+          }
+        }
+        return {
+          node: best ? best.node : null,
+          level: best ? best.level : null,
+          box: best ? { width: Math.round(best.size.width), height: Math.round(best.size.height) } : null,
+          shell: shell,
+          tried: tried,
+          summary: anchorSummary(tried),
+        }
+      }
       /* 一级：底行（[class*="_footArea"]）的父级——最精确，底锚就是底行的顶。 */
       function sidebarFromFoot() {
         var foot = null
@@ -151,10 +327,8 @@ window.__ModuleLoader__.load({
         return sidebarFromFoot() || sidebarFromSessions() || sidebarByName()
       }
       function conversationRoot() {
-        var hit = largestVisible('[data-conversation-content]', 120, 80, function (body) {
-          return body.parentElement || body
-        })
-        return hit ? hit.node : null
+        var anchor = conversationAnchor()
+        return anchor && anchor.node ? anchor.node : null
       }
       /* 页面账本最小面：只提供 style（卸载摘自己那条）与 mount 收尾。 */
       function pageEffect(ctx, label, mount) {
@@ -202,6 +376,7 @@ window.__ModuleLoader__.load({
         largestVisible: largestVisible,
         mainPanel: mainPanel,
         sidebarPanel: sidebarPanel,
+        conversationAnchor: conversationAnchor,
         conversationRoot: conversationRoot,
         effect: pageEffect,
       }
@@ -215,6 +390,22 @@ window.__ModuleLoader__.load({
       if (ext && typeof ext.effect === 'function' && typeof ext.conversationRoot === 'function'
         && typeof ext.sidebarPanel === 'function') KIT = ext
     } catch (error) { /* 外部缺席 / 抛错 → 保留内联最小面 */ }
+
+    /* 会话锚点判据只有一份（window-kit 的 conversationAnchor）。老版本底座没有这个面时，
+     * 用 conversationRoot 包一层适配器；这里不另写第二套判据。 */
+    function readConversationAnchor() {
+      var empty = { node: null, level: null, shell: null, tried: [], summary: '候选 无尺寸 / 0 个' }
+      try {
+        if (KIT && typeof KIT.conversationAnchor === 'function') {
+          var anchor = KIT.conversationAnchor()
+          if (anchor && typeof anchor === 'object') return anchor
+          return empty
+        }
+        var node = KIT && typeof KIT.conversationRoot === 'function' ? KIT.conversationRoot() : null
+        if (!node) return empty
+        return { node: node, level: 'root', shell: null, tried: [], summary: '' }
+      } catch (error) { return empty }
+    }
 
     var PANEL_ATTR = 'data-capyclaw-chat-panel'
     var HOST_ATTR = 'data-capyclaw-chat-host'
@@ -535,23 +726,31 @@ window.__ModuleLoader__.load({
      * 判据：优先读宿主布局服务的 `panelInfo.activePanelId`（真源，selectPanel 改的就是它），
      * 读不到再退回主区面板上的 `data-global-panel` 属性（AppFrame 直接渲染出来的）。 */
     var layoutService = null
+    var panelInfoService = null
 
-    function readLayout(ctx) {
-      /* ctx 是 Cordis Proxy：没在 inject 里声明的服务直接点属性会抛，
-       * 所以先走 ctx.get()（未装配时只返回 undefined）。 */
+    /* ctx 是 Cordis Proxy：没在 inject 里声明的服务直接点属性会抛
+     * `cannot get property "x" without inject`。按路径取：
+     * `ctx.reflect.get(path, false)` 优先（不受 inject 门禁、缺服务给 undefined），
+     * 单段名再退 ctx.get()。第二跳（`layout.panelInfo`）**必须**走完整路径，
+     * 否则 traceable 代理按 `layout.panelInfo` 检查 inject 直接抛。 */
+    function readServicePath(ctx, path) {
       try {
-        if (ctx && typeof ctx.get === 'function') {
-          var viaGet = ctx.get('layout')
-          if (viaGet) return viaGet
+        var reflect = ctx && ctx.reflect
+        if (reflect && typeof reflect.get === 'function') {
+          var hit = reflect.get(path, false)
+          if (hit) return hit
         }
-      } catch (error) { /* 落到属性读取 */ }
-      try { return ctx && ctx.layout ? ctx.layout : null } catch (error) { return null }
+      } catch (error) { /* 老宿主：落到 ctx.get */ }
+      try {
+        if (ctx && typeof ctx.get === 'function') return ctx.get(path) || null
+      } catch (error) { return null }
+      return null
     }
 
     function globalPanelActive() {
       try {
-        if (layoutService && layoutService.panelInfo && typeof layoutService.panelInfo.getSnapshot === 'function') {
-          var info = layoutService.panelInfo.getSnapshot()
+        if (panelInfoService && typeof panelInfoService.getSnapshot === 'function') {
+          var info = panelInfoService.getSnapshot()
           var id = info ? info.activePanelId : null
           if (id !== null && id !== undefined) return true
         }
@@ -632,7 +831,10 @@ window.__ModuleLoader__.load({
      *   active    面板是否已标记 / 侧栏列是否被让出底部空间
      *   geometry  当前写进 :root 的五个变量（停靠的最终结果）
      * 这不是调试彩蛋，是「出问题时不用猜」的唯一入口。 */
-    var lastState = { mode: null, active: false, geometry: {}, columnSource: null, sawChat: null, sawColumn: null }
+    var lastState = {
+      mode: null, active: false, geometry: {}, columnSource: null,
+      sawChat: null, sawColumn: null, anchorLevel: null, anchorSummary: null,
+    }
 
     function diagnose() {
       var panel = null
@@ -665,6 +867,10 @@ window.__ModuleLoader__.load({
          * 「左侧什么都没有也不报错」时，看这两个布尔就知道卡在哪一步。 */
         sawChat: lastState.sawChat,
         sawColumn: lastState.sawColumn,
+        /* 这一拍锚点停在哪一级（tabs+content / parent / ancestor / panel / main / shell），
+         * 以及每级实测尺寸的摘要——「找不到会话面板」时先看这两项。 */
+        anchorLevel: lastState.anchorLevel,
+        anchorSummary: lastState.anchorSummary,
         anchors: probeHost(),
         contract: HOST_CONTRACT,
         reason: lastReason,
@@ -767,9 +973,11 @@ window.__ModuleLoader__.load({
         /* drawer 形态：侧栏是临时浮层，别跟着它跑。 */
         try { if (hostAttrOn('drawer')) { resetDock(marked); marked = null; hidePlaceholder(); return } } catch (error) { /* 忽略 */ }
 
-        var chat = null
-        try { chat = KIT.conversationRoot() } catch (error) { chat = null }
+        var anchor = readConversationAnchor()
+        var chat = anchor.node
         lastState.sawChat = !!chat
+        lastState.anchorLevel = anchor.level || (anchor.shell ? 'shell' : null)
+        lastState.anchorSummary = anchor.summary || null
         if (!chat) {
           /* 全局面板（插件页 / 市场等）占用主区：宿主把会话面板整棵卸载了——keyed 槽位
            * 同一时刻只渲染一条注册（AppFrame 的 entryKey 单选）。这不是故障：
@@ -782,9 +990,17 @@ window.__ModuleLoader__.load({
             return
           }
           hidePlaceholder()
+          /* 会话还在（hero / 首屏渲染中）：没有正文、但页签或会话记号还在，说明这块面板
+           * 只是还没量出可停靠的尺寸。继续等下一拍，不按「12 拍报死」处理。 */
+          if (anchor.shell) {
+            misses = 0
+            return
+          }
           /* 面板还没渲染出来：不清标记（React 换树有短暂空档），记账等下一拍。 */
           misses += 1
-          if (misses === 12) reportFailure(REASON.NO_PANEL)
+          /* 报死时把实测尺寸带上（例如「候选 0×0 / 4 个」、「候选 无尺寸 / 0 个」）：
+           * 用户看得懂，截图就能看出所有候选都没过可见性判据，不用再猜。 */
+          if (misses === 12) reportFailure(REASON.NO_PANEL, anchor.summary)
           return
         }
 
@@ -954,7 +1170,8 @@ window.__ModuleLoader__.load({
       }
       /* 布局服务：占位卡靠它判断主区是否被全局面板占用（panelInfo.activePanelId），
        * 「返回对话」靠它调 selectPanel(null)。拿不到就走 DOM 兜底，不影响停靠。 */
-      layoutService = readLayout(ctx)
+      layoutService = readServicePath(ctx, 'layout')
+      panelInfoService = readServicePath(ctx, 'layout.panelInfo')
       var page = KIT.effect(ctx, 'chat-slot: chat dock', function (p) {
         p.style(STYLE_ID, CSS)
         return mount(p)
@@ -963,6 +1180,7 @@ window.__ModuleLoader__.load({
         try { page.dispose() } catch (error) { /* 忽略 */ }
         hidePlaceholder()
         layoutService = null
+        panelInfoService = null
         clearFailure()
       }
     }

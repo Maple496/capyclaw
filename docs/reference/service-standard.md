@@ -1,4 +1,4 @@
-﻿# DSH 服务解耦标准（2026-11-01 起强制）
+# DSH 服务解耦标准（2026-11-01 起强制）
 
 > 一句话：**服务与服务彼此独立；各自只守自己的端口；跨端口调动或拉起
 > 其他服务，一律交给中间件（dsh-service-broker）。**
@@ -97,6 +97,18 @@ token 取 `DSH_BROKER_TOKEN`，没设时从 `$DSH_HOME/broker-token` 读（不�
 没有 sidecar 进程，也就没有「端口被占 / 重启换端口 / 客户端指着旧端口」这一问题域。
 历史上的 `tooling/build/mcp-stdio-bridge.mjs`（MCP stdio 代理 + 冷启动拉起服务）已随该重构删除，
 `cordis.patch.yml` 里的 `mcp-*` 行也不再生成。
+
+**宿主路由必须显式声明 `auth: 'anonymous'`**（DSH `0.2.2-rc.2` 起，`connection-page-peer` 变更）：
+`webServer.register()` 不写 `auth` 时默认按 `'required'` 校验桌面凭据 cookie，而 capyclaw 的桥客户端
+（套件 MCP sidecar 的 `fetch`、工具侧 loopback 调用）没有、也拿不到该 cookie（凭据只在 Electron 主进程
+与宿主之间流转）⇒ 所有嵌入式路由返回 `401 unauthorized`。`ctx.webServer` 的 `ctx.on('webserver/authorize')`
+里 `policy === 'anonymous'` 直接放行，仍保留 Host/Origin 同源栅栏（跨站 Origin 403，本地进程可访问，
+与 0.2.2 之前的无鉴权行为一致）。
+
+落点固定为 framework 的六个注册点（`capyclaw-service-host` 的 `registerPrefix`、foundation 的
+`own-server` 多前缀 / `net.mjs` 迟到补挂 / `workbench/faces.mjs` 自检与表面路由、`capyclaw-plugin-drop`），
+回归测试见 `capyclaw-service-host/test/mount-deferred.test.mjs` 与 foundation 的 `interfaces` / `workbench`
+测试。事故记录（2026-12-14）：DSH 升到 `0.3.0-rc.1` 后，ppt/canvas 桥全部 401，工具链反复重试成「卡点」。
 
 ## domain runtime 的落地方式（2026-11-03）
 
