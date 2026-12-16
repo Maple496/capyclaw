@@ -177,7 +177,7 @@ test('detached 在 hidden 之后不重复挂起；background 不挂起且会恢�
   assert.deepEqual(fresh.calls, ['onVisibility:background', 'suspendRender', 'onVisibility:hidden', 'resumeRender', 'onVisibility:background'])
 })
 
-test('回前台：先恢复渲染面、再补数据、最后通知状态；未挂起时只补数据', () => {
+test('回前台：先恢复渲染面、再补数据、最后通知状态；未挂起时重复前台不补数据', () => {
   const { api, dispatch } = load()
   const { hooks, calls } = fakeHooks()
   api.attach(hooks)
@@ -188,7 +188,26 @@ test('回前台：先恢复渲染面、再补数据、最后通知状态；未�
   assert.equal(acks[0].message.sid, 'sid-9')
   calls.length = 0
   dispatch('message', visibilityEvent('foreground').event)
-  assert.deepEqual(calls, ['rehydrate', 'onVisibility:foreground'])
+  assert.deepEqual(calls, ['onVisibility:foreground'], '未再挂起，重复 foreground 只通知状态，不调 rehydrate')
+})
+
+test('首次收到 foreground（没有经过 hidden）不调用 rehydrate：初装只是状态同步', () => {
+  const { api, dispatch } = load()
+  const { hooks, calls } = fakeHooks()
+  const handle = api.attach(hooks)
+  dispatch('message', visibilityEvent('foreground').event)
+  assert.deepEqual(calls, ['onVisibility:foreground'])
+  assert.equal(handle.suspended, false)
+  /* background 也不挂起；再回 foreground 仍不补数据（没挂起过）。 */
+  calls.length = 0
+  dispatch('message', visibilityEvent('background').event)
+  dispatch('message', visibilityEvent('foreground').event)
+  assert.deepEqual(calls, ['onVisibility:background', 'onVisibility:foreground'])
+  /* 真挂起后回前台才补数据。 */
+  calls.length = 0
+  dispatch('message', visibilityEvent('detached').event)
+  dispatch('message', visibilityEvent('foreground').event)
+  assert.deepEqual(calls, ['suspendRender', 'onVisibility:detached', 'resumeRender', 'rehydrate', 'onVisibility:foreground'])
 })
 
 test('跨源报文、非本协议报文、非法状态一律丢弃且不回 ack', () => {

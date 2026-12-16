@@ -767,8 +767,8 @@ window.__ModuleLoader__.load({ id: '@capyclaw/portal-hud', factory: (require) =>
           }, SESSION_ACK_TIMEOUT_MS)
           pendingRef.current = { sid: plan.sid, timer: timer }
           win.postMessage({ type: 'capyclaw:workbench:session', sid: plan.sid }, location.origin)
-          /* 就地换了会话：给新会话补发一份当前 visibility 状态（免它等到下次状态变化）。 */
-          if (bridge) bridge.notifyLoad()
+          /* 会话切换不是可见性变化：不再补发 visibility 状态（会话消息本身有 session-ack）。
+             之前这里补发 foreground 会让内核 visibility.js 触发 rehydrate → 二次取数/重绘闪一下。 */
           /* 卸载 / 再换地址：撤掉这条兜底定时器，别留一个延迟回调打进已卸载的组件。
            * 身份校验（p.timer === timer）确保只清自己这条，不误清后续新挂的。 */
           return function () {

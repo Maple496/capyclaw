@@ -18,7 +18,9 @@
  *   onVisibility(state)  每次收到合法状态都调用（观测/埋点用）
  *   suspendRender()      hidden / detached：停渲染面
  *   resumeRender()       foreground / background：恢复渲染面（background 只是失焦，仍然可见）
- *   rehydrate()          foreground：重建渲染面内容（隐藏期间数据可能已过期）
+ *   rehydrate()          只在从 hidden/detached 回到 foreground 时调用：重建渲染面内容
+ *                        （隐藏期间数据可能已过期）；初次 foreground 是宿主的状态同步
+ *                        （页面刚装载，还没挂起过），不触发 rehydrate。
  *
  * 边界（表面生命周期标准 P1 / P7）：只有渲染面响应可见性；服务端工具与数据面永远在线，
  * AI 的无头观察/读写不受 UI 可见性影响（清单 headlessObservation 的事实依据）。
@@ -114,6 +116,10 @@
   function attach(hooks) {
     var h = hooks || {}
     var suspended = false
+    /* 是否真的挂起过、回前台需要补数据：只有从 hidden/detached 回来置 true。
+       初次 foreground 同步（页面刚装载）为 false，不触发 rehydrate——否则首屏
+       加载完成后又被前台通知触发一次二次取数/重绘。 */
+    var needRehydrate = false
     var disposed = false
     if (typeof h.onSession === 'function') sessionHooks.push(h.onSession)
 
@@ -130,8 +136,13 @@
         if (nextSuspend) call(h.suspendRender)
         else call(h.resumeRender)
       }
-      /* 顺序：先恢复渲染面，再补数据——rehydrate 里会重新画内容。 */
-      if (state === 'foreground') call(h.rehydrate)
+      if (nextSuspend) needRehydrate = true
+      /* 顺序：先恢复渲染面，再补数据——rehydrate 里会重新画内容。
+         仅从挂起态回 foreground 才补数据；未挂起时重复 foreground 只是状态通知。 */
+      if (state === 'foreground' && needRehydrate) {
+        needRehydrate = false
+        call(h.rehydrate)
+      }
       call(h.onVisibility, state)
     }
 
