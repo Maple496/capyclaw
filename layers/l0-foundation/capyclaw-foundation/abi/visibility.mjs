@@ -29,6 +29,19 @@ export const VISIBILITY_MESSAGE = 'capyclaw:workbench:visibility'
 export const VISIBILITY_ACK_MESSAGE = 'capyclaw:workbench:visibility-ack'
 
 /**
+ * 就地换会话（2026-12-16）：宿主切会话时给同一扇 iframe 发 { type, sid }，表面不必整页重载。
+ * 内核 client/visibility.js 登记即自动应答并派发 window 事件 SESSION_EVENT（detail = { sid, changed }），
+ * 所以任何按标准加载该脚本的表面都具备此能力；宿主收到回执即取消兜底硬重载。
+ */
+export const SESSION_MESSAGE = 'capyclaw:workbench:session'
+/** iframe → 宿主 的回执：{ type, sid }。 */
+export const SESSION_ACK_MESSAGE = 'capyclaw:workbench:session-ack'
+/** 表面侧 window 上的 CustomEvent 名。 */
+export const SESSION_EVENT = 'capyclaw:session'
+/** 宿主等回执的时限：超时才退回硬重载（重编辑器主线程忙时 600ms 不够，曾造成误重载闪烁）。 */
+export const SESSION_ACK_TIMEOUT_MS = 1500
+
+/**
  * 可见性状态（标准 §3）：
  *   foreground 前台可见全速；background 可见非焦点（降速，SHOULD 档）；
  *   hidden 不再绘制（渲染面必须挂起）；detached 久藏卸载（影子编辑器接管）。

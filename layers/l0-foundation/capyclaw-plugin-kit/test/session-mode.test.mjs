@@ -190,12 +190,12 @@ test('currentSession 缺失或不是函数 → TypeError，报错指明由工作
 test('写闸与显式认领（explicit:true）并存：显式认领后写闸认领同种 → fresh:false、explicit:true；异种类仍硬拒', async () => {
   const { store, close } = realStore()
   try {
-    assert.deepEqual(store.claimSessionMode('s1', 'ppt', 'wall-workbench', { explicit: true }), { ok: true, kind: 'ppt', fresh: true, explicit: true })
+    assert.deepEqual(store.claimSessionMode('s1', 'ppt', 'app-store-workbench', { explicit: true }), { ok: true, kind: 'ppt', fresh: true, explicit: true })
     const mode = createSessionModeRegistry(() => store, { claimedBy: 'ppt-workbench' })
     const registry = bindToolsToSessionMode(makeRegistry(), { kind: 'ppt', modeRegistry: mode, currentSession: fromExec })
     assert.deepEqual(await registry.TOOL_IMPL.demo_write({}, execFor('s1')), { echoed: {} })
     assert.deepEqual(claimSessionMode('s1', 'ppt', mode), { ok: true, kind: 'ppt', fresh: false, explicit: true })
-    assert.deepEqual(mode.get('s1'), { kind: 'ppt', claimedAt: store.getSessionMode('s1').claimedAt, claimedBy: 'wall-workbench', explicit: true })
+    assert.deepEqual(mode.get('s1'), { kind: 'ppt', claimedAt: store.getSessionMode('s1').claimedAt, claimedBy: 'app-store-workbench', explicit: true })
     await assert.rejects(
       () => bindToolsToSessionMode(makeRegistry(), { kind: 'canvas', modeRegistry: mode, currentSession: fromExec }).TOOL_IMPL.demo_write({}, execFor('s1')),
       (err) => err.code === 'SESSION_MODE_LOCKED' && err.lockedTo === 'ppt',

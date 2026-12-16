@@ -235,7 +235,7 @@ test('宿主半 __DSH_PORTAL_HUD__ 装载设置、卸载归还（身份校验）
   }
   __hudInternals.activate(ctx)
   assert.ok(globalThis.__DSH_PORTAL_HUD__, '装载应设诊断出口')
-  assert.equal(typeof __hudInternals.route, 'function', '单一前缀分发器存在（state/wall/claim 由它分派）')
+  assert.equal(typeof __hudInternals.route, 'function', '单一前缀分发器存在（state/claim 由它分派）')
   const mine = globalThis.__DSH_PORTAL_HUD__
   for (const fn of disposers.splice(0).reverse()) fn()
   assert.equal(globalThis.__DSH_PORTAL_HUD__, undefined, '卸载应归还诊断出口')

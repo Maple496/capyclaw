@@ -167,7 +167,7 @@ export function attachToolFace({ ctx = null, toolHost = null, registry, tools = 
 }
 
 /**
- * 注册能力描述符面（互联标准 v0.3 单一真源）：展示墙 / 编排器 / AI 读的是同一张
+ * 注册能力描述符面（互联标准 v0.3 单一真源）：空态选择器 / 编排器 / AI 读的是同一张
  * tool-host 描述符注册表，注册了带 surface 的能力就自动上墙，卸载即下墙。
  * 老宿主没有描述符面时优雅降级（不影响工具面与页面）。
  *

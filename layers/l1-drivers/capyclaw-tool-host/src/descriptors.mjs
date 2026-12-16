@@ -136,7 +136,7 @@ export function createDescriptorRegistry({ validate } = {}) {
 
   /**
    * 表面投影（互联标准 v0.3 §C.7 / 单一真源）：把描述符里的 surface 声明聚合成
-   * 「工作台候选」，一扇挂载路径一行。portal-hud/展示墙与编排器读的是**同一个**注册表，
+   * 「工作台候选」，一扇挂载路径一行。portal-hud/空态选择器与编排器读的是**同一个**注册表，
    * 因此「注册了一个带 surface 的能力」必然自动上墙，不会出现能力加了表上没有。
    *
    * 只认 surface.embedPath（以 / 开头）；同路径去重（一个套件多个工具共享一扇窗）。

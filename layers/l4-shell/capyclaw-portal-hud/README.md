@@ -1,8 +1,8 @@
 # @capyclaw/portal-hud —— 主区舞台（浏览器半）
 
 > **2026-12-03 一包四职拆分**：本包现在只含**浏览器半**（`client/client.js` + 一个声明
-> `client-panel` 的入口壳）。宿主半（登记表/台账读取、`GET /__portal_hud__/state`、内置展示墙
-> `/__portal_hud__/wall/`、`POST /__portal_hud__/claim`）已迁到
+> `client-panel` 的入口壳）。宿主半（登记表/台账读取、`GET /__portal_hud__/state`、
+> `POST /__portal_hud__/claim`）已迁到
 > **`@capyclaw/portal-hud-host`**，由本包 `cordis.patch.yml` 插入同一份模块图；两半之间只有 HTTP，
 > 没有事件契约。下文凡涉及「宿主半」的行为说明，实现位置在宿主包，读作对两半整体的描述。
 
@@ -14,6 +14,8 @@
 > 不消费舞台协议，挂载时立 `__CAPYCLAW_CHAT_DOCK_OWNER__` 让位标记）。
 > 下文凡提到「chat-dock」的地方，读作「当时承担副窗的那个包」——事件契约
 > （`capyclaw:stage`）与几何底座（`window-kit`）都没有变；`capyclaw:dock` 已随 chat-dock 退役，于 2026-12-03 从本包删除监听。
+>
+> **2026-12-16 切会话闪屏修复**：舞台宿主改挂应用内容框架（切会话不搬家、iframe 不重载）；让位判据收敛为 `globalPanelActive()` 单一真源（删除几何猜测）；session-tabs 看门狗最多续命 2 轮、临时探针已删。
 
 - **自动摆窗（按内容）**：装载后看「这个会话有没有内容」（宿主探工作台桥的 `/status` 的
   `has_deck` / `has_content`），有内容才把**当前会话注册的工作台**直接铺满主区；没内容、或一个
@@ -31,7 +33,7 @@
 > 同源 markdown 链接，链接拦截直接认地址即可，不需要服务端再列一份。`/state` 现在只回 `surfaces`。
 
 **只读数据口**：宿主半的 `GET /__portal_hud__/state` 不写文件、不开系统窗口、不记计数。
-唯一的写入口是展示墙的认领口 `POST /__portal_hud__/claim`：把会话模式认领成用户点选的那扇
+唯一的写入口是空态选择器的认领口 `POST /__portal_hud__/claim`：把会话模式认领成用户点选的那扇
 （写 work-store 的会话模式锁），只在用户点卡片时发生。曾经还有一条自诊口
 `POST /__portal_hud__/diag`（内存留最近 40 条），属临时诊断，定位完成后连客户端的上报助手一起整套删了。
 
@@ -192,8 +194,11 @@ id 与矩形发出去（没有就发空舞台）。副窗（chat-dock）听到�
 
 想换一页：**点聊天里的产物链接或工作台地址**（链接拦截），这唯一一扇窗就换内容。
 
-铺满主区的那一页**不是浮层，是主区的子节点**：`EmbeddedPanel` 在主区容器里建一个
-`position:absolute; inset:0` 的宿主，用 `createPortal` 把那一页渲染进去。于是它跟主区内容
+铺满主区的那一页**不是浮层，是主区容器的子节点**：`EmbeddedPanel` 把宿主挂进 DSH 的主区
+容器 `[class*="_mainPanel"]`（`stageRegion()` 经 `WINDOW_KIT.mainPanel()` 取面积最大的可见那份；
+不再用 `[class*="_frame"]` 猜——那个子串在 DSH 里命中十几个元素，会话列里的 ChatView 框架也会
+被选中，舞台就嵌进了会话列。`placeStageNode()` 是唯一摆放函数，只同步坐标与层叠），宿主是
+`position:absolute; inset:0`，再用 `createPortal` 把那一页渲染进去。于是它跟主区内容
 同一套布局、裁剪与层叠 ——
 
 - dsh 自己的浮标、弹层天然在它上面（不用抢 `z-index`）；
@@ -203,6 +208,12 @@ id 与矩形发出去（没有就发空舞台）。副窗（chat-dock）听到�
 
 > 这是踩了两轮才认下的：先给浮层 `z-index: 1149` —— 盖住了 dsh 自己的浮标/弹层；
 > 再降到 1 —— 又被主区内容盖住。**只要它还是 `body` 上的一块 fixed，就永远在跟别人抢位置。**
+
+**切会话不搬家**：dsh 切会话换的是 keyed 主区内容，主区容器（宿主的父节点）不变 ⇒ iframe
+不搬家、不整页重载。500ms 重挂轮询里，`stageRegion()` 瞬时量不到时原地不动；容器真的换了
+（主区容器被整块重挂，或宿主脱挂 `isConnected=false`）时 `placeStageNode` 把同一个宿主节点挪过去
+（挂错不再等脱挂才纠正）。量不到区域时 React 宿主先不挂，由原生保底
+占位活页以 fixed 口径（`fallbackStageRegion()` 挂 `body`）占位。
 
 **只有一扇窗。** 点另一页 = 这扇窗换内容，不是又叠一扇：几何跟着窗口走，形态恒为主区
 （`openPanelWith` 会收掉别的窗，但**继承上一扇的几何**，用户摆好的落点不被重置）。
@@ -261,29 +272,25 @@ z 值 `auto` 的元素永远输给带层号的定位元素，所以这几枚会�
 
 判据不能用 `conversationShown()`：chat-dock 会把会话正文搬进侧栏副窗，那份
 `[data-conversation-content]` 脱离了 React 容器、宿主切页也卸不掉，于是「会话还在屏幕上」恒真，
-嵌入页永远不让位。现在的规矩是看**主区里除了会话、除了我们自己的宿主，还有没有一块看得见、
-够大的别页内容**（`mainShowingOtherPage()`，`EmbeddedPanel` 周期巡检；判定逻辑不变，只降开销）：
+嵌入页永远不让位。现在的判据只剩**一条真源**——全局面板的显式信号 `globalPanelActive()`：
+优先读布局服务的 `layout.panelInfo.getSnapshot().activePanelId !== null && !== undefined`
+（DSH 0.3 AppFrame 的 MainPanel 此时渲染 `data-global-panel`；chat-slot 的 `globalPanelActive` 用同一判据），
+读不到服务再退回 DOM 上的 `[data-global-panel]`。`mainShowingOtherPage()` 只是它的别名（对外
+`__internals` 契约保留）。
 
-- 别页的盒子**不在主区容器的直接子节点上**：dsh 在中间套了一层 `display: contents` 的壳，
-  壳自己量出来 0×0，真正的页面在壳底下（`_panelHost` 1000×800 → `_root` 1000×772）。只量
-  直接子节点，插件市场永远判成「没占着」，宿主就一直压着它。现在往下挖五层
-  （`subtreeShowsPage()`），一路跳过 `[data-capyclaw-embedded-host]` 和包着
-  `[data-conversation-content]` 的容器。
-- **全局面板是显式判据**（`globalPanelActive()`）：插件页等全局面板激活时，不等几何测量直接让位。
-  优先读布局服务的 `layout.panelInfo.getSnapshot().activePanelId !== null && !== undefined`
-  （DSH 0.3 AppFrame 的 MainPanel 此时渲染 `data-global-panel`；chat-slot 的 `globalPanelActive` 用同一判据），
-  读不到服务再退回 DOM 上的 `[data-global-panel]`。原生兜底墙（没挂上 React 宿主时那条路径）也走这道让位，
-  不再在插件页上叠出「选择要做什么」。
-- 占着 → 宿主 `display: none`；回到会话（主区只剩会话，或会话被搬走后留下的空壳）→ 再显示出来。
+> 原先还有一套几何猜测（从主区容器直接子节点逐个后代节点量尺寸，跳过我们自己的宿主与会话内容的
+> 那个实现）**已删除**：切换期的骨架、切完留在 DOM 里的旧外壳会被几何猜成「别页」，导致主区黑一下、
+> 点一下才恢复。几何猜不可靠，只认全局面板这枚显式信号。
+
+- 占着（`globalPanelActive()` 为真）→ 宿主 `display: none`；回到会话（该信号为假）→ 再显示出来。
   用隐藏而不是卸载：回来时 iframe 不重载、deck 不丢。
-- 实测（真实 dsh 界面，1280×800，经反向代理注入探针）：工作台铺满主区 → 点「插件市场」
-  → 114ms 让位、插件市场完整可见；再点「离线 ddr0」→ 照样让位；把别页从主区拿掉
-  （等价于点回会话）→ 105ms 自己回来。
+- 原生兜底占位（没挂上 React 宿主时那条路径，画的是清单里 idleDefault 行）的让位条件同样合并到
+  `globalPanelActive()` 一处，不再在插件页上叠出空态选择器。
 
 用户的原话：「为什么不能和原生的那个聊天窗口的行为一样呢? 该隐藏就隐藏?」
 
-**巡检开销优化（判定逻辑不动，只降频/跳过）**：让位判定要 `getBoundingClientRect` 强制布局 +
-往下挖五层，原先不管状态一律 5Hz 跑。现在：① 整页隐藏（`document.hidden`，切走应用）直接跳过，
+**巡检开销优化（仍按同一降频/跳过策略）**：让位判定原先靠几何量盒子（`getBoundingClientRect` 强制布局，几何口径已删）；现在每拍读的是显式信号（`layout.panelInfo.getSnapshot()` 或 `[data-global-panel]` 查询）。
+① 整页隐藏（`document.hidden`，切走应用）直接跳过，
 回到可见由 `visibilitychange` 立即补查一次；② 已让位（别页占着主区）时降到每 2 拍查一次
 （≈400ms，回来仍够快）；正在展示时保持每拍查（要尽快发现别页抢占）。500ms 重挂看门狗同样在
 隐藏时跳过 `isConnected` 检查。实测 60s 强制布局读：可见+已让位 300→150（−50%）、整页隐藏
@@ -378,20 +385,17 @@ GET /__portal_hud__/state?sid=<会话id>
 除 `GET`/`HEAD` 一律 `405`（`allow: GET, HEAD`）。响应里不会出现主机名或端口。
 **不再有 `sessions` / `updatedAt`**：会话产物改由链接拦截认地址，宿主半不枚举产物清单。
 
-### 内置展示墙（`/__portal_hud__/wall/`）
+### 空态选择器（idleDefault 套件，现为应用商店）
 
-会话没绑定模式、且没有 `idleDefault` 套件时，主区摆内置墙：静态页在 `wall/`（宿主半从磁盘读，
-**改完刷新页面即生效**，不用重拼/重启）。墙页取 `GET /__portal_hud__/state` 列已注册的工作台，
-点选 `POST /__portal_hud__/claim { sid, kind }` 认领会话模式（explicit）；舞台换会话用
-`capyclaw:workbench:session` postMessage 通知它重取（同源校验，先回 ack）。
+框架**不内置**选择器：内置展示墙（`wall/` 静态页与宿主半的 `/__portal_hud__/wall/`）已整套退役，
+`/state` 也不再补行。会话没绑定模式（`mode=''`）时，主区摆清单里带 `idleDefault:true` 的那一行
+——现由应用商店（`app-store-workbench`，`idleDefault:true`）提供。没装 idleDefault 套件的 profile，
+空态就是裸聊天窗。点选卡片仍走 `POST /__portal_hud__/claim { sid, kind }` 显式认领会话模式（explicit）。
 
-墙页只在装载 / 换会话时取清单，所以**空清单不能做成定局**：`/state` 是「此刻探活通不通」的快照，
-插件更新或宿主抖动那一拍可能只探到墙自己。现在的契约是：空清单 / 读失败都**保留可见提示**，
-每 2.5s 自动重取（单次 8s 超时），探到卡片即停；`test/wall-page.test.mjs` 钉住这条。
-（2026-11-26 真实报障：主区只剩「选择要做什么」标题、零卡片，重启才恢复 —— 旧代码把空态提示
-`setStatus('')` 抹掉，且一次探空就不再重取。）
+客户端的三条路（正常轮询 `defaultSurfaceRow` / 有限次重试兜底 / 原生 DOM 兜底 `ensureImperativeIdle`）
+统一只认 `idleDefaultRow(knownSurfaces)`，**不硬编码任何 app 地址**；清单没回来或没有 idleDefault 行就不画。
 
-宿主半的只读数据口只有 `/state` 这一条；墙页静态资源与认领口见上。曾经另有自诊口
+宿主半的只读数据口只有 `/state` 这一条；认领口见上。曾经另有自诊口
 `POST/GET /__portal_hud__/diag`（内存留最近 40 条客户端上报），属临时诊断 —— 定位完成后
 连路由带客户端上报助手整套删了，现在 404。
 副窗的现场排障历史上走 chat-dock 的本地控制台口（该包已归档）。
@@ -400,23 +404,21 @@ GET /__portal_hud__/state?sid=<会话id>
 
 ```bash
 node --test --test-isolation=none test/client.render.test.mjs
-node --test --test-isolation=none test/routes.test.mjs
-node --test --test-isolation=none test/surfaces.test.mjs
-node --test --test-isolation=none test/wall-page.test.mjs
+node --test --test-isolation=none test/effects.test.mjs
+node --test --test-isolation=none test/visibility.test.mjs
 ```
 
-本包共 **132 项**：几何、沙箱、`/state` 契约（surfaces-only）、**注册驱动成员资格（台账有但没注册不出现 /
-零注册露背景 / ppt·canvas·excel 类型无关 / `DSH_PROFILE` 缺席时台账兜底+探活裁决）**、
-`__host__` 桥子路径内容探活、探活缓存、舞台跟随会话、
+本包共 **94 项**：几何、沙箱、
 单形态（读回即主区 / `place` 递 `normal` 也回不了浮窗 / 刷新不降级）、
 默认摆窗直接铺满主区且只挑工作台、内容闸（没产物删表面窗 / 产物窗不动）、换页几何继承、
 就地换会话判定（`sessionSwitchPlan` / `surfaceBaseAndSession`：同工作台只换会话段 → post，其余硬重载）、
 `emitStage` 载荷（有舞台发 id+矩形 / 收窗发空舞台）、`onDock`（只接 hello 重发舞台）、
 `ensureMainForm` 幂等、**无界面舞台大脑（渲染返回空）**、**通用链接拦截**（`parseStagePath` 认产物/会话页、
 `matchStageSurface` 前缀带边界、命中开进舞台、修饰键/中键/download/跨源/非链接放行）、
-**展示墙页自愈**（空清单保提示 / 读失败与 8s 超时自动重试 / 探到卡片即停）。
-副窗那 59 项（native-chat 31 / swap-contract 8 / stress 10 / stability 10）在 `@capyclaw/chat-dock`；
-几何底座 8 项在 `@capyclaw/window-kit`。
+**空态选择器按 idleDefault 行通用化**（不内置选择器地址 / 无 idle 行不画 / 原生兜底走同一行）、
+**让位只认全局面板显式信号**（骨架大盒子不算别页）、**舞台宿主挂在应用框架下**、
+`stageRegion` 瞬时为 null 不搬家 / 脱挂才重挂。
+可见性订阅（`visibility.js` 协议）与 effects 见对应测试文件。
 
 > 在受限环境里跑不动 `node --test`（每个测试文件一个子进程，`spawn EPERM`）时，用
 > `node --test --test-isolation=none test/<file>.test.mjs` 逐文件跑。渲染测试需要 `react` /

@@ -663,6 +663,22 @@ tabOf(t2, 's2').props.onClick()
   setKeeper2(Object.assign({}, kstate2, { activeId: 's1' }))
   t2 = render()
   assert(!hasClass(tabOf(t2, 's1'), 'cst-switching'), '宿主跟上 ⇒ 乐观态清除')
+  /* 看门狗有限续命（2026-12-16）：旧视图已摘走而新视图永远不落 DOM ⇒ 最多续命 2 轮
+     （每轮 1.2s，总 ≤ 约 3.6s），到顶必 clearSwitch() 还原乐观态并揭开（不再永久空等）。 */
+  const openedBeforeRearm = opened2.length
+  tabOf(render(), 's2').props.onClick()
+  t2 = render()
+  assert(hasClass(tabOf(t2, 's2'), 'cst-active') && docEl2.hasAttribute('data-cst-switching') === true, '有限续命：点击切换另一会话 ⇒ 乐观高亮 + 根标记在位')
+  await hostFlush2()
+  assert(opened2.length === openedBeforeRearm + 1 && opened2[opened2.length - 1] === 's2', '有限续命：宿主受理 openSession（未抛错）')
+  contentBody.removeAttribute('data-conversation-session') /* 旧视图约 200ms 后被摘走，新视图永不落 DOM */
+  await new Promise(r => setTimeout(r, 2300)) /* 距点击约 2500ms */
+  t2 = render()
+  assert(docEl2.hasAttribute('data-cst-switching') === true && hasClass(tabOf(t2, 's2'), 'cst-active') && hasClass(tabOf(t2, 's2'), 'cst-switching'), '约 2500ms 仍在切换：data-cst-switching 在位、local.switchTo 非空（看门狗续命中）')
+  await new Promise(r => setTimeout(r, 1200)) /* 距点击约 3700ms */
+  t2 = render()
+  assert(docEl2.hasAttribute('data-cst-switching') === false && !hasClass(tabOf(t2, 's2'), 'cst-active') && !hasClass(tabOf(t2, 's2'), 'cst-switching'), '约 3700ms：续命到顶 ⇒ data-cst-switching 已移除且 switchTo 归 null')
+  contentBody.setAttribute('data-conversation-session', 's1') /* 还原旧视图，供后续卸载/取消在途交换用例使用 */
   /* 卸载取消在途交换 */
   tabOf(render(), 's1').props.onClick()
   const ob3 = opened2.length

@@ -11,10 +11,11 @@
  * 舞台大脑拿它做内容闸 —— 有内容才自动摆窗，没内容露宿主自己的主题背景板。
  * 探不到内容的工作台默认放行。
  *
- * 两个例外都围绕「展示墙」（注册行带 `config.idleDefault:true` 的选择器工作台）：
+ * 两个例外都围绕「空态选择器」（注册行带 `config.idleDefault:true` 的工作台，现为应用商店）：
  *   - 行上透传 `idleDefault`：会话没绑定模式时，客户端拿它当空态兜底（摆选择器，
- *     而不是露背景板）。类型无关：只认标记，不认具体工作台。
- *   - `modeExplicit`：会话模式锁记录里的显式认领标记（用户在展示墙上点选的）。
+ *     而不是露背景板）。类型无关：只认标记，不认具体工作台；本包不再内置任何选择器，
+ *     没装 idleDefault 套件的 profile 空态就是裸聊天窗。
+ *   - `modeExplicit`：会话模式锁记录里的显式认领标记（用户在空态选择器上点选的）。
  *     显式认领的种类豁免内容闸 —— 选了就要摆出来，哪怕那个会话还没内容。
  *
  * surfaces **按当前注册呈现**：读这个 profile 真正启用的套件
@@ -31,12 +32,6 @@
  * 会话产物页不再由这里列：浏览器半用通用链接拦截把 `/s/<会话id>/…` 链接开进舞台，
  * 地址本来就是聊天里的同源 markdown 链接，不需要服务端再枚举一份。
  *
- * 内置展示墙（空态选择器）：会话没绑定模式、又没有注册任何 idleDefault 套件时，
- * 不再露背景板，而是摆一扇内置的选择墙（`/__portal_hud__/wall/`，静态页在本包 wall/）。
- * 墙列出此刻注册的工作台类型，点选 → `POST /__portal_hud__/claim` 显式认领会话模式
- * （调 work-store 的 claimSessionMode，opts.explicit=true），舞台随后收墙、摆真实工作台。
- * 装了带 idleDefault 的套件时优先用它，内置墙自动退位。
- *
  * 边界：不开系统窗口、不记调用次数、本包自己不写任何文件；读侧只有 GET，唯一的写入口
  * 是 claim——它把「写会话模式锁」委托给 work-store 底座，本包不直接碰存储。
  */
@@ -45,16 +40,11 @@ import fs from 'node:fs'
 import http from 'node:http'
 import os from 'node:os'
 import path from 'node:path'
-import { fileURLToPath } from 'node:url'
 
 import { createPlugin, ownServer } from '@capyclaw/foundation/abi'
 import { sessionState } from '@capyclaw/plugin-kit/store/session-state'
 
 const PREFIX = '/__portal_hud__'
-/** 内置展示墙页面挂载前缀（宿主半 serve 静态选择页）。 */
-const WALL_PREFIX = `${PREFIX}/wall`
-/** 本包目录：内置墙静态资源在 <包>/wall/ 下。 */
-const HERE = path.dirname(fileURLToPath(import.meta.url))
 const HOME = String(process.env.DSH_HOME || '').trim() || path.join(os.homedir(), '.dsh')
 /** 工作台探活结果缓存：`/state` 每 1.5s 轮询一次，不能每次都真打过去。 */
 const SURFACE_TTL_MS = 15_000
@@ -115,7 +105,7 @@ function sessionMode(sid) {
 }
 
 /** 同 sessionMode，但连显式认领标记一起读回：{kind, explicit}。
- * explicit=true = 用户在展示墙上点选的（而非工具首写懒认领），内容闸对它豁免。 */
+ * explicit=true = 用户在空态选择器（应用商店）上点选的（而非工具首写懒认领），内容闸对它豁免。 */
 function sessionModeInfo(sid) {
   const s = String(sid || '').trim()
   if (!s) return { kind: '', explicit: false }
@@ -234,7 +224,8 @@ function readRegistration() {
         title: String((row && row.title) || ''),
         path: target,
         lastAt: '',
-        /* 空态兜底标记：带它的工作台（展示墙）在会话没绑定模式时顶上。只认标记不认类型。 */
+        /* 空态兜底标记：带它的工作台（空态选择器，现为应用商店）在会话没绑定模式时顶上。
+         * 只认标记不认类型；本包不内置选择器，没有这行就没有空态兜底。 */
         idleDefault: !!(row && row.config && row.config.idleDefault),
       })
     }
@@ -363,7 +354,7 @@ async function surfaceRows() {
   /* 成员资格取两个信号的或：静态入口 `/x/` 能开（200），**或**挂载自描述 `/x/__host__` 能答。
    * 只看静态入口时，「工作台真挂着、这一拍静态面读不到 / 还没起来」会把整面墙抽空——2026-12-11
    * 套件目录迁移后运行中的旧宿主就是这种形状（六个工作台 __host__ 全 200、静态入口全 404，
-   * 主区连默认展示墙都没了）。两者都不通的（反注册 / 卸载 / 别 profile 残留）照旧下墙。
+   * 主区连空态选择器都没了）。两者都不通的（反注册 / 卸载 / 别 profile 残留）照旧不出现在 /state。
    *
    * 探测分两轮跑：第一轮并行探所有入口（健康宿主只花这一轮）；只有入口不通的才补探自描述，
    * 避免坏一整排时 Σ(timeout) 把 `/state` 拖过客户端的看门狗。 */
@@ -458,7 +449,7 @@ async function surfaceContent(row, sid) {
 
 /** 给每行挂 `hasContent`（按会话）。没给会话 → 一律放行（旧行为）。
  * modeInfo（{kind, explicit}）给出显式认领时，被选种类那一行豁免内容闸：
- * 用户在展示墙上点了它，哪怕这个会话还没内容也要摆出来（hasContent=true，不探）。 */
+ * 用户在空态选择器上点了它，哪怕这个会话还没内容也要摆出来（hasContent=true，不探）。 */
 async function withContent(rows, sid, modeInfo) {
   const session = String(sid || '').trim()
   if (!session) return rows.map((row) => Object.assign({}, row, { hasContent: true }))
@@ -469,62 +460,6 @@ async function withContent(rows, sid, modeInfo) {
     out.push(Object.assign({}, row, { hasContent: exempt ? true : await surfaceContent(row, session) }))
   }
   return out
-}
-
-/** 内置空态展示墙行：类型无关的占位选择器。idleDefault=true 让客户端空态兜底摆它；
- * builtin=true 标明它是宿主半自带（非注册套件），hasContent 恒真（自己的页，不探活）。
- * slug='wall'：墙页面与客户端都按它把墙自己滤掉。 */
-function builtinWallRow() {
-  return {
-    id: 'wall-builtin',
-    title: '选择要做什么',
-    path: `${WALL_PREFIX}/`,
-    slug: 'wall',
-    idleDefault: true,
-    builtin: true,
-    bridgePath: '',
-    lastAt: '',
-    hasContent: true,
-  }
-}
-
-/** 读内置墙静态资源（小文件，每次现读，改完刷新即生效，不做模块级缓存）。读不到 → null。 */
-function wallAsset(name) {
-  try {
-    return fs.readFileSync(path.join(HERE, 'wall', name), 'utf8')
-  } catch {
-    return null
-  }
-}
-
-/**
- * serve 内置墙页面（前缀路由）。舞台把会话写在地址里：`/__portal_hud__/wall/s/<sid>/`，
- * 相对资源随之变成 `…/s/<sid>/app.js`。这里不依赖 service-host 剥会话段（本包直接挂
- * webServer），自己把 `/s/<sid>` 摘掉再映射到 wall/ 下的静态文件。
- */
-function handleWall(req, res) {
-  const method = String(req.method || '').toUpperCase()
-  if (method !== 'GET' && method !== 'HEAD') return send(res, 405, { ok: false, error: '只接受 GET' })
-  let pathname = '/'
-  try {
-    pathname = new URL(req.url || '/', 'http://localhost').pathname
-  } catch {
-    pathname = '/'
-  }
-  let rel = pathname.startsWith(WALL_PREFIX) ? pathname.slice(WALL_PREFIX.length) : pathname
-  rel = rel.replace(/\/s\/[A-Za-z0-9][A-Za-z0-9._~-]{0,127}(?=\/|$)/, '')
-  if (rel === '' || rel === '/') rel = '/index.html'
-  const types = {
-    '/index.html': 'text/html; charset=utf-8',
-    '/app.js': 'text/javascript; charset=utf-8',
-    '/style.css': 'text/css; charset=utf-8',
-  }
-  const type = types[rel]
-  if (!type) return send(res, 404, { ok: false, error: 'not found' })
-  const body = wallAsset(rel.slice(1))
-  if (body == null) return send(res, 503, { ok: false, error: 'wall asset missing' })
-  res.writeHead(200, { 'content-type': type, 'cache-control': 'no-store', 'content-length': Buffer.byteLength(body) })
-  res.end(method === 'HEAD' ? '' : body)
 }
 
 /** 收请求体（限长，防滥用）。 */
@@ -545,10 +480,10 @@ function readBody(req, limit = 64 * 1024) {
 }
 
 /**
- * 展示墙点选 → 显式认领会话模式。这是本包唯一的写入口，且只把写委托给 work-store：
- * 校验 kind 是此刻注册的工作台 slug（不认未注册的、不认墙自己），再调
+ * 空态选择器点选 → 显式认领会话模式。这是本包唯一的写入口，且只把写委托给 work-store：
+ * 校验 kind 是此刻注册的工作台 slug（不认未注册的），再调
  * claimSessionMode(sid, kind, 'portal-hud', {explicit:true})。底座缺席 → skipped 降级。
- * 已固化为别的种类 → ok:false + lockedTo（墙页面据此提示「请新开会话」）。
+ * 已固化为别的种类 → ok:false + lockedTo（选择器据此提示「请新开会话」）。
  */
 async function handleClaim(req, res) {
   const method = String(req.method || '').toUpperCase()
@@ -562,7 +497,6 @@ async function handleClaim(req, res) {
   const sid = String((body && body.sid) || '').trim()
   const kind = String((body && body.kind) || '').trim()
   if (!sid || !kind) return send(res, 400, { ok: false, error: '需要 sid 和 kind' })
-  if (kind === 'wall') return send(res, 400, { ok: false, error: '不能认领展示墙自身' })
   let rows = []
   try {
     rows = await surfaceRows()
@@ -608,15 +542,11 @@ async function handleState(req, res) {
     }
     /* 会话绑定的主区模式：选择由它驱动（见客户端 defaultSurfaceRow），不由「装了哪些
      * 工作台 + 谁最近用过」驱动。mode 每 sid 现算，与 surfaces 的成员/排序解耦。
-     * modeExplicit=显式认领（展示墙点选）：被选种类豁免内容闸（withContent）。 */
+     * modeExplicit=显式认领（空态选择器点选）：被选种类豁免内容闸（withContent）。 */
     const modeInfo = sessionModeInfo(sid)
     const surfaces = await withContent(await surfaceRows(), sid, modeInfo)
-    /* 内置空态墙：**恒在**——哪怕这一拍一个工作台都没探到（宿主刚起、套件目录搬家、
-     * 探活全线下、profile 里还没装 app），主区也要有这扇入口和它的自动重试，不能露空白。
-     * 装了自己的 idleDefault 套件就优先它，内置墙退位。
-     * 注意：mode 已认领后也保留这行——客户端「模式让位」要靠它在 surfaces 里认回
-     * 摆着的墙（idleDefault）才能收掉；抽掉它墙就收不掉了。 */
-    if (!surfaces.some((r) => r && r.idleDefault)) surfaces.push(builtinWallRow())
+    /* 空态选择器不由本包内置：谁在套件清单里声明 config.idleDefault，谁就是空态兜底
+     * （现为应用商店）。没装就没行，客户端空态露裸聊天窗。本包不再在 /state 里补行。 */
     /* 把探内容用的 sid 原样回给客户端：它只认「为当前会话探过的那份」，
      * 换会话后旧数据先别动窗（见客户端内容闸 effect）。 */
     send(res, 200, { ok: true, sid, mode: modeInfo.kind, modeExplicit: modeInfo.explicit, surfaces })
@@ -690,7 +620,7 @@ function deactivate() {
 }
 
 /** 单前缀分发：own-server 挂在 `/__portal_hud__`，handler 收到**完整** req.url，
- * 所以 state / claim / wall 三条路径在这里按 pathname 分派（前缀常量不改，客户端同源硬编码）。 */
+ * 所以 state / claim 两条路径在这里按 pathname 分派（前缀常量不改，客户端同源硬编码）。 */
 function route(req, res) {
   let pathname = '/'
   try {
@@ -701,7 +631,6 @@ function route(req, res) {
   const exact = pathname.replace(/\/+$/, '')
   if (exact === `${PREFIX}/state`) return handleState(req, res)
   if (exact === `${PREFIX}/claim`) return handleClaim(req, res)
-  if (pathname === WALL_PREFIX || pathname.startsWith(`${WALL_PREFIX}/`)) return handleWall(req, res)
   return send(res, 404, { ok: false, error: 'not found' })
 }
 
@@ -793,10 +722,6 @@ export const __hudInternals = {
   setProfileContext(next) {
     getProfileContext = typeof next === 'function' ? next : () => next || null
   },
-  /* 内置展示墙：空态行 + 页面 serve + 显式认领。测试可直接调 handler（伪造 req/res）。 */
-  WALL_PREFIX,
-  builtinWallRow,
   handleState,
-  handleWall,
   handleClaim,
 }

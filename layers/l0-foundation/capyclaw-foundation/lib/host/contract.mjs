@@ -22,7 +22,7 @@ export const HOST_SERVICE_CONTRACT = {
   // profile 目录（只读）：桌面宿主的 env 不带 DSH_PROFILE，宿主形态插件要读 profile 的
   // 注册表与台账只能靠 profileContext.dir；这里只交出一个目录字符串，不泄漏其余字段。
   'os.profile': ['profile', ['dir']],
-  // 已挂载工作台描述符（只读投影）：主区 HUD 要把「此刻活着的工作台」并进展示墙。
+  // 已挂载工作台描述符（只读投影）：主区 HUD 要把「此刻活着的工作台」并进 surfaces。
   // 注册/卸载仍走 tool-host 自己的入口，这里只读，不构成第二份工作台真源。
   'os.surfaces': ['surfaces', ['list']],
 }

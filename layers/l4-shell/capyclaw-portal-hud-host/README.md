@@ -2,7 +2,8 @@
 
 > 2026-12-03 从 `@capyclaw/portal-hud` 拆出（一包四职 → 浏览器包 + 宿主包）。浏览器半
 > （`client/client.js`、`capyclaw:stage` 广播、通用链接拦截、iframe 摆窗）留在
-> `@capyclaw/portal-hud`；本包只做**宿主侧只读查询 + 内置墙 serving + 认领唯一写入口**。
+> `@capyclaw/portal-hud`；本包只做**宿主侧只读查询 + 认领唯一写入口**（空态选择器不内置，
+> 由套件清单里的 `idleDefault:true` 行决定，现为应用商店）。
 > 两半之间只有 HTTP，没有事件契约；由 `@capyclaw/portal-hud` 的 `cordis.patch.yml` 插入。
 
 ## 职责
@@ -18,12 +19,11 @@
    宿主侧自探活不带渲染端凭据，鉴权拒绝同样证明前缀挂在本进程上。
    只看静态入口会让「工作台真挂着、这一拍静态面读不到」（套件目录搬家/宿主跑旧路径）把整面墙
    抽空；反注册/卸载的工作台两个都不答，照旧下墙。
-2. **内置空态展示墙**：前缀路由 `/__portal_hud__/wall/` serve `wall/` 下的静态页
-   （`/__portal_hud__/wall/s/<sid>/` 由舞台把会话写在地址里，宿主摘掉 `/s/<sid>` 映射回静态文件）。
-   **这行恒在**：哪怕这一拍一个工作台都没探到，主区也要留这扇入口和它的自动重试（不能露空白）；
-   装了 `idleDefault:true` 的套件时改用它，内置墙自动退位。
+2. **空态选择器不内置**：`surfaces` 只透传套件 `dsh-suite.json` 行上的 `config.idleDefault`；
+   会话没绑定模式时客户端摆带该标记的那一行（现为应用商店）。本包**不再**在 `/state` 里补任何
+   builtin 行，也没有 `/__portal_hud__/wall/` 路由——没装 idleDefault 套件，空态就是裸聊天窗。
 3. **`POST /__portal_hud__/claim`**：显式认领（`work-store.claimSessionMode(..., {explicit:true})`），
-   只在用户点墙卡片时发生；这是本包唯一写入口，其它全是只读。
+   只在用户点空态选择器卡片时发生；这是本包唯一写入口，其它全是只读。
 4. 诊断出口 `globalThis.__DSH_PORTAL_HUD__`：控制台可见宿主读到的行，卸载时归还；
    测试注入点 `__hudInternals` 同生命周期。
 
@@ -48,12 +48,12 @@ createPlugin({
 }, import.meta.url)
 ```
 
-- **只有一条前缀挂载**：`/__portal_hud__`。`state` / `claim` / 墙（`.../wall/...`）在 `route()`
-  里按 `req.url` 的 pathname 分派；前缀常量与客户端硬编码一致，不改。
+- **只有一条前缀挂载**：`/__portal_hud__`。`state` / `claim` 在 `route()` 里按 `req.url` 的
+  pathname 分派；前缀常量与客户端硬编码一致，不改。
 - **不再 `inject: ['webServer']`、不再 `ctx.webServer.register`**：0.3 的插件拿不到 webServer
   本体，注册由 foundation 的 own-server 适配器完成（`web.register` 只在适配器里）。
 - **origin 只从 `os.web.origin()` 读**（start 时绑定），取不到就是空串：探活会降级，但
-  `/state` 仍回 200 + surfaces（内置墙恒在），不会整条路由 503。
+  `/state` 仍回 200 + surfaces（此时 surfaces 可能为空），不会整条路由 503。
 - **宿主服务只经 ABI 只读端口**：`os.profile.dir()`（内核从宿主 `profileContext` 归一）与
   `os.surfaces.list()`（`toolHost.listSurfaces` 的只读投影），在 own-server 的 `start({ os })`
   里接入、`stop()` 里归还；`requires` 已声明 `os.web` / `os.profile` / `os.surfaces`，
@@ -72,7 +72,6 @@ npm test   # node --test "test/*.test.mjs"，每个文件独立子进程
 ```
 
 - 不要用 `--test-isolation=none`：四个文件共用进程会互相污染模块级 mock 与注册行。
-- `routes.test.mjs`：三条路由的语义（state/wall/claim，含 400/405/404 与 root 校验）。
+- `routes.test.mjs`：两条路由的语义（state/claim，含 400/405/404、/wall 已退役 404、不内置空态选择器）。
 - `surfaces.test.mjs`：surface 行推导规则（`sameOriginPath` / `mountToPath` / `readRegistration`）。
 - `teardown.test.mjs`：装载↔卸载对称（含浏览器半在 vm 里的监听/全局归还）。
-- `wall-page.test.mjs`：内置墙页（`wall/app.js`）的自愈契约。

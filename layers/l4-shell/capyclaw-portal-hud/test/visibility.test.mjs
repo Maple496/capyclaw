@@ -153,6 +153,28 @@ function installDom() {
   return { doc, win, restore() { globalThis.window = prev.window; globalThis.document = prev.document; globalThis.location = prev.location; Object.defineProperty(globalThis, 'navigator', { value: prev.navigator, configurable: true }) } }
 }
 
+/* 舞台容器桩：宿主只挂在主区容器 [class*="_mainPanel"] 下；[data-global-panel] 是可开关的显式让位信号。 */
+function installStage(dom) {
+  const frame = makeNode('div', dom.doc)
+  frame.style.position = 'relative'
+  frame.getBoundingClientRect = () => ({ left: 0, top: 0, width: 1280, height: 800, right: 1280, bottom: 800 })
+  dom.doc.body.appendChild(frame)
+  const state = { frame, globalPanel: false, panelReads: 0 }
+  dom.doc.querySelector = (selector) => {
+    if (selector.indexOf('_mainPanel') >= 0) return state.frame
+    if (selector === '[data-global-panel]') {
+      state.panelReads++
+      return state.globalPanel ? { nodeType: 1 } : null
+    }
+    return null
+  }
+  dom.doc.querySelectorAll = (selector) => {
+    const one = dom.doc.querySelector(selector)
+    return one ? [one] : []
+  }
+  return state
+}
+
 /* ── 装载浏览器半 bundle（可注入自定义 kit）───────────────────────────── */
 function loadClient(kitOverride) {
   const ReactDOM = require_('react-dom')
@@ -204,15 +226,6 @@ function instrument(dom) {
   dom.doc.removeEventListener = (t, fn) => { if (t !== 'visibilitychange') return; const i = visHandlers.indexOf(fn); if (i >= 0) visHandlers.splice(i, 1) }
   return { timers, msgHandlers, visHandlers }
 }
-function bigPanel(dom) {
-  const panel = makeNode('div', dom.doc)
-  panel.style.position = 'relative'
-  const otherPage = makeNode('div', dom.doc)
-  otherPage.getBoundingClientRect = () => ({ width: 1000, height: 772 })
-  otherPage.children = []
-  panel.children = [otherPage]
-  return { panel, otherPage }
-}
 const ONE = { id: 'ppt-workbench', path: '/capyclaw/ppt/s/AAA/', title: 'PPT' }
 
 /* ── 1. 盖住 → hidden；恢复 → foreground（display 跟着 shown）──────────── */
@@ -220,19 +233,21 @@ test('visibility：被别页盖住发 hidden，恢复发 foreground，display �
   const dom = installDom()
   const ins = instrument(dom)
   try {
-    const { panel, otherPage } = bigPanel(dom)
+    const stage = installStage(dom)
+    stage.globalPanel = true
+    const frame = stage.frame
     const stub = makeVisibilityStub()
-    const internals = loadClient({ ...WINDOW_KIT_MODULE, mainPanel: () => panel, visibility: stub.visibility })
+    const internals = loadClient({ ...WINDOW_KIT_MODULE, visibility: stub.visibility })
     const container = dom.doc.createElement('div')
     dom.doc.body.appendChild(container)
     const root = createRoot(container)
     act(() => { root.render(React.createElement(internals.EmbeddedPanel, null, React.createElement(internals.PortalWindow, { one: ONE }))) })
     assert.equal(stub.calls.created.length, 1, '应建一只 driver')
     assert.equal(stub.calls.started, 1, '应 start')
-    /* iframe 经 createPortal 画进 host（挂在 panel 下），不在 React container 里。 */
-    const iframe = findTag(panel, 'IFRAME')
+    /* iframe 经 createPortal 画进 host（挂在 frame 下），不在 React container 里。 */
+    const iframe = findStageTag(dom, 'IFRAME')
     assert.ok(iframe, '应渲染 iframe')
-    const host = panel.childNodes.find((c) => c.getAttribute && c.getAttribute('data-capyclaw-embedded-host') !== null)
+    const host = hostOf(frame)
     /* iframe 首次加载（真浏览器会自动触发 load）→ 补发当前 state；初始 hidden 由此进 iframe。 */
     act(() => { fireLoad(iframe) })
     /* 初始被盖住 → hidden，且带对 sid。 */
@@ -241,8 +256,8 @@ test('visibility：被别页盖住发 hidden，恢复发 foreground，display �
     assert.ok(states.every((m) => m.sid === 'AAA'), '信号应带 iframe 会话 sid=AAA')
     assert.ok(states.every((m) => m.type === MESSAGE), '信号 type 应为 visibility 通道')
     assert.equal(host.style.display, 'none', '盖住时 display:none')
-    /* 恢复（别页撤掉）→ 驱动两拍（让位降频隔拍量）→ foreground。 */
-    panel.children = []
+    /* 恢复（全局面板关掉）→ 驱动两拍（让位降频隔拍量）→ foreground。 */
+    stage.globalPanel = false
     const driver = stub.calls.created[0].driver
     act(() => { driver.tick(); driver.tick() })
     states = postedStates(iframe)
@@ -257,9 +272,9 @@ test('visibility：同源同型 ACK 转 notifyAck，异源/异型忽略', () => 
   const dom = installDom()
   const ins = instrument(dom)
   try {
-    const { panel } = bigPanel(dom)
+    const stage = installStage(dom)
     const stub = makeVisibilityStub()
-    const internals = loadClient({ ...WINDOW_KIT_MODULE, mainPanel: () => panel, visibility: stub.visibility })
+    const internals = loadClient({ ...WINDOW_KIT_MODULE, visibility: stub.visibility })
     const container = dom.doc.createElement('div')
     dom.doc.body.appendChild(container)
     const root = createRoot(container)
@@ -284,15 +299,15 @@ test('visibility：iframe onLoad 补发当前 state（新窗需要初始状态�
   const dom = installDom()
   const ins = instrument(dom)
   try {
-    const { panel } = bigPanel(dom)
-    panel.children = []  /* 一开始就 foreground */
+    const stage = installStage(dom)
+    const frame = stage.frame  /* 无全局面板：一开始就 foreground */
     const stub = makeVisibilityStub()
-    const internals = loadClient({ ...WINDOW_KIT_MODULE, mainPanel: () => panel, visibility: stub.visibility })
+    const internals = loadClient({ ...WINDOW_KIT_MODULE, visibility: stub.visibility })
     const container = dom.doc.createElement('div')
     dom.doc.body.appendChild(container)
     const root = createRoot(container)
     act(() => { root.render(React.createElement(internals.EmbeddedPanel, null, React.createElement(internals.PortalWindow, { one: ONE }))) })
-    const iframe = findTag(panel, 'IFRAME')
+    const iframe = findStageTag(dom, 'IFRAME')
     /* 首次加载补发当前 state（真浏览器 iframe 挂载即触发 load）。 */
     act(() => { fireLoad(iframe) })
     const before = postedStates(iframe).length
@@ -311,9 +326,9 @@ test('visibility：卸载 stop driver、账本摘监听、清全部定时器', (
   const dom = installDom()
   const ins = instrument(dom)
   try {
-    const { panel } = bigPanel(dom)
+    const stage = installStage(dom)
     const stub = makeVisibilityStub()
-    const internals = loadClient({ ...WINDOW_KIT_MODULE, mainPanel: () => panel, visibility: stub.visibility })
+    const internals = loadClient({ ...WINDOW_KIT_MODULE, visibility: stub.visibility })
     const container = dom.doc.createElement('div')
     dom.doc.body.appendChild(container)
     const root = createRoot(container)
@@ -334,33 +349,28 @@ test('visibility：driver 模式整页隐藏跳过布局、让位时降频', () 
   const dom = installDom()
   const ins = instrument(dom)
   try {
-    let layoutReads = 0
-    const panel = makeNode('div', dom.doc)
-    panel.style.position = 'relative'
-    const otherPage = makeNode('div', dom.doc)
-    otherPage.getBoundingClientRect = () => { layoutReads++; return { width: 1000, height: 772 } }
-    otherPage.children = []
-    panel.children = [otherPage]
+    const stage = installStage(dom)
+    stage.globalPanel = true
     const stub = makeVisibilityStub()
-    const internals = loadClient({ ...WINDOW_KIT_MODULE, mainPanel: () => panel, visibility: stub.visibility })
+    const internals = loadClient({ ...WINDOW_KIT_MODULE, visibility: stub.visibility })
     const container = dom.doc.createElement('div')
     dom.doc.body.appendChild(container)
     const root = createRoot(container)
     act(() => { root.render(React.createElement(internals.EmbeddedPanel, null, React.createElement(internals.PortalWindow, { one: ONE }))) })
     const driver = stub.calls.created[0].driver
-    /* 已让位：每 2 拍量一次（4 拍 ⇒ 2 次布局读）。 */
-    const before = layoutReads
+    /* 已让位：每 2 拍量一次（4 拍 ⇒ 2 次信号读）。 */
+    const before = stage.panelReads
     act(() => { for (let i = 0; i < 4; i++) driver.tick() })
-    assert.equal(layoutReads - before, 2, '让位时降频：4 拍只量 2 次')
-    /* 整页隐藏：拍再多也不读布局。 */
+    assert.equal(stage.panelReads - before, 2, '让位时降频：4 拍只量 2 次')
+    /* 整页隐藏：拍再多也不读信号。 */
     dom.doc.hidden = true
-    const hiddenBefore = layoutReads
+    const hiddenBefore = stage.panelReads
     act(() => { for (let i = 0; i < 6; i++) driver.tick() })
-    assert.equal(layoutReads, hiddenBefore, '整页隐藏跳过 getBoundingClientRect')
+    assert.equal(stage.panelReads, hiddenBefore, '整页隐藏跳过信号判读')
     /* 回可见：visibilitychange 立即补判一次。 */
     dom.doc.hidden = false
     act(() => { ins.visHandlers.forEach((fn) => fn()) })
-    assert.equal(layoutReads, hiddenBefore + 1, '回可见立即补判一次')
+    assert.equal(stage.panelReads, hiddenBefore + 1, '回可见立即补判一次')
     act(() => { root.unmount() })
   } finally { dom.restore() }
 })
@@ -370,24 +380,26 @@ test('visibility：WINDOW_KIT.visibility 缺失时退回原 display 轮询（不
   const dom = installDom()
   const ins = instrument(dom)
   try {
-    const { panel } = bigPanel(dom)
+    const stage = installStage(dom)
+    stage.globalPanel = true
+    const frame = stage.frame
     /* 不注入 visibility：模拟并行底座未落地（真实 kit 现已含 visibility，须显式剥掉）。 */
-    const fallbackKit = { ...WINDOW_KIT_MODULE, mainPanel: () => panel }
+    const fallbackKit = { ...WINDOW_KIT_MODULE }
     delete fallbackKit.visibility
     const internals = loadClient(fallbackKit)
     const container = dom.doc.createElement('div')
     dom.doc.body.appendChild(container)
     const root = createRoot(container)
     act(() => { root.render(React.createElement(internals.EmbeddedPanel, null, React.createElement(internals.PortalWindow, { one: ONE }))) })
-    const host = panel.childNodes.find((c) => c.getAttribute && c.getAttribute('data-capyclaw-embedded-host') !== null)
+    const host = hostOf(frame)
     const tick = ins.timers.find((t) => t.ms === 200)
     assert.ok(tick, '缺失时应保留原 200ms display 轮询')
     assert.equal(host.style.display, 'none', '盖住时仍 display:none')
-    panel.children = []
+    stage.globalPanel = false
     /* 回可见补判走 visibilitychange（旧 onVis 立即 check，不受降频摆布）。 */
     act(() => { ins.visHandlers.forEach((fn) => fn()) })
     assert.equal(host.style.display, 'block', '恢复后 display:block')
-    const iframe = findTag(panel, 'IFRAME')
+    const iframe = findStageTag(dom, 'IFRAME')
     assert.equal(postedStates(iframe).length, 0, '缺失时不发 visibility 信号')
     act(() => { root.unmount() })
     assert.ok(ins.timers.every((t) => t.cleared), '卸载清全部定时器')
@@ -464,8 +476,19 @@ function mountStage(dom, internals, Spy) {
   act(() => { root.render(React.createElement(internals.EmbeddedPanel, null, React.createElement(Spy))) })
   return root
 }
-function hostOf(panel) {
-  return panel.childNodes.find((c) => c.getAttribute && c.getAttribute('data-capyclaw-embedded-host') !== null)
+/* 2026-12-16 方案 B：舞台宿主住 CapyClaw 自有舞台层（body 下 div[data-capyclaw-stage-layer]），
+   不再挂 DSH 的主区容器 —— 切会话重建主区子树碰不到它，iframe 不重载。 */
+function stageLayerOf(doc) {
+  return doc.body.childNodes.find((c) => c.getAttribute && c.getAttribute('data-capyclaw-stage-layer') !== null) || null
+}
+function hostOf(frame) {
+  const doc = (frame && frame.ownerDocument) || globalThis.document
+  const layer = doc && doc.body ? stageLayerOf(doc) : null
+  return layer ? (layer.childNodes.find((c) => c.getAttribute && c.getAttribute('data-capyclaw-embedded-host') !== null) || null) : null
+}
+function findStageTag(dom, tag) {
+  const layer = stageLayerOf(dom.doc)
+  return layer ? findTag(layer, tag) : null
 }
 function ackOf(ins, state) {
   act(() => { ins.msgHandlers.forEach((fn) => fn({ origin: 'http://x', data: { type: ACK_MESSAGE, state, sid: 'AAA' } })) })
@@ -481,24 +504,25 @@ test('visibility 阶段2：久藏真卸载 iframe（host/账本保留），回�
   const ins = instrument(dom)
   const clock = installClock(dom)
   try {
-    const { panel } = bigPanel(dom)
-    dom.doc.body.appendChild(panel)  /* host 保持 isConnected，避免 500ms 重挂干扰 */
+    const stage = installStage(dom)
+    stage.globalPanel = true
+    const frame = stage.frame  /* frame 已 append 进 body：host 保持 isConnected，避免 500ms 重挂干扰 */
     const timed = makeTimedVisibility({ detachAfterMs: 1000, visibilityAckTimeoutMs: 300, hiddenGraceMs: 50 })
-    const internals = loadClient({ ...WINDOW_KIT_MODULE, mainPanel: () => panel, visibility: timed.visibility })
+    const internals = loadClient({ ...WINDOW_KIT_MODULE, visibility: timed.visibility })
     /* 预置账本几何：detach 不得动它（位置/尺寸是几何真源）。 */
     const geometry = { x: 10, y: 20, w: 300, h: 400, meta: { kind: 'surface', path: ONE.path, sessionId: 'AAA', url: ONE.path } }
     internals.store.set({ panels: { 'ppt-workbench': geometry }, order: ['ppt-workbench'] })
     const { holder, Spy } = spyPortal(internals, ONE)
     const root = mountStage(dom, internals, Spy)
-    const iframe = findTag(panel, 'IFRAME')
-    const host = hostOf(panel)
+    const iframe = findStageTag(dom, 'IFRAME')
+    const host = hostOf(frame)
     assert.ok(iframe && host, '初始应有 iframe 与 host')
     act(() => { fireLoad(iframe) })
     ackOf(ins, 'hidden')  /* 回执 hidden，避免 ack 兜底干扰久藏卸载 */
     /* 久藏 ≥ detachAfterMs → detached：真卸载 iframe。 */
     act(() => { clock.advance(1400) })
-    assert.equal(findTag(panel, 'IFRAME'), null, 'detached 应摘除 iframe')
-    assert.ok(panel.childNodes.includes(host), 'host 容器保留')
+    assert.equal(findStageTag(dom, 'IFRAME'), null, 'detached 应摘除 iframe')
+    assert.ok(stageLayerOf(dom.doc).childNodes.includes(host), 'host 容器保留（在舞台层里）')
     assert.equal(holder.bridge.detached, true, '桥标记 detached')
     assert.equal(holder.bridge.frame, null, '卸载后 contentWindow 置空')
     assert.ok(postedStates(iframe).some((m) => m.state === 'detached'), '卸载前发一次 detached')
@@ -507,16 +531,16 @@ test('visibility 阶段2：久藏真卸载 iframe（host/账本保留），回�
     const detachedCount = postedStates(iframe).length
     act(() => { clock.advance(2000) })
     assert.equal(postedStates(iframe).length, detachedCount, 'detached 后不再发信号')
-    assert.equal(findTag(panel, 'IFRAME'), null, '仍卸载')
+    assert.equal(findStageTag(dom, 'IFRAME'), null, '仍卸载')
     /* 防御：detached 期间的 ack 超时只计数，不重载/不重建。 */
     const timeoutsBefore = holder.bridge.ackTimeouts
     act(() => { timed.created[0].opts.onAckTimeout('foreground') })
     assert.equal(holder.bridge.ackTimeouts, timeoutsBefore + 1, 'detached 兜底计数照旧')
-    assert.equal(findTag(panel, 'IFRAME'), null, 'detached 兜底不重建')
+    assert.equal(findStageTag(dom, 'IFRAME'), null, 'detached 兜底不重建')
     /* 回可见 → 重建还原原 src（含会话段），onLoad 补发当前态。 */
-    panel.children = []
+    stage.globalPanel = false
     act(() => { clock.advance(600) })
-    const rebuilt = findTag(panel, 'IFRAME')
+    const rebuilt = findStageTag(dom, 'IFRAME')
     assert.ok(rebuilt, '回可见应重建 iframe')
     assert.notEqual(rebuilt, iframe, '重建是新节点')
     assert.ok(rebuilt.getAttribute('src').indexOf('/capyclaw/ppt/s/AAA/') >= 0, '重建还原原 src（含会话段）')
@@ -538,19 +562,18 @@ test('visibility 阶段2：ack 超时兜底重载一次，同态不连环重载�
   const ins = instrument(dom)
   const clock = installClock(dom)
   try {
-    const { panel } = bigPanel(dom)
-    panel.children = []  /* 一开始就 foreground */
-    dom.doc.body.appendChild(panel)
+    const stage = installStage(dom)
+    const frame = stage.frame  /* 无全局面板：一开始就 foreground */
     const timed = makeTimedVisibility({ visibilityAckTimeoutMs: 300, detachAfterMs: 120000 })
-    const internals = loadClient({ ...WINDOW_KIT_MODULE, mainPanel: () => panel, visibility: timed.visibility })
+    const internals = loadClient({ ...WINDOW_KIT_MODULE, visibility: timed.visibility })
     const { holder, Spy } = spyPortal(internals, ONE)
     const root = mountStage(dom, internals, Spy)
-    const iframe = findTag(panel, 'IFRAME')
+    const iframe = findStageTag(dom, 'IFRAME')
     act(() => { fireLoad(iframe) })  /* 已加载，无 ack */
     /* 300ms 无 ack → 兜底重载一次。 */
     act(() => { clock.advance(300) })
     assert.equal(holder.bridge.ackTimeouts, 1, '兜底计数 1')
-    const reloaded = findTag(panel, 'IFRAME')
+    const reloaded = findStageTag(dom, 'IFRAME')
     assert.ok(reloaded && reloaded !== iframe, '兜底应换 key 重挂 iframe')
     assert.ok(reloaded.getAttribute('src').indexOf('/capyclaw/ppt/s/AAA/') >= 0, '重载还原原 src')
     act(() => { fireLoad(reloaded) })
@@ -561,10 +584,10 @@ test('visibility 阶段2：ack 超时兜底重载一次，同态不连环重载�
     ackOf(ins, 'background')
     dom.doc.hasFocus = () => true
     act(() => { clock.advance(200) })  /* 重新 commit foreground，挂新 ack 等待 */
-    const beforeNode = findTag(panel, 'IFRAME')
+    const beforeNode = findStageTag(dom, 'IFRAME')
     act(() => { clock.advance(300) })  /* foreground 再次超时 */
     assert.equal(holder.bridge.ackTimeouts, 2, '同态再超时计数照旧')
-    assert.equal(findTag(panel, 'IFRAME'), beforeNode, '同态只兜底一次：不第二次重载')
+    assert.equal(findStageTag(dom, 'IFRAME'), beforeNode, '同态只兜底一次：不第二次重载')
     /* ack 复位同态标记后，再离开/回来超时 → 允许第二次兜底。 */
     ackOf(ins, 'foreground')
     dom.doc.hasFocus = () => false
@@ -574,7 +597,7 @@ test('visibility 阶段2：ack 超时兜底重载一次，同态不连环重载�
     act(() => { clock.advance(200) })
     act(() => { clock.advance(300) })
     assert.equal(holder.bridge.ackTimeouts, 3, 'ack 复位后再超时计数 3')
-    assert.notEqual(findTag(panel, 'IFRAME'), beforeNode, 'ack 复位后允许第二次兜底重载')
+    assert.notEqual(findStageTag(dom, 'IFRAME'), beforeNode, 'ack 复位后允许第二次兜底重载')
     act(() => { root.unmount() })
     assertNoTimerLeak(clock)
   } finally { clock.restore(); dom.restore() }
@@ -586,18 +609,17 @@ test('visibility 阶段2：两次兜底重载之间冷却 ≥5s（冷却内跨�
   const ins = instrument(dom)
   const clock = installClock(dom)
   try {
-    const { panel } = bigPanel(dom)
-    panel.children = []
-    dom.doc.body.appendChild(panel)
+    const stage = installStage(dom)
+    const frame = stage.frame
     const timed = makeTimedVisibility({ visibilityAckTimeoutMs: 300, detachAfterMs: 120000 })
-    const internals = loadClient({ ...WINDOW_KIT_MODULE, mainPanel: () => panel, visibility: timed.visibility })
+    const internals = loadClient({ ...WINDOW_KIT_MODULE, visibility: timed.visibility })
     const { holder, Spy } = spyPortal(internals, ONE)
     const root = mountStage(dom, internals, Spy)
-    const iframe = findTag(panel, 'IFRAME')
+    const iframe = findStageTag(dom, 'IFRAME')
     act(() => { fireLoad(iframe) })
     act(() => { clock.advance(300) })  /* 兜底 #1（foreground），bailedAt=T1 */
     assert.equal(holder.bridge.ackTimeouts, 1)
-    const first = findTag(panel, 'IFRAME')
+    const first = findStageTag(dom, 'IFRAME')
     assert.notEqual(first, iframe, '兜底 #1 重载')
     ackOf(ins, 'foreground')  /* 复位同态标记，让冷却成为唯一护栏 */
     act(() => { fireLoad(first) })
@@ -606,14 +628,14 @@ test('visibility 阶段2：两次兜底重载之间冷却 ≥5s（冷却内跨�
     act(() => { clock.advance(200) })
     act(() => { clock.advance(300) })
     assert.equal(holder.bridge.ackTimeouts, 2, '冷却内超时计数照旧')
-    assert.equal(findTag(panel, 'IFRAME'), first, '冷却内不重载')
+    assert.equal(findStageTag(dom, 'IFRAME'), first, '冷却内不重载')
     /* 越过冷却后回 foreground 超时 → 允许兜底 #2。 */
     act(() => { clock.advance(4600) })
     dom.doc.hasFocus = () => true
     act(() => { clock.advance(200) })
     act(() => { clock.advance(300) })
     assert.equal(holder.bridge.ackTimeouts, 3, '冷却后超时计数 3')
-    assert.notEqual(findTag(panel, 'IFRAME'), first, '冷却后允许兜底 #2 重载')
+    assert.notEqual(findStageTag(dom, 'IFRAME'), first, '冷却后允许兜底 #2 重载')
     act(() => { root.unmount() })
     assertNoTimerLeak(clock)
   } finally { clock.restore(); dom.restore() }
@@ -625,25 +647,24 @@ test('visibility 阶段2：iframe 未加载时 ack 超时跳过重载，加载�
   const ins = instrument(dom)
   const clock = installClock(dom)
   try {
-    const { panel } = bigPanel(dom)
-    panel.children = []
-    dom.doc.body.appendChild(panel)
+    const stage = installStage(dom)
+    const frame = stage.frame
     const timed = makeTimedVisibility({ visibilityAckTimeoutMs: 300, detachAfterMs: 120000 })
-    const internals = loadClient({ ...WINDOW_KIT_MODULE, mainPanel: () => panel, visibility: timed.visibility })
+    const internals = loadClient({ ...WINDOW_KIT_MODULE, visibility: timed.visibility })
     const { holder, Spy } = spyPortal(internals, ONE)
     const root = mountStage(dom, internals, Spy)
-    const iframe = findTag(panel, 'IFRAME')
+    const iframe = findStageTag(dom, 'IFRAME')
     /* 未 fireLoad（loaded=false）：超时只计数，不重载。 */
     act(() => { clock.advance(300) })
     assert.equal(holder.bridge.ackTimeouts, 1, '未加载超时计数照旧')
-    assert.equal(findTag(panel, 'IFRAME'), iframe, '未加载不重载')
+    assert.equal(findStageTag(dom, 'IFRAME'), iframe, '未加载不重载')
     /* 加载后切 background 超时 → 兜底重载。 */
     act(() => { fireLoad(iframe) })
     dom.doc.hasFocus = () => false
     act(() => { clock.advance(200) })
     act(() => { clock.advance(300) })
     assert.equal(holder.bridge.ackTimeouts, 2, '加载后超时计数 2')
-    assert.notEqual(findTag(panel, 'IFRAME'), iframe, '加载后兜底重载')
+    assert.notEqual(findStageTag(dom, 'IFRAME'), iframe, '加载后兜底重载')
     act(() => { root.unmount() })
     assertNoTimerLeak(clock)
   } finally { clock.restore(); dom.restore() }
@@ -654,31 +675,32 @@ test('visibility 阶段2：底座缺失时长藏不卸载 iframe、不发信号�
   const dom = installDom()
   const ins = instrument(dom)
   try {
-    const { panel } = bigPanel(dom)
-    dom.doc.body.appendChild(panel)
-    const fallbackKit = { ...WINDOW_KIT_MODULE, mainPanel: () => panel }
+    const stage = installStage(dom)
+    stage.globalPanel = true
+    const frame = stage.frame
+    const fallbackKit = { ...WINDOW_KIT_MODULE }
     delete fallbackKit.visibility
     const internals = loadClient(fallbackKit)
     const container = dom.doc.createElement('div')
     dom.doc.body.appendChild(container)
     const root = createRoot(container)
     act(() => { root.render(React.createElement(internals.EmbeddedPanel, null, React.createElement(internals.PortalWindow, { one: ONE }))) })
-    const iframe = findTag(panel, 'IFRAME')
-    const host = hostOf(panel)
+    const iframe = findStageTag(dom, 'IFRAME')
+    const host = hostOf(frame)
     assert.ok(iframe, '降级仍渲染 iframe')
     assert.equal(host.style.display, 'none', '盖住 display:none')
     /* 手动驱动 200ms 轮询很多拍（模拟长藏）：iframe 不卸载、不发信号。 */
     const tick = ins.timers.find((t) => t.ms === 200)
     assert.ok(tick, '降级保留 200ms display 轮询')
     act(() => { for (let i = 0; i < 80; i++) tick.fn() })
-    assert.equal(findTag(panel, 'IFRAME'), iframe, '降级长藏不卸载 iframe')
+    assert.equal(findStageTag(dom, 'IFRAME'), iframe, '降级长藏不卸载 iframe')
     assert.equal(postedStates(iframe).length, 0, '降级不发 visibility 信号')
     assert.equal(host.style.display, 'none', '长藏仍 display:none')
     /* 回可见：display 恢复，iframe 仍是原节点（无重建）。 */
-    panel.children = []
+    stage.globalPanel = false
     act(() => { ins.visHandlers.forEach((fn) => fn()) })
     assert.equal(host.style.display, 'block', '回可见 display:block')
-    assert.equal(findTag(panel, 'IFRAME'), iframe, '降级回可见不重建')
+    assert.equal(findStageTag(dom, 'IFRAME'), iframe, '降级回可见不重建')
     act(() => { root.unmount() })
     assert.ok(ins.timers.every((t) => t.cleared), '卸载清全部定时器')
   } finally { dom.restore() }

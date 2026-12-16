@@ -29,11 +29,11 @@ const PROBE_NAME = '@capyclaw/capyclaw-framework-probe'
 // The CapyClaw environment manager (`capyclaw`, tools `capyclaw_*`) was REMOVED from the framework
 // members on 2026-12-10: phase A asserts it is gone, it must never come back through this bundle.
 const SUITES = [
-  { name: '@capyclaw/ppt-suite', version: '2.5.82', tool: 'ppt_capabilities', domain: 'ppt' },
-  { name: '@capyclaw/browser-suite', version: '0.2.51', tool: 'browser_capabilities', domain: 'browser' },
-  { name: '@capyclaw/canvas-suite', version: '0.3.54', tool: 'canvas_capabilities', domain: 'canvas' },
-  { name: '@capyclaw/rsp-suite', version: '0.1.8', tool: 'rsp_capabilities', domain: 'rsp' },
-  { name: '@capyclaw/mail-suite', version: '0.1.1', tool: 'mail_status', domain: 'mail' },
+  { name: '@capyclaw/ppt-suite', version: '2.5.83', tool: 'ppt_capabilities', domain: 'ppt' },
+  { name: '@capyclaw/browser-suite', version: '0.2.52', tool: 'browser_capabilities', domain: 'browser' },
+  { name: '@capyclaw/canvas-suite', version: '0.3.55', tool: 'canvas_capabilities', domain: 'canvas' },
+  { name: '@capyclaw/rsp-suite', version: '0.1.9', tool: 'rsp_capabilities', domain: 'rsp' },
+  { name: '@capyclaw/mail-suite', version: '0.1.2', tool: 'mail_status', domain: 'mail' },
   
 ]
 const BASE_SERVICES = ['@capyclaw/foundation', '@capyclaw/tool-host', '@capyclaw/service-host', '@capyclaw/asset-service', '@capyclaw/service-broker', '@capyclaw/editor-host']

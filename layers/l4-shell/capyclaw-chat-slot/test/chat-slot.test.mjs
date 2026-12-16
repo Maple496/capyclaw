@@ -719,6 +719,27 @@ test('0.3 结构：外部 window-kit 与内联兜底命中同一个节点（判�
   dispose()
 })
 
+test('切会话瞬态：会话面板量不出尺寸时保持原地不动，绝不把 AppFrame 的 _mainPanel 当聊天窗钉走', () => {
+  const env = scene03({ realKit: true })
+  env.mainPanel.setAttribute('class', 'mP3x-q_mainPanel') /* DSH AppFrame 主区外壳的真实类名记号 */
+  /* 模拟切会话那一两拍：正文节点在，但页签与会话面板根还没量出尺寸。 */
+  sized(env.tabs, 500, 90, 0, 0)
+  sized(env.root, 420, 76, 0, 0)
+  const dispose = env.module.install(env.ctx)
+  assert.equal(env.mainPanel.hasAttribute(env.module.PANEL_ATTR), false,
+    '_mainPanel 是宿主布局，不能被打上聊天窗标记（fixed 会把舞台几何一起带进左列）')
+  assert.equal(env.root.hasAttribute(env.module.PANEL_ATTR), false, '面板量不出尺寸先不钉')
+  assert.equal(dockVars(env.doc).width, '', '不该写任何停靠几何变量')
+
+  /* 下一拍尺寸恢复 → 正常停靠（不是永久瘫痪）。 */
+  sized(env.tabs, 500, 90, 210, 28)
+  sized(env.root, 420, 76, 1500, 964)
+  fire()
+  assert.ok(env.root.hasAttribute(env.module.PANEL_ATTR), '尺寸恢复后停靠照常生效')
+  assert.equal(env.mainPanel.hasAttribute(env.module.PANEL_ATTR), false)
+  dispose()
+})
+
 test('hero（无正文、有页签）：继续等，不弹「找不到会话面板」红条', () => {
   const env = scene03({ realKit: true, content: false })
   const dispose = env.module.install(env.ctx)

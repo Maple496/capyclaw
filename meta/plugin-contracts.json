@@ -28,7 +28,7 @@
     {
       "name": "@capyclaw/wall-workbench",
       "kind": "package",
-      "reason": "已退役（2026-12-11，随 ../capyclaw-app-suites/layers/l3-suites/wall 删除）；主区空态选择器由 @capyclaw/portal-hud-host 的内置墙承担，不再有独立展示墙套件"
+      "reason": "已退役（2026-12-11，随 ../capyclaw-app-suites/layers/l3-suites/wall 删除）；框架内置墙亦于 2026-12-16 退役，主区空态选择器由应用商店套件（app-store-workbench，config.idleDefault:true）承担"
     },
     {
       "name": "@capyclaw/caption-map-macos",
@@ -165,6 +165,14 @@
       "status": "installed",
       "readers": "@capyclaw/portal-hud",
       "note": "独占全局，卸载归还"
+    },
+    {
+      "kind": "window-global",
+      "name": "__CAPYCLAW_SESSION_ID__",
+      "owner": "@capyclaw/foundation",
+      "status": "installed",
+      "readers": "@capyclaw/foundation",
+      "note": "当前会话段：内核 visibility.js 收到换会话指令时就地改写，表面页面据此换数据而不整页重载"
     },
     {
       "kind": "window-event",

@@ -34,12 +34,13 @@ window.__ModuleLoader__.load({
      * 候选顺序（先命中先赢；同级取面积最大；每级都判 display/visibility + 非零面积）：
      *   ① 页签与正文的最近共同祖先      ② 正文的父节点
      *   ③ 正文往上第一个可见且 ≥120×80 的祖先
-     *   ④ 含会话记号的 [data-global-panel]  ⑤ 含会话记号的 [class*="_mainPanel"]
+     * AppFrame 的主区外壳（[class*="_mainPanel"] / [data-global-panel]）是宿主布局，
+     * **永远不是锚点候选**：chat-slot 给它加 position:fixed 会把舞台几何一起带进聊天列
+     * （切会话瞬态「主区内容先缩进聊天列」的根因）。量不到会话面板就返回 null 等下一拍。
      * 都不到阈值时 node 返回 null，但每一级的实测尺寸都留在 tried 里，红条文案直接用。
      */
     var CONVERSATION_CONTENT = '[data-conversation-content]'
     var CONVERSATION_TABS = '[data-conversation-tabs]'
-    var CONVERSATION_MARKERS = '[data-conversation-content],[data-conversation-tabs],[data-conversation-session]'
     var CONVERSATION_SHELL_MARKERS = '[data-conversation-tabs],[data-conversation-session]'
     var CONVERSATION_MIN_WIDTH = 120
     var CONVERSATION_MIN_HEIGHT = 80
@@ -86,6 +87,19 @@ window.__ModuleLoader__.load({
       }
     }
 
+    /* AppFrame 的主区外壳：它是宿主布局，不是会话面板；锚点行走必须在此止步。 */
+    function kitIsAppShell(node) {
+      if (!node) return false
+      try {
+        if (typeof node.hasAttribute === 'function' && node.hasAttribute('data-global-panel')) return true
+        var cls = ''
+        if (typeof node.getAttribute === 'function') cls = node.getAttribute('class') || ''
+        if (!cls && typeof node.className === 'string') cls = node.className
+        if (cls.indexOf('_mainPanel') >= 0) return true
+      } catch (error) { /* 属性读不出来就不算外壳 */ }
+      return false
+    }
+
     function kitIsPageRoot(node) {
       if (!node) return true
       try {
@@ -94,7 +108,7 @@ window.__ModuleLoader__.load({
           if (document.documentElement && node === document.documentElement) return true
         }
       } catch (error) { /* 忽略 */ }
-      return false
+      return kitIsAppShell(node)
     }
 
     /* 节点子树里有没有**看得见**的页签（页签被 display:none 藏起来不算面板证据）。 */
@@ -119,19 +133,6 @@ window.__ModuleLoader__.load({
         depth += 1
       }
       return null
-    }
-
-    /* ④/⑤ 的候选：容器本身要含会话记号，否则全局插件页也会被当成会话面板。 */
-    function kitContainersWithConversation(selector) {
-      var list = kitQueryAll(selector)
-      var out = []
-      for (var index = 0; index < list.length; index += 1) {
-        var node = list[index]
-        var has = false
-        try { has = typeof node.querySelector === 'function' && !!node.querySelector(CONVERSATION_MARKERS) } catch (error) { has = false }
-        if (has) out.push(node)
-      }
-      return out
     }
 
     /*
@@ -375,14 +376,6 @@ window.__ModuleLoader__.load({
             }
           }
           best = kitPickAnchor('ancestor', ancestors, tried, seen)
-        }
-
-        /* ④ 全局面板容器 / ⑤ 主区外壳（都只在确实含会话记号时才认，否则插件页或
-         *    hero 的整块主区会被错当会话面板）。这两级只在**有正文**时兜底：
-         *    正文在、但它的祖先都量不出来（粘在 display:contents 链上）才轮到外壳。 */
-        if (!best && contents.length) {
-          best = kitPickAnchor('panel', kitContainersWithConversation('[data-global-panel]'), tried, seen)
-          if (!best) best = kitPickAnchor('main', kitContainersWithConversation('[class*="_mainPanel"]'), tried, seen)
         }
 
         /* 没有正文时：有页签/会话记号 = 会话还在（hero 或首屏）。shell 取「页签附近

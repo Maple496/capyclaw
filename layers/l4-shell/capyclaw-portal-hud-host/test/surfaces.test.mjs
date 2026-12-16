@@ -135,7 +135,7 @@ test('DSH_PROFILE 缺席：注册表读不到，同源台账兜底候选（桌�
 test('profileContext 服务在场：桌面宿主 env 无 DSH_PROFILE 仍读得到注册（根因修复）', async () => {
   /* 桌面宿主进程 env 不带 DSH_PROFILE（它只注入 shell 子进程），但 runProfile 进程内
    * 必提供 profileContext{name,dir}。profileDir 优先认服务 dir → readRegistration 读得到
-   * manifest → 老工作台（rsp）经并集上墙，example 的 idleDefault 读出 → 内置墙退位。 */
+   * manifest → 老工作台（rsp）经并集上墙，example 的 idleDefault 读出（空态选择器由它承担）。 */
   writeRegistration(
     ['@capyclaw/rsp-suite', '@capyclaw/example-suite'],
     {
@@ -158,7 +158,7 @@ test('profileContext 服务在场：桌面宿主 env 无 DSH_PROFILE 仍读得�
     const rows = await surfaceRows()
     assert.deepEqual(rows.map((one) => one.path).sort(), ['/capyclaw/example/', '/capyclaw/ppt/', '/capyclaw/rsp/'], '老工作台 rsp 经并集上墙')
     const wall = rows.find((one) => one.id === 'example-workbench')
-    assert.equal(wall.idleDefault, true, 'manifest 的 idleDefault 读出 → 内置墙退位')
+    assert.equal(wall.idleDefault, true, 'manifest 的 idleDefault 读出 → 空态选择器由该套件承担')
   } finally {
     process.env.DSH_PROFILE = saved
     setProfileContext(null)
@@ -182,7 +182,7 @@ test('注册多个工作台都呈现，类型无关（ppt/canvas/excel 同一条
   assert.deepEqual(rows.map((one) => one.path).sort(), ['/capyclaw/canvas/', '/capyclaw/excel/', '/capyclaw/ppt/'])
 })
 
-test('一个都没注册、也没挂载：surfaceRows 为空（墙由 handleState 恒补，不在这里造）', async () => {
+test('一个都没注册、也没挂载：surfaceRows 为空（/state 也不补行，空态由 idleDefault 套件提供）', async () => {
   writeLedger([]) /* 无历史候选 */
   writeRegistration([], {}) /* 也没注册任何套件 */
   setProbe(async () => true)
@@ -216,12 +216,12 @@ test('探不通的注册工作台直接不出现，行里只有相对路径', as
   assert.equal(rows[0].title, 'PPT 工作台', '标题从台账补')
 })
 
-test('idleDefault 标记透传：展示墙行带 idleDefault:true，普通工作台不带', async () => {
+test('idleDefault 标记透传：空态选择器行带 idleDefault:true，普通工作台不带', async () => {
   writeRegistration(
     ['@capyclaw/ppt-suite', '@capyclaw/example-suite'],
     {
       '@capyclaw/ppt-suite': suiteRows('ppt-workbench', '/capyclaw/ppt'),
-      /* 展示墙：config.idleDefault=true，类型无关只认标记。 */
+      /* 空态选择器（现为应用商店）：config.idleDefault=true，类型无关只认标记。 */
       '@capyclaw/example-suite': [{ id: 'example-workbench', name: '@capyclaw/example-workbench', config: { mountPath: '/capyclaw/example', idleDefault: true } }],
     },
   )

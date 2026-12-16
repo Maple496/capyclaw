@@ -71,14 +71,14 @@ window.__ModuleLoader__.load({
        * 0.3 起「页签」在 header 子树、「正文」在 body 子树，面板根 = 两者最近的共同
        * 祖先；正文的父节点可能只是 display:contents 包装（量出 0×0），旧判据「正文
        * 的父节点」就是死在这一层。候选：① 共同祖先 ② 正文父节点
-       * ③ 正文往上第一个可见且 ≥120×80 的祖先 ④ 含会话记号的 [data-global-panel]
-       * ⑤ 含会话记号的 [class*="_mainPanel"]。都不到阈值 → node:null + 每级实测尺寸。
+       * ③ 正文往上第一个可见且 ≥120×80 的祖先。AppFrame 的主区外壳（_mainPanel /
+       * data-global-panel）是宿主布局，永远不是候选——给它加 position:fixed 会把
+       * 舞台几何一起带进聊天列（切会话瞬态闪进聊天列的根因）。都不到阈值 → node:null + 每级实测尺寸。
        *
        * macOS 的 boot graph 不加载 window-kit，所以这份内联移植必须存在；顺序与阈值由
        * test/chat-slot.test.mjs 的 parity 用例和底座逐级对齐——改一边就会红。 */
       var ANCHOR_CONTENT = '[data-conversation-content]'
       var ANCHOR_TABS = '[data-conversation-tabs]'
-      var ANCHOR_MARKERS = '[data-conversation-content],[data-conversation-tabs],[data-conversation-session]'
       var ANCHOR_SHELL = '[data-conversation-tabs],[data-conversation-session]'
       var ANCHOR_MIN_W = 120
       var ANCHOR_MIN_H = 80
@@ -105,12 +105,24 @@ window.__ModuleLoader__.load({
         var hidden = display === 'none' || visibility === 'hidden' || visibility === 'collapse'
         return { width: box.width, height: box.height, display: display, visible: !hidden && box.width > 0 && box.height > 0 }
       }
+      /* AppFrame 的主区外壳：宿主布局，不是会话面板；锚点行走必须在此止步。 */
+      function anchorIsAppShell(node) {
+        if (!node) return false
+        try {
+          if (typeof node.hasAttribute === 'function' && node.hasAttribute('data-global-panel')) return true
+          var cls = ''
+          if (typeof node.getAttribute === 'function') cls = node.getAttribute('class') || ''
+          if (!cls && typeof node.className === 'string') cls = node.className
+          if (cls.indexOf('_mainPanel') >= 0) return true
+        } catch (error) { /* 属性读不出来就不算外壳 */ }
+        return false
+      }
       function anchorIsRoot(node) {
         try {
           if (document.body && node === document.body) return true
           if (document.documentElement && node === document.documentElement) return true
         } catch (error) { /* 忽略 */ }
-        return false
+        return anchorIsAppShell(node)
       }
       function anchorHasTabs(node) {
         if (!node || typeof node.querySelectorAll !== 'function') return false
@@ -131,16 +143,6 @@ window.__ModuleLoader__.load({
           depth += 1
         }
         return null
-      }
-      function anchorWithMarkers(selector) {
-        var list = anchorNodes(selector)
-        var out = []
-        for (var i = 0; i < list.length; i += 1) {
-          var has = false
-          try { has = typeof list[i].querySelector === 'function' && !!list[i].querySelector(ANCHOR_MARKERS) } catch (error) { has = false }
-          if (has) out.push(list[i])
-        }
-        return out
       }
       function anchorPick(level, nodes, tried, seen) {
         var best = null
@@ -209,11 +211,6 @@ window.__ModuleLoader__.load({
             }
           }
           best = anchorPick('ancestor', ancestors, tried, seen)
-        }
-        /* ④/⑤ 只在有正文时兜底：否则 hero 的整块主区会被错当会话面板。 */
-        if (!best && contents.length) {
-          best = anchorPick('panel', anchorWithMarkers('[data-global-panel]'), tried, seen)
-          if (!best) best = anchorPick('main', anchorWithMarkers('[class*="_mainPanel"]'), tried, seen)
         }
         var shell = null
         if (!contents.length) {

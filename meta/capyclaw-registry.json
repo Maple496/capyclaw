@@ -262,7 +262,7 @@
       "name": "@capyclaw/portal-hud-host",
       "version": "0.5.0",
       "title": "主区舞台（宿主半）",
-      "description": "只回答「这个会话现在注册了哪些工作台」并服务内置展示墙/认领端点；浏览器半在 @capyclaw/portal-hud。不写任何文件，唯一写入是 claim 委托 work-store。",
+      "description": "只回答「这个会话现在注册了哪些工作台」并服务认领端点；空态选择器由套件 idleDefault 行决定，本包不内置。浏览器半在 @capyclaw/portal-hud。不写任何文件，唯一写入是 claim 委托 work-store。",
       "category": "ui",
       "platform": "web",
       "dsh": "^0.3.0-rc.1",
@@ -423,6 +423,6 @@
     "discord": "https://discord.gg/capyclaw",
     "email": "support@capyclaw.dev"
   },
-  "generatedAt": "2026-12-14T11:12:22.626Z",
+  "generatedAt": "2026-12-16T07:05:21.757Z",
   "generatedBy": "scripts/release/gen-registry.mjs"
 }

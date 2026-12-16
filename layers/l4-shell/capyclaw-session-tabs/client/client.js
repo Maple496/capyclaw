@@ -40,6 +40,8 @@
  *   乐观高亮移走的同一帧，给根元素打 data-cst-switching，由 CSS 把旧会话主区设为
  *   visibility:hidden（零节点/零遮罩/零观察器，布局保留）。宿主新视图提交后的下一帧揭开；
  *   点回屏上正显示的会话立即揭开；宿主 1s 内未跟上（异常/被拦截）则还原乐观态并揭开。
+ *   看门狗有限续命（2026-12-16）：旧视图已摘走而新视图迟迟不落 DOM 时只续命最多 2 轮
+ *   （总 ≤ 约 3.6s），到顶必还原并揭开——遮盖是「宁空不旧」的手段而不是状态，绝不能活过看门狗。
  * v0.8 拖拽排序（Chrome 同款左右拖标签换序）：
  *   ① HTML5 原生 DnD：draggable 标签 + dragstart/dragover/drop/dragend；dragover 以
  *     中线判 before/after，放置指示画在标签自身 inset box-shadow 与滚动口右缘（end），
@@ -77,94 +79,9 @@ window.__ModuleLoader__.load({
       }
     }
 
-    /* ================= TEMP 切换探针（2026-12-10 临时埋点，测完即删；不属产品行为） =================
-       只读 performance / document 与 keeper 的只读投影，不加图层、不改切换时序、不出 toast；数据经
-       sendBeacon 发往本机 127.0.0.1:47911（无采集器时静默丢弃）。
-       记录（相对按下时刻 ms）：host=宿主 openSession 耗时；micro=返回后首个微任务里新视图是否已落
-       DOM/当时是否仍遮挡；idx/frame/nodes/covAtFrame=逐帧采样里新视图首次出现的序号/时刻/节点数/当时
-       是否仍遮挡；follow=keeper.activeId 首次跟上的时刻；coverOff=遮挡首次消失的时刻；
-       gaps=[起点,时长] 采样帧间隔>40ms；tasks=[起点,时长] longtask。 */
-    function createProbe() {
-      var perf = typeof performance !== 'undefined' && typeof performance.now === 'function' ? performance : null
-      var doc = typeof document !== 'undefined' && typeof document.querySelector === 'function' ? document : null
-      var nav = typeof navigator !== 'undefined' ? navigator : null
-      if (!perf || !doc || !nav || typeof nav.sendBeacon !== 'function') return null
-      var url = 'http://127.0.0.1:47911/perf'
-      var raf = typeof requestAnimationFrame === 'function' ? requestAnimationFrame : null
-      function shown() {
-        var roots = doc.querySelectorAll('[data-conversation-session]')
-        for (var i = 0; i < roots.length; i++) return roots[i].getAttribute('data-conversation-session')
-        return null
-      }
-      function covered() {
-        var root = doc.documentElement
-        return !!(root && typeof root.hasAttribute === 'function' && root.hasAttribute('data-cst-switching'))
-      }
-      function end(click, id, from, host0, host1, active) {
-        var rec = {
-          id: id, from: from, host: Math.round(host1 - host0), micro: null, idx: null, frame: null, nodes: null,
-          covAtFrame: null, follow: null, coverOff: null, gaps: [], tasks: []
-        }
-        var done = false
-        var po = null
-        var kill = null
-        function send() {
-          if (done) return
-          done = true
-          if (kill) { clearTimeout(kill); kill = null }
-          if (po) { try { po.takeRecords(); po.disconnect() } catch (err) {} }
-          try { nav.sendBeacon(url, JSON.stringify(rec)) } catch (err) {}
-        }
-        try {
-          if (typeof PerformanceObserver === 'function') {
-            po = new PerformanceObserver(function (list) {
-              list.getEntries().forEach(function (en) {
-                if (rec.tasks.length < 60) rec.tasks.push(Math.round(en.startTime - click), Math.round(en.duration))
-              })
-            })
-            po.observe({ type: 'longtask' })
-          }
-        } catch (err) { po = null }
-        if (!raf) { send(); return }
-        try {
-          Promise.resolve().then(function () {
-            rec.micro = [shown() === id ? 1 : 0, covered() ? 1 : 0, Math.round(perf.now() - click)]
-          })
-        } catch (err) {}
-        var n = 0
-        var last = perf.now()
-        var wasCovered = covered()
-        function frame() {
-          if (done) return
-          var now = perf.now()
-          n++
-          if (now - last > 40 && rec.gaps.length < 40) rec.gaps.push(Math.round(last - click), Math.round(now - last))
-          last = now
-          var cur = shown()
-          var cov = covered()
-          if (cov) wasCovered = true
-          if (rec.frame === null && cur === id) {
-            rec.idx = n
-            rec.frame = Math.round(now - click)
-            rec.covAtFrame = cov ? 1 : 0
-            var body = doc.querySelector('[data-conversation-content]')
-            rec.nodes = body && typeof body.querySelectorAll === 'function' ? body.querySelectorAll('*').length : null
-          }
-          if (rec.follow === null && active() === id) rec.follow = Math.round(now - click)
-          if (rec.coverOff === null && wasCovered && !cov) rec.coverOff = Math.round(now - click)
-          if (now - click > 3000) { send(); return }
-          raf(frame)
-        }
-        kill = setTimeout(send, 4000)
-        raf(frame)
-      }
-      return { begin: function () { return perf.now() }, end: end }
-    }
-
     /* ================= 用户意图翻译（只经 keeper + 宿主 UI/停止 API） ================= */
     function createBridge(ctx, keeper, local) {
       var noticeTimer = null
-      var probe = createProbe() || { begin: function () { return null }, end: function () {} }
       var pendingOpen = null /* {id,cancel}：latest-wins，连点只保留最后一次宿主交换 */
       var disposed = false
 /* v0.10/v0.11 宁空不旧：切换在途期间给根元素打 data-cst-switching，由 CSS 把旧会话主区设为
@@ -229,14 +146,21 @@ window.__ModuleLoader__.load({
         uncover()
       }
       /* 兜底看门狗：到点还没揭开 ⇒ 视图已落 DOM 就揭开（投影慢不影响），视图/选择都没来就还原
-         乐观态（不留空白、不留假高亮）。 */
-      function armGuard(id, ms) {
+         乐观态（不留空白、不留假高亮）。
+         遮盖（data-cst-switching）是「宁空不旧」的手段而不是状态：它只在宿主确实在换视图的过渡期
+         有意义，绝不能活过看门狗。旧视图已摘走但新视图迟迟不落 DOM（视图根不带 data-conversation-session
+         / 宿主换视图被打断）时只续命最多 GUARD_MAX_REARMS 轮（每轮 1.2s，总时长 ≤ 约 3.6s），到顶即
+         clearSwitch() 还原乐观态并揭开——此前这里无上限续命，遮盖永远揭不开、主区永久空白，只有点
+         一下当前标签才解得开（2026-12-16 用户报障）。 */
+      var GUARD_MAX_REARMS = 2
+      function armGuard(id, ms, rearms) {
+        var round = rearms || 0
         if (coverGuard) clearTimeout(coverGuard)
         coverGuard = setTimeout(function () {
           coverGuard = null
           if (disposed || coverTarget !== id) return
           if (keeper.getState().activeId === id || showing(id)) { uncover(); return }
-          if (viewId() !== coverFrom) { armGuard(id, 1200); return }
+          if (viewId() !== coverFrom && round < GUARD_MAX_REARMS) { armGuard(id, 1200, round + 1); return }
           clearSwitch()
         }, ms || 1200)
       }
@@ -259,7 +183,7 @@ window.__ModuleLoader__.load({
       }
       /* paint-first（v0.9）：先让乐观高亮绘制一帧，再执行宿主的同步视图切换。
          双 rAF 期间的新点击仍 latest-wins；单击不再承担人为静置延迟。 */
-      function scheduleHost(id, mark, from) {
+      function scheduleHost(id, from) {
         cancelPending()
         var done = false
         var cancels = []
@@ -268,15 +192,12 @@ window.__ModuleLoader__.load({
           done = true
           pendingOpen = null
           var failed = false
-          var t0 = probe.begin()
           var workspace = softService(ctx, 'uiWorkspace')
           try {
             if (workspace && typeof workspace.openSession === 'function') workspace.openSession(id)
             else failed = true
           } catch (err) { failed = true }
-          var t1 = probe.begin()
           keeper.manage(id, 'user-open')
-          if (mark !== undefined && from !== id) probe.end(mark, id, from, t0, t1, function () { return keeper.getState().activeId })
           /* 宿主没换成（抛错）⇒ 还原乐观高亮并揭开，不装作切过去了；换成则由 coverOn 的逐帧观察
              在新视图落 DOM 时揭开，兜底看门狗负责异常。 */
           if (failed) clearSwitch()
@@ -312,11 +233,11 @@ window.__ModuleLoader__.load({
         if (from === id && !pendingOpen) { local.setSwitchTo(null); uncover(); return }
         local.setSwitchTo(id) /* 乐观高亮立即进 DOM，先画 */
         /* 宁空不旧：高亮移走的同时旧会话视图同步让位（同一帧）。点回屏上正显示的会话
-           （撤销在途切换）则没有旧内容可藏，立即揭开、不记探针。 */
+           （撤销在途切换）则没有旧内容可藏，立即揭开。 */
         if (id === from) uncover()
         else coverOn(id)
         if (pendingOpen && pendingOpen.id === id) return
-        scheduleHost(id, id === from ? undefined : probe.begin(), from)
+        scheduleHost(id, from)
       }
       /* v0.5 独立新建：宿主 startSession 会复用工作区内首个可复用空白，
          已有空白标签时再点"+"只回到同一空白、不产生新标签。这里绕开复用：

@@ -6,10 +6,9 @@
 #   2. portal-hud-host（@capyclaw/portal-hud-host）：宿主半，负责
 #      - GET /__portal_hud__/state（工作台表面行 + 会话内容闸）
 #      - 读端口活动台账（$DSH_HOME/portal-ledger.json）与 profile 注册表，探活表面行
-#      - 内置空态展示墙：前缀路由 /__portal_hud__/wall/（静态页在宿主包 wall/）
 #      - POST /__portal_hud__/claim（显式认领会话模式，写委托 work-store.claimSessionMode）
 #
-# 两包之间只有 HTTP（/__portal_hud__/state、/wall、/claim），没有事件契约；
+# 两包之间只有 HTTP（/__portal_hud__/state、/claim），没有事件契约；
 # 会话副窗停靠归 @capyclaw/chat-slot（2026-11-30 从 caption-map 拆出，chat-dock 已退役）。
 # 几何底座 require 自 @capyclaw/window-kit（见 dsh.client.external）。
 - insert:

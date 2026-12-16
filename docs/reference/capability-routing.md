@@ -1,4 +1,4 @@
-﻿# 能力路由规范（CAPABILITY-ROUTING）
+# 能力路由规范（CAPABILITY-ROUTING）
 
 **规范性文档。** 一句话：**每个提供工具面的领域，必须声明一张路由卡**——它告诉模型
 「这个领域管什么、用户会怎么说、从哪个工具起步、什么不属于它」。没有卡，模型只能靠
@@ -57,7 +57,7 @@ const registry = toolHost.createRegistry(capabilities, { domain: 'rsp', routing:
 `modeGate.declareRouting(domain, card)`。套件不需要额外调用。
 
 **`domain` 必须等于套件 slug**（`rsp` 套件写 `rsp`、`mail` 写 `mail`、`unkernel` 写 `unkernel`）。
-会话模式锁的 kind 由**认领方**给出——展示墙 `/__portal_hud__/wall` 按 surfaces 行的 slug 认领，
+会话模式锁的 kind 由**认领方**给出——空态选择器（现为应用商店）经 `POST /__portal_hud__/claim` 按 surfaces 行的 slug 认领，
 `mode_status` 也只能锁「已知 kind」（= 各套件注册的 domain）；而 `modeGate` 判工具可见性用的是
 `domain === lock`。domain 一旦和 slug 不同名，被锁进该领域的会话就**一个工具都看不到**，
 只能靠 HTTP/子代理绕（事故见 §6 最后一条）。
@@ -118,7 +118,7 @@ toolHost.declareRouting('my-domain', ROUTING)   // 直通 modeGate
   `triggers` 写得准才有用。
 - **不要写「万能领域」**（`whenToUse: '任何任务'`）。那等于没有路由信息，还会盖掉别的领域。
 - **不要让工具 `domain` 与套件 slug 不同名**（2026-11-30 事故，session-bd22f09f）：`unkernel`
-  套件曾注册成 `{ domain: 'linux' }`，展示墙按 slug 把会话锁成 `unkernel` ⇒ `'linux' !== 'unkernel'`
+  套件曾注册成 `{ domain: 'linux' }`，空态选择器按 slug 把会话锁成 `unkernel` ⇒ `'linux' !== 'unkernel'`
   ⇒ 工具面被清空，模型只能试不存在的技能名、翻源码、最后写 HTTP 硬调。同一次事故里锁的提示文案
   还在拼 `${kind}_*`，把模型又往死路推了一步——名字必须从卡里取，不能拼。
   回归测试：`test/mode-gate-awareness.test.mjs`（文案取卡上真名）、
@@ -137,7 +137,7 @@ toolHost.declareRouting('my-domain', ROUTING)   // 直通 modeGate
 
 不在表里的领域，分两种：
 
-- **没有工具面**：内置空态展示墙 `wall`（纯 UI，不注册 MCP 工具；独立 `wall-suite` 已于 2026-12-11 退役）。不适用本规范，无需卡。
+- **没有工具面**：内置空态展示墙 `wall` 已整套退役（独立 `wall-suite` 2026-12-11 退役，框架内置墙 2026-12-16 删除；空态选择器现由应用商店套件的 `idleDefault` 行承担）。不适用本规范，无需卡。
 - **有工具面但不走领域路由**：文件中心（`file_*`，`layers/l4-shell/capyclaw-file-center/lib/host.mjs`）直接
   `ctx.tools.register(...)`，不经 `tool-host` 的 `createRegistry` / `registerWithDsh`，
   因此没有领域归属、也不会被模式锁过滤。它属于**跨领域基础设施**（文件入库），

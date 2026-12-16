@@ -87,7 +87,7 @@ test('锁定后 → 感知文本含领域、主区交付与绕过禁令；按会
 
 test('锁定文案取路由卡里的真名，不编 <kind>_* 前缀（2026-11-30 事故回归）', () => {
   const ws = fakeWorkStore()
-  ws.claimSessionMode('s9', 'unkernel')                 // 展示墙按套件 slug 认领
+  ws.claimSessionMode('s9', 'unkernel')                 // 空态选择器按套件 slug 认领
   ws.claimSessionMode('s10', 'ghost-domain')            // 没有路由卡的领域
   const gate = createModeGate({ getWorkStore: () => ws })
   gate.declareRouting('unkernel', {

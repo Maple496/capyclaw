@@ -50,7 +50,7 @@ const server = http.createServer((req, res) => {
     })
     return
   }
-  /* 探活：ppt/browser/example 都活着（200）。browser 虽没进 manifest 但台账有+活着 → 并集上墙。 */
+  /* 探活：ppt/browser/example 都活着（200）。browser 虽没进 manifest 但台账有+活着 → 并集上 /state。 */
   if (pathname === '/capyclaw/ppt/' || pathname === '/capyclaw/browser/' || pathname === '/capyclaw/example/') {
     res.writeHead(200, { 'content-type': 'text/html; charset=utf-8' })
     res.end(`<!doctype html><title>${pathname}</title>`)
@@ -142,8 +142,8 @@ test('POST /state 被 405 挡住（HUD 不写入任何东西）', async () => {
 
 test('成员资格=探活并集：browser 活着、台账里有，即使没进注册表也出现', async () => {
   const { json } = await call('state')
-  const real = json.surfaces.filter((one) => !one.builtin)
-  /* manifest 只注册 ppt，但台账记了 browser 且它活着 → 并集+探活让它也上墙（混装世代）。 */
+  const real = json.surfaces
+  /* manifest 只注册 ppt，但台账记了 browser 且它活着 → 并集+探活让它也上 /state（混装世代）。 */
   assert.deepEqual(real.map((one) => one.path).sort(), ['/capyclaw/browser/', '/capyclaw/ppt/'])
   const ppt = real.find((one) => one.path === '/capyclaw/ppt/')
   assert.equal(ppt.title, 'PPT 工作台')
@@ -157,7 +157,7 @@ test('网关文件坏了也不影响工作台那一路（/state 已不读网关�
   assert.equal(status, 200)
   assert.equal(json.ok, true)
   assert.equal(json.sessions, undefined, '会话行整套删了')
-  assert.equal(json.surfaces.filter((one) => !one.builtin).length, 2, '工作台行是另一路数据，网关坏不该一起消失')
+  assert.equal(json.surfaces.length, 2, '工作台行是另一路数据，网关坏不该一起消失')
 })
 
 test('内容闸：/state?sid 把会话级 has_deck 译成 hasContent，并回 echo sid', async () => {
@@ -183,7 +183,7 @@ test('注册了 browser 后它也出现（类型无关，注册驱动）', async
   })
   resetCache()
   const { json } = await call('state')
-  const real = json.surfaces.filter((one) => !one.builtin)
+  const real = json.surfaces
   assert.equal(real.length, 2)
   assert.deepEqual(real.map((one) => one.path).sort(), ['/capyclaw/browser/', '/capyclaw/ppt/'])
   /* 每行带 slug（id 去 -workbench 后缀）：客户端按会话模式 slug 匹配，类型无关。 */
@@ -229,7 +229,7 @@ test('mode 与 surfaces 成员/排序解耦：装了 browser 也不改 ppt 会�
   try {
     const { json } = await call('state?sid=ppt-sess')
     assert.equal(json.mode, 'ppt', 'mode 由会话绑定定，不被「装了 browser」改写')
-    const real = json.surfaces.filter((one) => !one.builtin)
+    const real = json.surfaces
     assert.equal(real.length, 2, 'surfaces 仍按注册列全（成员资格不变）')
     /* 客户端会按 mode=ppt 从 surfaces 里挑 ppt，而非 surfaces[0]（可能是 browser）。 */
     const picked = real.find((one) => one.slug === json.mode)
@@ -247,7 +247,7 @@ test('idleDefault 套件注册：idleDefault 透传到 /state surfaces；未认�
   resetCache()
   const { json } = await call('state?sid=chat-sess')
   const wall = json.surfaces.find((one) => one.id === 'example-workbench')
-  assert.ok(wall, '注册了的展示墙出现')
+  assert.ok(wall, '注册了的空态选择器（idleDefault 套件）出现')
   assert.equal(wall.idleDefault, true)
   assert.equal(wall.slug, 'example')
   assert.equal(wall.hasContent, true, '选择器无文档桥，内容闸默认放行')
@@ -264,7 +264,7 @@ test('显式认领豁免内容闸：被选种类哪怕还没内容也 hasContent
     '@capyclaw/example-suite': [{ id: 'example-workbench', name: '@capyclaw/example-workbench', config: { mountPath: '/capyclaw/example', idleDefault: true } }],
   })
   resetCache()
-  /* picked-sess 显式认领 ppt（墙上点选）；lazy-sess 懒认领 ppt（工具首写）。
+  /* picked-sess 显式认领 ppt（空态选择器上点选）；lazy-sess 懒认领 ppt（工具首写）。
    * 两个会话都不是 with-deck → ppt 桥报 has_deck=false。 */
   setWorkStore({
     getSessionMode: (sid) => {
@@ -290,25 +290,7 @@ test('显式认领豁免内容闸：被选种类哪怕还没内容也 hasContent
   }
 })
 
-/* ── 内置空态展示墙：/state 补行、/wall 页面 serve、/claim 显式认领 ───────────── */
-
-/* 墙页面是 HTML/JS/CSS，不是 JSON：单独一个取原文的调用器（同样只兜传输层瞬断）。 */
-async function callRaw(name, { method = 'GET' } = {}) {
-  let lastError
-  for (let attempt = 0; attempt < 4; attempt += 1) {
-    try {
-      const res = await fetch(`${base}/${name}`, { method })
-      const text = await res.text()
-      return { status: res.status, text, type: res.headers.get('content-type') || '' }
-    } catch (error) {
-      lastError = error
-      const message = String((error && error.message) || error) + String((error && error.cause && error.cause.message) || '')
-      if (!TRANSIENT.test(message)) throw error
-      await new Promise((resolve) => setTimeout(resolve, 25 * (attempt + 1)))
-    }
-  }
-  throw lastError
-}
+/* ── 空态选择器：本包不内置，/state 只透传套件的 idleDefault 行；/claim 显式认领 ── */
 
 function registerPptOnly() {
   writeProfile(home, 'test', ['@capyclaw/ppt-suite'], {
@@ -317,68 +299,18 @@ function registerPptOnly() {
   resetCache()
 }
 
-test('内置墙：没注册 idleDefault 套件时 /state 补一扇 builtin 选择墙', async () => {
+test('空态选择器不内置：没注册 idleDefault 套件时 /state 不补行（内置墙已退役）', async () => {
   registerPptOnly()
   const { json } = await call('state?sid=chat-sess')
-  const wall = json.surfaces.find((one) => one.builtin)
-  assert.ok(wall, '有真实工作台又没 idleDefault 套件 → 内置墙出现')
-  assert.equal(wall.id, 'wall-builtin')
-  assert.equal(wall.slug, 'wall')
-  assert.equal(wall.idleDefault, true, '客户端空态兜底认 idleDefault')
-  assert.equal(wall.hasContent, true, '自己的页不探活，恒可摆')
-  assert.equal(wall.path, '/__portal_hud__/wall/')
-  assert.doesNotMatch(JSON.stringify(wall), /127\.0\.0\.1|:\d{2,5}\//, '内置行也不带端口')
+  assert.ok(json.surfaces.some((one) => one.id === 'ppt-workbench'), '真实工作台照常在')
+  assert.ok(!json.surfaces.some((one) => one.builtin), '没有内置行')
+  assert.ok(!json.surfaces.some((one) => one.idleDefault), '没装 idleDefault 套件就没有空态选择器，空态露裸聊天窗')
+  assert.ok(!json.surfaces.some((one) => one.id === 'wall-builtin' || String(one.path || '').startsWith('/__portal_hud__/wall')), '内置墙路径不再出现')
 })
 
-test('内置墙：注册了 idleDefault 套件就退位（独立 idleDefault 套件优先）', async () => {
-  writeProfile(home, 'test', ['@capyclaw/ppt-suite', '@capyclaw/example-suite'], {
-    '@capyclaw/ppt-suite': suiteRows('ppt-workbench', '/capyclaw/ppt'),
-    '@capyclaw/example-suite': [{ id: 'example-workbench', name: '@capyclaw/example-workbench', config: { mountPath: '/capyclaw/example', idleDefault: true } }],
-  })
-  resetCache()
-  const { json } = await call('state?sid=chat-sess')
-  assert.ok(!json.surfaces.some((one) => one.builtin), '有 idleDefault 套件就不补内置墙')
-  assert.ok(json.surfaces.some((one) => one.id === 'example-workbench'), '套件墙还在')
-})
-
-test('内置墙：mode 认领后仍保留在 surfaces（客户端让位要靠它认回墙）', async () => {
-  registerPptOnly()
-  const { setWorkStore } = __hudInternals
-  setWorkStore({ getSessionMode: (sid) => (sid === 'picked' ? { kind: 'ppt', explicit: true } : null) })
-  try {
-    const { json } = await call('state?sid=picked')
-    assert.equal(json.mode, 'ppt')
-    assert.ok(json.surfaces.some((one) => one.builtin && one.idleDefault), '认领后内置行不抽走，让位分支才认得回摆着的墙')
-  } finally {
-    setWorkStore(null)
-  }
-})
-
-test('内置墙页面：前缀路由 serve 静态页，会话段剥掉后相对资源照样取到', async () => {
-  const page = await callRaw('wall/')
-  assert.equal(page.status, 200)
-  assert.match(page.type, /text\/html/)
-  assert.match(page.text, /选择要做什么/)
-  /* 舞台把会话写进地址：/wall/s/<sid>/ 与 /wall/s/<sid>/app.js 都要能取到。 */
-  const sessioned = await callRaw('wall/s/sess-1/')
-  assert.equal(sessioned.status, 200)
-  assert.match(sessioned.text, /选择要做什么/)
-  const app = await callRaw('wall/s/sess-1/app.js')
-  assert.equal(app.status, 200)
-  assert.match(app.type, /javascript/)
-  assert.match(app.text, /\/__portal_hud__\/claim/, '墙页面点选打到内置 claim 端点')
-  const css = await callRaw('wall/style.css')
-  assert.equal(css.status, 200)
-  assert.match(css.type, /text\/css/)
-  assert.match(css.text, /--paper:\s*var\(--dsw-alias-bg-base/)
-  assert.match(css.text, /--card:\s*var\(--dsw-alias-bg-layer-1/)
-  assert.match(css.text, /--ink:\s*var\(--dsw-alias-label-primary/)
-  assert.match(app.text, /getComputedStyle\(doc\.body\)/)
-  assert.match(app.text, /MutationObserver\(syncTheme\)/)
-  const missing = await callRaw('wall/nope.js')
-  assert.equal(missing.status, 404)
-  const post = await callRaw('wall/', { method: 'POST' })
-  assert.equal(post.status, 405, '页面只读')
+test('内置墙页面已退役：/__portal_hud__/wall/ 不再 serve（404）', async () => {
+  const page = await fetch(`${base}/wall/`)
+  assert.equal(page.status, 404, '防回归：客户端旧兜底若还硬编码这个地址会打到这里')
 })
 
 test('claim：显式认领委托 work-store（explicit:true），校验注册种类', async () => {
@@ -416,7 +348,7 @@ test('claim：显式认领委托 work-store（explicit:true），校验注册种
       headers: { 'content-type': 'application/json' },
       body: JSON.stringify({ sid: 's1', kind: 'wall' }),
     })
-    assert.equal(self.status, 400, '不能认领墙自己')
+    assert.equal(self.status, 400, 'wall 不再是注册种类（内置墙已退役）→ 按未注册拒绝')
 
     const missing = await call('claim', {
       method: 'POST',
@@ -453,7 +385,7 @@ test('claim：已固化别种 → lockedTo；无底座 → skipped 降级', asyn
     })
     assert.equal(status, 200)
     assert.equal(json.ok, false)
-    assert.equal(json.lockedTo, 'browser', '墙页面据此提示「请新开会话」')
+    assert.equal(json.lockedTo, 'browser', '空态选择器据此提示「请新开会话」')
   } finally {
     setWorkStore(null)
   }
@@ -468,35 +400,31 @@ test('claim：已固化别种 → lockedTo；无底座 → skipped 降级', asyn
   assert.equal(degraded.json.skipped, true)
 })
 
-test('一个都没注册、台账也空：仍摆内置墙（空态也要有入口，不露空白）', async () => {
+test('一个都没注册、台账也空：surfaces 为空，不内置空态选择器', async () => {
   writeFileSync(path.join(home, 'portal-ledger.json'), JSON.stringify({ version: 1, ports: [] }), 'utf8')
   writeProfile(home, 'test', [], {})
   resetCache()
   const { json } = await call('state')
-  assert.equal(json.surfaces.length, 1, '没有工作台也要留一扇可选入口')
-  assert.equal(json.surfaces[0].id, 'wall-builtin')
-  assert.equal(json.surfaces[0].idleDefault, true)
-  assert.equal(json.surfaces[0].builtin, true)
+  assert.equal(json.surfaces.length, 0, '没有工作台就没有行：空态选择器由套件（应用商店）提供，本包不补')
 })
 
-test('鉴权拒绝（401/403）不当作卸载：命中路由=挂着，照常上墙', async () => {
+test('鉴权拒绝（401/403）不当作卸载：命中路由=挂着，照常上 /state', async () => {
   /* DSH 0.3 的 webServer 先命中命名路由、再拒绝未认证请求（401 + no-store）。
-   * 宿主侧自探活没有渲染端凭据，只能看到 401；若当它「没挂载」，整面墙会空掉。 */
+   * 宿主侧自探活没有渲染端凭据，只能看到 401；若当它「没挂载」，主区会空掉。 */
   writeProfile(home, 'test', ['@capyclaw/gated-suite', '@capyclaw/gone-suite'], {
     '@capyclaw/gated-suite': suiteRows('gated-workbench', '/capyclaw/gated'),
     '@capyclaw/gone-suite': suiteRows('gone-workbench', '/capyclaw/gone'),
   })
   resetCache()
   const { json } = await call('state')
-  const real = json.surfaces.filter((one) => !one.builtin)
-  assert.deepEqual(real.map((one) => one.path), ['/capyclaw/gated/'], '401 的已挂载工作台上墙；404 的没挂载工作台不上墙')
+  const real = json.surfaces
+  assert.deepEqual(real.map((one) => one.path), ['/capyclaw/gated/'], '401 的已挂载工作台上 /state；404 的没挂载工作台不上')
   assert.equal(real[0].hasContent, true, '内容探活同样 401 → 默认放行，不误伤卡片')
 })
 
-test('单前缀分发：state / claim / wall 各归其位，未知路径 404', async () => {
-  /* 0.3 起只有一条前缀挂载（own-server 负责注册/卸载），三条路径在 route() 内分派。 */
+test('单前缀分发：state / claim 各归其位，未知路径 404', async () => {
+  /* 0.3 起只有一条前缀挂载（own-server 负责注册/卸载），两条路径在 route() 内分派。 */
   assert.equal(__hudInternals.PREFIX, '/__portal_hud__')
-  assert.equal(__hudInternals.WALL_PREFIX, '/__portal_hud__/wall')
   assert.equal(typeof route, 'function')
   const unknown = await fetch(`${base}/nope`)
   assert.equal(unknown.status, 404)

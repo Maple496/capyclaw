@@ -114,7 +114,7 @@ export const { name, inject, apply } = createPlugin({
 | --- | --- | --- |
 | `@capyclaw/capyclaw-file-center` | ~~raw@1 + inject webServer~~ ✅ 已迁（2026-12-03） | `own-server`(/capyclaw/files) + `service-provider`(fileCenter) + `native-tools`(file_*) |
 | `@capyclaw/capyclaw-workbench` | ~~raw@1 + inject webServer~~ ✅ 已迁（2026-12-03） | `own-server`(4 条 session-tabs 路由) + `os.sessions` 状态端口 |
-| `@capyclaw/portal-hud` / `@capyclaw/portal-hud-host` | ~~grandfathered（一包四职）~~ ✅ 已拆（2026-12-03） | 客户端包只声明 `client-panel@1`（标准）；宿主半拆到独立包 `@capyclaw/portal-hud-host`（3 条 HTTP 路由 + 展示墙），由 `portal-hud` 的 cordis patch 一并插入，中间只有 HTTP |
+| `@capyclaw/portal-hud` / `@capyclaw/portal-hud-host` | ~~grandfathered（一包四职）~~ ✅ 已拆（2026-12-03） | 客户端包只声明 `client-panel@1`（标准）；宿主半拆到独立包 `@capyclaw/portal-hud-host`（2 条 HTTP 路由：state/claim；空态选择器不内置，由 `idleDefault` 套件提供），由 `portal-hud` 的 cordis patch 一并插入，中间只有 HTTP |
 | `@capyclaw/session-keeper` 等空壳 | grandfathered（空 apply 只为 Loader entry） | `dsh.kind: "client-bundle"`；若需宿主半则 `client-panel` |
 | `@capyclaw/delegation-channel` | grandfathered | `policy-hook@1` |
 | `@local/rsp-agent-win` | grandfathered | `standalone-server@1` |

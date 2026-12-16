@@ -140,47 +140,93 @@ function findTag(node, tag) {
   return null
 }
 
+/* 舞台容器桩：宿主只挂在主区容器 [class*="_mainPanel"] 下；[data-global-panel] 是可开关的显式让位信号。 */
+function installStage(dom) {
+  const frame = makeNode('div', dom.doc)
+  frame.style.position = ''
+  frame.getBoundingClientRect = () => ({ left: 0, top: 0, width: 1280, height: 800, right: 1280, bottom: 800 })
+  dom.doc.body.appendChild(frame)
+  const state = { frame, frameVisible: true, globalPanel: false, panelReads: 0 }
+  dom.doc.querySelector = (selector) => {
+    if (selector.indexOf('_mainPanel') >= 0) return state.frameVisible ? state.frame : null
+    if (selector === '[data-global-panel]') {
+      state.panelReads++
+      return state.globalPanel ? { nodeType: 1 } : null
+    }
+    return null
+  }
+  dom.doc.querySelectorAll = (selector) => {
+    const one = dom.doc.querySelector(selector)
+    return one ? [one] : []
+  }
+  return state
+}
+
 /* ── PH-Leak-4：EmbeddedPanel 补 relative + 标记，卸载快照还原 ─────────── */
-test('PH-Leak-4 EmbeddedPanel：卸载还原 position 并清掉 dataset 标记（原值为空）', () => {
+function findStageLayer(dom) {
+  return dom.doc.body.childNodes.find((c) => c.getAttribute && c.getAttribute('data-capyclaw-stage-layer') !== null) || null
+}
+function findHostNode(dom) {
+  const layer = findStageLayer(dom)
+  return layer ? (layer.childNodes.find((c) => c.getAttribute && c.getAttribute('data-capyclaw-embedded-host') !== null) || null) : null
+}
+
+/* 2026-12-16 方案 B：舞台宿主住 CapyClaw 自有的舞台层（body 下 fixed 0×0、不拦截指针），
+   不再 appendChild 进 DSH 的主区容器、也不改它的任何样式 —— DSH 切会话重建主区子树
+   碰不到宿主，iframe 不再因换父节点而整页重载。 */
+test('PH-Leak-4 EmbeddedPanel：宿主挂进 CapyClaw 舞台层，DSH 主区样式零改动；卸载脱挂', () => {
   const dom = installDom()
   try {
-    const panel = makeNode('div', dom.doc)
-    panel.style.position = ''
-    const internals = loadClient({ ...WINDOW_KIT_MODULE, mainPanel: () => panel })
+    const stage = installStage(dom)
+    const frame = stage.frame
+    const internals = loadClient()
     const container = dom.doc.createElement('div')
     dom.doc.body.appendChild(container)
     const root = createRoot(container)
     act(() => { root.render(React.createElement(internals.EmbeddedPanel, null, React.createElement('div', null, 'x'))) })
-    assert.equal(panel.style.position, 'relative', 'static 主区应被补成 relative')
-    assert.equal(panel.dataset.capyclawPosition, '1', '应打上接管标记')
-    const host = panel.childNodes.find((c) => c.getAttribute && c.getAttribute('data-capyclaw-embedded-host') !== null)
-    assert.ok(host, 'host 应挂进主区')
+    assert.equal(frame.style.position, '', '主区是 DSH 的节点：不改它的 position')
+    assert.equal(frame.dataset.capyclawPosition, undefined, '不在 DSH 节点上留接管标记')
+    assert.equal(frame.childNodes.length, 0, '宿主不再 appendChild 进 DSH 主区')
+    const layer = findStageLayer(dom)
+    assert.ok(layer, '应有 CapyClaw 自有舞台层')
+    assert.equal(layer.parentNode, dom.doc.body, '舞台层直接挂 body（视口坐标系）')
+    assert.equal(layer.style.position, 'fixed')
+    assert.equal(layer.style.pointerEvents, 'none', '舞台层自身不拦截指针')
+    const host = findHostNode(dom)
+    assert.ok(host, 'host 应挂在舞台层下')
+    assert.equal(host.style.position, 'fixed')
+    assert.equal(host.style.pointerEvents, 'auto', '舞台节点自己接指针')
+    assert.equal(host.style.left, '576px', '量不到聊天列：左边界取主区 45%（1280×0.45）')
+    assert.equal(host.style.top, '0px')
+    assert.equal(host.style.width, '704px', '宽 = 主区右缘 − 左边界')
+    assert.equal(host.style.height, '800px', '高 = 主区下缘 − 上边界')
     act(() => { root.unmount() })
-    assert.equal(panel.style.position, '', '卸载应还原原 position（空）')
-    assert.equal(panel.dataset.capyclawPosition, undefined, '卸载应清掉接管标记')
     assert.equal(host.parentNode, null, 'host 应脱挂')
   } finally { dom.restore() }
 })
 
-test('PH-Leak-4 EmbeddedPanel：卸载还原非空原 position（快照还原而非清空）', () => {
+test('PH-Leak-4b EmbeddedPanel：主区原本是什么 position 就是什么，装卸前后都不碰', () => {
   const dom = installDom()
   try {
-    const panel = makeNode('div', dom.doc)
-    panel.style.position = 'absolute'
-    const internals = loadClient({ ...WINDOW_KIT_MODULE, mainPanel: () => panel })
+    const stage = installStage(dom)
+    const frame = stage.frame
+    frame.style.position = 'absolute'
+    const internals = loadClient()
     const container = dom.doc.createElement('div')
     dom.doc.body.appendChild(container)
     const root = createRoot(container)
     act(() => { root.render(React.createElement(internals.EmbeddedPanel, null, null)) })
-    assert.equal(panel.style.position, 'relative')
+    assert.equal(frame.style.position, 'absolute', '装载不改写')
     act(() => { root.unmount() })
-    assert.equal(panel.style.position, 'absolute', '应还原成原来的 absolute，不是清空')
-    assert.equal(panel.dataset.capyclawPosition, undefined)
+    assert.equal(frame.style.position, 'absolute', '卸载也无须还原：从未改过')
+    assert.equal(frame.dataset.capyclawPosition, undefined)
   } finally { dom.restore() }
 })
 
-/* ── PH-Leak-5：PortalWindow 换会话 post 分支的 600ms 兜底 timer 卸载清掉 ─ */
+/* ── PH-Leak-5：PortalWindow 换会话 post 分支的兜底 timer（SESSION_ACK_TIMEOUT_MS）卸载清掉 ─ */
 test('PH-Leak-5 PortalWindow：卸载清掉换会话兜底 timer', () => {
+  /* 与 @capyclaw/foundation abi/visibility.mjs SESSION_ACK_TIMEOUT_MS 一致（parity）。 */
+  const SESSION_ACK_TIMEOUT_MS = 1500
   const dom = installDom()
   const realSet = globalThis.setTimeout
   const realClear = globalThis.clearTimeout
@@ -201,11 +247,12 @@ test('PH-Leak-5 PortalWindow：卸载清掉换会话兜底 timer', () => {
      * 回调是 react-dom 的事件分发器，须给带 target 的原生事件形状）。 */
     const loadEvent = { type: 'load', target: iframe, currentTarget: iframe, srcElement: iframe, preventDefault() {}, stopPropagation() {}, defaultPrevented: false, isDefaultPrevented: () => false, isPropagationStopped: () => false }
     for (const fn of (iframe.listeners.load || [])) fn(loadEvent)
-    /* 换同工作台异会话地址 → sessionSwitchPlan 判 post → 起 600ms 兜底 timer。 */
+    /* 换同工作台异会话地址 → sessionSwitchPlan 判 post → 起兜底 timer。 */
     const oneB = { id: 'ppt-workbench', path: '/capyclaw/ppt/s/BBB/', title: 'PPT' }
     act(() => { root.render(React.createElement(internals.PortalWindow, { one: oneB })) })
-    const pending = setLog.filter((t) => t.ms === 600)
-    assert.equal(pending.length, 1, '换会话 post 分支应起一个 600ms 兜底 timer')
+    const pending = setLog.filter((t) => t.ms === SESSION_ACK_TIMEOUT_MS)
+    assert.equal(pending.length, 1, `换会话 post 分支应起一个 ${SESSION_ACK_TIMEOUT_MS}ms 兜底 timer`)
+    assert.equal(setLog.some((t) => t.ms === 600), false, '600ms 旧值已废：重编辑器主线程一忙回执就晚于 600ms，会被误判成不应答而整页重载')
     assert.ok(iframe._posted && iframe._posted.some((a) => a[0] && a[0].sid === 'BBB'), '应 postMessage 通知换会话 BBB')
     act(() => { root.unmount() })
     assert.ok(cleared.has(pending[0].id), '卸载应清掉兜底 timer（否则卸载后仍可能硬重载已脱挂的 iframe）')
@@ -288,43 +335,113 @@ test('P1 EmbeddedPanel：隐藏跳过 getBoundingClientRect，让位时降频，
   dom.doc.addEventListener = (t, fn) => { if (t === 'visibilitychange') visHandlers.push(fn) }
   dom.doc.removeEventListener = (t, fn) => { if (t !== 'visibilitychange') return; const i = visHandlers.indexOf(fn); if (i >= 0) visHandlers.splice(i, 1) }
   try {
-    /* 一块「别页」大盒子：mainShowingOtherPage 命中它 ⇒ 让位(yielded)。
-       每次让位判定读一次 getBoundingClientRect，用计数验证降频/隐藏跳过。 */
-    let layoutReads = 0
-    const panel = makeNode('div', dom.doc)
-    panel.style.position = 'relative'
-    const otherPage = makeNode('div', dom.doc)
-    otherPage.getBoundingClientRect = () => { layoutReads++; return { width: 1000, height: 772 } }
-    otherPage.children = []
-    panel.children = [otherPage]
+    /* 显式信号：全局面板打开 ⇒ 让位(yielded)。按 '[data-global-panel]' 的 querySelector
+       调用计数验证降频 / 隐藏跳过。 */
+    const stage = installStage(dom)
+    stage.globalPanel = true
     /* 本用例专测「底座无 visibility」时的原 display 轮询降级路径：剥掉 visibility，
        让 EmbeddedPanel 走 effect1 旧轮询（driver 模式由 test/visibility.test.mjs 覆盖）。 */
-    const fallbackKit = { ...WINDOW_KIT_MODULE, mainPanel: () => panel }
+    const fallbackKit = { ...WINDOW_KIT_MODULE }
     delete fallbackKit.visibility
     const internals = loadClient(fallbackKit)
     const container = dom.doc.createElement('div')
     dom.doc.body.appendChild(container)
     const root = createRoot(container)
     act(() => { root.render(React.createElement(internals.EmbeddedPanel, null, React.createElement('div', null, 'x'))) })
-    assert.equal(layoutReads, 1, '挂载即判一次让位')
+    assert.equal(stage.panelReads, 1, '挂载即判一次让位')
     assert.equal(visHandlers.length, 1, '装配注册 visibilitychange 监听')
     const tick = timers.find((t) => t.ms === 200)
     assert.ok(tick, '应有 200ms 让位判定定时器')
-    /* 可见 + 已让位：每 2 拍才查一次（4 拍 ⇒ 2 次布局读）。 */
-    const before = layoutReads
+    /* 可见 + 已让位：每 2 拍才查一次（4 拍 ⇒ 2 次信号读）。 */
+    const before = stage.panelReads
     act(() => { for (let i = 0; i < 4; i++) tick.fn() })
-    assert.equal(layoutReads - before, 2, '让位时降频：4 拍只查 2 次（≈400ms 一次）')
-    /* 整页隐藏：拍再多也不读布局。 */
+    assert.equal(stage.panelReads - before, 2, '让位时降频：4 拍只查 2 次（≈400ms 一次）')
+    /* 整页隐藏：拍再多也不读信号。 */
     dom.doc.hidden = true
-    const hiddenBefore = layoutReads
+    const hiddenBefore = stage.panelReads
     act(() => { for (let i = 0; i < 6; i++) tick.fn() })
-    assert.equal(layoutReads, hiddenBefore, '整页隐藏 ⇒ 跳过 getBoundingClientRect 强制布局')
+    assert.equal(stage.panelReads, hiddenBefore, '整页隐藏 ⇒ 跳过信号判读')
     /* 回到可见：visibilitychange 立即补判一次（不等下一拍）。 */
     dom.doc.hidden = false
     act(() => { visHandlers.forEach((fn) => fn()) })
-    assert.equal(layoutReads, hiddenBefore + 1, '回到可见立即补判一次')
+    assert.equal(stage.panelReads, hiddenBefore + 1, '回到可见立即补判一次')
     act(() => { root.unmount() })
     assert.ok(timers.every((t) => t.cleared), '卸载清除全部定时器')
     assert.equal(visHandlers.length, 0, '卸载对称移除 visibilitychange 监听')
+  } finally { dom.restore() }
+})
+
+/* ── 舞台宿主不搬家：量不到主区时原地不动；容器换掉只对齐几何 ───────────── */
+test('stageRegion 瞬时为 null 不搬家：宿主原地留在舞台层，不 removeChild', () => {
+  const dom = installDom()
+  const timers = []
+  dom.win.setInterval = (fn, ms) => { timers.push({ fn, ms, cleared: false }); return timers.length }
+  dom.win.clearInterval = (id) => { if (timers[id - 1]) timers[id - 1].cleared = true }
+  try {
+    const stage = installStage(dom)
+    const fallbackKit = { ...WINDOW_KIT_MODULE }
+    delete fallbackKit.visibility
+    const internals = loadClient(fallbackKit)
+    const container = dom.doc.createElement('div')
+    dom.doc.body.appendChild(container)
+    const root = createRoot(container)
+    const removed = []
+    act(() => { root.render(React.createElement(internals.EmbeddedPanel, null, React.createElement('div', null, 'x'))) })
+    const layer = findStageLayer(dom)
+    const host = findHostNode(dom)
+    assert.ok(layer && host, '宿主应挂在舞台层下')
+    const realRemove = layer.removeChild.bind(layer)
+    layer.removeChild = (child) => { removed.push(child); return realRemove(child) }
+    const tick = timers.find((t) => t.ms === 500)
+    assert.ok(tick, '应有 500ms 兜底对齐轮询')
+    const before = layer.childNodes.slice()
+    stage.frameVisible = false
+    act(() => { for (let i = 0; i < 5; i++) tick.fn() })
+    assert.equal(host.parentNode, layer, 'stageRegion 瞬时为 null 时宿主原地不动')
+    assert.deepEqual(layer.childNodes, before, '舞台层子节点不变')
+    assert.equal(removed.length, 0, '不得 removeChild 摘宿主')
+    stage.frameVisible = true
+    act(() => { tick.fn() })
+    assert.equal(host.parentNode, layer, '主区回来后仍在同一舞台层下')
+    assert.equal(removed.length, 0, '在位时同步边界不搬家')
+    act(() => { root.unmount() })
+  } finally { dom.restore() }
+})
+
+test('主区容器被整块换掉：宿主仍在舞台层原地不动，只把几何对齐到新容器', () => {
+  const dom = installDom()
+  const timers = []
+  dom.win.setInterval = (fn, ms) => { timers.push({ fn, ms, cleared: false }); return timers.length }
+  dom.win.clearInterval = (id) => { if (timers[id - 1]) timers[id - 1].cleared = true }
+  try {
+    const stage = installStage(dom)
+    const fallbackKit = { ...WINDOW_KIT_MODULE }
+    delete fallbackKit.visibility
+    const internals = loadClient(fallbackKit)
+    const container = dom.doc.createElement('div')
+    dom.doc.body.appendChild(container)
+    const root = createRoot(container)
+    act(() => { root.render(React.createElement(internals.EmbeddedPanel, null, React.createElement('div', null, 'x'))) })
+    const layer = findStageLayer(dom)
+    const host = findHostNode(dom)
+    assert.ok(layer && host, '宿主应挂在舞台层下')
+    assert.equal(host.style.left, '576px')
+    const oldFrame = stage.frame
+    const newFrame = makeNode('div', dom.doc)
+    newFrame.style.position = ''
+    newFrame.getBoundingClientRect = () => ({ left: 200, top: 0, width: 1000, height: 800, right: 1200, bottom: 800 })
+    dom.doc.body.appendChild(newFrame)
+    dom.doc.body.removeChild(oldFrame)
+    assert.equal(host.isConnected, true, '主区容器脱离文档不影响宿主（它不挂在 DSH 节点下）')
+    assert.equal(host.style.left, '576px', '还没重新量：位置暂不动（不是搬家）')
+    stage.frame = newFrame
+    const tick = timers.find((t) => t.ms === 500)
+    act(() => { tick.fn() })
+    assert.equal(host.parentNode, layer, '宿主仍在舞台层：同一个节点，没有摘下来重挂')
+    assert.equal(host.style.left, '650px', '左边界对齐到新主区的 45%（200 + 1000×0.45）')
+    assert.equal(host.style.width, '550px', '宽 = 新主区右缘 1200 − 650')
+    assert.equal(newFrame.childNodes.includes(host), false, '宿主不进 DSH 主区')
+    assert.equal(oldFrame.childNodes.includes(host), false)
+    act(() => { root.unmount() })
   } finally { dom.restore() }
 })

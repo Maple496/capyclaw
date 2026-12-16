@@ -77,7 +77,13 @@ function loadPlugin(options = {}) {
     localStorage: storage,
   }
   g.localStorage = storage
-  g.getComputedStyle = () => ({ getPropertyValue: () => (options.clearance == null ? '' : String(options.clearance)) })
+  g.getComputedStyle = (el) => {
+    if (options.frame && el === options.frame && options.framePadding !== undefined) {
+      const value = String(options.framePadding)
+      return { paddingTop: value, getPropertyValue: (name) => (name === 'padding-top' ? value : '') }
+    }
+    return { getPropertyValue: () => (options.clearance == null ? '' : String(options.clearance)) }
+  }
   g.document = {
     hidden: false,
     documentElement: {},
@@ -96,6 +102,46 @@ function loadPlugin(options = {}) {
     addEventListener() {},
     removeEventListener() {},
   }
+  /* 舞台宿主挂在主区容器 [class*="_mainPanel"] 下：假容器给齐几何/子节点/样式/可连接性。 */
+  const stageFrame = options.frame || {
+    nodeType: 1,
+    style: {},
+    dataset: {},
+    childNodes: [],
+    parentNode: null,
+    get isConnected() { return true },
+    getBoundingClientRect: () => ({ left: 0, top: 0, width: 1280, height: 800, right: 1280, bottom: 800 }),
+    appendChild(child) {
+      if (child.parentNode && child.parentNode !== this && typeof child.parentNode.removeChild === 'function') child.parentNode.removeChild(child)
+      child.parentNode = this
+      this.childNodes.push(child)
+      return child
+    },
+    removeChild(child) {
+      const at = this.childNodes.indexOf(child)
+      if (at >= 0) this.childNodes.splice(at, 1)
+      child.parentNode = null
+      return child
+    },
+    setAttribute() {},
+    getAttribute() { return null },
+    hasAttribute() { return false },
+    querySelector() { return null },
+  }
+  /* 全局面板显式信号：默认关闭，可由测试开关。 */
+  let globalPanelNode = options.globalPanel ? { nodeType: 1 } : null
+  g.document.querySelector = (selector) => {
+    if (selector.indexOf('_mainPanel') >= 0) return stageFrame
+    if (selector === '[data-global-panel]') return globalPanelNode
+    if (options.conversation) {
+      if (selector === '[data-conversation-content]') return options.conversation.body
+    }
+    return null
+  }
+  g.document.querySelectorAll = (selector) => {
+    const one = g.document.querySelector(selector)
+    return one ? [one] : []
+  }
   g.__ModuleLoader__ = { load({ id, factory }) { captured = { id, factory } } }
   g.window.__ModuleLoader__ = g.__ModuleLoader__
   g.fetch = () => Promise.resolve({ ok: true, status: 200, json: () => Promise.resolve(stateResponse) })
@@ -104,16 +150,6 @@ function loadPlugin(options = {}) {
   const rootVars = {}
   if (options.conversation) {
     const root = options.conversation
-    g.document.querySelector = (selector) => {
-      if (selector === '[data-conversation-content]') return root.body
-      if (options.mainPanel && selector.indexOf('_mainPanel') >= 0) return options.mainPanel
-      return null
-    }
-    g.document.querySelectorAll = (selector) => {
-      if (selector === '[data-conversation-content]') return [root.body]
-      if (options.mainPanel && selector.indexOf('_mainPanel') >= 0) return [options.mainPanel]
-      return []
-    }
     g.document.documentElement = {
       style: {
         setProperty(key, value) { rootVars[key] = String(value) },
@@ -158,7 +194,10 @@ function loadPlugin(options = {}) {
 
   assert.ok(captured, '宿主应收到 `__ModuleLoader__.load` 调用')
   const moduleExports = captured.factory(resolver)
-  return { moduleExports, React, server, id: captured.id, storage, appended, rootVars }
+  return {
+    moduleExports, React, server, id: captured.id, storage, appended, rootVars, stageFrame,
+    setGlobalPanel(value) { globalPanelNode = value ? { nodeType: 1 } : null },
+  }
 }
 
 /** 跑 apply()，按插槽收集注册项（同一个插槽可以有多个注册项）。 */
@@ -364,26 +403,26 @@ test('装载后这一下自己摆窗的判定：内容闸——有内容才摆�
   assert.deepEqual(autoOpenPlan(empty, stateView({ ok: true, sessions: [], surfaces: [] }), sid, false), { done: false, pick: null })
 })
 
-test('展示墙（idleDefault）：空态兜底摆选择器；真实模式一旦认领就让位给它', () => {
+test('空态选择器（idleDefault）：空态兜底摆选择器；真实模式一旦认领就让位给它', () => {
   const { internals } = boot()
   const { stateView, defaultSurfaceRow, autoOpenPlan } = internals
   const sid = 'a1b2c3d4-0000-4000-8000-000000000000'
   const empty = { panels: {}, order: [], open: false }
   const WALL = { id: 'example-workbench', title: '选择要做什么', path: '/capyclaw/example/', idleDefault: true }
 
-  /* 空态（mode=''）+ 注册了展示墙：摆墙，而不是露背景板。墙排在普通工作台后面也认标记。 */
+  /* 空态（mode=''）+ 注册了 idleDefault 套件：摆空态选择器，而不是露背景板。它排在普通工作台后面也认标记。 */
   const idle = stateView({ ok: true, mode: '', surfaces: [PPT, WALL] })
   const pick = defaultSurfaceRow(idle, sid)
   assert.equal(pick.one.id, 'example-workbench', '空态兜底挑 idleDefault 那扇')
   assert.equal(pick.surface, true)
-  assert.equal(autoOpenPlan(empty, idle, sid, false).pick.one.id, 'example-workbench', '内容闸放行就自动摆墙')
+  assert.equal(autoOpenPlan(empty, idle, sid, false).pick.one.id, 'example-workbench', '内容闸放行就自动摆空态选择器')
   assert.equal(autoOpenPlan(empty, idle, sid, false).done, true)
 
-  /* 空态但没注册展示墙：维持旧行为露背景板（不硬塞普通工作台）。 */
+  /* 空态但没注册 idleDefault 套件：露聊天窗（不硬塞普通工作台）。 */
   assert.equal(defaultSurfaceRow(stateView({ ok: true, mode: '', surfaces: [PPT] }), sid), null)
   assert.deepEqual(autoOpenPlan(empty, stateView({ ok: true, mode: '', surfaces: [PPT] }), sid, false), { done: false, pick: null })
 
-  /* 真实模式认领后：挑该模式的工作台，绝不挑墙——墙只是空态占位，必须让位。 */
+  /* 真实模式认领后：挑该模式的工作台，绝不挑选择器——它只是空态占位，必须让位。 */
   const claimed = stateView({ ok: true, mode: 'ppt', surfaces: [WALL, PPT] })
   assert.equal(defaultSurfaceRow(claimed, sid).one.id, 'ppt-workbench', 'mode=ppt 压过 idleDefault')
   assert.equal(autoOpenPlan(empty, claimed, sid, false).pick.one.id, 'ppt-workbench')
@@ -460,52 +499,124 @@ test('会话不在屏幕上，嵌进主区的那一页就该跟着藏起来', ()
   delete doc.querySelectorAll
 })
 
-/**
- * 假节点：只够 mainShowingOtherPage 用 —— 盒子、子节点、属性，以及「里面有没有会话正文」。
- * box 传 [width, height]。
- */
-function fakeEl(box, extra = {}) {
-  const attrs = new Set(extra.attrs || [])
-  return {
-    nodeType: 1,
-    children: extra.children || [],
-    getBoundingClientRect: () => ({ x: 0, y: 0, width: box[0], height: box[1] }),
-    hasAttribute: (name) => attrs.has(name),
-    querySelector: (selector) =>
-      extra.conversation && selector === '[data-conversation-content]' ? { nodeType: 1 } : null
+/* 一张够跑 React effect 的最小假 DOM：只给下面的「几何猜测不再让位」用例挂 EmbeddedPanel。 */
+function makeMountNode(tag, doc) {
+  const node = {
+    nodeType: 1, nodeName: String(tag).toUpperCase(), tagName: String(tag).toUpperCase(),
+    namespaceURI: 'http://www.w3.org/1999/xhtml',
+    childNodes: [], parentNode: null, ownerDocument: doc, attributes: {}, style: {}, dataset: {}, listeners: {},
+    setAttribute(k, v) { this.attributes[k] = String(v) },
+    getAttribute(k) { return Object.prototype.hasOwnProperty.call(this.attributes, k) ? this.attributes[k] : null },
+    removeAttribute(k) { delete this.attributes[k] },
+    hasAttribute(k) { return Object.prototype.hasOwnProperty.call(this.attributes, k) },
+    addEventListener(t, fn) { (this.listeners[t] || (this.listeners[t] = [])).push(fn) },
+    removeEventListener(t, fn) { const a = this.listeners[t] || []; const i = a.indexOf(fn); if (i >= 0) a.splice(i, 1) },
+    appendChild(child) { if (child.parentNode) child.parentNode.removeChild(child); child.parentNode = this; this.childNodes.push(child); return child },
+    insertBefore(child, ref) { if (child.parentNode) child.parentNode.removeChild(child); child.parentNode = this; const i = ref ? this.childNodes.indexOf(ref) : -1; if (i >= 0) this.childNodes.splice(i, 0, child); else this.childNodes.push(child); return child },
+    removeChild(child) { const i = this.childNodes.indexOf(child); if (i >= 0) this.childNodes.splice(i, 1); child.parentNode = null; return child },
+    get firstChild() { return this.childNodes[0] || null },
+    get nextSibling() { if (!this.parentNode) return null; const s = this.parentNode.childNodes; return s[s.indexOf(this) + 1] || null },
+    get isConnected() { let n = this; while (n.parentNode) n = n.parentNode; return n === doc || n === doc.documentElement },
+    get textContent() { return this.childNodes.map((c) => c.textContent || '').join('') },
+    set textContent(v) { this.childNodes.length = 0 },
   }
+  if (String(tag).toLowerCase() === 'iframe') node.contentWindow = { postMessage() {} }
+  return node
+}
+function installMountDom() {
+  const doc = {
+    nodeType: 9, nodeName: '#document', childNodes: [], attributes: {}, style: {}, dataset: {}, listeners: {},
+    createElement(tag) { return makeMountNode(tag, doc) },
+    createTextNode(t) { return { nodeType: 3, nodeName: '#text', textContent: String(t), parentNode: null, childNodes: [], ownerDocument: doc } },
+    createComment(t) { return { nodeType: 8, nodeName: '#comment', textContent: String(t), parentNode: null, childNodes: [], ownerDocument: doc } },
+    addEventListener() {}, removeEventListener() {},
+    querySelector() { return null }, querySelectorAll() { return [] }, getElementById() { return null },
+    setAttribute(k, v) { this.attributes[k] = String(v) }, getAttribute(k) { return this.attributes[k] ?? null },
+    removeAttribute(k) { delete this.attributes[k] }, hasAttribute(k) { return k in this.attributes },
+    appendChild(c) { if (c.parentNode) c.parentNode.removeChild(c); c.parentNode = this; this.childNodes.push(c); return c },
+    removeChild(c) { const i = this.childNodes.indexOf(c); if (i >= 0) this.childNodes.splice(i, 1); c.parentNode = null; return c },
+    get firstChild() { return this.childNodes[0] || null },
+  }
+  doc.documentElement = makeMountNode('html', doc)
+  doc.body = makeMountNode('body', doc)
+  doc.head = makeMountNode('head', doc)
+  doc.documentElement.appendChild(doc.head)
+  doc.documentElement.appendChild(doc.body)
+  doc.appendChild(doc.documentElement)
+  doc.defaultView = null
+  doc.activeElement = doc.body
+  const win = {
+    document: doc, innerWidth: 1280, innerHeight: 800,
+    addEventListener() {}, removeEventListener() {}, dispatchEvent() { return true },
+    getComputedStyle: () => ({ position: 'static', paddingTop: '0px', getPropertyValue: () => '' }),
+    location: { href: 'http://x/', origin: 'http://x' },
+    navigator: { userAgent: 'node' },
+    setInterval() { return 0 }, clearInterval() {}, setTimeout() { return 0 }, clearTimeout() {},
+    HTMLIFrameElement: class {}, HTMLInputElement: class {}, HTMLTextAreaElement: class {},
+    HTMLSelectElement: class {}, HTMLElement: class {}, Element: class {}, Node: class {}, SVGElement: class {},
+  }
+  doc.defaultView = win
+  const prev = { window: globalThis.window, document: globalThis.document, navigator: globalThis.navigator, location: globalThis.location }
+  globalThis.window = win
+  globalThis.document = doc
+  globalThis.location = win.location
+  Object.defineProperty(globalThis, 'navigator', { value: win.navigator, configurable: true })
+  return { doc, win, restore() { globalThis.window = prev.window; globalThis.document = prev.document; globalThis.location = prev.location; Object.defineProperty(globalThis, 'navigator', { value: prev.navigator, configurable: true }) } }
 }
 
-test('主区被别页占着：看得见的盒子在 display:contents 壳下面也算（插件市场 / 离线 ddr0）', () => {
-  const { mainShowingOtherPage } = loadPlugin().moduleExports.__internals
-  const doc = globalThis.document
-
-  /* dsh 把切过来的那一页套在一层 display:contents 的壳里：壳自己量出 0×0，
-   * 真正的页面（.panelHost → .root）在壳下面铺满主区。只量直接子节点会判成
-   * 「没占着」，嵌入的工作台就一直压着那一页 —— 用户第三次报的那个 bug。 */
-  const page = fakeEl([1000, 772])
-  const shell = fakeEl([0, 0], { children: [page] })
-  const panel = fakeEl([1000, 800], { children: [shell] })
-  doc.querySelectorAll = (selector) => (selector.indexOf('_mainPanel') >= 0 ? [panel] : [])
-  assert.equal(mainShowingOtherPage(), true, '壳下面有够大的盒子 → 主区被别页占着')
-
-  /* 空壳（会话还没开 / 会话被 chat-dock 搬去侧栏后留下的空壳）不算。 */
-  panel.children = [fakeEl([0, 0], { children: [fakeEl([0, 0])] })]
-  assert.equal(mainShowingOtherPage(), false, '空壳不算别页')
-
-  /* 我们自己的嵌入宿主不算：它是被让位的那一方。 */
-  panel.children = [fakeEl([1000, 800], { attrs: ['data-capyclaw-embedded-host'] })]
-  assert.equal(mainShowingOtherPage(), false, '自己的宿主不算别页')
-
-  /* 会话正文（以及包着它的壳）也不算：主区本来就该显示它。 */
-  panel.children = [fakeEl([0, 0], { children: [fakeEl([900, 600], { attrs: ['data-conversation-content'] })] })]
-  assert.equal(mainShowingOtherPage(), false, '会话正文不算别页')
-
-  const wrapper = fakeEl([0, 0], { children: [fakeEl([900, 600])], conversation: true })
-  panel.children = [wrapper]
-  assert.equal(mainShowingOtherPage(), false, '包着会话正文的容器整体不算别页')
-
-  delete doc.querySelectorAll
+test('几何猜测不再当让位判据：无全局面板 + 主区有骨架状大盒子 ⇒ 不让位、宿主 display 仍为 block', () => {
+  const dom = installMountDom()
+  const React = require_('react')
+  const { createRoot } = require_('react-dom/client')
+  const act = React.act
+  globalThis.IS_REACT_ACT_ENVIRONMENT = true
+  try {
+    const frame = makeMountNode('div', dom.doc)
+    frame.style.position = 'relative'
+    frame.getBoundingClientRect = () => ({ left: 0, top: 0, width: 1280, height: 800, right: 1280, bottom: 800 })
+    dom.doc.body.appendChild(frame)
+    /* 主区里有骨架状大盒子（不含 data-conversation-content）：旧几何猜测会把它当成「别页」。 */
+    const skeleton = makeMountNode('div', dom.doc)
+    skeleton.getBoundingClientRect = () => ({ x: 0, y: 0, left: 0, top: 0, width: 1000, height: 772, right: 1000, bottom: 772 })
+    frame.appendChild(skeleton)
+    dom.doc.querySelector = (selector) => {
+      if (selector.indexOf('_mainPanel') >= 0) return frame
+      if (selector === '[data-global-panel]') return null
+      return null
+    }
+    dom.doc.querySelectorAll = (selector) => {
+      const one = dom.doc.querySelector(selector)
+      return one ? [one] : []
+    }
+    const ReactDOM = require_('react-dom')
+    const storage = { _v: new Map(), getItem(k) { return this._v.has(k) ? this._v.get(k) : null }, setItem(k, v) { this._v.set(k, String(v)) }, removeItem(k) { this._v.delete(k) } }
+    const resolver = (name) => {
+      if (name === 'react') return React
+      if (name === 'react-dom') return ReactDOM
+      if (name === '@capyclaw/window-kit') return WINDOW_KIT_MODULE
+      throw new Error(`未预期的依赖: ${name}`)
+    }
+    let captured = null
+    globalThis.__ModuleLoader__ = { load({ id, factory }) { captured = { id, factory } } }
+    dom.win.__ModuleLoader__ = globalThis.__ModuleLoader__
+    new Function('require', 'window', 'document', 'localStorage', 'fetch', 'getComputedStyle', fs.readFileSync(CLIENT, 'utf8'))(
+      resolver, dom.win, dom.doc, storage,
+      () => Promise.resolve({ ok: true, json: () => Promise.resolve({ ok: true, surfaces: [] }) }),
+      () => ({ position: 'static', paddingTop: '0px', getPropertyValue: () => '' }),
+    )
+    const internals = captured.factory(resolver).__internals
+    const container = dom.doc.createElement('div')
+    dom.doc.body.appendChild(container)
+    const root = createRoot(container)
+    act(() => { root.render(React.createElement(internals.EmbeddedPanel, null, React.createElement('div', null, 'x'))) })
+    assert.equal(internals.mainShowingOtherPage(), false, '只有全局面板才算别页；骨架大盒子不算')
+    assert.equal(internals.globalPanelActive(), false, '无全局面板')
+    const layer = dom.doc.body.childNodes.find((c) => c.getAttribute && c.getAttribute('data-capyclaw-stage-layer') !== null)
+    const host = layer && layer.childNodes.find((c) => c.getAttribute && c.getAttribute('data-capyclaw-embedded-host') !== null)
+    assert.ok(host, '宿主应挂在 CapyClaw 舞台层下（不进 DSH 主区）')
+    assert.equal(host.style.display, 'block', '没有全局面板 ⇒ 宿主 display 仍是 block，不闪黑')
+    act(() => { root.unmount() })
+  } finally { dom.restore() }
 })
 
 test('全局面板显式判据：layout.panelInfo 快照 activePanelId 非空即让位，不依赖几何', () => {
@@ -513,10 +624,6 @@ test('全局面板显式判据：layout.panelInfo 快照 activePanelId 非空即
   const loaded = loadPlugin()
   mount(loaded, { layout: { panelInfo: { getSnapshot: () => snapshot } } })
   const { mainShowingOtherPage, globalPanelActive } = loaded.moduleExports.__internals
-  const doc = globalThis.document
-  /* 面板子节点全是量不出大盒子的空壳；只有全局面板判据能判出「被占着」。 */
-  const panel = fakeEl([1000, 800], { children: [fakeEl([0, 0], { children: [fakeEl([0, 0])] })] })
-  doc.querySelectorAll = (selector) => (selector.indexOf('_mainPanel') >= 0 ? [panel] : [])
   assert.equal(globalPanelActive(), true, 'activePanelId 非空 → 全局面板激活')
   assert.equal(mainShowingOtherPage(), true, '全局面板激活 → 让位，不等子节点几何')
 
@@ -526,35 +633,29 @@ test('全局面板显式判据：layout.panelInfo 快照 activePanelId 非空即
 
   snapshot = { activePanelId: undefined }
   assert.equal(globalPanelActive(), false, 'activePanelId 为 undefined 也算未激活')
-  delete doc.querySelectorAll
 })
 
 test('全局面板显式判据：读不到 layout 服务时退回 DOM 的 [data-global-panel]', () => {
   const loaded = loadPlugin()
   mount(loaded)
   const { mainShowingOtherPage, globalPanelActive } = loaded.moduleExports.__internals
-  const doc = globalThis.document
-  const panel = fakeEl([1000, 800], { children: [] })
-  doc.querySelectorAll = (selector) => (selector.indexOf('_mainPanel') >= 0 ? [panel] : [])
-  doc.querySelector = (selector) => (selector === '[data-global-panel]' ? { nodeType: 1 } : null)
+  loaded.setGlobalPanel(true)
   assert.equal(globalPanelActive(), true, 'AppFrame 的 MainPanel 带 data-global-panel → 激活')
   assert.equal(mainShowingOtherPage(), true, '面板子节点为空也判被占')
 
-  doc.querySelector = () => null
+  loaded.setGlobalPanel(false)
   assert.equal(globalPanelActive(), false, '没有 data-global-panel → 未激活')
   assert.equal(mainShowingOtherPage(), false, '主区子节点为空 → 不让位')
-  delete doc.querySelectorAll
-  delete doc.querySelector
 })
 
 /**
- * 给原生兜底墙用例装一套够用的假 DOM：可增删子节点、带 style/属性，fake body 记账。
- * 只覆盖 ensureImperativeWall 会走到的 API；测试结束调用 cleanup() 还原到极简夹具。
+ * 给原生兜底空态选择器用例装一套够用的假 DOM：可增删子节点、带 style/属性，fake body 记账。
+ * 只覆盖 ensureImperativeIdle 会走到的 API；测试结束调用 cleanup() 还原到极简夹具。
  */
 function installImperativeStageDom(options = {}) {
   const doc = globalThis.document
   const body = doc.body
-  const WALL_ID = 'capyclaw-imperative-wall'
+  const IDLE_ID = 'capyclaw-imperative-idle'
   const bodyChildren = []
   const created = []
   let globalPanel = !!options.globalPanel
@@ -567,6 +668,7 @@ function installImperativeStageDom(options = {}) {
     const node = {
       nodeType: 1,
       tagName: String(tag || 'div').toUpperCase(),
+      ownerDocument: doc,
       id: '',
       attributes: {},
       style: { cssText: '' },
@@ -625,7 +727,9 @@ function installImperativeStageDom(options = {}) {
   }
   body.childNodes = bodyChildren
 
-  doc.getElementById = (id) => bodyChildren.find((one) => one.id === id) || null
+  /* 舞台节点挂在 body 下的舞台层里（div[data-capyclaw-stage-layer]）：按真实 DOM 语义找后代。 */
+  const descendants = (nodes) => nodes.flatMap((one) => [one, ...descendants(one.childNodes || [])])
+  doc.getElementById = (id) => descendants(bodyChildren).find((one) => one.id === id) || null
   doc.querySelectorAll = (selector) => {
     if (selector === '[class*="_mainPanel"]') return []
     if (selector === '[data-conversation-content]') return []
@@ -636,23 +740,25 @@ function installImperativeStageDom(options = {}) {
     if (selector === '[data-capyclaw-embedded-host]') return hostNode
     if (selector === '[data-capyclaw-portal-fallback]') return null
     if (selector === '[data-conversation-content]') return null
-    if (selector === '[class*="_frame"]') return null
+    if (selector === '[class*="_mainPanel"]') return null
     return null
   }
 
-  let wall = null
-  if (options.precreateWall) {
-    wall = makeNode('div')
-    wall.id = WALL_ID
-    wall.setAttribute('data-capyclaw-imperative-wall', '')
-    body.appendChild(wall)
+  let idle = null
+  if (options.precreateIdle) {
+    idle = makeNode('div')
+    idle.id = IDLE_ID
+    idle.setAttribute('data-capyclaw-imperative-idle', '')
+    body.appendChild(idle)
   }
 
   return {
     bodyChildren,
-    wall: () => bodyChildren.find((one) => one.id === WALL_ID) || null,
+    idle: () => descendants(bodyChildren).find((one) => one.id === IDLE_ID) || null,
+    stageLayer: () => bodyChildren.find((one) => one.getAttribute && one.getAttribute('data-capyclaw-stage-layer') !== null) || null,
     makeNode,
     setGlobalPanel(value) { globalPanel = !!value },
+    setHost(node) { hostNode = node },
     cleanup() {
       delete doc.getElementById
       delete doc.querySelectorAll
@@ -668,46 +774,122 @@ function installImperativeStageDom(options = {}) {
   }
 }
 
-test('全局面板激活且没有可用 React 宿主：原生兜底墙不创建、已有则移除', () => {
+/* 应用商店那种 idleDefault 行：/state 里的形状（宿主半 mountToPath 已补尾斜杠）。 */
+const STORE_IDLE_ROW = { id: 'app-store-workbench', title: '应用商店', path: '/capyclaw/store/', slug: 'app-store', idleDefault: true, lastAt: '', hasContent: true }
+const PPT_PLAIN_ROW = { id: 'ppt-workbench', title: 'PPT', path: '/capyclaw/ppt/', slug: 'ppt', lastAt: '', hasContent: true }
+
+test('全局面板激活且没有可用 React 宿主：原生兜底占位不创建、已有则移除', () => {
   const loaded = loadPlugin()
-  const dom = installImperativeStageDom({ globalPanel: true, precreateWall: true })
+  const dom = installImperativeStageDom({ globalPanel: true, precreateIdle: true })
   mount(loaded)
-  const { ensureImperativeWall } = loaded.moduleExports.__internals
-  ensureImperativeWall()
-  assert.equal(dom.wall(), null, '全局面板激活时已有的 #capyclaw-imperative-wall 必须被移除')
-  assert.equal(dom.bodyChildren.length, 0, '不再往 body 里挂兜底墙')
+  const api = loaded.moduleExports.__internals
+  /* 先给清单：让「被移除」归因于全局面板让位，而不是「没有 idleDefault 行」。 */
+  api.rememberSurfaces([STORE_IDLE_ROW])
+  api.ensureImperativeIdle()
+  assert.equal(dom.idle(), null, '全局面板激活时已有的 #capyclaw-imperative-idle 必须被移除')
+  assert.equal(dom.bodyChildren.length, 0, '不再往 body 里挂兜底占位')
   dom.cleanup()
 
-  /* 无宿主 + 没有旧墙：直接不创建。 */
+  /* 无宿主 + 没有旧占位：直接不创建。 */
   const loaded2 = loadPlugin()
-  const dom2 = installImperativeStageDom({ globalPanel: true, precreateWall: false })
+  const dom2 = installImperativeStageDom({ globalPanel: true, precreateIdle: false })
   mount(loaded2)
-  loaded2.moduleExports.__internals.ensureImperativeWall()
-  assert.equal(dom2.wall(), null, '全局面板激活时不得创建 #capyclaw-imperative-wall')
+  loaded2.moduleExports.__internals.rememberSurfaces([STORE_IDLE_ROW])
+  loaded2.moduleExports.__internals.ensureImperativeIdle()
+  assert.equal(dom2.idle(), null, '全局面板激活时不得创建 #capyclaw-imperative-idle')
   assert.equal(dom2.bodyChildren.length, 0, 'body 保持干净')
   dom2.cleanup()
 
-  /* 宿主节点存在但没有子节点（空壳）不算可用宿主，同样要让位移除旧墙。 */
+  /* 宿主节点存在但没有子节点（空壳）不算可用宿主，同样要让位移除旧占位。 */
   const loaded3 = loadPlugin()
-  const dom3 = installImperativeStageDom({ globalPanel: true, precreateWall: true, emptyHost: true })
+  const dom3 = installImperativeStageDom({ globalPanel: true, precreateIdle: true, emptyHost: true })
   mount(loaded3)
-  loaded3.moduleExports.__internals.ensureImperativeWall()
-  assert.equal(dom3.wall(), null, '空壳宿主 + 全局面板激活 → 旧墙被移除')
+  loaded3.moduleExports.__internals.rememberSurfaces([STORE_IDLE_ROW])
+  loaded3.moduleExports.__internals.ensureImperativeIdle()
+  assert.equal(dom3.idle(), null, '空壳宿主 + 全局面板激活 → 旧占位被移除')
   assert.equal(dom3.bodyChildren.length, 0)
   dom3.cleanup()
 })
 
-test('回归：没有全局面板时，原生兜底墙仍然会出现', () => {
+test('回归：没有全局面板时，原生兜底占位仍然会出现——地址来自 idleDefault 行，不硬编码', () => {
   const loaded = loadPlugin()
-  const dom = installImperativeStageDom({ globalPanel: false, precreateWall: false })
+  const dom = installImperativeStageDom({ globalPanel: false, precreateIdle: false })
   mount(loaded)
-  loaded.moduleExports.__internals.ensureImperativeWall()
-  const wall = dom.wall()
-  assert.ok(wall, '没有全局面板、没有 React 宿主 → 原生兜底墙应创建')
-  assert.equal(wall.id, 'capyclaw-imperative-wall')
-  assert.equal(wall.parentNode, globalThis.document.body)
-  assert.ok(wall.firstChild, '墙里应有 iframe')
-  assert.equal(wall.firstChild.tagName, 'IFRAME')
+  const api = loaded.moduleExports.__internals
+  /* 清单没回来 / 没装 idleDefault 套件：不画。框架不再内置任何选择器地址。 */
+  api.ensureImperativeIdle()
+  assert.equal(dom.idle(), null, '没有 idleDefault 行就不创建')
+  assert.equal(dom.bodyChildren.length, 0, 'body 保持干净')
+
+  api.rememberSurfaces([PPT_PLAIN_ROW])
+  api.ensureImperativeIdle()
+  assert.equal(dom.idle(), null, '普通工作台行不是空态选择器，仍不创建')
+
+  api.rememberSurfaces([PPT_PLAIN_ROW, STORE_IDLE_ROW])
+  api.ensureImperativeIdle()
+  const idle = dom.idle()
+  assert.ok(idle, '有 idleDefault 行、没有全局面板、没有 React 宿主 → 原生兜底占位应创建')
+  assert.equal(idle.id, 'capyclaw-imperative-idle')
+  const layer = dom.stageLayer()
+  assert.ok(layer, '舞台层挂在 body 下')
+  assert.equal(layer.parentNode, globalThis.document.body)
+  assert.equal(idle.parentNode, layer, '保底占位与 React 宿主同住舞台层：不进任何 DSH 节点')
+  assert.ok(idle.firstChild, '占位里应有 iframe')
+  assert.equal(idle.firstChild.tagName, 'IFRAME')
+  const src = String(idle.firstChild.src || (idle.firstChild.getAttribute && idle.firstChild.getAttribute('src')) || '')
+  assert.ok(src.startsWith('/capyclaw/store/'), `iframe 地址来自 idleDefault 行的 path（应用商店），实际：${src}`)
+  assert.doesNotMatch(src, /__portal_hud__\/wall/, '内置墙地址不再出现')
+
+  /* idleDefault 行撤了（商店卸载）：已经画着的旧节点也摘掉，不留陈旧 iframe。 */
+  api.rememberSurfaces([PPT_PLAIN_ROW])
+  api.ensureImperativeIdle()
+  assert.equal(dom.idle(), null, 'idleDefault 行消失 → 旧占位被移除')
+  dom.cleanup()
+})
+
+/* 舞台所有权**单向**交接：React 宿主画过一次内容后保底永久退场（直到宿主节点整个消失）。
+   此前每 700ms 按「宿主此刻有没有子节点」来回倒手：切会话时 React 树短暂为空，保底
+   （另一张应用商店 iframe）就插上来、下一拍又被摘掉——两张 iframe 轮流装载，主区闪一下。 */
+test('舞台所有权单向交接：宿主画过内容后，宿主变空（切会话瞬间）保底不得插回来；宿主消失才交还', () => {
+  const loaded = loadPlugin()
+  const dom = installImperativeStageDom({ globalPanel: false, precreateIdle: false })
+  mount(loaded)
+  const api = loaded.moduleExports.__internals
+  api.rememberSurfaces([STORE_IDLE_ROW])
+  const emptyHost = () => ({ nodeType: 1, childNodes: [], children: [] })
+  const fullHost = () => ({ nodeType: 1, childNodes: [{ nodeType: 1 }], children: [] })
+
+  dom.setHost(fullHost())
+  api.ensureImperativeIdle()
+  assert.equal(dom.idle(), null, 'React 宿主有内容：保底不出现')
+
+  dom.setHost(emptyHost())
+  api.ensureImperativeIdle()
+  api.ensureImperativeIdle()
+  assert.equal(dom.idle(), null, '宿主变空（切会话的瞬间）：保底不得插回来')
+
+  dom.setHost(null)
+  api.ensureImperativeIdle()
+  assert.ok(dom.idle(), 'React 宿主节点整个没了（卸载）：所有权交还保底')
+  assert.equal(dom.idle().parentNode, dom.stageLayer(), '保底也住在舞台层')
+  dom.cleanup()
+})
+
+/* 冷启动顺序反过来也成立：保底先画着，React 宿主一有内容保底立刻摘掉，之后不再回来。 */
+test('保底先画、React 后到：宿主画出内容那拍保底摘除，之后宿主变空也不复活', () => {
+  const loaded = loadPlugin()
+  const dom = installImperativeStageDom({ globalPanel: false, precreateIdle: false })
+  mount(loaded)
+  const api = loaded.moduleExports.__internals
+  api.rememberSurfaces([STORE_IDLE_ROW])
+  api.ensureImperativeIdle()
+  assert.ok(dom.idle(), 'React 宿主还没出现：保底先顶着')
+  dom.setHost({ nodeType: 1, childNodes: [{ nodeType: 1 }], children: [] })
+  api.ensureImperativeIdle()
+  assert.equal(dom.idle(), null, 'React 宿主画出内容：保底立刻摘掉（任何时刻主区只有一层）')
+  dom.setHost({ nodeType: 1, childNodes: [], children: [] })
+  api.ensureImperativeIdle()
+  assert.equal(dom.idle(), null, '之后宿主变空：保底不复活')
   dom.cleanup()
 })
 
@@ -1545,4 +1727,38 @@ test('已经删掉的那个「主区画布」的账本键：启动就清掉；�
   assert.deepEqual(Object.keys(globalThis.window.__CAPYCLAW_SURFACE_UI__).sort(), ['catalog', 'swap'], '对外只有表面目录与单形态同步两件事')
   /* 会话副窗的全局不在本包发：那是 chat-dock 的 __CAPYCLAW_NATIVE_CHAT__。 */
   assert.equal(globalThis.window.__CAPYCLAW_NATIVE_CHAT__, undefined)
+})
+
+test('stageRegion()：上边界取框架内容区顶边（padding-top 之下），不取会话正文顶边', () => {
+  const frame = { getBoundingClientRect: () => ({ left: 0, top: 10, right: 1280, bottom: 810, width: 1280, height: 800 }) }
+  const body = { getBoundingClientRect: () => ({ left: 0, top: 200, right: 400, bottom: 800, width: 400, height: 600 }) }
+  const loaded = loadPlugin({ frame, framePadding: 80, conversation: { body } })
+  const region = loaded.moduleExports.__internals.stageRegion()
+  assert.equal(region.top, 90, '框架 top 10 + padding-top 80，不跟会话正文顶边 200')
+  assert.equal(region.left, 400, '左边界仍是聊天列右边缘')
+  assert.equal(region.box.top, 10)
+})
+
+test('stageRegion()：会话投影成 dock（正文顶边偏低）或 padding 为 0 时，上边界仍是框架内容区顶边', () => {
+  const frame = { getBoundingClientRect: () => ({ left: 0, top: 10, right: 1280, bottom: 810, width: 1280, height: 800 }) }
+  const body = { getBoundingClientRect: () => ({ left: 0, top: 520, right: 400, bottom: 800, width: 400, height: 280 }) }
+  const padded = loadPlugin({ frame, framePadding: 80, conversation: { body } })
+  assert.equal(padded.moduleExports.__internals.stageRegion().top, 90, 'dock 下不跟正文顶边 520')
+  const plain = loadPlugin({ frame, framePadding: 0, conversation: { body } })
+  assert.equal(plain.moduleExports.__internals.stageRegion().top, 10, '无标题栏 padding 时退回框架顶边')
+  const missing = loadPlugin({ frame, conversation: { body } })
+  assert.equal(missing.moduleExports.__internals.stageRegion().top, 10, '读不到 padding 时退回框架顶边')
+})
+
+test('stageRegion()：会话停靠左列（chat-slot，聊天列右缘贴着主区左缘）时舞台铺满主区，不落进会话列', () => {
+  /* 2026-12-16 事故：主区窗口跑到侧边栏。容器必须是主区容器（_mainPanel），
+   * 不再被会话列里的 ChatView `.frame` 等 `_frame` 元素抢走。 */
+  const frame = { getBoundingClientRect: () => ({ left: 560, top: 40, right: 1280, bottom: 800, width: 720, height: 760 }) }
+  const body = { getBoundingClientRect: () => ({ left: 0, top: 100, right: 560, bottom: 1000, width: 560, height: 900 }) }
+  const loaded = loadPlugin({ frame, framePadding: 0, conversation: { body } })
+  const region = loaded.moduleExports.__internals.stageRegion()
+  assert.equal(region.frame, frame, '容器是主区容器，不是 `_frame` 猜出来的会话列元素')
+  assert.equal(region.left, 560, '聊天列在主区左侧：左边界取主区左缘（相对偏移 0），舞台铺满主区')
+  assert.equal(region.top, 40, '上边界取主区容器内容区顶边')
+  assert.equal(region.box.left, 560)
 })

@@ -73,8 +73,9 @@
   必须在注册工具面时自己调 `modeGate.declareRouting('browser', registry.ROUTING)`。漏了这步的表现是
   **整行静默消失**（不报错、不 warn），模型只能靠工具描述猜领域——2026-11-27 那次误路由就是这么来的。
   契约测试：`../capyclaw-app-suites/layers/l3-suites/browser/test/routing.test.mjs`；rsp 卡的排除项：`../capyclaw-app-suites/layers/l3-suites/rsp/workbench/test/routing.test.mjs`。
-- 现状：rsp / browser / ppt / canvas 四张卡已就位。不在表里的分两种：内置空态展示墙 `wall`
-  没有工具面（独立 `wall-suite` 已于 2026-12-11 退役）；
+- 现状：rsp / browser / ppt / canvas 四张卡已就位。内置空态展示墙 `wall` 已退役（独立 `wall-suite`
+  2026-12-11 退役，框架内置墙 2026-12-16 删除；主区空态选择器现由应用商店套件 `app-store-workbench`
+  以 `config.idleDefault:true` 承担，属套件领域）；
   `file_*` 是直接 `ctx.tools.register` 的**跨领域基础设施**（文件入库；`capyclaw_*` 环境管理器已于
   2026-12-10 随宿主删除，不再存在），
   不经领域路由、也不会被模式锁过滤，不需要卡。判据：走 `tool-host` 领域（会被收纳/过滤）⇒ 必须有卡。

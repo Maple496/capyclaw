@@ -184,7 +184,7 @@ export function createKernel(ctx, config = {}, options = {}) {
       },
     },
 
-    /** 已挂载工作台描述符（只读投影）：主区 HUD 展示墙用。能力缺席返回空数组。 */
+    /** 已挂载工作台描述符（只读投影）：主区 HUD / 空态选择器用。能力缺席返回空数组。 */
     surfaces: {
       list: () => {
         try {

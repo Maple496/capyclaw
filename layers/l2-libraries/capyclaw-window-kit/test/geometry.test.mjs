@@ -383,3 +383,25 @@ test('conversationAnchor：全局面板页（没有任何会话记号）不误�
   assert.match(anchor.summary, /候选 /)
   assert.equal(anchor.tried.length, 0, '没有会话记号时不该把插件页当候选去量')
 })
+
+test('conversationAnchor：切会话瞬态正文祖先都量不出尺寸时，绝不把 AppFrame 主区外壳当会话面板', () => {
+  /* 2026-12-16 实测（trace）：切会话那一两拍，chat-slot 若把 [class*="_mainPanel"] 认成
+   * 会话面板并加 position:fixed，_mainPanel 的矩形会整块缩进左列（0..421），
+   * portal-hud 按它算舞台区域，主区内容就短暂闪进聊天列。 */
+  const wrap = fakeEl({ width: 1500, height: 0 }, { 'data-display': 'contents' })
+  const content = fakeEl({ width: 1500, height: 888 }, { 'data-conversation-content': '', 'data-conversation-session': 's1' })
+  wrap.children.push(content)
+  content.parentElement = wrap
+  const root = fakeEl({ width: 0, height: 0 }, { 'data-phase': 'settling' }, [wrap])
+  wrap.parentElement = root
+  const mainPanel = fakeEl({ width: 1500, height: 964 }, { class: 'mP3x-q_mainPanel' }, [root])
+  root.parentElement = mainPanel
+  const kit = loadKit(fakePage([mainPanel]))
+
+  const anchor = kit.conversationAnchor()
+  assert.equal(anchor.node, null, '会话面板量不出来宁可返回 null 等下一拍')
+  assert.notEqual(anchor.node, mainPanel, '主区外壳永远不是会话面板锚点')
+  assert.equal(anchor.level, null)
+  assert.equal(anchor.tried.some(entry => entry.level === 'main' || entry.level === 'panel'), false,
+    '外壳不进候选（否则被 chat-slot fixed 后舞台几何一起跑偏）')
+})
