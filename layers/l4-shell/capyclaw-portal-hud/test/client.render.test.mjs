@@ -86,7 +86,10 @@ function loadPlugin(options = {}) {
   }
   g.document = {
     hidden: false,
-    documentElement: {},
+    documentElement: {
+      /* 跨插件 DOM 契约：chat-slot 停靠时在 html 上写 data-capyclaw-chat-docked。 */
+      hasAttribute(name) { return !!options.docked && name === 'data-capyclaw-chat-docked' },
+    },
     body: {
       style: {},
       appendChild(el) { appended.push(el); el.parentNode = this },
@@ -155,6 +158,7 @@ function loadPlugin(options = {}) {
         setProperty(key, value) { rootVars[key] = String(value) },
         getPropertyValue(key) { return rootVars[key] || '' },
       },
+      hasAttribute(name) { return !!options.docked && name === 'data-capyclaw-chat-docked' },
     }
     const created = []
     g.document.getElementById = (id) => created.find((one) => one.id === id) || null
@@ -1761,4 +1765,17 @@ test('stageRegion()：会话停靠左列（chat-slot，聊天列右缘贴着主�
   assert.equal(region.left, 560, '聊天列在主区左侧：左边界取主区左缘（相对偏移 0），舞台铺满主区')
   assert.equal(region.top, 40, '上边界取主区容器内容区顶边')
   assert.equal(region.box.left, 560)
+})
+
+test('stageRegion()：文档带 data-capyclaw-chat-docked 且聊天正文还没挂上时，左边界仍取主区左缘（不回退 45%）', () => {
+  const frame = { getBoundingClientRect: () => ({ left: 560, top: 40, right: 1280, bottom: 800, width: 720, height: 760 }) }
+  /* 切会话瞬间 [data-conversation-content] 还没挂上/量不到：有停靠标记就铺满主区。 */
+  const docked = loadPlugin({ frame, docked: true })
+  const region = docked.moduleExports.__internals.stageRegion()
+  assert.equal(region.left, 560, '停靠态左边界取主区左缘，不因聊天正文缺失回退到 45%')
+  assert.notEqual(region.left, 560 + 720 * 0.45, '不是容器宽度的 45%')
+
+  /* 不带该属性且量不到聊天列时保持现有行为（left:null，由调用方取 45%）。 */
+  const plain = loadPlugin({ frame })
+  assert.equal(plain.moduleExports.__internals.stageRegion().left, null, '非停靠态保持现有行为')
 })

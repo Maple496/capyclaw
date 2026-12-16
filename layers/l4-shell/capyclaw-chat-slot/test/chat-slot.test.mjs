@@ -765,3 +765,70 @@ test('真丢了面板：红条文案带每级实测尺寸，截图就能定位�
   assert.match(env.module.diagnose().anchorSummary, /候选 /)
   dispose()
 })
+
+/* ── 停靠首帧 CSS 定位 ──────────────────────────────────────────────────────
+ * 切会话时 DSH 重挂会话根：在 JS（MutationObserver → place()）补上 PANEL_ATTR 之前，
+ * 新根会按原生布局先画出 1~几帧。停靠态标记与几何变量跨会话保留，CSS 直接命中新根，
+ * 让它的第一帧就落到左列。 */
+
+test('停靠文档级标记：install 成功停靠后 html 有 data-capyclaw-chat-docked，dispose 后移除', () => {
+  const env = scene()
+  assert.equal(env.doc.documentElement.hasAttribute('data-capyclaw-chat-docked'), false)
+  const dispose = env.module.install(env.ctx)
+  assert.ok(env.doc.documentElement.hasAttribute('data-capyclaw-chat-docked'),
+    '停靠成功要在 documentElement 上留文档级标记')
+  dispose()
+  assert.equal(env.doc.documentElement.hasAttribute('data-capyclaw-chat-docked'), false,
+    '卸载必须把文档级停靠标记摘干净')
+})
+
+test('停靠首帧 CSS：文档级标记直接命中会话面板根，且后缀分别挂在两个分支上', () => {
+  const env = scene03()
+  const dispose = env.module.install(env.ctx)
+  const css = env.state.styles.get(env.module.STYLE_ID)
+  assert.equal(typeof css, 'string', '停靠样式必须注入')
+  assert.ok(css.includes('html[data-capyclaw-chat-docked]'), 'CSS 要有停靠文档级标记的选择器')
+  assert.ok(css.includes('[data-phase]'), '选择器要认会话面板根的 data-phase')
+  assert.ok(css.includes('_root'), '选择器要认 ConversationMainPanel 根的 _root 类名记号')
+  const headerRule = '[data-capyclaw-chat-panel] > header,'
+    + 'html[data-capyclaw-chat-docked] [class*="_mainPanel"] [data-phase][class*="_root"] > header{'
+  assert.ok(css.includes(headerRule), 'suffix 必须分别拼到两个完整选择器上，不能只挂在最后一段')
+  dispose()
+})
+
+test('切会话重挂根节点：JS 补标记之前停靠标记仍在（CSS 立即命中新根），fire 后新根拿到 PANEL_ATTR', () => {
+  const env = scene03()
+  env.mainPanel.setAttribute('class', 'mP3x-q_mainPanel')
+  env.root.setAttribute('class', 'an3WzG_root')
+  const dispose = env.module.install(env.ctx)
+  assert.ok(env.root.hasAttribute(env.module.PANEL_ATTR))
+  assert.ok(env.doc.documentElement.hasAttribute('data-capyclaw-chat-docked'))
+
+  /* 模拟 React 切换会话：旧根摘下，新根以原生布局挂进主区（还带着 data-phase 和 _root 类名）。 */
+  env.mainPanel.removeChild(env.root)
+  const nextRoot = sized(new FakeNode('div'), 420, 76, 1500, 964)
+  nextRoot.setAttribute('class', 'an3WzG_root')
+  nextRoot.setAttribute('data-phase', 'idle')
+  const nextHeader = sized(new FakeNode('div'), 420, 76, 1500, 64)
+  const nextTabs = sized(new FakeNode('div'), 500, 90, 210, 28)
+  nextTabs.setAttribute('data-conversation-tabs', '')
+  nextHeader.appendChild(nextTabs)
+  const nextContent = sized(new FakeNode('div'), 420, 140, 1500, 888)
+  nextContent.setAttribute('data-conversation-content', '')
+  nextContent.setAttribute('data-conversation-session', 's2')
+  nextRoot.appendChild(nextHeader)
+  nextRoot.appendChild(nextContent)
+  env.mainPanel.appendChild(nextRoot)
+  env.state.chat = nextRoot
+
+  /* 还没跑 place()：停靠标记仍在，CSS 选择器已能直接命中新根（首帧即左列几何）。 */
+  assert.ok(env.doc.documentElement.hasAttribute('data-capyclaw-chat-docked'),
+    '切会话期间停靠标记必须保持，新根第一帧才能被 CSS 命中')
+  assert.equal(nextRoot.hasAttribute(env.module.PANEL_ATTR), false)
+  assert.equal(dockVars(env.doc).width, '420px', '几何变量跨会话保留')
+
+  fire()
+  assert.ok(nextRoot.hasAttribute(env.module.PANEL_ATTR), 'JS 补拍后新根要拿到 PANEL_ATTR')
+  assert.equal(env.root.hasAttribute(env.module.PANEL_ATTR), false, '旧根标记要摘掉')
+  dispose()
+})

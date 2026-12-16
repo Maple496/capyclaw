@@ -995,6 +995,13 @@ window.__ModuleLoader__.load({ id: '@capyclaw/portal-hud', factory: (require) =>
   }
 
   function stageRegion() {
+    /* 聊天列是否已由 @capyclaw/chat-slot 停靠接管左侧。属性名两处必须一致（跨插件 DOM 契约）。
+     * 能力探测式读取：documentElement 缺失/没有 hasAttribute 时按 false。 */
+    var docked = false
+    try {
+      var docEl = typeof document !== 'undefined' ? document.documentElement : null
+      docked = !!(docEl && typeof docEl.hasAttribute === 'function' && docEl.hasAttribute('data-capyclaw-chat-docked'))
+    } catch (error) { docked = false }
     var frame = null
     try {
       var kit = WINDOW_KIT
@@ -1007,7 +1014,11 @@ window.__ModuleLoader__.load({ id: '@capyclaw/portal-hud', factory: (require) =>
     var frameBox = frame.getBoundingClientRect()
     if (!frameBox || !isFinite(frameBox.width) || frameBox.width < 300 || frameBox.height < 200) return null
     var left = null
-    if (chatBox && isFinite(chatBox.right)) {
+    if (docked) {
+      /* 停靠态：聊天列已经接管左侧，舞台铺满整个主区。切会话瞬间 [data-conversation-content]
+       * 还没挂上/量不到时也不走 chatBox 判断，不回退到容器宽度的 45%，避免被挤一下。 */
+      left = frameBox.left
+    } else if (chatBox && isFinite(chatBox.right)) {
       if (chatBox.right > frameBox.left + 40 && chatBox.right < frameBox.right - 120) {
         /* 会话在栏目内：舞台从聊天列右边缘开始。 */
         left = chatBox.right

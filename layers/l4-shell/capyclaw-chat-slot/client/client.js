@@ -405,6 +405,9 @@ window.__ModuleLoader__.load({
     }
 
     var PANEL_ATTR = 'data-capyclaw-chat-panel'
+    /* 文档级停靠标记（html 上）：表示聊天列当前已经接管左侧。停靠期间跨会话保留，
+     * 让 CSS 能在 React 挂出新会话根的那一帧就把它直接按左列几何画出来（首帧定位）。 */
+    var DOCK_ATTR = 'data-capyclaw-chat-docked'
     var HOST_ATTR = 'data-capyclaw-chat-host'
     /* 全局面板占用主区时的左列占位卡（不是错误提示，是「这里本该有聊天窗」的说明） */
     var PLACEHOLDER_ATTR = 'data-capyclaw-chat-placeholder'
@@ -445,6 +448,25 @@ window.__ModuleLoader__.load({
         what: '会话正文根',
         why: '取它的父节点当「会话面板（标题+页签+正文+输入框+统计）」',
         degrade: '红条「找不到会话面板」，主区保持原生布局',
+      },
+      /* 停靠首帧 CSS 直接命中的会话面板根（DSH 的 ConversationMainPanel 根是
+       * div.root[data-phase]，CSS Modules 本地名 root → 类名后缀 `_root`）。
+       * 只用于「停靠首帧 CSS 直接命中会话面板根」：切会话时新根在 JS 补标记之前，
+       * 靠文档级停靠标记 + 这条选择器第一帧就落到左列，不再按原生布局闪回主区中间。
+       * JS 的几何锚点仍是 conversationAnchor，不依赖这条选择器。 */
+      conversationRoot: {
+        selector: '[class*="_mainPanel"] [data-phase][class*="_root"]',
+        what: '会话面板根（ConversationMainPanel 的 div.root[data-phase]）',
+        why: '停靠态下 CSS 直接命中新挂上的会话根，在 JS 补 PANEL_ATTR 之前就投影到左列（消除切会话首帧闪回）',
+        degrade: '上游改哈希类名只是退化为等 JS 标记的一帧过渡，不破坏功能（JS 锚点仍是 conversationAnchor）',
+      },
+      /* 上一条选择器的组成部分（CSS Modules 本地名 root 的类名记号）单独列出，
+       * 供「CSS 里的哈希类名必须全部来自契约表」的机器约束逐项核对。 */
+      conversationRootClass: {
+        selector: '[class*="_root"]',
+        what: '会话面板根类名记号（CSS Modules 本地名 root）',
+        why: 'conversationRoot 选择器的组成段，单独列出以便契约表核对覆盖',
+        degrade: '无影响',
       },
       /* 全局面板（插件页 / 市场等）：占用主区 keyed 槽位，会话面板会被整棵卸载。
        * 判据优先读宿主的布局服务（layout.panelInfo.activePanelId），这条 DOM 兜底。 */
@@ -543,10 +565,20 @@ window.__ModuleLoader__.load({
       try { return !!(rule && rule.selector && document.querySelector(rule.selector)) } catch (error) { return false }
     }
 
-    var CSS = [
-      /* 停靠态：面板脱离文档流，按 :root 的变量投影到侧栏列上。
-       * 关键——除了这四边 + 尺寸，其余布局属性一律沿用原生（flex 列、内部滚动、粘底座位）。 */
-      '[' + PANEL_ATTR + ']{',
+    /* 面板规则选择器：停靠态同时命中「已被 JS 标记的面板」和「停靠期间新挂上、还没被 JS 标记的
+     * 会话根」（html 上的停靠标记由 place() 写入、resetDock() 摘除，几何变量跨会话保留）。
+     * 为什么必须用 CSS：React 提交 DOM 到浏览器绘制之间，JS 的 MutationObserver 回调 / 锚点解析
+     * 不保证已经完成；切会话时旧标记被移除、新会话根在补上 PANEL_ATTR 之前会先按原生布局
+     * （主区中间）画出 1~几帧，这就是用户看到的闪回。停靠态标记和变量在会话切换期间保持，
+     * 新根第一帧即按上次几何落到左列。启动期（还没有停靠变量/标记）允许一次过渡。
+     * suffix 必须分别拼到两个完整选择器上（逗号分隔时不能只挂到最后一段）。 */
+    function panelRules(suffix) {
+      return '[' + PANEL_ATTR + ']' + suffix + ',html[' + DOCK_ATTR + '] ' + hostSel('conversationRoot') + suffix
+    }
+
+    /* 面板本体声明：`[data-capyclaw-chat-panel]{...}` 与停靠态会话根 `html[data-capyclaw-chat-docked] ...{...}`
+     * 共用同一组声明（保留 `[data-capyclaw-chat-panel]{` 这条规则形态，兼容现有断言）。 */
+    var PANEL_FIXED_PROPS = [
       'position:fixed !important;',
       'left:var(' + V_LEFT + ',0px) !important;',
       'top:var(' + V_TOP + ',0px) !important;',
@@ -565,7 +597,13 @@ window.__ModuleLoader__.load({
       'overflow:hidden !important;',
       'border-top:1px solid var(--dsw-alias-border-l1,rgba(127,127,127,.18)) !important;',
       'border-right:1px solid var(--dsw-alias-border-l1,rgba(127,127,127,.18)) !important;',
-      '}',
+    ].join('')
+
+    var CSS = [
+      /* 停靠态：面板脱离文档流，按 :root 的变量投影到侧栏列上。
+       * 关键——除了这四边 + 尺寸，其余布局属性一律沿用原生（flex 列、内部滚动、粘底座位）。 */
+      '[' + PANEL_ATTR + ']{' + PANEL_FIXED_PROPS + '}',
+      'html[' + DOCK_ATTR + '] ' + hostSel('conversationRoot') + '{' + PANEL_FIXED_PROPS + '}',
       /* 侧栏列为面板让出底部空间（非占满形态）：只加内边距，不动它的子节点。 */
       '[' + HOST_ATTR + ']{',
       'padding-bottom:var(' + V_SPACE + ',0px) !important;',
@@ -574,14 +612,14 @@ window.__ModuleLoader__.load({
        * 对话/轨迹/上下文页签**，不能连坐藏掉。改成窄栏版：内边距收紧、页签压缩，
        * 并退出窗口拖拽区（macOS 上 data-window-drag 会变成 -webkit-app-region:drag）。
        * 页签塞不下时不插手：换行 / 收进「… 更多」全交给宿主的 visibleViewLimit。 */
-      '[' + PANEL_ATTR + '] > header{',
+      panelRules(' > header') + '{',
       'display:grid !important;',
       'flex:0 0 auto !important;',
       'min-height:0 !important;',
       'padding:6px 10px 0 !important;',
       '-webkit-app-region:no-drag !important;',
       '}',
-      '[' + PANEL_ATTR + '] > header ' + hostSel('titleRow') + '{',
+      panelRules(' > header ' + hostSel('titleRow')) + '{',
       'min-height:26px !important;',
       'padding-inline-start:0 !important;',
       /* 窄栏里挤不下就换行。原生 header 是 grid 两列 + 右列 flex:none，
@@ -591,31 +629,31 @@ window.__ModuleLoader__.load({
       'flex-wrap:wrap !important;',
       'row-gap:4px !important;',
       '}',
-      '[' + PANEL_ATTR + '] > header ' + hostSel('titleCluster') + '{',
+      panelRules(' > header ' + hostSel('titleCluster')) + '{',
       'flex:1 1 auto !important;',
       'min-width:0 !important;',
       '}',
-      '[' + PANEL_ATTR + '] > header ' + hostSel('headerUtilities') + '{',
+      panelRules(' > header ' + hostSel('headerUtilities')) + '{',
       'flex:0 1 auto !important;',
       'flex-wrap:wrap !important;',
       'margin-left:0 !important;',
       'min-width:0 !important;',
       'row-gap:4px !important;',
       '}',
-      '[' + PANEL_ATTR + '] > header ' + hostSel('headerUtilities') + ' > *{',
+      panelRules(' > header ' + hostSel('headerUtilities') + ' > *') + '{',
       'max-width:100% !important;',
       '}',
-      '[' + PANEL_ATTR + '] > header ' + hostSel('conversationTabs') + '{',
+      panelRules(' > header ' + hostSel('conversationTabs')) + '{',
       'margin-top:2px !important;',
       'margin-bottom:6px !important;',
       'padding-left:0 !important;',
       'gap:8px 16px !important;',
       '}',
-      '[' + PANEL_ATTR + '] ' + hostSel('conversationTabs') + '{',
+      panelRules(' ' + hostSel('conversationTabs')) + '{',
       'gap:16px !important;',
       'min-height:0 !important;',
       '}',
-      '[' + PANEL_ATTR + '] ' + hostSel('conversationTabs') + ' > [role="tab"]{',
+      panelRules(' ' + hostSel('conversationTabs') + ' > [role="tab"]') + '{',
       'flex:0 0 auto !important;',
       'min-height:26px !important;',
       'margin:0 !important;',
@@ -631,7 +669,7 @@ window.__ModuleLoader__.load({
       /* 输入框底下那排统计（轮数 / tok/s / 上下文 / 缓存命中率）**必须原样保留**
        * （2026-11-30 用户要求）。旧实现把它 display:none 藏掉了，这里明确不藏。 */
       /* 宿主给输入框卡片留的居中边距 / 最大宽度在窄侧栏里就是两条空带，铺满即可。 */
-      '[' + PANEL_ATTR + '] ' + hostSel('composerCard') + '{',
+      panelRules(' ' + hostSel('composerCard')) + '{',
       'max-width:none !important;',
       'margin-left:0 !important;',
       'margin-right:0 !important;',
@@ -877,6 +915,9 @@ window.__ModuleLoader__.load({
 
     /** 侧栏列被整体卸掉 / 折叠 / drawer 形态时，把面板还给原生布局。 */
     function resetDock(marked) {
+      /* 文档级停靠标记无条件摘掉（即使这次没有 marked）：否则它会残留在 html 上，
+       * 下一棵会话根会在 JS 标记之前就被 CSS 按旧几何投影到左列。 */
+      try { document.documentElement.removeAttribute(DOCK_ATTR) } catch (error) { /* 忽略 */ }
       if (!marked) return
       lastState.mode = null
       lastState.active = false
@@ -1056,6 +1097,8 @@ window.__ModuleLoader__.load({
           if (!chat.hasAttribute(PANEL_ATTR)) chat.setAttribute(PANEL_ATTR, '')
           if (fill) { if (box.el.hasAttribute(HOST_ATTR)) box.el.removeAttribute(HOST_ATTR) }
           else if (!box.el.hasAttribute(HOST_ATTR)) box.el.setAttribute(HOST_ATTR, '')
+          /* 文档级停靠标记：与几何变量一起跨会话保留，切会话时新根第一帧就被 CSS 命中。 */
+          if (!document.documentElement.hasAttribute(DOCK_ATTR)) document.documentElement.setAttribute(DOCK_ATTR, '')
         } catch (error) { /* 忽略 */ }
 
         misses = 0
@@ -1188,6 +1231,7 @@ window.__ModuleLoader__.load({
       clearFailure: clearFailure,
       diagnose: diagnose,
       PANEL_ATTR: PANEL_ATTR,
+      DOCK_ATTR: DOCK_ATTR,
       HOST_ATTR: HOST_ATTR,
       PLACEHOLDER_ATTR: PLACEHOLDER_ATTR,
       PANEL_LAYER: PANEL_LAYER,
@@ -1226,6 +1270,7 @@ window.__ModuleLoader__.load({
       clearFailure: DOCK.clearFailure,
       diagnose: DOCK.diagnose,
       PANEL_ATTR: DOCK.PANEL_ATTR,
+      DOCK_ATTR: DOCK.DOCK_ATTR,
       HOST_ATTR: DOCK.HOST_ATTR,
       PLACEHOLDER_ATTR: DOCK.PLACEHOLDER_ATTR,
       PANEL_LAYER: DOCK.PANEL_LAYER,
