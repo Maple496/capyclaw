@@ -38,6 +38,7 @@
 import { AbiError, ERROR_CODES } from '../../abi/errors.mjs'
 import { CONTROL_MODES, controlModeHint } from '../../abi/control-mode.mjs'
 import { getService } from '../ctx-service.mjs'
+import { attachSurface } from '../workbench/surface.mjs'
 
 export const kind = 'workbench@1'
 
@@ -104,6 +105,47 @@ function safeHostInfo(run) {
     return value && typeof value === 'object' ? value : {}
   } catch {
     return {}
+  }
+}
+
+/**
+ * 给 serviceHost 包一层「记账代理」：套件经 host.serviceHost.createApp(...) 建的每个服务 app
+ * 都记入 createdApps，其余方法/属性照常落到原对象（原型指回原对象）。createApp 以原对象为
+ * this 调用（兼容依赖 this 的实现）。serviceHost 缺席或没有 createApp 时原样返回，不记。
+ */
+function trackCreatedApps(serviceHost, createdApps) {
+  if (!serviceHost || typeof serviceHost !== 'object' || typeof serviceHost.createApp !== 'function') return serviceHost
+  const proxy = Object.create(serviceHost)
+  proxy.createApp = function (...args) {
+    const app = serviceHost.createApp.apply(serviceHost, args)
+    createdApps.push(app)
+    return app
+  }
+  return proxy
+}
+
+/**
+ * 把内核握手脚本挂到套件自己的服务 app 上（见 workbench/surface.mjs::attachSurface）。
+ *
+ * 为什么必须挂：主区工作台页面在 `<mountPath>/s/<会话id>/` 下打开，页面里的
+ * `<script src="visibility.js">` 是相对地址，实际请求 `<mountPath>/s/<sid>/visibility.js`。
+ * attachSurfaceFace 只在宿主 webServer 上注册了 `kind:'exact'` 的 `<mountPath>/visibility.js`，
+ * 带会话段的请求命中不了它，而是被 service-host 的 dispatch() 剥掉挂载前缀与 `/s/<sid>/`
+ * 后交给**套件服务 app 自己的路由表**——那里没人注册 `/visibility.js`（UI 目录按标准不得
+ * 自带），落到 404。页面拿不到 CapyclawVisibility → 不回 ack → portal-hud 1500ms 后整页重载。
+ *
+ * 顺序：在 setup 之后注册。套件若自带同名静态文件，先注册先命中，不被覆盖；脚本字节真源
+ * 仍是 foundation/client/*.js（与 attachSurfaceFace 同一份）。单个 app 注册失败只 warn，
+ * 不中断启动。
+ */
+export function attachSurfaceToSuiteApps({ createdApps, suite, embedPath, log, name }) {
+  for (const app of createdApps) {
+    if (!app || typeof app.get !== 'function') continue
+    try {
+      attachSurface(app, { suite, embedPath })
+    } catch (error) {
+      log?.warn?.(`[foundation] ${name} 套件服务挂内核握手脚本失败（会话段下 visibility.js/embed.js 可能 404）：${error?.message || error}`)
+    }
   }
 }
 
@@ -243,6 +285,10 @@ export function createWorkbenchAdapter({ log }) {
               'workbench 需要宿主 webServer：工作台以 embedded 形态挂宿主路由（独立端口只属于开发态）',
               { plugin: spec.name, id: impl.id })
           }
+          /* 记下套件在 setup 里经 serviceHost.createApp 建的服务 app：会话段请求走它们的路由表，
+           * 内核握手脚本必须挂到那里（见 attachSurfaceToSuiteApps）。 */
+          const createdApps = []
+          host.serviceHost = trackCreatedApps(host.serviceHost, createdApps)
           const faces = os.workbench
           disposers = faces.createDisposerStack()
           /* 业务运行时（relay/引擎）由应用自己的 setup 拉起；面装配与宿主服务留在内核。 */
@@ -263,6 +309,14 @@ export function createWorkbenchAdapter({ log }) {
           const domain = app.domain || impl.domain
           const suite = app.surface?.suite || app.suite || impl.suite || domain
           const title = app.title || impl.title || spec.name
+
+          attachSurfaceToSuiteApps({
+            createdApps,
+            suite,
+            embedPath: app.surface?.mountPath || effectiveMountPath,
+            log: log ?? null,
+            name: impl.id,
+          })
 
           toolState = faces.attachToolFace({
             ctx, toolHost: host.toolHost, registry: app.registry, tools: host.tools,

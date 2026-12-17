@@ -286,6 +286,86 @@ function deferredFetch() {
 }
 async function flushMicrotasks() { for (let i = 0; i < 8; i++) await Promise.resolve() }
 
+/* ── 2026-12-17 useActiveSession：MutationObserver 让主区与聊天同拍切换 ──────────
+ * 500ms 轮询之外，DSH 换会话替换正文根节点的那一拍就该跑一次 tick（实测主区比左列
+ * 晚 0.2–0.5s）。这里用 MutationObserver 桩：observe 记下目标，手动触发回调模拟 DOM 变更。 */
+function installMutationObserverStub() {
+  const instances = []
+  class MutationObserverStub {
+    constructor(callback) { this.callback = callback; this.observed = null; this.disconnected = false; instances.push(this) }
+    observe(target, options) { this.observed = { target, options } }
+    disconnect() { this.disconnected = true }
+    trigger() { this.callback([]) }
+  }
+  const prev = globalThis.MutationObserver
+  globalThis.MutationObserver = MutationObserverStub
+  return { instances, restore() { globalThis.MutationObserver = prev } }
+}
+
+/** 让 document.querySelector 对正文会话节点给出当前 sid（其余选择器仍返回 null）。 */
+function sessionNodeStub(dom) {
+  const state = { sid: '' }
+  const prev = dom.doc.querySelector
+  dom.doc.querySelector = (selector) => (selector === '[data-conversation-content]' ? { getAttribute: () => state.sid } : prev(selector))
+  return state
+}
+
+test('useActiveSession：有 MutationObserver 时订阅 body，DOM 变更那一拍就 tick；卸载 disconnect', () => {
+  const dom = installDom()
+  const mo = installMutationObserverStub()
+  try {
+    const session = sessionNodeStub(dom)
+    session.sid = 'S-old'
+    const internals = loadClient()
+    const seen = []
+    function Probe(props) {
+      seen.push(internals.useActiveSession(props.ctx))
+      return null
+    }
+    const container = dom.doc.createElement('div')
+    dom.doc.body.appendChild(container)
+    const root = createRoot(container)
+    act(() => { root.render(React.createElement(Probe, { ctx: {} })) })
+    assert.equal(seen.at(-1), 'S-old', '挂载时同步 tick 一次拿到当前 sid')
+    assert.equal(mo.instances.length, 1, '应创建一个 MutationObserver')
+    const observer = mo.instances[0]
+    assert.equal(observer.observed.target, dom.doc.body, '观察 body')
+    assert.deepEqual(observer.observed.options, { childList: true, subtree: true })
+
+    /* 宿主换会话：正文根节点被替换（桩里只改 sid，不发 tick），观察者回调应补一拍 tick。
+     * 轮询在桩里返回 0（不装定时器），所以 sid 变化只能经 MutationObserver 路径被看见。 */
+    session.sid = 'S-new'
+    assert.equal(globalThis.window.__CAPYCLAW_SID, 'S-old', '对照：没有 DOM 变更通知时仍是旧 sid')
+    act(() => { observer.trigger() })
+    assert.equal(globalThis.window.__CAPYCLAW_SID, 'S-new', 'DOM 变更回调应立刻 tick 并看到新 sid')
+    assert.equal(seen.at(-1), 'S-new', 'Hook 返回值随重渲染更新')
+
+    act(() => { root.unmount() })
+    assert.equal(observer.disconnected, true, '卸载时 disconnect')
+  } finally { mo.restore(); dom.restore() }
+})
+
+test('useActiveSession：没有 MutationObserver（测试桩/老宿主）时保持纯轮询，不抛错', () => {
+  const dom = installDom()
+  try {
+    const session = sessionNodeStub(dom)
+    session.sid = 'S-plain'
+    const prev = globalThis.MutationObserver
+    globalThis.MutationObserver = undefined
+    try {
+      const internals = loadClient()
+      const seen = []
+      function Probe(props) { seen.push(internals.useActiveSession(props.ctx)); return null }
+      const container = dom.doc.createElement('div')
+      dom.doc.body.appendChild(container)
+      const root = createRoot(container)
+      act(() => { root.render(React.createElement(Probe, { ctx: {} })) })
+      assert.equal(seen.at(-1), 'S-plain')
+      act(() => { root.unmount() })
+    } finally { globalThis.MutationObserver = prev }
+  } finally { dom.restore() }
+})
+
 test('PH-Leak-6 StageDriver：卸载后晚到的 /state 不再写 knownSurfaces', async () => {
   const dom = installDom()
   try {

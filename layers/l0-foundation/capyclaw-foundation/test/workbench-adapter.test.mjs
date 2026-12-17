@@ -11,11 +11,15 @@
  */
 import test from 'node:test'
 import assert from 'node:assert/strict'
+import fs from 'node:fs'
+import path from 'node:path'
+import { fileURLToPath } from 'node:url'
 import * as abi from '../abi/index.mjs'
 import { CONTROL_MODES, isControlMode, resolveControlMode } from '../abi/control-mode.mjs'
 import { INTERFACE_KIND_NAMES, getInterfaceKind } from '../abi/kinds.mjs'
-import { assertWorkbenchSetup, createWorkbenchAdapter, effectiveControlMode } from '../lib/adapters/workbench.mjs'
+import { assertWorkbenchSetup, attachSurfaceToSuiteApps, createWorkbenchAdapter, effectiveControlMode } from '../lib/adapters/workbench.mjs'
 import { createWorkbenchFaces } from '../lib/workbench/faces.mjs'
+import { createServiceApp } from '../../../l1-drivers/capyclaw-service-host/src/index.mjs'
 
 function registry() {
   return {
@@ -96,7 +100,7 @@ function fixture({ setup, mountPath = '/capyclaw/demo', webServer = true, contro
     config: { flag: 1 },
     context: { os, ctx },
   })
-  return { instance, routes, registered, registeredDescriptors, unregisteredDescriptors, activity, disposed, services }
+  return { instance, routes, registered, registeredDescriptors, unregisteredDescriptors, activity, disposed, services, context: { os, ctx } }
 }
 
 test('ABI：workbench@1 已登记且为 unique-by-id，builder 从入口导出', () => {
@@ -185,6 +189,135 @@ test('释放：先释放面（逆序），再停业务运行时，且幂等', as
   await fx.instance.dispose()
   assert.equal(fx.disposed.filter((item) => item === 'runtime').length, 1, 'dispose 不得重复停运行时')
 })
+
+/* ── 会话段下的内核握手脚本（2026-12-17）────────────────────────────────────────
+ * 事故：主区页面在 <mountPath>/s/<sid>/ 下打开，相对地址 visibility.js 被服务宿主 dispatch
+ * 剥掉前缀与会话段后交给套件服务 app 的路由表，那里没人注册 → 404 → 页面不回 ack →
+ * portal-hud 1.5s 后整页重载。适配器现在把套件经 host.serviceHost.createApp 建的每个 app
+ * 都挂上 attachSurface（embed.js / visibility.js / api/surface，字节真源 foundation/client）。 */
+test('嵌入模式：套件经 serviceHost.createApp 建的服务 app 上也挂 /visibility.js 与 /embed.js（会话段请求走它）', async () => {
+  const suiteApps = []
+  const fakeServiceHost = {
+    label: 'real-host',
+    createApp(...args) {
+      /* 依赖 this：代理必须以原对象为 this 调用，否则拿不到 label */
+      assert.equal(this.label, 'real-host')
+      const app = {
+        args,
+        routes: new Map(),
+        get(routePath, handler) { this.routes.set(routePath, handler) },
+        use() { return () => {} },
+        listen: async () => {},
+        close: async () => {},
+      }
+      suiteApps.push(app)
+      return app
+    },
+  }
+  const fx = fixture({
+    setup: async ({ host }) => {
+      /* 其余属性照常可用（原型指回原 serviceHost） */
+      assert.equal(host.serviceHost.label, 'real-host')
+      const app = host.serviceHost.createApp({ id: 'demo-workbench-svc' })
+      app.get('/page', (req, res) => res.end('page'))
+      await app.listen({ webServer: host.webServer, basePath: '/capyclaw/demo' })
+      return { registry: registry(), url: 'http://127.0.0.1:1/demo', editorUrl: 'http://127.0.0.1:1/demo/' }
+    },
+  })
+  fx.services.serviceHost = fakeServiceHost
+  await fx.instance.start()
+  assert.equal(suiteApps.length, 1, 'setup 建的服务 app 被记下')
+  const app = suiteApps[0]
+  assert.deepEqual(app.args, [{ id: 'demo-workbench-svc' }], 'createApp 参数原样透传')
+  for (const name of ['visibility.js', 'embed.js']) {
+    const handler = app.routes.get(`/${name}`)
+    assert.equal(typeof handler, 'function', `套件服务 app 上缺少 /${name}`)
+    const res = mockResponse()
+    handler({}, res)
+    assert.equal(res.statusCode, 200)
+    assert.match(String(res.headers['content-type']), /javascript/)
+    const source = fs.readFileSync(path.join(path.dirname(fileURLToPath(import.meta.url)), '..', 'client', name))
+    assert.equal(res.body, source.toString('utf8'), `/${name} 正文必须与 foundation/client/${name} 逐字节一致`)
+  }
+  /* api/surface 也挂上，且 embedPath 是以 / 开头的挂载路径 */
+  const surface = app.routes.get('/api/surface')
+  assert.equal(typeof surface, 'function')
+  const res = mockResponse()
+  surface({}, res)
+  const body = JSON.parse(res.body)
+  assert.equal(body.suite, 'demo')
+  assert.equal(body.embedPath, '/capyclaw/demo')
+  /* 宿主 webServer 侧的 exact 路由照旧（不带会话段的请求仍走它） */
+  assert.ok(fx.routes.some((route) => route.path === '/capyclaw/demo/visibility.js'))
+  await fx.instance.dispose()
+})
+
+test('嵌入模式：套件服务 app 注册握手脚本失败只 warn，不中断启动', async () => {
+  const warnings = []
+  const fakeServiceHost = {
+    createApp: () => ({ get() { throw new Error('route table frozen') } }),
+  }
+  const fx = fixture()
+  fx.services.serviceHost = fakeServiceHost
+  /* 用带 warn 的 log 重新编译一个实例（fixture 固定 log:null） */
+  const built = abi.workbench({
+    id: 'demo-workbench', mountPath: '/capyclaw/demo', domain: 'demo', suite: 'demo',
+    setup: async ({ host }) => {
+      host.serviceHost.createApp({ id: 'x' })
+      return { registry: registry(), url: 'http://127.0.0.1:1/demo' }
+    },
+  })
+  const instance = createWorkbenchAdapter({ log: { warn: (m) => warnings.push(m), info: () => {}, error: () => {} } })
+    .compile(built, { spec: { name: 'p' }, config: {}, context: fx.context })
+  await instance.start()
+  assert.equal(warnings.length, 1)
+  assert.match(warnings[0], /demo-workbench 套件服务挂内核握手脚本失败/)
+  assert.match(warnings[0], /route table frozen/)
+  await instance.dispose()
+})
+
+test('嵌入模式：宿主没有 serviceHost 时 setup 照常（独立运行/测试桩行为不变）', async () => {
+  const fx = fixture({ setup: async ({ host }) => {
+    assert.equal(host.serviceHost, null)
+    return { registry: registry(), url: 'http://127.0.0.1:1/demo' }
+  } })
+  fx.services.serviceHost = null
+  const info = await fx.instance.start()
+  assert.equal(info.id, 'demo-workbench')
+  await fx.instance.dispose()
+})
+
+test('端到端：真实 service-host app 挂上 attachSurface 后，经 dispatch 请求 /s/<sid>/visibility.js 应 200', async () => {
+  const app = createServiceApp({ id: 'demo-workbench', title: 'Demo', version: '1.0.0' })
+  /* 复现 404：未挂时套件路由表里没有 visibility.js */
+  const before = await dispatchService(app, '/capyclaw/demo/s/session-abc123/visibility.js')
+  assert.equal(before.status, 404)
+  attachSurfaceToSuiteApps({ createdApps: [app], suite: 'demo', embedPath: '/capyclaw/demo', log: null, name: 'demo-workbench' })
+  for (const name of ['visibility.js', 'embed.js']) {
+    const out = await dispatchService(app, `/capyclaw/demo/s/session-abc123/${name}`)
+    assert.equal(out.status, 200, `/${name} 经会话段请求应 200，实际 ${out.status} ${out.body}`)
+    assert.match(String(out.headers['content-type']), /javascript/)
+    const source = fs.readFileSync(path.join(path.dirname(fileURLToPath(import.meta.url)), '..', 'client', name))
+    assert.equal(out.body, source.toString('utf8'))
+  }
+  const surface = await dispatchService(app, '/capyclaw/demo/s/session-abc123/api/surface')
+  assert.equal(surface.status, 200)
+  assert.equal(JSON.parse(surface.body).embedPath, '/capyclaw/demo')
+})
+
+/** 最小响应对象，直接调 service-host app.dispatch（只看 writeHead/end）。 */
+async function dispatchService(app, url) {
+  const out = { status: 0, headers: {}, body: '' }
+  const res = {
+    destroyed: false, writableEnded: false,
+    writeHead(code, headers) { out.status = code; out.headers = headers || {}; return res },
+    setHeader(name, value) { out.headers[name] = value },
+    end(chunk) { out.body = chunk ? String(chunk) : ''; res.writableEnded = true; return res },
+    destroy() { res.destroyed = true },
+  }
+  await app.dispatch({ url, method: 'GET', headers: {}, socket: {} }, res, '/capyclaw/demo')
+  return out
+}
 
 test('setup 不返回工具注册表时挂载失败（不静默少面）', async () => {
   const fx = fixture({ setup: async () => ({ url: 'http://x' }) })

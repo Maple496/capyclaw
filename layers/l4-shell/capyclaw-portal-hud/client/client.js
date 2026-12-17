@@ -1536,8 +1536,20 @@ window.__ModuleLoader__.load({ id: '@capyclaw/portal-hud', factory: (require) =>
       }
       tick()
       var timer = typeof window.setInterval === 'function' ? window.setInterval(tick, 500) : 0
+      /* 500ms 轮询之外再盯一眼 DOM：DSH 换会话时会替换正文根节点（data-conversation-session
+       * 跟着换），实测主区比左列聊天晚 0.2–0.5s 才跟过去。MutationObserver 在那一拍就跑一次
+       * tick，主区与聊天同拍切换；tick 只是读服务快照 + 一次 querySelector，setSid 相同值不更新。
+       * 测试桩/老宿主没有 MutationObserver 时保持纯轮询。 */
+      var observer = null
+      try {
+        if (typeof MutationObserver === 'function' && typeof document !== 'undefined' && document.body) {
+          observer = new MutationObserver(function () { tick() })
+          observer.observe(document.body, { childList: true, subtree: true })
+        }
+      } catch (error) { observer = null }
       return function () {
         if (timer) window.clearInterval(timer)
+        if (observer) observer.disconnect()
       }
     }, [])
     return sid
@@ -2418,6 +2430,8 @@ window.__ModuleLoader__.load({ id: '@capyclaw/portal-hud', factory: (require) =>
       matchStageSurface: matchStageSurface,
       onStageLinkClick: onStageLinkClick,
       StageDriver: StageDriver,
+      /* 当前会话 id 的 Hook（单测用 MutationObserver 桩驱动 DOM 变更 → tick）。 */
+      useActiveSession: useActiveSession,
     },
   }
 
