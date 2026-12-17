@@ -101,6 +101,38 @@ test('成员资格=此刻挂载：同源台账候选没挂载也不出现', asyn
   assert.deepEqual(rows.map((one) => one.path), ['/capyclaw/ppt/'])
 })
 
+test('readRegistration：bundle 形态 framework.json 的行同样算注册（内置应用商店走这条路）', () => {
+  /* 2026-12-17 回归：商店并入 @capyclaw/framework 后没有 dsh-suite.json，只有拼装器写的
+   * framework.json rows[]。portal-hud-host 若只读 dsh-suite.json，内置商店对主区不可见、
+   * 空态没有 idleDefault 行 → 主区黑屏。 */
+  writeProfile(home, 'test', ['@capyclaw/framework', '@capyclaw/ppt-suite'], {
+    '@capyclaw/framework': [
+      { id: 'capyclaw-workbench', name: '@capyclaw/capyclaw-workbench' },
+      { id: 'app-store-workbench', name: '@capyclaw/app-store-workbench', config: { mountPath: '/capyclaw/store', idleDefault: true } },
+    ],
+    '@capyclaw/ppt-suite': suiteRows('ppt-workbench', '/capyclaw/ppt'),
+  }, { '@capyclaw/framework': 'framework' })
+  resetCache()
+  const rows = readRegistration()
+  assert.deepEqual(rows.map((one) => one.path), ['/capyclaw/store/', '/capyclaw/ppt/'], '两种形态都读，按 bundles 顺序')
+  const store = rows.find((one) => one.id === 'app-store-workbench')
+  assert.equal(store && store.idleDefault, true, 'framework.json 行的 config.idleDefault 读出 → 空态选择器由内置商店承担')
+  assert.equal(rows.find((one) => one.id === 'ppt-workbench').idleDefault, false)
+})
+
+test('readRegistration：行清单改写后缓存失效（framework.json 的文件戳也参与缓存键）', () => {
+  writeProfile(home, 'test', ['@capyclaw/framework'], {
+    '@capyclaw/framework': [{ id: 'app-store-workbench', name: '@capyclaw/app-store-workbench', config: { mountPath: '/capyclaw/store', idleDefault: true } }],
+  }, { '@capyclaw/framework': 'framework' })
+  resetCache()
+  assert.deepEqual(readRegistration().map((one) => one.path), ['/capyclaw/store/'])
+  writeProfile(home, 'test', ['@capyclaw/framework'], {
+    '@capyclaw/framework': [{ id: 'app-store-workbench', name: '@capyclaw/app-store-workbench', config: { mountPath: '/capyclaw/store2', idleDefault: true } }],
+  }, { '@capyclaw/framework': 'framework' })
+  /* 故意不 resetCache：只靠文件戳变化也要立即重读。 */
+  assert.deepEqual(readRegistration().map((one) => one.path), ['/capyclaw/store2/'])
+})
+
 test('静态入口 404、挂载自描述 `__host__` 200：仍算挂着，照常上墙', async () => {
   /* 2026-12-11 的形状：工作台真挂在本进程（`__host__` 200，API/桥都活着），但静态 UI 路由
    * 这一拍读不到文件（404）。若成员资格只看静态入口，整面墙会被抽空、主区连入口都没有。

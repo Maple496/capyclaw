@@ -214,8 +214,13 @@ function ledgerPath(entry) {
 /**
  * 注册表 → 注册了的工作台候选（未探活）。
  *
- * `dsh.profile.bundles` 才是「此刻启用了哪些套件」；逐个套件读 `dsh-suite.json`，
+ * `dsh.profile.bundles` 才是「此刻启用了哪些套件」；逐个 bundle 读**它自己发布的行清单**，
  * 带 `config.mountPath` 的行就是一扇工作台。类型无关：ppt/canvas/excel 都走同一条路。
+ * 行清单有两种形态，按 bundle 自己发布的认，不按包名特判：
+ *   - 套件形态 `dsh-suite.json`（suite-kit compose 产出，`rows[]`）；
+ *   - bundle 形态 `framework.json`（assemble-framework 产出，`rows[]` = 成员 patch 行汇总，
+ *     `config.idleDefault` 原样在内）。2026-12-17 应用商店并入 @capyclaw/framework 后，
+ *     只读 dsh-suite.json 会让内置商店对主区不可见（空态黑屏），所以两种都读。
  * 读不到 profile / 没有带挂载路径的行 → 返回空（= 没注册，主区露背景板）。
  */
 function readRegistration() {
@@ -226,21 +231,28 @@ function readRegistration() {
     pkg && pkg.dsh && pkg.dsh.profile && Array.isArray(pkg.dsh.profile.bundles)
       ? pkg.dsh.profile.bundles
       : []
-  /* 只按文件戳缓存解析结果：任何 package.json / dsh-suite.json 被改写（mtime/size 变）
+  /* 行清单文件名：套件形态在前（套件也可能同时带 framework.json，取先命中的）。 */
+  const ROW_MANIFESTS = ['dsh-suite.json', 'framework.json']
+  const bundleDir = (name) => path.join(dir, 'node_modules', name)
+  /* 只按文件戳缓存解析结果：任何 package.json / 行清单 被改写（mtime/size 变）
    * 或 profile 目录切换都立即重读，不在两次 1.5s 轮询间缓存陈旧数据。 */
   const stampKey = JSON.stringify([
     dir,
     fileStamp(path.join(dir, 'package.json')),
-    ...bundles.map((name) => [String(name), fileStamp(path.join(dir, 'node_modules', String(name), 'dsh-suite.json'))]),
+    ...bundles.flatMap((name) => ROW_MANIFESTS.map((file) => [String(name), file, fileStamp(path.join(bundleDir(String(name)), file))])),
   ])
   if (registrationCache && registrationCache.key === stampKey) return registrationCache.value
   const out = []
   for (const bundle of bundles) {
     const name = String(bundle || '').trim()
     if (!name) continue
-    const suite = readJsonFile(path.join(dir, 'node_modules', name, 'dsh-suite.json'), null)
-    if (!suite || !Array.isArray(suite.rows)) continue
-    for (const row of suite.rows) {
+    let rows = null
+    for (const file of ROW_MANIFESTS) {
+      const manifest = readJsonFile(path.join(bundleDir(name), file), null)
+      if (manifest && Array.isArray(manifest.rows) && manifest.rows.length) { rows = manifest.rows; break }
+    }
+    if (!rows) continue
+    for (const row of rows) {
       const target = mountToPath(row && row.config && row.config.mountPath)
       if (!target) continue
       if (out.some((one) => one.path === target)) continue
