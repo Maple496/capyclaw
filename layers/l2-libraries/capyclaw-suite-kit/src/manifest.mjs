@@ -19,20 +19,43 @@ export function isValidRange(range) {
   return RANGE_RE.test(value)
 }
 
-/** 判断 exact 版本是否满足简单 range（^ ~ >= <= > < = 或精确）。 */
+function parseVersion(value) {
+  const match = /^(\d+)\.(\d+)\.(\d+)(?:-([0-9A-Za-z.-]+))?$/.exec(String(value || '').trim())
+  if (!match) return null
+  return { major: Number(match[1]), minor: Number(match[2]), patch: Number(match[3]), pre: match[4] || null }
+}
+
+/** 判断 exact 版本是否满足简单 range（^ ~ >= <= > < = 或精确）。
+ *  caret/tilde 按 semver 语义处理 0.x（^0.2.0 限 0.2.x；^0.0.3 限 0.0.3），不再把
+ *  ^0.2.0 误判成「同 major 0 即可」。预发布版本按 semver 规则不满足无预发布后缀的范围。 */
 export function versionSatisfies(range, version) {
   if (!isValidRange(range) || !VERSION_RE.test(String(version || ''))) return false
   const raw = String(range).trim()
   if (raw === '*' || raw === 'latest') return true
-  const match = /^(\^|~|>=|<=|>|<|=)?\s*(\d+)\.(\d+)\.(\d+)/.exec(raw)
+  const match = /^(\^|~|>=|<=|>|<|=)?\s*(\d+)\.(\d+)\.(\d+)(?:-([0-9A-Za-z.-]+))?$/.exec(raw)
   if (!match) return false
-  const [, op = '=', rawMajor, rawMinor, rawPatch] = match
+  const [, op = '=', rawMajor, rawMinor, rawPatch, rawPre = null] = match
   const major = Number(rawMajor)
   const minor = Number(rawMinor)
   const patch = Number(rawPatch)
-  const [vm, vn, vp] = String(version).split('.').map(Number)
+  const v = parseVersion(version)
+  if (!v) return false
+  /* 预发布规则：范围不带预发布后缀时，预发布版本不匹配；两者都带时仅接受同一后缀。 */
+  if (v.pre && !rawPre) return false
+  if (rawPre && v.pre !== rawPre) {
+    /* >= 允许正式版高于预发布基线（semver：0.3.0 >= 0.3.0-rc.1 成立）。 */
+    if (v.pre || !['>=', '>', '^', '~'].includes(op)) return false
+  }
+  const vm = v.major
+  const vn = v.minor
+  const vp = v.patch
   const cmp = (vm - major) || (vn - minor) || (vp - patch)
-  if (op === '^') return cmp >= 0 && vm === major
+  if (op === '^') {
+    if (cmp < 0) return false
+    if (major > 0) return vm === major
+    if (minor > 0) return vm === 0 && vn === minor
+    return vm === 0 && vn === 0 && vp === patch
+  }
   if (op === '~') return cmp >= 0 && vm === major && vn === minor
   if (op === '>=') return cmp >= 0
   if (op === '<=') return cmp <= 0
@@ -96,7 +119,10 @@ export function loadSuiteManifest(input, options = {}) {
   }
   const seen = options.seen || new Set()
   if (seen.has(file)) throw new Error(`suite components 循环引用: ${file}`)
+  const depth = Number(options.depth || 0)
+  if (depth > 32) throw new Error(`suite components 嵌套过深（>32 层）: ${file}`)
   seen.add(file)
+  try {
   const manifest = {
     ...raw,
     packages: { ...(raw.packages || {}) },
@@ -106,7 +132,7 @@ export function loadSuiteManifest(input, options = {}) {
   const rawRows = [...(raw.rows || [])]
   for (const component of components) {
     if (typeof component !== 'string' || !component) throw new Error(`${file}: components 必须是字符串数组`)
-    const loaded = loadSuiteManifest(resolve(dir, component), { seen })
+    const loaded = loadSuiteManifest(resolve(dir, component), { seen, depth: depth + 1 })
     for (const [name, entry] of Object.entries(loaded.manifest.packages || {})) {
       if (manifest.packages[name]) {
         if (manifest.packages[name].version !== entry.version || manifest.packages[name].role !== entry.role) {
@@ -124,6 +150,10 @@ export function loadSuiteManifest(input, options = {}) {
   manifest.rows.push(...rawRows)
   delete manifest.components
   return { file, dir, manifest }
+  } finally {
+    /* 只在当前递归路径上判环：菱形依赖（A→B、A→C、B/C 共享 D）是合法图，不是循环。 */
+    seen.delete(file)
+  }
 }
 
 /** 取 semver range 的 major；无法判断时返回 null。 */

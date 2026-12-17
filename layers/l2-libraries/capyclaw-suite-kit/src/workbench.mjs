@@ -143,12 +143,22 @@ export function createWorkbench(spec) {
      * 不拖住进程退出；所有关闭路径都要清掉它。 */
     let assetGcTimer = null
     const stopAssetGc = () => { if (assetGcTimer) { clearInterval(assetGcTimer); assetGcTimer = null } }
-    const closeCreatedResources = async (why) => {
+    let beforeStopRan = false
+    const runBeforeStop = async (why) => {
+      if (beforeStopRan || !spec.beforeStop) return
+      beforeStopRan = true
+      try { await spec.beforeStop(ctx) } catch (error) { console.error(`[${spec.id}] ${why}：beforeStop 失败`, error?.message || error) }
+    }
+    /* 只关资源，不重复 beforeStop / 不碰监听（stop 路径里由调用方决定顺序）。 */
+    const closeResourceSet = async (why) => {
       stopAssetGc()
-      try { if (spec.beforeStop) await spec.beforeStop(ctx) } catch (error) { console.error(`[${spec.id}] ${why}：beforeStop 失败`, error?.message || error) }
       try { if (!givenAssetStore) await assetStore?.close?.() } catch (error) { console.error(`[${spec.id}] ${why}：assetStore 关闭失败`, error?.message || error) }
       try { await store?.close?.() } catch (error) { console.error(`[${spec.id}] ${why}：store 关闭失败`, error?.message || error) }
       try { await app?.close?.() } catch (error) { console.error(`[${spec.id}] ${why}：app 关闭失败`, error?.message || error) }
+    }
+    const closeCreatedResources = async (why) => {
+      await runBeforeStop(why)
+      await closeResourceSet(why)
     }
 
     /* 业务资源准备（例如浏览器引擎、进程内 session 注入）：失败即启动失败。 */
@@ -337,18 +347,28 @@ export function createWorkbench(spec) {
         reused: false,
         tools: ctx.toolsRegistry || null,
         ...(spec.resultExtras ? spec.resultExtras(ctx) : {}),
-        stop: async () => {
-          stopAssetGc()
-          if (!ctx.embedded) removeDiscovery(hostDir)
-          if (spec.beforeStop) await spec.beforeStop(ctx)
-          await info.stop()
-        },
+        stop: (() => {
+          let stopping = null
+          return () => {
+            if (stopping) return stopping
+            stopping = (async () => {
+              stopAssetGc()
+              if (!ctx.embedded) removeDiscovery(hostDir)
+              await runBeforeStop('停止')
+              try { await info.stop() } catch (error) { console.error(`[${spec.id}] 停止：info.stop 失败`, error?.message || error) }
+              /* 正常停服同样回收 store/assetStore/app——此前只有失败/复用路径关，
+               * 正常卸载会泄漏句柄与锁文件（Windows 上还会锁住升级）。 */
+              await closeResourceSet('停止')
+            })()
+            return stopping
+          }
+        })(),
       }
     } catch (error) {
-      stopAssetGc()
       try { if (!ctx.embedded) removeDiscovery(hostDir) } catch { /* 忽略 */ }
-      try { if (spec.beforeStop) await spec.beforeStop(ctx) } catch { /* 忽略 */ }
+      await runBeforeStop('启动失败')
       try { await info.stop() } catch { /* 忽略 */ }
+      await closeResourceSet('启动失败')
       throw error
     }
   }

@@ -122,6 +122,7 @@ export function createWorkbenchHost({ config = {}, log = console, sessions = nul
   disposers.push(() => runningReconcile.stop())
 
   const handle = (req, res) => {
+    try {
     const pathPart = String(req.url || '').split('?')[0].split('#')[0]
     const suffix = pathPart.startsWith(BASE) ? pathPart.slice(BASE.length) : null
 
@@ -141,10 +142,23 @@ export function createWorkbenchHost({ config = {}, log = console, sessions = nul
       return readBody(req).then((body) => {
         const out = dispatch(action, body)
         json(res, out.ok ? 200 : 400, out)
+      }).catch((error) => {
+        /* 同步文件锁超时/状态文件损坏等：必须回 500，不能让请求悬挂。 */
+        try { log?.warn?.(`[workbench] ${action} 失败：${error?.message || error}`) } catch { /* 忽略 */ }
+        if (!res.headersSent) json(res, 500, { ok: false, error: String(error?.message || error) })
+        else try { res.end() } catch { /* 忽略 */ }
       })
     }
 
     return json(res, 404, { error: 'not found' })
+    } catch (error) {
+      try { log?.warn?.(`[workbench] 请求处理失败：${error?.message || error}`) } catch { /* 忽略 */ }
+      try {
+        if (!res.headersSent) json(res, 500, { ok: false, error: String(error?.message || error) })
+        else res.end()
+      } catch { /* 连接已断开 */ }
+      return undefined
+    }
   }
 
   function ACTION_OK(action) {

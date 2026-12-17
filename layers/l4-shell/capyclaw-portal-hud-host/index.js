@@ -66,9 +66,13 @@ function readJsonFile(file, fallback) {
  * 老版本记的 `count` 丢掉。
  */
 function readLedger() {
-  const parsed = readJsonFile(path.join(HOME, 'portal-ledger.json'), null)
+  const cached = ledgerCache
+  const file = path.join(HOME, 'portal-ledger.json')
+  const stamp = fileStamp(file)
+  if (cached && cached.file === file && cached.stamp === stamp) return cached.value
+  const parsed = readJsonFile(file, null)
   const list = parsed && Array.isArray(parsed.ports) ? parsed.ports : []
-  return {
+  const value = {
     updatedAt: String((parsed && parsed.updatedAt) || ''),
     entries: list
       .map((one) => ({
@@ -78,6 +82,19 @@ function readLedger() {
         lastAt: String((one && one.lastAt) || ''),
       }))
       .filter((one) => one.id || one.url),
+  }
+  ledgerCache = { file, stamp: fileStamp(file), value }
+  return value
+}
+let ledgerCache = null
+let registrationCache = null
+
+function fileStamp(file) {
+  try {
+    const st = fs.statSync(file, { bigint: true })
+    return `${st.mtimeNs}:${st.size}`
+  } catch (error) {
+    return error.code === 'ENOENT' ? 'missing' : `error:${error.code}`
   }
 }
 
@@ -209,6 +226,14 @@ function readRegistration() {
     pkg && pkg.dsh && pkg.dsh.profile && Array.isArray(pkg.dsh.profile.bundles)
       ? pkg.dsh.profile.bundles
       : []
+  /* 只按文件戳缓存解析结果：任何 package.json / dsh-suite.json 被改写（mtime/size 变）
+   * 或 profile 目录切换都立即重读，不在两次 1.5s 轮询间缓存陈旧数据。 */
+  const stampKey = JSON.stringify([
+    dir,
+    fileStamp(path.join(dir, 'package.json')),
+    ...bundles.map((name) => [String(name), fileStamp(path.join(dir, 'node_modules', String(name), 'dsh-suite.json'))]),
+  ])
+  if (registrationCache && registrationCache.key === stampKey) return registrationCache.value
   const out = []
   for (const bundle of bundles) {
     const name = String(bundle || '').trim()
@@ -230,6 +255,7 @@ function readRegistration() {
       })
     }
   }
+  registrationCache = { key: stampKey, value: out }
   return out
 }
 
@@ -433,18 +459,27 @@ function contentFlag(body) {
 }
 
 const contentCache = new Map()
+const contentInflight = new Map()
 
 async function surfaceContent(row, sid) {
   const key = `${row.path}|${sid}`
   const hit = contentCache.get(key)
   if (hit && Date.now() - hit.at < CONTENT_TTL_MS) return hit.hasContent
+  if (contentInflight.has(key)) return contentInflight.get(key)
   const url = `${row.path}s/${encodeURIComponent(sid)}${row.bridgePath || ''}/status`
-  const hasContent = contentFlag(await probeContentFn(url))
-  contentCache.set(key, { at: Date.now(), hasContent })
-  if (contentCache.size > 240) {
-    for (const [k, v] of contentCache) if (Date.now() - v.at > CONTENT_TTL_MS) contentCache.delete(k)
-  }
-  return hasContent
+  const task = Promise.resolve()
+    .then(() => probeContentFn(url))
+    .then((body) => {
+      const hasContent = contentFlag(body)
+      contentCache.set(key, { at: Date.now(), hasContent })
+      if (contentCache.size > 240) {
+        for (const [k, v] of contentCache) if (Date.now() - v.at > CONTENT_TTL_MS) contentCache.delete(k)
+      }
+      return hasContent
+    })
+    .finally(() => { contentInflight.delete(key) })
+  contentInflight.set(key, task)
+  return task
 }
 
 /** 给每行挂 `hasContent`（按会话）。没给会话 → 一律放行（旧行为）。
@@ -454,12 +489,11 @@ async function withContent(rows, sid, modeInfo) {
   const session = String(sid || '').trim()
   if (!session) return rows.map((row) => Object.assign({}, row, { hasContent: true }))
   const exemptKind = modeInfo && modeInfo.explicit ? String(modeInfo.kind || '') : ''
-  const out = []
-  for (const row of rows) {
+  /* 并行探测：串行时一排工作台会让 /state 延迟线性叠加。 */
+  return Promise.all(rows.map(async (row) => {
     const exempt = !!exemptKind && String(row.slug || '') === exemptKind
-    out.push(Object.assign({}, row, { hasContent: exempt ? true : await surfaceContent(row, session) }))
-  }
-  return out
+    return Object.assign({}, row, { hasContent: exempt ? true : await surfaceContent(row, session) })
+  }))
 }
 
 /** 收请求体（限长，防滥用）。 */
@@ -488,6 +522,13 @@ function readBody(req, limit = 64 * 1024) {
 async function handleClaim(req, res) {
   const method = String(req.method || '').toUpperCase()
   if (method !== 'POST') return send(res, 405, { ok: false, error: '只接受 POST' })
+  const originHeader = String(req.headers?.origin || '')
+  if (originHeader) {
+    try {
+      const host = String(req.headers?.host || '')
+      if (!host || new URL(originHeader).host !== host) return send(res, 403, { ok: false, error: '跨站写请求被拒绝' })
+    } catch { return send(res, 403, { ok: false, error: '跨站写请求被拒绝' }) }
+  }
   let body = {}
   try {
     body = JSON.parse((await readBody(req)) || '{}')

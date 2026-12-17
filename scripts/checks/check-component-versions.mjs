@@ -47,19 +47,38 @@ function sourceComponents() {
 /** 校验 1：每个拼装产物里 vendored 的公共组件版本必须等于源版本。 */
 function checkVendored(sources) {
   const problems = []
-  const suitesRoot = path.join(REPO_ROOT, 'artifacts/suites')
-  if (!fs.existsSync(suitesRoot)) return problems
-  for (const suite of fs.readdirSync(suitesRoot)) {
-    const nm = path.join(suitesRoot, suite, 'package/node_modules/@capyclaw')
-    if (!fs.existsSync(nm)) continue
-    for (const entry of fs.readdirSync(nm)) {
+  /* 框架产物是唯一会发布到 npm 的拼装产物；它内嵌的 @capyclaw/* 闭包必须逐个对齐源版本。
+   * 不复用旧的 artifacts/suites 路径——套件源码已迁到独立仓，这里只认框架产物。 */
+  const frameworkNm = path.join(REPO_ROOT, 'artifacts/framework/package/node_modules/@capyclaw')
+  if (!fs.existsSync(frameworkNm)) {
+    problems.push('[artifact] 未找到框架拼装产物 artifacts/framework/package/node_modules/@capyclaw —— 先运行 npm run assemble:framework')
+  } else {
+    for (const entry of fs.readdirSync(frameworkNm)) {
       const name = `@capyclaw/${entry}`
       const source = sources.get(name)
-      if (!source) continue // 套件成员（ppt-workbench 等）不在 layers，独立版本，跳过
-      const vendored = readJson(path.join(nm, entry, 'package.json'))
+      if (!source) continue
+      const vendored = readJson(path.join(frameworkNm, entry, 'package.json'))
       if (!vendored?.version) continue
       if (vendored.version !== source.version) {
-        problems.push(`[vendored] ${suite}: ${name} 携带 ${vendored.version}，源是 ${source.version} —— 重新 npm run assemble`)
+        problems.push(`[vendored] framework: ${name} 携带 ${vendored.version}，源是 ${source.version} —— 重新 npm run assemble:framework`)
+      }
+    }
+  }
+  /* 兼容外层仓可能存在的套件产物（本仓已无；存在就一并校验，不静默跳过）。 */
+  const suitesRoot = path.join(REPO_ROOT, 'artifacts/suites')
+  if (fs.existsSync(suitesRoot)) {
+    for (const suite of fs.readdirSync(suitesRoot)) {
+      const nm = path.join(suitesRoot, suite, 'package/node_modules/@capyclaw')
+      if (!fs.existsSync(nm)) continue
+      for (const entry of fs.readdirSync(nm)) {
+        const name = `@capyclaw/${entry}`
+        const source = sources.get(name)
+        if (!source) continue // 套件成员（ppt-workbench 等）不在 layers，独立版本，跳过
+        const vendored = readJson(path.join(nm, entry, 'package.json'))
+        if (!vendored?.version) continue
+        if (vendored.version !== source.version) {
+          problems.push(`[vendored] ${suite}: ${name} 携带 ${vendored.version}，源是 ${source.version} —— 重新 npm run assemble`)
+        }
       }
     }
   }
@@ -93,6 +112,8 @@ function declarationFiles() {
   for (const layer of ['l0-foundation', 'l1-drivers', 'l2-libraries']) {
     globDirs(path.join(REPO_ROOT, 'layers', layer), 'package.json')
   }
+  /* 根 package.json 也声明了 @capyclaw/framework 依赖：范围过期同样会解析到旧拷贝。 */
+  push(path.join(REPO_ROOT, 'package.json'))
   return files
 }
 

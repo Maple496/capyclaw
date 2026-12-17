@@ -469,7 +469,7 @@ export function createToolHost(config = {}) {
   const descriptors = createDescriptorRegistry({ validate: config.validateDescriptor })
   // 会话模式锁：全服务共享一个闸实例（所有套件的注册都经此）。会话状态默认取
   // plugin-kit 的共享实现；config.getWorkStore 仅供测试/嵌入场景覆盖。
-  const modeGate = createModeGate({ getWorkStore: config.getWorkStore })
+  const modeGate = createModeGate({ getWorkStore: config.getWorkStore, catalog: config.catalog })
   return {
     // M12 对齐：自报以 package.json 为权威——dsh.apiVersion=1.1.0（对外契约，
     // 消费者 assertServiceApi 只断言 major 1），version=0.3.1。旧自报 1.2.0/0.3.0 是漂移。
@@ -486,6 +486,8 @@ export function createToolHost(config = {}) {
     registerWithDsh: (ctx, registry, options = {}) => registerWithDsh(ctx, registry, { modeGate, ...options }),
     validateToolArguments,
     modeGate,
+    /* 运行时按模型路由覆盖 deferLoading 支持判定（catalog 启用时缺省已为 true）。 */
+    setDeferSupport: (supported) => modeGate.setDeferSupport?.(supported),
     /* 能力路由卡直通入口（docs/能力路由规范.md）：不走 registry 的套件（旧桥、脚本）
      * 也可以直接声明自己领域的路由卡；same 一张表，未锁定会话即进系统提示。 */
     declareRouting: (domain, card) => modeGate.declareRouting(domain, card),

@@ -125,7 +125,8 @@ function upstreamOptions(req) {
     path: req.url,
     method: req.method,
     headers: upstreamHeaders(req.headers),
-    signal: AbortSignal.timeout(UPSTREAM_TIMEOUT_MS),
+    /* 只做空闲超时，不设整请求总时限：长回合 / SSE / 大文件在持续有流量时不应被截断。 */
+    timeout: UPSTREAM_TIMEOUT_MS,
   };
 }
 
@@ -134,15 +135,20 @@ function redact(text) {
   return String(text).replace(/token=[A-Za-z0-9_-]+/g, 'token=***');
 }
 
-async function exchange() {
-  if (!token) throw new Error('token 尚未从 dsh stdout 捕获');
-  const res = await fetch(`http://${UP_HOST}:${UP_PORT}/?token=${encodeURIComponent(token)}`,
-    { redirect: 'manual' });
-  const set = typeof res.headers.getSetCookie === 'function' ? res.headers.getSetCookie() : [];
-  const pick = set.map(c => c.split(';')[0]).find(c => c.startsWith('dsh-auth'));
-  if (res.status !== 303 || !pick) throw new Error(`token 兑换失败 HTTP ${res.status}`);
-  cookie = pick;
-  console.log('[proxy] 已取得 dsh 信任 cookie（浏览器侧无需登录）');
+function exchange() {
+  /* 单飞：并发 401 / token 捕获同时触发时共用同一次兑换（一次性 token 不能兑两次）。 */
+  if (exchanging) return exchanging;
+  exchanging = (async () => {
+    if (!token) throw new Error('token 尚未从 dsh stdout 捕获');
+    const res = await fetch(`http://${UP_HOST}:${UP_PORT}/?token=${encodeURIComponent(token)}`,
+      { redirect: 'manual' });
+    const set = typeof res.headers.getSetCookie === 'function' ? res.headers.getSetCookie() : [];
+    const pick = set.map(c => c.split(';')[0]).find(c => c.startsWith('dsh-auth'));
+    if (res.status !== 303 || !pick) throw new Error(`token 兑换失败 HTTP ${res.status}`);
+    cookie = pick;
+    console.log('[proxy] 已取得 dsh 信任 cookie（浏览器侧无需登录）');
+  })().finally(() => { exchanging = null; });
+  return exchanging;
 }
 
 /* ---- 1. 启动 dsh web 子进程并抓 token ----
@@ -164,6 +170,11 @@ const dshArgs = PROFILE === 'web' || existsSync(PROFILE_DIR)
     ? ['--profile', PROFILE, '--no-open']
     : ['--profile', PROFILE, '--from-default-profile', 'web', '--no-open'];
 dshArgs.push('--port', String(UP_PORT));  /* dsh 缺省听 3080：多实例必须显式对齐上游端口 */
+/* 单实例检查必须发生在 spawn 之前：先拿锁再拉起 dsh，避免两个实例都先起了子进程再互相打架。 */
+if (!acquireLock(LOCK_FILE)) {
+  console.error('[proxy] 启动失败：已有另一个实例在运行');
+  process.exit(1);
+}
 /* 首跑自举工作区：npm 形态下 DSH_WORKSPACE 缺省目录尚不存在，
  * spawn 的 cwd 缺失会以 ENOENT 误伤（报错指向 node.exe 本身）。 */
 mkdirSync(WS_DIR, { recursive: true });
@@ -186,12 +197,25 @@ if (PROFILE !== 'web' && PROFILE_PATCH) {
     setTimeout(() => clearInterval(t), 60000);
 }
 child.stdout.setEncoding('utf8');
+let stdoutPending = '';
 child.stdout.on('data', (chunk) => {
-  process.stdout.write('[dsh] ' + redact(chunk));
-  const m = /token=([A-Za-z0-9_-]+)/.exec(chunk);
-  if (m && !token) {
-    token = m[1];
-    exchanging = exchange().catch((e) => console.error('[proxy] ' + e.message));
+  stdoutPending += chunk;
+  let idx;
+  while ((idx = stdoutPending.indexOf('\n')) >= 0) {
+    const line = stdoutPending.slice(0, idx);
+    stdoutPending = stdoutPending.slice(idx + 1);
+    process.stdout.write('[dsh] ' + redact(line) + '\n');
+    /* 按完整行匹配 token：chunk 边界可能把 token 劈成两半。 */
+    const m = /token=([A-Za-z0-9_-]+)/.exec(line);
+    if (m && !token) {
+      token = m[1];
+      exchange().catch((e) => console.error('[proxy] ' + e.message));
+    }
+  }
+  /* 长行（无换行的进度输出）也及时转发，不让缓冲区无限增长。 */
+  if (stdoutPending.length > 8192) {
+    process.stdout.write('[dsh] ' + redact(stdoutPending));
+    stdoutPending = '';
   }
 });
 child.on('exit', (code) => {
@@ -212,6 +236,7 @@ process.on('exit', () => { try { child.kill(); } catch { /* 已退出 */ } });
 /* ---- 2/3. HTTP 代理（401 自动重兑换一次；GET/HEAD 可无伤重试） ---- */
 function proxyGet(req, res) {
   const up = httpRequest(upstreamOptions(req));
+  up.on('timeout', () => up.destroy(new Error('上游空闲超时')));
   up.on('response', (ur) => {
     res.writeHead(ur.statusCode || 502, ur.headers);
     ur.pipe(res);
@@ -229,6 +254,7 @@ function proxyGet(req, res) {
 const server = createServer((req, res) => {
     readyGate().then(() => {
         const up = httpRequest(upstreamOptions(req));
+        up.on('timeout', () => up.destroy(new Error('上游空闲超时')));
         up.on('response', (ur) => {
             if (ur.statusCode === 401 && token && (req.method === 'GET' || req.method === 'HEAD')) {
                 ur.resume();
@@ -247,7 +273,9 @@ const server = createServer((req, res) => {
         });
         /* 客户端中断（刷新/关标签/切页）→ 销毁上游，避免半开连接堆积
          * 与「写已关闭响应」二次崩溃。 */
-        res.on('close', () => { if (!up.destroyed) up.destroy(); });
+        /* 只在客户端提前断开时销毁；正常响应完成时 close 也会触发，但此时不能
+         * 销毁上游连接（还要留给 keep-alive 复用）。 */
+        res.on('close', () => { if (!res.writableEnded && !up.destroyed) up.destroy(); });
         req.on('aborted', () => { if (!up.destroyed) up.destroy(); });
         req.pipe(up);
     }).catch((e) => {
@@ -279,6 +307,12 @@ server.on('upgrade', (req, socket, head) => {
         });
         upstream.on('error', () => socket.destroy());
         socket.on('error', () => upstream.destroy());
+        /* 双向关闭 + 空闲超时：浏览器标签关闭/崩溃时不留下上游半开连接。 */
+        socket.on('close', () => { if (!upstream.destroyed) upstream.destroy(); });
+        upstream.on('close', () => { if (!socket.destroyed) socket.destroy(); });
+        const idleMs = UPSTREAM_TIMEOUT_MS;
+        socket.setTimeout(idleMs, () => { socket.destroy(); upstream.destroy(); });
+        upstream.setTimeout(idleMs, () => { upstream.destroy(); socket.destroy(); });
     }).catch(() => socket.destroy());
 });
 
@@ -287,13 +321,6 @@ server.on('error', (e) => {
   try { child.kill(); } catch { /* 已退出 */ }
   process.exit(1);
 });
-
-/* 单实例检查：同一个 runtime 只允许一个 auth-proxy；不同 runtime 用不同锁文件。 */
-if (!acquireLock(LOCK_FILE)) {
-  console.error('[proxy] 启动失败：已有另一个实例在运行');
-  try { child.kill(); } catch { /* 已退出 */ }
-  process.exit(1);
-}
 
 server.listen(PROXY_PORT, '127.0.0.1', () => {
   console.log(`[proxy] dsh 认证代理就绪：http://localhost:${PROXY_PORT}/（上游 ${UP_HOST}:${UP_PORT}，浏览器零登录）`);

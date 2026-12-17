@@ -769,15 +769,33 @@ window.__ModuleLoader__.load({
      * 单段名再退 ctx.get()。第二跳（`layout.panelInfo`）**必须**走完整路径，
      * 否则 traceable 代理按 `layout.panelInfo` 检查 inject 直接抛。 */
     function readServicePath(ctx, path) {
+      var full = String(path || '')
+      if (!full) return null
+      var parts = full.split('.')
+      if (parts.length > 1) {
+        /* reflect.get 不展开点路径：逐段取值（与 portal-hud 的服务解析同一语义）。 */
+        var cur = null
+        try {
+          if (ctx && ctx.reflect && typeof ctx.reflect.get === 'function') cur = ctx.reflect.get(parts[0], false)
+        } catch (error) { cur = null }
+        if (!cur) {
+          try { if (ctx && typeof ctx.get === 'function') cur = ctx.get(parts[0]) } catch (error) { cur = null }
+        }
+        for (var i = 1; i < parts.length; i += 1) {
+          if (!cur) return null
+          try { cur = cur[parts[i]] } catch (error) { return null }
+        }
+        return cur || null
+      }
       try {
         var reflect = ctx && ctx.reflect
         if (reflect && typeof reflect.get === 'function') {
-          var hit = reflect.get(path, false)
+          var hit = reflect.get(full, false)
           if (hit) return hit
         }
       } catch (error) { /* 老宿主：落到 ctx.get */ }
       try {
-        if (ctx && typeof ctx.get === 'function') return ctx.get(path) || null
+        if (ctx && typeof ctx.get === 'function') return ctx.get(full) || null
       } catch (error) { return null }
       return null
     }
@@ -942,7 +960,8 @@ window.__ModuleLoader__.load({
       var timer = 0
       var misses = 0
       var observer = null
-      var resizeObserver = null
+    var resizeObserver = null
+    var observedBoxEl = null
       /* 跑偏自检的连击计数：一次量偏不算数（开局布局没定），连续两次才认定劫持。 */
       var driftStrikes = 0
 
@@ -1063,7 +1082,16 @@ window.__ModuleLoader__.load({
         /* 侧栏列是**活盒子**：顶栏/芯片出现、拖宽、折叠都会改它的矩形，而节点增减
          * 未必发生。ResizeObserver 盯住这一列，尺寸一变就重排（空态压住芯片行就是
          * 这里漏了：开局量到的还是没排好的旧盒子）。 */
-        try { if (resizeObserver) resizeObserver.observe(box.el) } catch (error) { /* 忽略 */ }
+        try {
+          if (resizeObserver) {
+            /* React 会替换侧栏列节点：观察新节点前先解除旧节点，避免观察者长期持有已卸载子树。 */
+            if (observedBoxEl && observedBoxEl !== box.el) {
+              try { resizeObserver.unobserve(observedBoxEl) } catch (error) { /* 忽略 */ }
+            }
+            observedBoxEl = box.el
+            resizeObserver.observe(box.el)
+          }
+        } catch (error) { /* 忽略 */ }
 
         var fill = isFillMode()
         var height = fill ? rect.height : Math.min(Math.max(220, rect.height * 0.42), 520)
@@ -1195,6 +1223,7 @@ window.__ModuleLoader__.load({
         try { clearTimeout(bootStop) } catch (error) { /* 忽略 */ }
         try { if (observer) observer.disconnect() } catch (error) { /* 忽略 */ }
         try { if (resizeObserver) resizeObserver.disconnect() } catch (error) { /* 忽略 */ }
+        observedBoxEl = null
         try { if (typeof window !== 'undefined' && typeof window.removeEventListener === 'function') window.removeEventListener('resize', schedule) } catch (error) { /* 忽略 */ }
         resetDock(marked)
         marked = null

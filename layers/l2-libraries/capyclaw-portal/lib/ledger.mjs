@@ -96,7 +96,7 @@ function mergeDuplicates(ports) {
 }
 
 /** 读台账；文件不存在/损坏时返回空台账（永不抛）。 */
-export function readLedger() {
+function readLedgerFromDisk() {
   const file = ledgerPath()
   let text = ''
   try {
@@ -113,21 +113,54 @@ export function readLedger() {
   const raw = Array.isArray(parsed?.ports) ? parsed.ports.map(normalizeEntry).filter(Boolean) : []
   const ports = mergeDuplicates(raw)
   ports.sort((a, b) => String(b.lastAt).localeCompare(String(a.lastAt)))
-  const total = ports.reduce((sum, one) => sum + one.count, 0)
+  const visible = ports.slice(0, MAX_PORTS)
+  const total = visible.reduce((sum, one) => sum + one.count, 0)
   return {
     version: VERSION,
     updatedAt: String(parsed?.updatedAt || ''),
     total,
-    ports: ports.slice(0, MAX_PORTS),
+    ports: visible,
+  }
+}
+
+/* 热路径（每次工具调用都会 recordActivity）省掉「每次重读 + JSON.parse」：
+ * 按 (file, mtime, size) 判定缓存是否仍有效；外部进程改过账本会触发重读。
+ * 写入仍保持同步原子落盘（调用方与测试都依赖 recordActivity 返回即可见）。 */
+let cachedLedger = null
+let cachedFile = ''
+let cachedStamp = ''
+
+function ledgerStamp(file) {
+  try {
+    const st = fs.statSync(file, { bigint: true })
+    return `${st.mtimeNs}:${st.size}`
+  } catch (error) {
+    return error.code === 'ENOENT' ? 'missing' : `error:${error.code}`
   }
 }
 
 function writeLedger(ledger) {
   const file = ledgerPath()
   fs.mkdirSync(path.dirname(file), { recursive: true })
-  const tmp = `${file}.${process.pid}.tmp`
+  const tmp = `${file}.${process.pid}.${Date.now()}.${Math.random().toString(16).slice(2)}.tmp`
   fs.writeFileSync(tmp, `${JSON.stringify(ledger, null, 2)}\n`, 'utf8')
-  fs.renameSync(tmp, file)
+  try {
+    fs.renameSync(tmp, file)
+  } catch (error) {
+    try { fs.rmSync(tmp, { force: true }) } catch { /* 忽略 */ }
+    throw error
+  }
+}
+
+export function readLedger() {
+  const file = ledgerPath()
+  const stamp = ledgerStamp(file)
+  if (cachedLedger && cachedFile === file && cachedStamp === stamp) return cachedLedger
+  const value = readLedgerFromDisk()
+  cachedLedger = value
+  cachedFile = file
+  cachedStamp = ledgerStamp(file)
+  return value
 }
 
 /**
@@ -173,7 +206,11 @@ export function recordActivity(input = {}) {
   ledger.updatedAt = at
   try {
     writeLedger(ledger)
+    cachedLedger = ledger
+    cachedFile = ledgerPath()
+    cachedStamp = ledgerStamp(cachedFile)
   } catch {
+    cachedLedger = null
     /* 记不上就算了，绝不影响调用方 */
   }
   const saved = id
@@ -187,7 +224,11 @@ export function resetLedger() {
   const ledger = emptyLedger()
   try {
     writeLedger(ledger)
+    cachedLedger = ledger
+    cachedFile = ledgerPath()
+    cachedStamp = ledgerStamp(cachedFile)
   } catch {
+    cachedLedger = null
     /* 忽略 */
   }
   return ledger

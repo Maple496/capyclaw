@@ -195,10 +195,28 @@ async function main() {
   })
   t = render()
   assert(tabIds(t).join(',') === 's1,s2,s3', '标签序完全来自 keeper.getState().ids')
+  assert(tabOf(t, 's1').props['data-session-id'] === 's1' && tabOf(t, 's2').props['data-session-id'] === 's2', '标签元素带 data-session-id：供 caption-map 同步所属文件夹高亮')
   assert(hasClass(tabOf(t, 's1'), 'cst-active'), 'active 高亮来自 keeper.activeId')
   assert(spinOf(tabOf(t, 's2')) === 1 && spinOf(tabOf(t, 's1')) === 0, 'spinner 来自 keeper.sessions[].running')
   assert(hasClass(tabOf(t, 's3'), 'cst-missing'), 'missing 判活态渲染为淡化标签')
   assert(texts(t).indexOf('Alpha') >= 0 && texts(t).indexOf('Gamma') >= 0, '标题来自 keeper.sessions[].title')
+  /* 刚结束且未查看 ⇒ 标题前绿色圆点（失败未查看 ⇒ 错误色），原生同款状态点 */
+  const beforeDot = kstate
+  setKeeper({
+    phase: 'ready', ids: ['s1', 's2', 's3'], activeId: 's1', beatAt: 1,
+    sessions: {
+      s1: { title: 'Alpha', running: false, status: 'alive', completed: true, completedFailed: false },
+      s2: { title: 'Beta', running: true, status: 'alive', completed: true },
+      s3: { title: 'Gamma', running: false, status: 'alive', completed: true, completedFailed: true }
+    }
+  })
+  const td = render()
+  assert(findAll(tabOf(td, 's1'), n => n.props.className === 'cst-dot').length === 1, 'completed ⇒ 标签标题前绿色圆点')
+  assert(findAll(tabOf(td, 's2'), n => n.props.className === 'cst-dot').length === 0, 'running 时不显示已结束圆点（spinner 优先）')
+  assert(findAll(tabOf(td, 's3'), n => n.props.className === 'cst-dot cst-dot-failed').length === 1, 'completedFailed ⇒ 错误色圆点')
+  assert(styles[0].textContent.indexOf('.cst-dot{') >= 0 && styles[0].textContent.indexOf('--dsw-alias-state-success-primary') >= 0, '圆点用宿主成功态 token')
+  setKeeper(beforeDot)
+  t = render()
   tabOf(t, 's1').props.onContextMenu({ preventDefault() {}, stopPropagation() {}, clientX: 10, clientY: 20 })
   assert(menuOpens.length === 1 && menuOpens[0].t.kind === 'session' && menuOpens[0].t.value.sessionId === 's1' && menuOpens[0].t.value.displayTitle === 'Alpha' && menuOpens[0].p.x === 10 && menuOpens[0].p.y === 20, '右键标签 ⇒ 复用宿主会话右键菜单(session target+坐标)')
 

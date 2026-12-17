@@ -134,6 +134,8 @@ window.__ModuleLoader__.load({
     var WS_BTN_PREFIX = 'capyclaw-ws-trigger-'
     var WS_FILTER_ID = 'capyclaw-ws-filter'
     var WS_OPEN_ATTR = 'data-capyclaw-workspaces-open'
+    /** 当前会话所属工作区的文件夹按钮标记（由本插件同步；CSS 据此高亮）。 */
+    var WS_ACTIVE_MARK = 'data-capyclaw-ws-active'
     var WS_WIDTH = 360
     /** 第二行：文件夹按钮独占一行；frame 的 padding-top 加一行高，把下方画面整体挤下去 */
     var WS_ROW_H = 36
@@ -242,6 +244,9 @@ window.__ModuleLoader__.load({
       'html[' + WS_ROW_ATTR + '] div:has(> [data-shell-bottom]){padding-top:calc(var(--dsh-windows-titlebar-height) + ' + WS_ROW_H + 'px)!important}',
       '@media (hover:hover){[' + TRIGGER_MARK + ']:hover,[' + WS_TRIGGER_MARK + ']:hover{background:var(--dsw-alias-interactive-bg-hover,rgba(0,0,0,.06))!important}}',
       '[' + TRIGGER_MARK + '][aria-expanded="true"],[' + WS_TRIGGER_MARK + '][aria-expanded="true"]{background:var(--dsw-alias-interactive-bg-active,rgba(0,0,0,.08))!important}',
+      /* 当前会话所属文件夹高亮：与活动会话标签同一套底色 + 描边，切标签时一眼看出在哪个工作区。 */
+      '[' + WS_TRIGGER_MARK + '][' + WS_ACTIVE_MARK + ']{background:var(--dsw-alias-interactive-bg-active,rgba(127,127,127,.16))!important;color:var(--dsw-alias-label-primary,inherit)!important;box-shadow:inset 0 0 0 1px var(--dsw-alias-border-l3,rgba(127,127,127,.25))!important}',
+      '[' + WS_TRIGGER_MARK + '][' + WS_ACTIVE_MARK + '] svg{opacity:.9!important}',
 
       /* ── 预留栏位：「其他」后的占位场（内容待定，虚线盒示意） ─────── */
       '[' + EXTRA_SLOT_MARK + ']{position:fixed!important;z-index:1080!important;box-sizing:border-box!important;',
@@ -601,6 +606,33 @@ window.__ModuleLoader__.load({
           function active() { return document.documentElement.hasAttribute('data-windows-titlebar') && !!menubar() }
           function drawer() { return !!document.querySelector('[data-sidebar-drawer]') }
           function collapsed() { return !!document.querySelector('[data-sidebar-collapsed="true"]') }
+          /** 0.3 客户端服务按路径取（同 session-tabs）：缺服务/受限门面都不抛，给 null。 */
+          function softService(name) {
+            try {
+              var reflect = ctx.reflect
+              if (reflect && typeof reflect.get === 'function') {
+                var hit = reflect.get(name, false)
+                if (hit) return hit
+              }
+            } catch (err) { /* 老宿主没有 reflect：落到 ctx.get */ }
+            try {
+              if (typeof ctx.get === 'function') return ctx.get(name) || null
+            } catch (err) { return null }
+            return null
+          }
+          function hasClassToken(el, token) {
+            var cls = el && typeof el.getAttribute === 'function' ? (el.getAttribute('class') || '') : ''
+            return (' ' + cls + ' ').indexOf(' ' + token + ' ') >= 0
+          }
+          /** CSS module 类名带哈希前缀/后缀（如 wnFoaW_selected）：按片段认。 */
+          function hasClassFragment(el, fragment) {
+            var cls = el && typeof el.getAttribute === 'function' ? (el.getAttribute('class') || '') : ''
+            var parts = cls.split(/\s+/)
+            for (var i = 0; i < parts.length; i++) {
+              if (parts[i] && parts[i].indexOf(fragment) >= 0) return true
+            }
+            return false
+          }
 
           /** 每特性一份样式账本：adopt 记下原内联样式并打标记，restore 逐字还原。
               各特性互不共享映射表——编排器无需「跳过哪些选择器」的耦合清单。 */
@@ -981,6 +1013,76 @@ window.__ModuleLoader__.load({
               s.webkitAppRegion = 'no-drag'
               escapeContainment(el, clamped, capH + WS_ROW_H + 4)
             }
+            /** 活动会话 id：优先切换在途的乐观目标（session-tabs 的 cst-switching），
+                其次当前 cst-active 标签；标签条缺席时 null，交给原生 folderActive 回退。 */
+            function activeSessionId() {
+              if (typeof document === 'undefined' || typeof document.querySelectorAll !== 'function') return null
+              var els = document.querySelectorAll('[data-session-id]')
+              var fallback = null
+              for (var i = 0; i < els.length; i++) {
+                var el = els[i]
+                if (!el || typeof el.getAttribute !== 'function') continue
+                var id = el.getAttribute('data-session-id')
+                if (!id) continue
+                if (hasClassToken(el, 'cst-switching')) return id
+                if (fallback === null && hasClassToken(el, 'cst-active')) fallback = id
+              }
+              return fallback
+            }
+            /** 会话 → 所属工作区分组 key（= workspaces.list 的 workspaceId；未分组 ''）。
+                snapshot 不可用时返回 null，调用方回退原生标记。 */
+            function snapshotWorkspaceKey(sessionId) {
+              try {
+                var wss = softService('workspaces')
+                var wl = wss && wss.list
+                var snap = wl && typeof wl.getSnapshot === 'function' ? wl.getSnapshot() : null
+                if (!snap || snap.phase !== 'ready' || !Array.isArray(snap.items)) return null
+                for (var i = 0; i < snap.items.length; i++) {
+                  var item = snap.items[i]
+                  var ids = item && item.sessionIds
+                  if (Array.isArray(ids) && ids.indexOf(sessionId) >= 0) return item.workspaceId
+                }
+                return '' /* ready 快照里没有归属工作区 ⇒ 未分组 */
+              } catch (err) { return null }
+            }
+            /** 原生 WorkspaceBrowser 自己算好的当前分组标记（folderActive / 选中会话行）。 */
+            function nativeActiveKey(root) {
+              if (!root) return null
+              var heads = root.querySelectorAll('[data-row-key^="workspace:"]')
+              for (var i = 0; i < heads.length; i++) {
+                if (heads[i].querySelector('[class*="folderActive"]')) {
+                  return heads[i].getAttribute('data-row-key').slice('workspace:'.length)
+                }
+              }
+              var cur = null
+              var rows = root.querySelectorAll('[data-row-key]')
+              for (var j = 0; j < rows.length; j++) {
+                var rk = rows[j].getAttribute('data-row-key') || ''
+                if (rk.indexOf('workspace:') === 0) { cur = rk.slice('workspace:'.length); continue }
+                if (rk.indexOf('session:') === 0 && hasClassFragment(rows[j], 'selected')) return cur
+              }
+              return null
+            }
+            function currentWorkspaceKey(root) {
+              var sid = activeSessionId()
+              if (sid) {
+                var key = snapshotWorkspaceKey(sid)
+                if (key !== null) return key
+              }
+              return nativeActiveKey(root)
+            }
+            /** 把当前活动会话所属文件夹标出来（只动自己的文件夹按钮属性，不碰宿主 DOM）。 */
+            function syncActive(root) {
+              var r = root || wsRoot()
+              var key = r ? currentWorkspaceKey(r) : null
+              buttons.forEach(function (btn, k) {
+                if (key !== null && k === key) {
+                  if (!btn.hasAttribute(WS_ACTIVE_MARK)) btn.setAttribute(WS_ACTIVE_MARK, '')
+                } else if (btn.hasAttribute(WS_ACTIVE_MARK)) {
+                  btn.removeAttribute(WS_ACTIVE_MARK)
+                }
+              })
+            }
             /** 文件夹按钮点击：开/关/切换该分组的下拉，浮窗锚在按钮下方。 */
             function click(key) {
               return function (event) {
@@ -1009,6 +1111,7 @@ window.__ModuleLoader__.load({
             function dropFilter() { if (filterTag) { filterTag.remove(); filterTag = null } }
             return {
               isOpen: open.isOpen,
+              syncActive: syncActive,
               pass: function (wsEl, left, capH) {
                 if (!wsEl) {
                   open.set(false)
@@ -1030,6 +1133,7 @@ window.__ModuleLoader__.load({
                   paintWs(wsEl, ob ? parseFloat(ob.style.left) || left : left, capH)
                   if (open.isOpen() && openGroup) applyFilter(wsEl, openGroup)
                   parent = markSrc(wsEl)
+                  syncActive(wsEl)
                   return
                 }
                 var seen = new Set()
@@ -1061,6 +1165,7 @@ window.__ModuleLoader__.load({
                 /* 开着时每次重排都刷新过滤：会话增删/搜索切换/自动展开后的挂载都能跟上 */
                 if (open.isOpen() && openGroup) applyFilter(wsEl, openGroup)
                 parent = markSrc(wsEl)
+                syncActive(wsEl)
               },
               yield: function () {
                 open.set(false)
@@ -1438,7 +1543,21 @@ window.__ModuleLoader__.load({
           document.addEventListener('click', onClick)
           document.addEventListener('keydown', onKeydown, true)
 
-          var mo = new MutationObserver(schedule)
+          var mo = new MutationObserver(function (records) {
+            /* 会话标签选中态变化（cst-active/cst-switching）⇒ 立刻同步文件夹高亮，不等 120ms 重排。 */
+            if (records) {
+              for (var i = 0; i < records.length; i++) {
+                var rec = records[i]
+                if (rec && rec.type === 'attributes' && rec.attributeName === 'class' &&
+                    rec.target && typeof rec.target.getAttribute === 'function' &&
+                    rec.target.getAttribute('data-session-id')) {
+                  workspaces.syncActive()
+                  break
+                }
+              }
+            }
+            schedule()
+          })
           /* 不观察 style：自己的内联写入会触发死循环；class 变化覆盖侧栏折叠/路由 */
           mo.observe(document.body, {
             childList: true, subtree: true, characterData: true,

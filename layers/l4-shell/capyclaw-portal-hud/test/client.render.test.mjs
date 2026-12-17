@@ -664,6 +664,7 @@ function installImperativeStageDom(options = {}) {
   const created = []
   let globalPanel = !!options.globalPanel
   let hostNode = null
+  const sessionId = options.sessionId || ''
   if (options.emptyHost) {
     hostNode = { nodeType: 1, childNodes: [], children: [] }
   }
@@ -743,7 +744,7 @@ function installImperativeStageDom(options = {}) {
     if (selector === '[data-global-panel]') return globalPanel ? { nodeType: 1 } : null
     if (selector === '[data-capyclaw-embedded-host]') return hostNode
     if (selector === '[data-capyclaw-portal-fallback]') return null
-    if (selector === '[data-conversation-content]') return null
+    if (selector === '[data-conversation-content]') return sessionId ? { getAttribute: () => sessionId } : null
     if (selector === '[class*="_mainPanel"]') return null
     return null
   }
@@ -817,7 +818,7 @@ test('全局面板激活且没有可用 React 宿主：原生兜底占位不创�
 
 test('回归：没有全局面板时，原生兜底占位仍然会出现——地址来自 idleDefault 行，不硬编码', () => {
   const loaded = loadPlugin()
-  const dom = installImperativeStageDom({ globalPanel: false, precreateIdle: false })
+  const dom = installImperativeStageDom({ globalPanel: false, precreateIdle: false, sessionId: 'S-idle' })
   mount(loaded)
   const api = loaded.moduleExports.__internals
   /* 清单没回来 / 没装 idleDefault 套件：不画。框架不再内置任何选择器地址。 */
@@ -842,6 +843,7 @@ test('回归：没有全局面板时，原生兜底占位仍然会出现——�
   assert.equal(idle.firstChild.tagName, 'IFRAME')
   const src = String(idle.firstChild.src || (idle.firstChild.getAttribute && idle.firstChild.getAttribute('src')) || '')
   assert.ok(src.startsWith('/capyclaw/store/'), `iframe 地址来自 idleDefault 行的 path（应用商店），实际：${src}`)
+  assert.equal(src, '/capyclaw/store/s/S-idle/', '首开占位地址就带当前会话段，不先开无 sid 地址再 retarget')
   assert.doesNotMatch(src, /__portal_hud__\/wall/, '内置墙地址不再出现')
 
   /* idleDefault 行撤了（商店卸载）：已经画着的旧节点也摘掉，不留陈旧 iframe。 */
@@ -851,12 +853,23 @@ test('回归：没有全局面板时，原生兜底占位仍然会出现——�
   dom.cleanup()
 })
 
+test('原生兜底占位：会话 id 未定时不创建（不先显示空会话占位再 retarget）', () => {
+  const loaded = loadPlugin()
+  const dom = installImperativeStageDom({ globalPanel: false, precreateIdle: false })
+  mount(loaded)
+  const api = loaded.moduleExports.__internals
+  api.rememberSurfaces([STORE_IDLE_ROW])
+  api.ensureImperativeIdle()
+  assert.equal(dom.idle(), null, '拿不到会话 id 就不画占位 iframe')
+  dom.cleanup()
+})
+
 /* 舞台所有权**单向**交接：React 宿主画过一次内容后保底永久退场（直到宿主节点整个消失）。
    此前每 700ms 按「宿主此刻有没有子节点」来回倒手：切会话时 React 树短暂为空，保底
    （另一张应用商店 iframe）就插上来、下一拍又被摘掉——两张 iframe 轮流装载，主区闪一下。 */
 test('舞台所有权单向交接：宿主画过内容后，宿主变空（切会话瞬间）保底不得插回来；宿主消失才交还', () => {
   const loaded = loadPlugin()
-  const dom = installImperativeStageDom({ globalPanel: false, precreateIdle: false })
+  const dom = installImperativeStageDom({ globalPanel: false, precreateIdle: false, sessionId: 'S-owner' })
   mount(loaded)
   const api = loaded.moduleExports.__internals
   api.rememberSurfaces([STORE_IDLE_ROW])
@@ -882,7 +895,7 @@ test('舞台所有权单向交接：宿主画过内容后，宿主变空（切�
 /* 冷启动顺序反过来也成立：保底先画着，React 宿主一有内容保底立刻摘掉，之后不再回来。 */
 test('保底先画、React 后到：宿主画出内容那拍保底摘除，之后宿主变空也不复活', () => {
   const loaded = loadPlugin()
-  const dom = installImperativeStageDom({ globalPanel: false, precreateIdle: false })
+  const dom = installImperativeStageDom({ globalPanel: false, precreateIdle: false, sessionId: 'S-owner' })
   mount(loaded)
   const api = loaded.moduleExports.__internals
   api.rememberSurfaces([STORE_IDLE_ROW])

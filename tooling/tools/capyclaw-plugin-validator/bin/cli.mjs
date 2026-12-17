@@ -15,7 +15,7 @@ const pluginPath = process.argv[2]
 
 if (!pluginPath) {
   console.error('用法: validate-plugin <plugin-path>')
-  console.error('示例: validate-plugin archive/official/capyclaw-port-sidebar')
+  console.error('示例: validate-plugin layers/l4-shell/capyclaw-caption-map')
   process.exit(1)
 }
 

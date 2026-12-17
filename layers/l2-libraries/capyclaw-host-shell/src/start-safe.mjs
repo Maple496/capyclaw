@@ -15,22 +15,30 @@ enforceRunInForeground({
   allowCI: false,      // 不允许在 CI 环境运行（这是桌面服务）
 });
 
-/* 只检查 dsh 自己的上游与代理端口。
- * 工作台的端口由基建动态分配、embedded 形态根本不监听端口，所以这里**不列工作台端口**：
- * 写死一个已经没有归属的端口，只会在别人正常占用它时误杀一个无关进程。 */
-const PORTS_TO_CHECK = [3080, 3081]; // dsh upstream, proxy
+/* 只检查 dsh 自己的上游与代理端口，值与 auth-proxy.mjs 同源（同样读环境变量）。
+ * 工作台的端口由基建动态分配、embedded 形态根本不监听端口，所以这里**不列工作台端口**。 */
+const UP_PORT = Number(process.env.DSH_UP_PORT) || 3080;
+const PROXY_PORT = Number(process.env.DSH_PROXY_PORT) || 3081;
+const PORTS_TO_CHECK = [...new Set([UP_PORT, PROXY_PORT])];
+/* 允许被清理的占用者身份：dsh 本体或本仓库的 auth-proxy 包装层。 */
+const DSHPROC_RE = /(?:@deepseek-ai[\\/]dsh|(?:^|[\s\\/])dsh(?:\.(?:mjs|js|cjs))?(?:\s|$)|deepseek[-_ ]?harness|auth-proxy\.mjs)/i;
 
 async function findProcessOnPort(port) {
   if (process.platform === 'win32') {
     try {
-      // Windows: netstat -ano | findstr :PORT
-      const { stdout } = await execAsync(`netstat -ano | findstr :${port}`);
-      const lines = stdout.split('\n').filter(l => l.includes('LISTENING'));
-      if (lines.length === 0) return null;
-
-      // 提取 PID（最后一列）
-      const match = lines[0].match(/\s+(\d+)\s*$/);
-      return match ? parseInt(match[1]) : null;
+      /* 解析 netstat 行而不是 findstr 子串匹配：`:3080` 会误匹配 `:30800`。 */
+      const { stdout } = await execAsync('netstat -ano', { windowsHide: true, timeout: 5000 });
+      for (const raw of stdout.split(/\r?\n/)) {
+        const parts = raw.trim().split(/\s+/);
+        if (parts.length < 5 || parts[0].toUpperCase() !== 'TCP') continue;
+        if (!/^LISTENING$/i.test(parts[3])) continue;
+        const local = parts[1];
+        const idx = local.lastIndexOf(':');
+        if (idx <= 0 || Number(local.slice(idx + 1)) !== port) continue;
+        const pid = Number(parts[4]);
+        if (Number.isInteger(pid) && pid > 0) return pid;
+      }
+      return null;
     } catch (e) {
       return null; // 端口未被占用
     }
@@ -48,6 +56,35 @@ async function findProcessOnPort(port) {
     if (match) return parseInt(match[1], 10);
   } catch (e) { /* ss 缺失或无监听 */ }
   return null;
+}
+
+/** 取进程命令行用于身份校验；取不到返回空串（视为不可确认，不杀）。 */
+async function commandLineOf(pid) {
+  try {
+    if (process.platform === 'win32') {
+      const ps = `(Get-CimInstance Win32_Process -Filter 'ProcessId=${pid}').CommandLine`;
+      const { stdout } = await execAsync(
+        `powershell.exe -NoProfile -NonInteractive -Command "${ps}"`,
+        { windowsHide: true, timeout: 8000 },
+      );
+      return String(stdout || '').trim();
+    }
+    const { stdout } = await execAsync(`ps -p ${pid} -o command=`, { timeout: 5000 });
+    return String(stdout || '').trim();
+  } catch {
+    return '';
+  }
+}
+
+async function assertKillable(pid) {
+  if (String(process.env.DSH_TRUST_PORT_HOLDER || '') === '1') return;
+  const cmd = await commandLineOf(pid);
+  if (cmd && DSHPROC_RE.test(cmd)) return;
+  const detail = cmd ? `命令行：${cmd}` : '无法读取进程命令行';
+  throw new Error(
+    `端口占用者 PID ${pid} 不是可确认的 dsh/auth-proxy 进程（${detail}）。`
+    + '拒绝强杀无关进程；请确认后手工释放端口，或显式设置 DSH_TRUST_PORT_HOLDER=1 信任当前占用者。',
+  );
 }
 
 async function killProcess(pid) {
@@ -81,7 +118,7 @@ async function checkAndCleanPorts() {
         console.log(`  跳过（当前进程）`);
         continue;
       }
-      
+      await assertKillable(pid);
       // 尝试终止
       const killed = await killProcess(pid);
       if (killed) {

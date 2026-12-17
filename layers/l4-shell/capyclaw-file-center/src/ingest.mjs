@@ -15,6 +15,8 @@
 import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
+import net from 'node:net'
+import dns from 'node:dns/promises'
 import { guessMime, nameFromUrl } from './refs.mjs'
 
 const DEFAULT_MAX_BYTES = 128 * 1024 * 1024
@@ -22,6 +24,52 @@ const FETCH_TIMEOUT_MS = 60_000
 
 function fail(message, code) {
   return Object.assign(new Error(message), { code })
+}
+
+function isPrivateIp(address) {
+  const ip = String(address || '').toLowerCase()
+  if (net.isIPv4(ip)) {
+    const p = ip.split('.').map(Number)
+    if (p.some((n) => !Number.isInteger(n))) return true
+    const [a, b] = p
+    return a === 0 || a === 10 || a === 127 || a >= 224
+      || (a === 100 && b >= 64 && b <= 127)
+      || (a === 169 && b === 254)
+      || (a === 172 && b >= 16 && b <= 31)
+      || (a === 192 && b === 0)
+      || (a === 192 && b === 168)
+      || (a === 198 && (b === 18 || b === 19))
+      || (a === 198 && b === 51)
+      || (a === 203 && b === 0)
+  }
+  if (net.isIPv6(ip)) {
+    if (ip === '::' || ip === '::1') return true
+    if (ip.startsWith('fc') || ip.startsWith('fd') || ip.startsWith('fe8') || ip.startsWith('fe9') || ip.startsWith('fea') || ip.startsWith('feb')) return true
+    const mapped = /^::ffff:(\d+\.\d+\.\d+\.\d+)$/.exec(ip)
+    if (mapped) return isPrivateIp(mapped[1])
+  }
+  return false
+}
+
+/** 校验远程地址不指向内网/回环/元数据地址（防 SSRF）；allowPrivate=true 时跳过。 */
+async function assertPublicUrl(raw, allowPrivate) {
+  if (allowPrivate) return
+  let url
+  try { url = new URL(raw) } catch { throw fail(`不是合法地址：${raw}`, 'ARG_INVALID') }
+  if (url.protocol !== 'http:' && url.protocol !== 'https:') throw fail(`不是 http(s) 地址：${raw}`, 'ARG_INVALID')
+  if (url.username || url.password) throw fail('地址不得携带凭据', 'ARG_INVALID')
+  const host = url.hostname.replace(/^\[|\]$/g, '')
+  let addresses = []
+  if (net.isIP(host)) addresses = [host]
+  else {
+    try {
+      addresses = (await dns.lookup(host, { all: true, verbatim: true })).map((row) => row.address)
+    } catch {
+      throw fail(`域名解析失败：${host}`, 'FETCH_FAILED')
+    }
+  }
+  if (!addresses.length) throw fail(`域名解析不到地址：${host}`, 'FETCH_FAILED')
+  if (addresses.some(isPrivateIp)) throw fail(`拒绝访问内网/回环地址：${raw}`, 'ARG_INVALID')
 }
 
 /** 聊天附件对象仓的候选根（与 browser/ppt 侧保持一致的探测顺序）。 */
@@ -72,7 +120,7 @@ function mimeFromDataUrl(text) {
 /**
  * @param {ReturnType<import('./store.mjs').createFileStore>} store
  */
-export function createIngest(store, { maxBytes = DEFAULT_MAX_BYTES } = {}) {
+export function createIngest(store, { maxBytes = DEFAULT_MAX_BYTES, allowPrivateNetworks = false, allowedPathRoots = null } = {}) {
   function guard(buffer, name) {
     if (!buffer || buffer.length === 0) throw fail(`内容为空：${name}`, 'ARG_INVALID')
     if (buffer.length > maxBytes) throw fail(`文件过大（${buffer.length} > ${maxBytes} 字节）：${name}`, 'FILE_TOO_LARGE')
@@ -81,6 +129,11 @@ export function createIngest(store, { maxBytes = DEFAULT_MAX_BYTES } = {}) {
 
   async function putPath(filePath, meta = {}) {
     const abs = path.resolve(String(filePath || ''))
+    if (Array.isArray(allowedPathRoots) && allowedPathRoots.length) {
+      const roots = allowedPathRoots.map((root) => path.resolve(String(root)))
+      const ok = roots.some((root) => abs === root || abs.startsWith(root.endsWith(path.sep) ? root : root + path.sep))
+      if (!ok) throw fail(`路径不在允许的入库目录内：${filePath}`, 'ARG_INVALID')
+    }
     let stat
     try {
       stat = fs.statSync(abs)
@@ -142,16 +195,27 @@ export function createIngest(store, { maxBytes = DEFAULT_MAX_BYTES } = {}) {
   async function putUrl(url, meta = {}) {
     const target = String(url || '')
     if (!/^https?:\/\//i.test(target)) throw fail(`不是 http(s) 地址：${url}`, 'ARG_INVALID')
-    let response
-    try {
-      response = await fetch(target, {
-        redirect: 'follow',
-        signal: AbortSignal.timeout(FETCH_TIMEOUT_MS),
-        headers: { 'user-agent': 'capyclaw-file-center/1' },
-      })
-    } catch (error) {
-      throw fail(`下载失败：${error?.message || error}`, 'FETCH_FAILED')
+    let response = null
+    let current = target
+    for (let hop = 0; hop <= 5; hop += 1) {
+      await assertPublicUrl(current, allowPrivateNetworks)
+      try {
+        response = await fetch(current, {
+          redirect: 'manual',
+          signal: AbortSignal.timeout(FETCH_TIMEOUT_MS),
+          headers: { 'user-agent': 'capyclaw-file-center/1' },
+        })
+      } catch (error) {
+        throw fail(`下载失败：${error?.message || error}`, 'FETCH_FAILED')
+      }
+      if (![301, 302, 303, 307, 308].includes(response.status)) break
+      const location = response.headers.get('location')
+      if (!location) throw fail('重定向缺少 Location', 'FETCH_FAILED')
+      try { response.body?.cancel?.() } catch { /* 忽略 */ }
+      try { current = new URL(location, current).href } catch { throw fail(`重定向地址非法：${location}`, 'ARG_INVALID') }
+      response = null
     }
+    if (!response) throw fail('重定向次数过多', 'FETCH_FAILED')
     if (!response.ok) throw fail(`下载失败：HTTP ${response.status}`, 'FETCH_FAILED')
     const declared = Number(response.headers.get('content-length') || 0)
     if (declared && declared > maxBytes) throw fail(`文件过大（${declared} > ${maxBytes} 字节）：${url}`, 'FILE_TOO_LARGE')

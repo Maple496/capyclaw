@@ -1,6 +1,5 @@
-# 开发环境可重建性的持续证明：干净 runner 上 bootstrap → 六层 e2e。
-# 跨设备可复现的持续证明：三套 OS 各自 npm ci + 两遍干净构建，指纹逐字节对拍（repro 作业）。
-# 不做发布（publish 人工执行）；L5 网络部分只读 registry.npmjs.org，无需凭据。
+# 框架仓唯一 CI：安装 → 拼装 → 门禁 → 全量测试；外加跨设备可复现性证明。
+# 不做发布（publish 人工执行）。
 name: ci
 
 on:
@@ -9,18 +8,21 @@ on:
   pull_request:
   workflow_dispatch:
 
+permissions:
+  contents: read
+
 jobs:
-  e2e:
+  verify:
     strategy:
       fail-fast: false
       matrix:
-        # macOS 无需额外系统依赖：bootstrap 会装 Playwright chromium（macOS 不需
-        # install-deps，那是 Linux 专属）；ppt 离线渲染的 LibreOffice 是可选依赖，
-        # 未安装时相关测试自动跳过（见 offline-render.test.mjs 的 findSoffice 分支）。
         os: [ubuntu-latest, windows-latest, macos-latest]
     runs-on: ${{ matrix.os }}
-    # macOS runner 供给与 npm/Playwright 下载偏慢，给足余量（对 ubuntu/windows 无害）。
-    timeout-minutes: 40
+    timeout-minutes: 45
+    env:
+      # 扫描闸依赖 git 索引；CI 里任何降级都必须硬失败，不要退回「全部可见」
+      # 把未跟踪目录扫进闸里。只作用于闸，不影响 test:all 里验证降级路径的单测。
+      DSH_VISIBILITY_STRICT: '1'
     steps:
       - uses: actions/checkout@v4
 
@@ -29,92 +31,29 @@ jobs:
           node-version-file: .nvmrc
           cache: npm
 
-      - name: 环境重建（bootstrap）
-        run: npm run bootstrap -- --skip-smoke
+      # 只允许 npm ci：npm install 允许顺手改锁，会掩盖锁与源码的漂移。
+      - name: 依赖安装
+        run: npm ci
 
-      - name: 隐私闸（本机路径 / 真实邮箱 / 凭据）
-        run: npm run check:privacy
+      - name: 拼装框架产物（artifacts/framework/package）
+        run: npm run assemble:framework
 
-      # 干净 runner 上没有 dist/ 与 artifacts/（都被 .gitignore），
-      # 交付闸的 L1–L5 与 standalone 需要已构建的 plugin 产物和发布 zip。
-      - name: 构建并打包发布产物（交付闸的输入）
-        run: npm run build && npm run assemble && npm run release-all
+      - name: 结构与契约门禁（npm run check）
+        run: npm run check
 
-      - name: 交付证据闸（构建 / Host 契约 / 验证器回归 / L1–L5）
-        run: npm run verify:delivery
-        env:
-          # 扫描闸依赖 git 索引；CI 里任何降级都必须硬失败，不要退回「全部可见」
-          # 把未跟踪目录扫进闸里。只作用于闸，不影响 test:all 里验证降级路径的单测。
-          DSH_VISIBILITY_STRICT: '1'
-
-      - name: 拼装新鲜度闸（dist/suites 不得落后于 B 段产物）
-        run: npm run check:assemble
-
-      - name: 框架拼装新鲜度闸（artifacts/framework 不得落后于成员源码）
-        run: npm run assemble:framework && npm run check:assemble:framework
-
-      - name: 分发件自包含闸（suite 与 framework 的 tarball 必须带齐依赖闭包）
-        run: node scripts/checks/check-self-contained.mjs --suites
-
-      - name: D 集镜像闸（六个基础组件与 C 源逐字节一致，core 聚合包自检）
-        run: npm run d:check
-
-      - name: 包内单测（基建 + 三个工作台 + HUD，此前 CI 从没跑过）
-        # 逐段跑并落日志：`npm run test:all` 是一条 && 长链，任何一段红都只剩
-        # `Process completed with exit code 1.`，哪一段、为什么全被吞掉。
+      # 逐段跑并落日志：`npm run test:all` 是一条 && 长链，任何一段红都只剩
+      # `Process completed with exit code 1.`，哪一段、为什么全被吞掉。
+      # test:all 已包含 test:stability 与全部带测试的包（check:test-manifest 强制）。
+      - name: 全量单测（含稳定性）
         run: npm run test:all:report
 
-      - name: 独立运行闸（每个二次打包的 zip 解压后可校验/加载/起服务）
-        run: npm run verify:standalone
-
-      - name: 六层 e2e（含网络层：dry-run + 可安装性抽检）
-        run: npm run test:e2e
-
-      - name: 当前源码安装与模块导入验证（不等同 dsh 激活）
-        run: npm run verify:install
-
-      # 保留交付检查证据：失败时 actions 页可直接下载，但 summary.json 只写日志的绝对路径，
-      # 下一个 job 上这些路径已不存在；所以同一 job 里再打印一份 stage 日志。
-      - name: 保留交付检查证据
-        if: always()
+      - name: 失败时上传逐段测试日志
+        if: failure()
         uses: actions/upload-artifact@v4
         with:
-          name: verification-${{ matrix.os }}
-          path: dist/verification/
-          if-no-files-found: warn
-
-      - name: 交付闸红时打印 stage 日志（delivery-gate-red-log）
-        if: failure()
-        shell: bash
-        run: |
-          node --input-type=module -e '
-            import fs from "node:fs"
-            import path from "node:path"
-            const base = path.join("dist", "verification")
-            const runs = fs.existsSync(base)
-              ? fs.readdirSync(base, { withFileTypes: true }).filter((e) => e.isDirectory()).map((e) => e.name).sort()
-              : []
-            if (!runs.length) {
-              console.log("::warning::dist/verification 为空，交付闸可能在留下证据前就失败了，完整输出见本步骤之前的日志")
-              process.exit(0)
-            }
-            const runDir = path.join(base, runs.at(-1))
-            console.log(`证据目录: ${runDir}`)
-            const summary = JSON.parse(fs.readFileSync(path.join(runDir, "summary.json"), "utf8"))
-            const failed = summary.stages.filter((stage) => stage.ok !== true)
-            console.log(`${summary.stages.filter((stage) => stage.ok).length}/${summary.stages.length} 通过，未通过: ${failed.map((stage) => stage.id).join(", ") || "无（闸在 stage 之外失败）"}`)
-            const tail = (file) => {
-              if (!fs.existsSync(file)) return
-              const lines = fs.readFileSync(file, "utf8").split("\n")
-              console.log(`----- ${path.relative(runDir, file)} -----`)
-              console.log(lines.slice(-200).join("\n"))
-            }
-            const targets = failed.length ? failed : summary.stages.slice(-1)
-            for (const stage of targets) {
-              for (const log of fs.readdirSync(runDir).filter((name) => name.includes(`-${stage.id}.`)).sort()) tail(path.join(runDir, log))
-            }
-            for (const stage of failed) console.log(`::error title=${stage.id}::交付闸 stage ${stage.id} 未通过（${stage.exitCode ?? stage.status}），日志已在上方打印`)
-          '
+          name: test-all-${{ matrix.os }}
+          path: dist/test-all/
+          if-no-files-found: ignore
 
   # ── 跨设备可复现的持续证明 ────────────────────────────────────────────────
   # 三套 OS 各自从 `npm ci` 开始（安装也要可复现），跑两遍干净构建（SOURCE_DATE_EPOCH=0），
@@ -134,7 +73,6 @@ jobs:
           node-version-file: .nvmrc
           cache: npm
 
-      # 只允许 npm ci：npm install 允许顺手改锁，会掩盖锁与源码的漂移。
       - name: 依赖安装（npm ci）
         run: npm ci
 

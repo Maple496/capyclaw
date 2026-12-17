@@ -91,7 +91,7 @@ apply 结束时的服务名快照，控制台可直接读回定位「哪一层�
 - `getState()`：`{phase, ids, activeId, sessions, beatAt}`。
   - `ids`：宿主权威投影（`state.ids` **只在 `adopt(ids)` 里赋值一次**，别处不得改）。
   - `activeId`：当前主会话（首个 `retainedBy.mainView>0`），只用于判活，不用于纳入。
-  - `sessions[id]`：`{title, running, updatedAt, status, awaiting, lastBeat, subagents}`；`status ∈ alive|stalled|missing`；
+  - `sessions[id]`：`{title, running, updatedAt, status, awaiting, completed, completedFailed, lastBeat, subagents}`；`status ∈ alive|stalled|missing`；
     `subagents`＝宿主 activity 投影里该会话的运行中子代理 id 数组（缺省 `[]`），只读、不用于纳入。
 
 ## 对内职责
@@ -100,7 +100,7 @@ apply 结束时的服务名快照，控制台可直接读回定位「哪一层�
 2. **保活**：对投影内每个会话 `ctx.sessions.retain(id,{source:'sessionKeeper'})`；移出投影即释放。
 3. **判活**：`BEAT_MS=5000` 轮询 + 列表/状态变更即时补拍；页面隐藏暂停、回可见补一拍。
    `missing`（目录消失）/`stalled`（running 且 `max(updatedAt, 实时流 liveAt)` 超 `STALL_MS=120000` 无进展）/`alive`；
-   `awaiting` 读 `uiSession.sessionStatus`。
+   `awaiting` / `completed`（`completionUnread`：会话刚结束、用户尚未点开查看）/ `completedFailed`（`completionFailed`，失败未查看）都读 `uiSession.sessionStatus`，与原生会话行的状态点同源。
 
 常量：`BEAT_MS=5000`、`STALL_MS=120000`、`POLL_BACKOFF_MS=30000`；
 端点 `STATE_PATH='/capyclaw/session-tabs/state'`、`ACTION_PATH='/capyclaw/session-tabs/'`。

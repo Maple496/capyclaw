@@ -64,12 +64,27 @@ for (const pkg of packages) {
   missing.push(pkg)
 }
 
-if (missing.length) {
-  console.error('test:all 漏跑以下带测试的包：')
-  for (const pkg of missing) console.error(`  - ${rel(pkg.dir)}  (${pkg.script})`)
-  console.error('\n把它们按 `npm --prefix <dir> test` 加进根 package.json 的 test:all。')
+/* scripts/test/*.test.mjs 同样必须在 test:all（或其引用的子脚本）里被点名；
+ * 以前这些文件漏跑不会报错（runtime-drift 就这样长期不在链上）。 */
+const scriptTestsDir = path.join(root, 'scripts', 'test')
+const scriptTestFiles = readdirSync(scriptTestsDir)
+  .filter((name) => /\.test\.(?:mjs|cjs)$/.test(name))
+const missingScriptTests = scriptTestFiles
+  .filter((name) => !expanded.includes(`scripts/test/${name}`))
+
+if (missing.length || missingScriptTests.length) {
+  if (missing.length) {
+    console.error('test:all 漏跑以下带测试的包：')
+    for (const pkg of missing) console.error(`  - ${rel(pkg.dir)}  (${pkg.script})`)
+    console.error('\n把它们按 `npm --prefix <dir> test` 加进根 package.json 的 test:all。')
+  }
+  if (missingScriptTests.length) {
+    console.error('test:all 漏跑以下 scripts/test 测试文件：')
+    for (const name of missingScriptTests) console.error(`  - scripts/test/${name}`)
+    console.error('\n把它们加进 test:scripts / test:stability / test:build 之一。')
+  }
   process.exit(1)
 }
 
 console.log(`test:all covers all ${packages.length} layer packages with tests `
-  + `(${delegated.length} suite-level delegations).`)
+  + `(${delegated.length} suite-level delegations) and ${scriptTestFiles.length} scripts/test files.`)

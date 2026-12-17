@@ -37,7 +37,6 @@ layers/l4-shell/        外壳层：portal-hud / portal-hud-host / session-keepe
 
 tooling/build/          框架拼装与构建基建（assemble-framework / base / 镜像准入）
 tooling/tools/          校验工具（plugin-validator）
-tooling/scripts/        运维脚本与旧产物检查脚本
 artifacts/framework/    框架拼装产物（npm 发布源，gitignored）；仓库不保存其它构建产物
 docs/ meta/ scripts/    文档、生成清单与准入表、运维入口（scripts/README.md）
 ```

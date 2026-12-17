@@ -1,26 +1,29 @@
 /**
- * workbench-framework 资源闭合回归（B 轴后续 / §2.3 P0）。
+ * workbench 资源闭合回归（B 轴后续 / §2.3 P0）。
  *
  * createStore/createAssetStore/prepare 都在 listen 之前执行。任何「没进入正常服务」
  * 的路径——prepare 失败、listen 抛错、复用命中（reused）——都必须回收已创建的资源，
  * 否则引擎/仓库泄漏在仍存活的进程里（reused 分支的 stop 是 no-op，无人清理）。
+ * 正常 stop() 同样必须回收（此前只有失败路径关，正常卸载泄漏句柄）。
  *
- * 直接对「拼装产物里的部署拷贝」测（它带 shared/ 依赖），用假 serviceHost.createApp
- * 控制 listen 行为，不起真实网络。制品不存在时 skip。
+ * 直接对源码 `@capyclaw/suite-kit/src/workbench.mjs` 测（框架唯一实现；旧 artifacts/suites
+ * 的部署拷贝已随套件迁出本仓，不再作为测试对象）。
  */
 import assert from 'node:assert/strict'
-import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
 import test from 'node:test'
 import { pathToFileURL } from 'node:url'
 
 const ROOT = path.resolve(import.meta.dirname, '..', '..')
-const FRAMEWORK = path.join(ROOT, 'artifacts/suites/ppt/package/node_modules/@capyclaw/ppt-workbench/server/workbench-framework.mjs')
+const WORKBENCH = path.join(ROOT, 'layers/l2-libraries/capyclaw-suite-kit/src/workbench.mjs')
+const PACKAGE_DIR = path.join(ROOT, 'layers/l2-libraries/capyclaw-suite-kit')
 
 function makeSpec(calls, { prepareThrows = false } = {}) {
-  return {
+  const spec = {
     id: 'fw-test',
+    packageDir: PACKAGE_DIR,
+    packageVersion: '0.0.1-test',
     createStore: async () => ({ close: async () => { calls.push('store.close') } }),
     createAssetStore: () => ({ close: async () => { calls.push('assetStore.close') } }),
     prepare: async (ctx) => {
@@ -30,7 +33,10 @@ function makeSpec(calls, { prepareThrows = false } = {}) {
     },
     beforeStop: async () => { calls.push('beforeStop') },
     routes: () => [],
+    health: () => ({ ok: true }),
+    metrics: () => [],
   }
+  return spec
 }
 
 function makeServiceHost(calls, listenBehavior) {
@@ -49,14 +55,14 @@ function makeServiceHost(calls, listenBehavior) {
 
 const startOptions = (serviceHost, extra = {}) => ({
   serviceHost,
-  hostDir: path.join(os.tmpdir(), 'fw-resource-test'),
+  hostDir: path.join(os.tmpdir(), `fw-resource-test-${process.pid}`),
   port: 0,
   ...extra,
 })
 
-test('framework 资源闭合：复用命中（reused）回收 store/assetStore/引擎/app', async (t) => {
-  if (!fs.existsSync(FRAMEWORK)) { t.skip('未构建制品'); return }
-  const { createWorkbench } = await import(pathToFileURL(FRAMEWORK).href)
+const { createWorkbench } = await import(pathToFileURL(WORKBENCH).href)
+
+test('workbench 资源闭合：复用命中（reused）回收 store/assetStore/引擎/app', async (t) => {
   const calls = []
   const serviceHost = makeServiceHost(calls, () => ({ reused: true, port: 1234, mode: 'standalone', url: 'http://127.0.0.1:1234' }))
   const startRelay = createWorkbench(makeSpec(calls))
@@ -68,9 +74,7 @@ test('framework 资源闭合：复用命中（reused）回收 store/assetStore/�
   assert.ok(calls.includes('app.close'), '复用命中必须关已建 app')
 })
 
-test('framework 资源闭合：listen 抛错回收已建资源后再抛', async (t) => {
-  if (!fs.existsSync(FRAMEWORK)) { t.skip('未构建制品'); return }
-  const { createWorkbench } = await import(pathToFileURL(FRAMEWORK).href)
+test('workbench 资源闭合：listen 抛错回收已建资源后再抛', async (t) => {
   const calls = []
   const serviceHost = makeServiceHost(calls, () => { throw new Error('listen-boom') })
   const startRelay = createWorkbench(makeSpec(calls))
@@ -81,9 +85,7 @@ test('framework 资源闭合：listen 抛错回收已建资源后再抛', async 
   assert.ok(calls.includes('app.close'))
 })
 
-test('framework 资源闭合：prepare 抛错回收 store/assetStore（app 尚未建）', async (t) => {
-  if (!fs.existsSync(FRAMEWORK)) { t.skip('未构建制品'); return }
-  const { createWorkbench } = await import(pathToFileURL(FRAMEWORK).href)
+test('workbench 资源闭合：prepare 抛错回收 store/assetStore（app 尚未建）', async (t) => {
   const calls = []
   const serviceHost = makeServiceHost(calls, () => ({ reused: true, port: 1, mode: 'standalone', url: 'http://x' }))
   const startRelay = createWorkbench(makeSpec(calls, { prepareThrows: true }))
@@ -94,9 +96,7 @@ test('framework 资源闭合：prepare 抛错回收 store/assetStore（app 尚�
   assert.ok(!calls.includes('app.close'), 'prepare 阶段 app 尚未创建')
 })
 
-test('framework 资源闭合：外部传入的 assetStore 不归框架关', async (t) => {
-  if (!fs.existsSync(FRAMEWORK)) { t.skip('未构建制品'); return }
-  const { createWorkbench } = await import(pathToFileURL(FRAMEWORK).href)
+test('workbench 资源闭合：外部传入的 assetStore 不归框架关', async (t) => {
   const calls = []
   let externalClosed = false
   const external = { close: async () => { externalClosed = true } }
@@ -108,9 +108,22 @@ test('framework 资源闭合：外部传入的 assetStore 不归框架关', asyn
   assert.ok(!calls.includes('assetStore.close'), '不得关外部 assetStore')
 })
 
-test('framework 资产周期 GC：启动即跑+周期触发，stop 后定时器必须清掉', async (t) => {
-  if (!fs.existsSync(FRAMEWORK)) { t.skip('未构建制品'); return }
-  const { createWorkbench } = await import(pathToFileURL(FRAMEWORK).href)
+test('workbench 资源闭合：正常 stop() 同样回收 store/assetStore/app 且幂等', async (t) => {
+  const calls = []
+  const serviceHost = makeServiceHost(calls, () => ({ reused: false, port: 1, mode: 'standalone', url: 'http://x' }))
+  const result = await createWorkbench(makeSpec(calls))(startOptions(serviceHost))
+  await result.stop()
+  assert.ok(calls.includes('info.stop'), 'stop 必须停监听')
+  assert.ok(calls.includes('beforeStop'), 'stop 必须跑 beforeStop')
+  assert.ok(calls.includes('store.close'), '正常 stop 必须关 store')
+  assert.ok(calls.includes('assetStore.close'), '正常 stop 必须关 assetStore')
+  assert.ok(calls.includes('app.close'), '正常 stop 必须关 app')
+  const closes = calls.filter((name) => name === 'store.close').length
+  await result.stop()
+  assert.equal(calls.filter((name) => name === 'store.close').length, closes, '重复 stop 不得重复关闭资源')
+})
+
+test('workbench 资产周期 GC：启动即跑+周期触发，stop 后定时器必须清掉', async (t) => {
   const calls = []
   const gcCalls = []
   const spec = makeSpec(calls)
@@ -135,9 +148,7 @@ test('framework 资产周期 GC：启动即跑+周期触发，stop 后定时器�
   assert.equal(gcCalls.length, countAtStop, 'stop 后 GC 定时器必须已清掉')
 })
 
-test('framework 资产 GC：tuning 显式 opt-in 龄/量淘汰参数透传；<=0 关闭', async (t) => {
-  if (!fs.existsSync(FRAMEWORK)) { t.skip('未构建制品'); return }
-  const { createWorkbench } = await import(pathToFileURL(FRAMEWORK).href)
+test('workbench 资产 GC：tuning 显式 opt-in 龄/量淘汰参数透传；<=0 关闭', async (t) => {
   const calls = []
   const gcCalls = []
   const spec = makeSpec(calls)
@@ -166,9 +177,7 @@ test('framework 资产 GC：tuning 显式 opt-in 龄/量淘汰参数透传；<=0
   await result2.stop()
 })
 
-test('framework 资产 GC：reused 形态不起定时器（资源马上回收）', async (t) => {
-  if (!fs.existsSync(FRAMEWORK)) { t.skip('未构建制品'); return }
-  const { createWorkbench } = await import(pathToFileURL(FRAMEWORK).href)
+test('workbench 资产 GC：reused 形态不起定时器（资源马上回收）', async (t) => {
   const calls = []
   const gcCalls = []
   const spec = makeSpec(calls)

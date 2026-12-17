@@ -46,11 +46,11 @@ export function findWorkspaceByCwd(workspaces, cwd, platform = process.platform)
  * 把会话登记进 cwd 匹配的已存在工作区。best-effort：无匹配/无服务/登记失败都返回
  * false 而不抛错（调用方不应因登记失败而失败）。已是成员则幂等返回 true。
  */
-export async function attachSessionByCwd(workspaceRegistry, sessionId, cwd, platform = process.platform) {
+export async function attachSessionByCwd(workspaceRegistry, sessionId, cwd, platform = process.platform, preloaded = null) {
   try {
     if (!workspaceRegistry || typeof workspaceRegistry.list !== 'function') return false
     if (typeof sessionId !== 'string' || !sessionId) return false
-    const ws = findWorkspaceByCwd(workspaceRegistry.list(), cwd, platform)
+    const ws = findWorkspaceByCwd(preloaded || workspaceRegistry.list(), cwd, platform)
     if (!ws || typeof ws.attachSession !== 'function') return false
     if (Array.isArray(ws.sessionIds) && ws.sessionIds.includes(sessionId)) return true
     await ws.attachSession(sessionId)
@@ -96,7 +96,8 @@ export async function reconcileWorkspaceMembership({ listSessions, workspaceRegi
     }
     const cwd = header?.cwd
     if (typeof cwd !== 'string' || !cwd) continue
-    const ok = await attachSessionByCwd(registry, id, cwd, platform)
+    /* 复用本拍已经 list 过的 workspaces，避免每个未匹配会话再 list 一次（O(N×M)）。 */
+    const ok = await attachSessionByCwd(registry, id, cwd, platform, workspaces)
     if (ok) { attached.push(id); accounted.add(id); if (handled) handled.add(id) }
   }
   return { attached, ready: true }

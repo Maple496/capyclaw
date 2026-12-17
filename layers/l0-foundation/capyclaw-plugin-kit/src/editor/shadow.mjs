@@ -147,9 +147,21 @@ export function createShadowManager({
         executablePath,
         args: ['--no-sandbox', '--disable-dev-shm-usage', '--disable-gpu'],
       })
+      /* 启动是异步的：await 期间可能已被 dispose / 占位被移除，此时必须自己关掉浏览器。 */
+      if (disposed) { await browser.close().catch(() => {}); return }
       const page = await browser.newPage()
+      if (disposed || entries.get(sid)?.launching !== true) {
+        try { await page.close() } catch { /* ignore */ }
+        await browser.close().catch(() => {})
+        return
+      }
       const target = url + (url.includes('?') ? '&' : '?') + 'shadow=1'
       await page.goto(target, { waitUntil: 'domcontentloaded', timeout: 30000 })
+      if (disposed || entries.get(sid)?.launching !== true) {
+        try { await page.close() } catch { /* ignore */ }
+        await browser.close().catch(() => {})
+        return
+      }
       const entry = { browser, page, url, launching: false, dead: false, since: Date.now() }
       /* 页面崩溃/被关 → 标死，下一轮 reconcile 重建（不让影子静默失效）。 */
       page.on('close', () => { entry.dead = true })

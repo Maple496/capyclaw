@@ -30,6 +30,7 @@ const WS_TRIGGER_MARK = 'data-capyclaw-workspaces-trigger'
 const WS_BTN_PREFIX = 'capyclaw-ws-trigger-'
 const WS_FILTER_ID = 'capyclaw-ws-filter'
 const WS_ROW = 'data-capyclaw-ws-row'
+const WS_ACTIVE = 'data-capyclaw-ws-active'
 const OTHERS_TRIGGER_ID = 'capyclaw-others-trigger'
 const MORE_TRIGGER_ID = 'capyclaw-more-trigger'
 const MORE_OPEN = 'data-capyclaw-more-open'
@@ -328,7 +329,7 @@ function scene({ withWs = true, titlebar = true, g2Expanded = true } = {}) {
   return { html, menubar, frame, sidebarCol, scrollArea, nav, regionArea, wsRoot, header, listArea, searchDiv, searchInput, g1Row, g1Text, s1Row, rowActionsBtn, searchRow, g2Row, g2Text, s2Row, footArea, brand, nsBtn }
 }
 
-function load() {
+function load(opts = {}) {
   const win = {
     innerWidth: 1280,
     innerHeight: 800,
@@ -349,7 +350,8 @@ function load() {
   const provided = {}
   const ctx = {
     effect(fn) { disposers.push(fn()) },
-    provide(name, svc) { provided[name] = svc; return () => { delete provided[name] } }
+    provide(name, svc) { provided[name] = svc; return () => { delete provided[name] } },
+    get(name) { return opts.services ? opts.services[name] : undefined },
   }
   win._mod.factory({ async: () => Promise.resolve({}) }).apply(ctx)
   return { win, disposers, provided }
@@ -401,6 +403,57 @@ test('展开态：每组一枚文件夹按钮按序排布，根映射成浮窗�
   assert.ok(!s.html.hasAttribute(WS_OPEN), '默认收起')
   assert.equal(b1.getAttribute('aria-expanded'), 'false')
   assert.equal(b2.getAttribute('aria-expanded'), 'false')
+})
+
+test('当前会话所属文件夹高亮：跟随活动标签（含切换在途乐观目标）与未分组', () => {
+  scene()
+  const wsItems = [
+    { workspaceId: 'g1', sessionIds: ['s1'] },
+    { workspaceId: 'g2', sessionIds: ['s2'] },
+  ]
+  load({ services: { workspaces: { list: { getSnapshot: () => ({ phase: 'ready', items: wsItems }) } } } })
+  const t1 = el('div', { class: 'cst-tab cst-active', 'data-session-id': 's1' })
+  const t2 = el('div', { class: 'cst-tab', 'data-session-id': 's2' })
+  doc.body.appendChild(t1)
+  doc.body.appendChild(t2)
+  rerun()
+  assert.ok(wsBtn('g1').hasAttribute(WS_ACTIVE), '活动会话 s1 所属文件夹 g1 高亮')
+  assert.ok(!wsBtn('g2').hasAttribute(WS_ACTIVE), '其他文件夹不高亮')
+  /* 切换在途：旧 active 还在、新标签带 cst-switching ⇒ 文件夹跟随新目标（不等 keeper 投影） */
+  t2.setAttribute('class', 'cst-tab cst-active cst-switching')
+  observers[0].cb([{ type: 'attributes', attributeName: 'class', target: t2 }])
+  assert.ok(wsBtn('g2').hasAttribute(WS_ACTIVE), '切换在途：文件夹立刻跟到 g2')
+  assert.ok(!wsBtn('g1').hasAttribute(WS_ACTIVE), '旧文件夹高亮撤掉')
+  /* 宿主跟上：只剩 cst-active */
+  t1.setAttribute('class', 'cst-tab')
+  t2.setAttribute('class', 'cst-tab cst-active')
+  rerun()
+  assert.ok(wsBtn('g2').hasAttribute(WS_ACTIVE) && !wsBtn('g1').hasAttribute(WS_ACTIVE), '宿主跟上后仍高亮 g2')
+  /* 未归属工作区的会话：ready 快照里没有 ⇒ 不高亮任何文件夹 */
+  t2.setAttribute('class', 'cst-tab')
+  const t3 = el('div', { class: 'cst-tab cst-active', 'data-session-id': 's3' })
+  doc.body.appendChild(t3)
+  rerun()
+  assert.ok(!wsBtn('g1').hasAttribute(WS_ACTIVE) && !wsBtn('g2').hasAttribute(WS_ACTIVE), '未分组会话不误亮其他文件夹')
+  t3.remove()
+  t2.setAttribute('class', 'cst-tab cst-active')
+  rerun()
+  assert.ok(wsBtn('g2').hasAttribute(WS_ACTIVE))
+})
+
+test('无 workspaces 服务 / 无标签条时回退原生 folderActive 与 selected 会话行', () => {
+  const s = scene()
+  const mark = el('span', { class: 'folder_x folderActive_x' })
+  s.g2Row.appendChild(mark)
+  load()
+  rerun()
+  assert.ok(wsBtn('g2').hasAttribute(WS_ACTIVE), '原生 folderActive ⇒ 文件夹高亮回退生效')
+  assert.ok(!wsBtn('g1').hasAttribute(WS_ACTIVE))
+  mark.remove()
+  s.s1Row.setAttribute('class', 'sessionRow_x selected_x')
+  rerun()
+  assert.ok(wsBtn('g1').hasAttribute(WS_ACTIVE), 'selected 会话行归属的文件夹高亮')
+  assert.ok(!wsBtn('g2').hasAttribute(WS_ACTIVE))
 })
 
 test('预留栏位：接在「更多」右缘同排居中、独立标记；面板列表卸载则一起缺席', () => {
@@ -486,6 +539,7 @@ test('CSS：浮窗显隐由 html 开关属性驱动，列表席位独立滚动�
   assert.ok(css.includes('overflow-y:auto'))
   assert.ok(css.includes('[data-capyclaw-workspaces-trigger]{position:fixed'))
   assert.ok(css.includes('[aria-expanded="true"] svg:last-child{transform:rotate(180deg)'), '文件夹图标不跟着转')
+  assert.ok(css.includes('[' + WS_TRIGGER_MARK + '][' + WS_ACTIVE + ']{'), '当前会话所属文件夹高亮规则存在')
   assert.ok(css.includes('html[' + WS_ROW + '] div:has(> [data-shell-bottom]){padding-top:calc(var(--dsh-windows-titlebar-height) + 36px)!important}'), '第二行给 frame 加一行 padding，挤下下方画面')
 })
 

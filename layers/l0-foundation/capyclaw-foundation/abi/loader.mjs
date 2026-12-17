@@ -196,7 +196,12 @@ export function createLoader({ adapters = {}, capabilities = {}, log = null, abi
       adapterOf(impl.kind)
       if (definition.unique) {
         const key = definition.uniqueBy ? `${impl.kind}:${impl[definition.uniqueBy]}` : impl.kind
-        if (uniques.has(key) || claims.includes(key)) {
+        const owner = uniques.get(key)
+        /* displacing：旧实例正在异步卸载，唯一性占用要等它 cleanup 完成才释放；
+         * 而新记录已排队等旧 disposal 之后才 start/publish。此时允许新记录预占同名
+         * key——旧 cleanup 的 releaseClaims 只在 owner 仍是自己时才删，不会误删新 claim。 */
+        const displacedByPrevious = !!(displacing && owner === previous)
+        if ((owner && !displacedByPrevious) || claims.includes(key)) {
           throw error(ERROR_CODES.E_DUP_INTERFACE, `接口 ${key} 已被占用`, { key })
         }
         claims.push(key)

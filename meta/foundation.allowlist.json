@@ -1,6 +1,5 @@
 {
   "$comment": "基石层准入表。raw 登记需要宿主 ctx 的逃生舱；drivers 是 defineDriver 驱动层（6 个基建插件），按 Host v1 与 defineDriver 合同校验；grandfathered 是「暂不适用 ABI」的登记豁免（纯 client GUI 件 / 静态资产定位包 / 零依赖被控端代理等），必须带 until + reason 逐条登记，阶段推进到 until 后自动变红，目标 P5 前清空。扫描范围：layers 与 tooling（app 套件成员已迁出本仓，不在本表范围）。",
-  "phase": "P0",
   "raw": {},
   "drivers": {
     "@capyclaw/asset-service": {

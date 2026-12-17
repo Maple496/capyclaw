@@ -34,7 +34,16 @@ const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', '.
  * 否则本机显示 16 个插件而 CI 显示 15 个，无法判断是否全绿。 */
 const visibility = createVisibility(ROOT)
 const PHASES = ['P0', 'P1', 'P2', 'P3', 'P4', 'P5']
-const CURRENT_PHASE = 'P0'
+/* 阶段单一真源 = meta/architecture.json（与 check:layers 共用）；不在本脚本里再存一份。 */
+function currentPhase() {
+  const file = path.join(ROOT, 'meta', 'architecture.json')
+  try {
+    const phase = JSON.parse(fs.readFileSync(file, 'utf8')).phase
+    if (PHASES.includes(phase)) return phase
+  } catch { /* 下面统一报错 */ }
+  throw new Error(`meta/architecture.json 缺少合法 phase（应为 ${PHASES.join('/')}）`)
+}
+const CURRENT_PHASE = currentPhase()
 const ALLOWLIST = path.join(ROOT, 'meta', 'foundation.allowlist.json')
 const SKIP_DIRS = new Set(['node_modules', '.git', 'dist', 'test', 'archive', 'ui', 'client', 'server', 'skills', 'contract', 'editor', 'core', 'demo', 'mirror'])
 const FOUNDATION_IMPORT = /@capyclaw\/foundation\/abi/

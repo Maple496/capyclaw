@@ -28,7 +28,7 @@ npm whoami        # 未登录则 npm adduser（或设 NODE_AUTH_TOKEN）
 ## 为什么必须从拼装产物直接发
 
 `@capyclaw/framework` 把成员与底座依赖闭包全部内联，靠 `bundledDependencies` 进 tarball
-（`scripts/assemble/assemble-framework.mjs`）。`npm publish` 只认 `artifacts/framework/package`
+（`tooling/build/assemble-framework.mjs`）。`npm publish` 只认 `artifacts/framework/package`
 里那份 `node_modules`；走 staging 复制会把 `node_modules` 剥掉，发出去就是空壳。
 所以框架只走 `scripts/release/release-framework.mjs`，从拼装产物直接 `npm pack` / `npm publish`。
 
@@ -42,8 +42,10 @@ npm whoami        # 未登录则 npm adduser（或设 NODE_AUTH_TOKEN）
   （`CAPYCLAW_PUBLISH_GRACE_MS`，默认 15 分钟），再用 `dist.integrity` 证明 registry 上的字节
   就是本地验证过的那份。超时只代表「还没传播完」（证据里 `pendingPropagation`），
   用 `npm view @capyclaw/framework@<版本> version` 复核，**不要**当成失败重发。
-- **漂移闸**：`sourceHash` 覆盖成员文件内容：只改代码不升版本时，`npm run check:assemble:framework`
-  会红。
+- **漂移闸**：`sourceHash` 覆盖 12 个成员 + 依赖闭包内 21 个本地包的文件内容：只改代码不升版本时，
+  `npm run check:assemble:framework` 会红；`--check` 还会逐个核对产物内闭包版本与文件内容。
+- **发布前置**：`release:framework` 会先校验工作区干净（调试可 `--allow-dirty`）、拼装并跑
+  `npm run check` 全量门禁，再打包/验证/发布；registry 探活非 404 失败会中止，不把网络错误当「版本不存在」。
 
 ## 版本
 

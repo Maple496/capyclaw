@@ -75,21 +75,46 @@ export function openSessionState(config = {}) {
   const file = sessionStatePath(config)
   const lockFile = `${file}.lock`
   const lockOpts = Number.isFinite(config.lockTimeoutMs) ? { timeoutMs: config.lockTimeoutMs } : {}
+  /* 读缓存：按文件 mtime/size 判失效，避免每次工具判定都 readFileSync + JSON.parse 整文件。
+   * 写入路径（本实例或其它进程）会改变 mtime，从而触发重读。 */
+  let cache = null
+  /* 进程内可观测的写版本号：本实例写入 + 检测到外部文件变化都会 +1。
+   * mode-gate 等读取方用它判断「未锁定」缓存是否仍然有效，不必每步读盘。 */
+  let revision = 0
+  /* 已确认成功的模式认领（终生固化，命中后连 stat 都省掉）。写 meta 时保守清空。 */
+  const claimCache = new Map()
+
+  function stamp() {
+    try {
+      const st = fs.statSync(file, { bigint: true })
+      return `${st.mtimeNs}:${st.size}`
+    } catch (error) {
+      return error.code === 'ENOENT' ? 'missing' : `error:${error.code}`
+    }
+  }
 
   function read() {
-    return readState(file)
+    const nowStamp = stamp()
+    if (cache && cache.stamp === nowStamp) return cache.state
+    if (cache) revision += 1 // 文件被外部改动过
+    const state = readState(file)
+    cache = { stamp: stamp(), state }
+    return state
   }
 
   /** 读–改–写：锁内重新读盘 → 改副本 → 原子落盘。 */
   function mutate(fn) {
     return withFileLock(lockFile, () => {
       const state = read()
-      const draft = JSON.parse(JSON.stringify(state))
+      /* 浅拷贝即可：调用方只改 meta 顶层键（模式记录/标签等），不必整树深拷贝。 */
+      const draft = { ...state, meta: { ...state.meta } }
       if (!draft.meta || typeof draft.meta !== 'object') draft.meta = {}
       const out = fn(draft)
       draft.v = draft.v || 1
       draft.updatedAt = now()
       writeJsonAtomic(file, draft)
+      cache = { stamp: stamp(), state: draft }
+      revision += 1
       return out
     }, lockOpts)
   }
@@ -104,12 +129,14 @@ export function openSessionState(config = {}) {
   function setMeta(key, value) {
     const k = String(key || '')
     if (!k) throw new Error('setMeta 需要 key')
+    claimCache.clear()
     return mutate((draft) => { draft.meta[k] = value; return value })
   }
 
   function deleteMeta(key) {
     const k = String(key || '')
     if (!k) return false
+    claimCache.clear()
     return mutate((draft) => { const had = k in draft.meta; delete draft.meta[k]; return had })
   }
 
@@ -135,6 +162,21 @@ export function openSessionState(config = {}) {
       throw new Error(`claimSessionMode kind 非法: "${k}"（仅小写字母/数字/-/_，字母开头，长度≤32）`)
     }
     const explicit = !!(opts && opts.explicit)
+    /* 快速路径 1：本进程已确认过的认领（模式终生固化，重复写工具调用不再落盘/加锁）。 */
+    const cached = claimCache.get(sid)
+    if (cached && cached.kind === k && (!explicit || cached.explicit)) {
+      return { ok: true, kind: k, fresh: false, explicit: cached.explicit }
+    }
+    /* 快速路径 2：读盘确认已是本种类（其它进程先认领的）；不需要写就不进锁。 */
+    const seen = read().meta[MODE_PREFIX + sid] || null
+    if (seen && seen.kind && seen.kind !== k) {
+      return { ok: false, kind: k, lockedTo: seen.kind, claimedAt: seen.claimedAt }
+    }
+    if (seen && seen.kind === k && (!explicit || seen.explicit)) {
+      const rec = { kind: k, explicit: !!seen.explicit }
+      claimCache.set(sid, rec)
+      return { ok: true, kind: k, fresh: false, explicit: rec.explicit }
+    }
     return mutate((draft) => {
       const cur = draft.meta[MODE_PREFIX + sid] || null
       if (cur && cur.kind && cur.kind !== k) {
@@ -144,9 +186,11 @@ export function openSessionState(config = {}) {
         const rec = { kind: k, claimedAt: now(), claimedBy: String(claimedBy || '') }
         if (explicit) rec.explicit = true
         draft.meta[MODE_PREFIX + sid] = rec
+        claimCache.set(sid, { kind: k, explicit: !!explicit })
         return { ok: true, kind: k, fresh: true, explicit }
       }
       if (explicit && !cur.explicit) draft.meta[MODE_PREFIX + sid] = { ...cur, explicit: true }
+      claimCache.set(sid, { kind: k, explicit: !!(cur.explicit || explicit) })
       return { ok: true, kind: k, fresh: false, explicit: !!(cur.explicit || explicit) }
     })
   }
@@ -177,6 +221,7 @@ export function openSessionState(config = {}) {
     claimSessionMode,
     listSessionModes,
     stats,
+    version() { return revision },
     /** 兼容旧调用方：没有连接可关，落盘即持久。 */
     close() { return { ok: true } },
   }

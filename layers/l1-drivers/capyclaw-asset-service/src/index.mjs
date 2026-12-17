@@ -69,7 +69,12 @@ export function createWorkspaceAssetStore({ storeClient, workId = 'main' } = {})
     },
     has(id) {
       if (!validId(id)) return false
-      try { return !!storeClient.get(workId, `assets/${id}`) } catch { return false }
+      const key = `assets/${id}`
+      try {
+        /* 只判断存在，不把对象字节读出来。 */
+        if (typeof storeClient.list === 'function') return storeClient.list(workId).some((item) => item?.key === key)
+        return !!storeClient.get(workId, key)
+      } catch { return false }
     },
   }
 }
@@ -112,6 +117,7 @@ export function createFileAssetStore({ dir, strategy } = {}) {
    *   mtime —— 按 meta 文件 mtime 缓存解析结果；meta 被改写 ⇒ mtime 变 ⇒ 自动重读。
    * 命中时省掉 readFileSync+JSON.parse，只留一次 stat；与 verified 校验缓存同一信任模型。 */
   const metaCache = new Map()
+  const META_CACHE_MAX = 4096
   const readMetaCached = (metaFile) => {
     if (S.metaCache !== 'mtime') return readMeta(metaFile)
     let st
@@ -120,7 +126,9 @@ export function createFileAssetStore({ dir, strategy } = {}) {
     if (hit && hit.mtimeMs === st.mtimeMs) return hit.value
     const value = readMeta(metaFile)
     if (!value) { metaCache.delete(metaFile); return null }
+    metaCache.delete(metaFile)
     metaCache.set(metaFile, { mtimeMs: value.mtimeMs, value })
+    while (metaCache.size > META_CACHE_MAX) metaCache.delete(metaCache.keys().next().value)
     return value
   }
   return {

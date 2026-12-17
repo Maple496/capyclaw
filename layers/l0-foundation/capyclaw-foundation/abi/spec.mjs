@@ -241,18 +241,20 @@ function missingCapabilities(os, requires) {
   return requires.filter((entry) => !caps.version(entry.name))
 }
 
-function waitForCapabilities(os, requires) {
+function waitForCapabilities(os, requires, isCancelled = null) {
   if (missingCapabilities(os, requires).length === 0) return null
   const deadline = Date.now() + CAPABILITY_WAIT_TIMEOUT_MS
   return new Promise((resolve) => {
     const tick = () => {
-      if (missingCapabilities(os, requires).length === 0 || Date.now() >= deadline) {
+      if (isCancelled?.() || missingCapabilities(os, requires).length === 0 || Date.now() >= deadline) {
         resolve()
         return
       }
-      setTimeout(tick, CAPABILITY_WAIT_INTERVAL_MS)
+      const timer = setTimeout(tick, CAPABILITY_WAIT_INTERVAL_MS)
+      timer.unref?.()
     }
-    setTimeout(tick, CAPABILITY_WAIT_INTERVAL_MS)
+    const timer = setTimeout(tick, CAPABILITY_WAIT_INTERVAL_MS)
+    timer.unref?.()
   })
 }
 
@@ -287,9 +289,26 @@ export function createPlugin(definition, baseUrl) {
       throw new AbiError(ERROR_CODES.E_BASE_URL_MISSING,
         'createPlugin 需要第二参数 baseUrl（传 import.meta.url）', { plugin: spec.name })
     }
-    const waiting = waitForCapabilities(os, spec.requires)
-    if (!waiting) return mount(ctx, config, os)
-    return waiting.then(() => mount(ctx, config, os))
+    /* 等待能力期间插件/内核可能已被卸载：监听 dispose 取消等待，绝不在卸载后再 mount。 */
+    let cancelled = false
+    let offDispose = null
+    try {
+      if (typeof ctx?.on === 'function') offDispose = ctx.on('dispose', () => { cancelled = true })
+    } catch { /* 非 Cordis ctx：无取消钩子，退化为仅 unref 定时器 */ }
+    const releaseDisposeHook = () => {
+      if (typeof offDispose === 'function') { try { offDispose() } catch { /* 忽略 */ } }
+      offDispose = null
+    }
+    const waiting = waitForCapabilities(os, spec.requires, () => cancelled)
+    if (!waiting) {
+      releaseDisposeHook()
+      return mount(ctx, config, os)
+    }
+    return waiting.then(() => {
+      releaseDisposeHook()
+      if (cancelled) return undefined
+      return mount(ctx, config, os)
+    })
   }
 
   return Object.freeze({

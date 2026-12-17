@@ -54,13 +54,20 @@ export function createModeGate({ getWorkStore, catalog: catalogConfig } = {}) {
   const catalog = catalogEnabled
     ? createToolCatalog({ neverDefer: catalogConfig?.neverDefer })
     : null
-  /** 路由是否支持 deferLoading（由 driver 用模型目录判定；未知时不推迟）。 */
-  let deferSupported = false
+  /** 路由是否支持 deferLoading。
+   *  catalog 启用时缺省视为支持：DSH 对不支持 deferLoading 的路由会把该标记剥掉、
+   *  全部立即加载（见 tool-catalog.mjs 头注），不会出现工具消失；显式传
+   *  `catalog.deferSupported:false` 可强制常驻，driver 也可在运行时用 setDeferSupport 覆盖。 */
+  let deferSupported = catalogEnabled && catalogConfig?.deferSupported !== false
   /** 注意力闸的调用量证据：工具名 → 被调用次数（process 级）。 */
   const attentionUsage = new Map()
   const domainByTool = new Map()   // 原生工具名 → domain
   const domainBySuite = new Map()  // 套件名 → domain（描述符发现面按 suite 兜底）
   const lockCache = new Map()      // sid → kind（锁终生固化，一旦落定永不变更，可缓存）
+  /* 未锁定是「此刻可被任一方认领」的易变判断：只在存储提供写版本号（session-state.version）
+   * 时缓存，并随版本变化失效——同一 agent step 里多个工具不再重复读盘，又不会把
+   * 「稍后被认领」误判成未锁定。没有版本号的测试/自定义存储不缓存。 */
+  const unlockedCache = new Map()  // sid → 判定未锁定时的 store version
   /* 能力路由卡（2026-11-26 用户规范「让大家第一时间发现自己的工具、更准确选择工具」）：
    * domain → card。各套件在注册工具面时声明；未锁定会话把它渲染成系统提示里的路由表，
    * 模型据此把用户的话对上领域、再挑工具，不必靠逐个工具描述去猜。
@@ -95,6 +102,7 @@ export function createModeGate({ getWorkStore, catalog: catalogConfig } = {}) {
   let agentHooksInstalled = false
   const agentHookDisposers = []
   let surfaceRefreshScheduled = false
+  const pendingRefreshDomains = new Set()
 
   let guardInstalled = false
   const guardDisposers = []
@@ -142,6 +150,8 @@ export function createModeGate({ getWorkStore, catalog: catalogConfig } = {}) {
     if (lockCache.has(sid)) return lockCache.get(sid)
     const ws = store()
     if (!ws || typeof ws.getSessionMode !== 'function') return null
+    const wsVersion = typeof ws.version === 'function' ? ws.version() : null
+    if (wsVersion !== null && unlockedCache.get(sid) === wsVersion) return null
     let rec = null
     try {
       rec = ws.getSessionMode(sid)
@@ -156,7 +166,8 @@ export function createModeGate({ getWorkStore, catalog: catalogConfig } = {}) {
       return null
     }
     const kind = rec && rec.kind ? String(rec.kind) : null
-    if (kind) lockCache.set(sid, kind) // 只缓存已落定的锁；null 不缓存（可能稍后被认领）
+    if (kind) { lockCache.set(sid, kind); unlockedCache.delete(sid) } // 已落定的锁终生有效
+    else if (wsVersion !== null) unlockedCache.set(sid, wsVersion)
     return kind
   }
 
@@ -275,12 +286,16 @@ export function createModeGate({ getWorkStore, catalog: catalogConfig } = {}) {
    */
   function scheduleSurfaceRefresh(domain) {
     const d = String(domain || '')
-    if (!d || !surfaceByAgent.size || surfaceRefreshScheduled) return
+    if (!d || !surfaceByAgent.size) return
+    pendingRefreshDomains.add(d)
+    if (surfaceRefreshScheduled) return
     surfaceRefreshScheduled = true
     const run = () => {
       surfaceRefreshScheduled = false
+      const pending = new Set(pendingRefreshDomains)
+      pendingRefreshDomains.clear()
       for (const entry of [...surfaceByAgent.values()]) {
-        if (entry.kind === d) syncAgentSurface(entry.agent)
+        if (pending.has(entry.kind)) syncAgentSurface(entry.agent)
       }
     }
     if (typeof queueMicrotask === 'function') queueMicrotask(run)

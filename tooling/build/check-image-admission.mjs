@@ -15,7 +15,7 @@
  *   2. src/index.mjs import 并在 execute 里调用 admitToolResultImages
  *   3. 运行入口链完整：main=lib/host.mjs 必须薄壳转发 src/index.mjs
  *
- * 扫描范围：源码 layers、构建产物 artifacts/suites、mirror/official 运行 drop、
+ * 扫描范围：源码 layers、框架拼装产物 artifacts/framework、mirror/official 运行 drop、
  * profile 已安装副本（含 suite 内嵌，junction 按 realpath 去重）。
  *
  * 用法：
@@ -52,6 +52,11 @@ function collectCopies() {
   const push = (dir, origin) => { if (existsSync(join(dir, 'package.json'))) found.push({ dir, origin }) }
 
   push(join(ROOT, 'layers', 'l1-drivers', 'capyclaw-tool-host'), 'source')
+  /* 唯一发布产物：框架包内嵌的 tool-host 副本。缺它 = 还没拼装，必须红（否则发布出去的
+   * 那份没有闸在看）。 */
+  const frameworkToolHost = join(ROOT, 'artifacts', 'framework', 'package', 'node_modules', '@capyclaw', 'tool-host')
+  if (existsSync(frameworkToolHost)) push(frameworkToolHost, 'artifact:framework')
+  else found.push({ dir: frameworkToolHost, origin: 'artifact:framework-missing', missing: true })
   const suitesDir = join(ROOT, 'artifacts', 'suites')
   if (existsSync(suitesDir)) {
     for (const suite of readdirSync(suitesDir)) {
@@ -136,6 +141,11 @@ async function functionalCheck(copy) {
 
 const report = { profile: PROFILE, copies: [], drift: false }
 for (const copy of collectCopies()) {
+  if (copy.missing) {
+    report.drift = true
+    report.copies.push({ dir: copy.dir, origin: copy.origin, version: null, ok: false, problems: ['未找到框架拼装产物的 tool-host —— 先运行 npm run assemble:framework'] })
+    continue
+  }
   let version = null
   try { version = readJson(join(copy.dir, 'package.json')).version } catch { /* 下面会报 */ }
   const problems = [...staticChecks(copy), ...(await functionalCheck(copy))]

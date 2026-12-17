@@ -320,6 +320,15 @@ export async function recordWorkbenchActivity({ loadPortal = null, entry, log = 
  * @returns {Promise<object|null>}
  */
 export async function loadPortalFallback() {
+  /* 解析结果缓存：每次工作台启动都会走这里，重复扫 profile / 重复 dynamic import
+   * 没有必要（模块加载器本身也会缓存成功的 import，失败路径才是重复成本）。 */
+  if (!portalFallbackPromise) portalFallbackPromise = resolvePortalFallback()
+  return portalFallbackPromise
+}
+
+let portalFallbackPromise = null
+
+async function resolvePortalFallback() {
   try {
     return await import('@capyclaw/portal')
   } catch { /* 落到 profile 扫描 */ }

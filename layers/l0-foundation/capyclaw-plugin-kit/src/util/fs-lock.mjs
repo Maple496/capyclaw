@@ -121,10 +121,21 @@ export function writeJsonAtomic(file, value) {
   fs.mkdirSync(path.dirname(file), { recursive: true })
   const tmp = `${file}.tmp-${process.pid}-${Date.now()}-${Math.random().toString(16).slice(2)}`
   fs.writeFileSync(tmp, JSON.stringify(value, null, 2) + '\n')
-  try { fs.renameSync(tmp, file) } catch {
-    try { fs.rmSync(file, { force: true }) } catch { /* 忽略 */ }
-    fs.renameSync(tmp, file)
+  /* 绝不先删目标文件：Windows 上 rename 偶发 EPERM/EBUSY，先删再 rename 一旦第二次
+   * 失败就把唯一副本弄丢。改为重试 rename；最终失败时保留原文件、清理 tmp、上抛。 */
+  let lastError = null
+  for (let attempt = 0; attempt < 6; attempt += 1) {
+    try {
+      fs.renameSync(tmp, file)
+      return
+    } catch (error) {
+      lastError = error
+      if (!['EPERM', 'EACCES', 'EBUSY'].includes(error.code)) break
+      sleepSync(10 * (attempt + 1))
+    }
   }
+  try { fs.rmSync(tmp, { force: true }) } catch { /* 忽略清理失败 */ }
+  throw lastError
 }
 
 export function readJson(file, fallback = null) {

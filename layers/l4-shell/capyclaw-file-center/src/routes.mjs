@@ -27,8 +27,10 @@ function bodyBuffer(req, limit) {
     req.on('data', (chunk) => {
       total += chunk.length
       if (total > limit) {
-        req.destroy()
+        chunks.length = 0
         done(reject, Object.assign(new Error(`请求体过大（>${limit} 字节）`), { code: 'FILE_TOO_LARGE' }))
+        /* 不在这里 destroy：让调用方先把 413 写回去，剩余请求体由 Node 丢弃。 */
+        try { req.resume() } catch { /* 忽略 */ }
         return
       }
       chunks.push(chunk)
@@ -95,6 +97,20 @@ function splitUrl(req, u) {
 export function createRoutes({ store, ingest, jsonLimit = DEFAULT_JSON_LIMIT, log }) {
   async function handler(req, res, u) {
     try {
+      /* 跨站写防护：浏览器带 Origin 的写请求必须与宿主同源（脚本/curl 无 Origin 不受影响）。 */
+      const method0 = String(req.method || 'GET').toUpperCase()
+      if (method0 !== 'GET' && method0 !== 'HEAD') {
+        const origin = String(req.headers?.origin || '')
+        if (origin) {
+          let same = false
+          try {
+            const o = new URL(origin)
+            const host = String(req.headers?.host || '')
+            same = !!host && o.host === host
+          } catch { same = false }
+          if (!same) return sendJson(res, 403, { ok: false, code: 'FORBIDDEN', error: '跨站写请求被拒绝' })
+        }
+      }
       const { segments, query } = splitUrl(req, u)
       const method = String(req.method || 'GET').toUpperCase()
       const [head, second] = segments
@@ -154,7 +170,7 @@ export function createRoutes({ store, ingest, jsonLimit = DEFAULT_JSON_LIMIT, lo
 
       if (head === 'stats' && method === 'GET') return sendJson(res, 200, { ok: true, ...store.stats() })
       if (head === 'gc' && method === 'POST') {
-        const body = await bodyJson(req, 64 * 1024).catch(() => ({}))
+        const body = await bodyJson(req, 64 * 1024)
         return sendJson(res, 200, { ok: true, ...store.gc(body || {}) })
       }
 

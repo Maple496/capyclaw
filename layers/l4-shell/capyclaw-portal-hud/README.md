@@ -166,7 +166,7 @@ containing block 就变成那一条容器——窗口会按「容器顶部 + y�
 | 视口变化 | 页面跟着主区容器走 |
 | 一个界面一扇 | 同一个 `id`（工作台是 `ppt-workbench`，会话产物是 `<会话id>/<bucket>/<名字>`）只有一扇窗口 |
 | 工作台是「当前会话的舞台」 | 窗口只有一扇，地址永远带当前会话：`/capyclaw/ppt/s/<会话id>/`；切到哪个会话，这扇窗就是哪个会话的舞台 |
-| 换会话就换舞台 | 切会话时把已开窗的**地址**改指新会话（键与几何不变，iframe 重载到新会话）；服务端按会话存的内容各归各 |
+| 换会话就换舞台 | 切会话时把已开窗的**地址**改指新会话（键与几何不变）；同一工作台只发就地 session 协议、iframe 不重载；服务端按会话存的内容各归各 |
 
 ### 只有一种形态：页面铺满主区
 
@@ -320,9 +320,10 @@ z 值 `auto` 的元素永远输给带层号的定位元素，所以这几枚会�
 - **就地换会话（postMessage）**：`PortalWindow` 把 iframe 的 `src`（`frameSrc`）与账本地址解耦。
   地址变化时 `sessionSwitchPlan(prev,next,loaded,sandbox)` 判定：同一工作台（基路径相同）、
   两侧都有会话段、已装载、不套沙箱 → 给子页发 `{type:'capyclaw:workbench:session',sid}`，
-  子页就地停旧会话客户端、建新会话客户端、恢复内容，**不重新 mount、不重载 bundle**，
-  完成后回 `{type:'capyclaw:workbench:session-ack',sid}`。父页收到 ack 清掉兜底定时器；
-  600ms 没收到 ack（子页还是旧版、或换会话失败）才退回硬重载。换了工作台 / 未装载 / 套沙箱 → 直接硬重载。
+  子页由内核 `visibility.js` 统一处理（更新会话 id、改写地址会话段、派发事件并回应答），
+  就地停旧会话客户端、建新会话客户端、恢复内容，**不重新 mount、不重载 bundle**。
+  父页**不设 session-ack 超时硬重载**——看到的内容就是最终内容；协议真源在
+   `@capyclaw/foundation` 的 `abi/visibility.mjs`。换了工作台 / 未装载 / 套沙箱 → 直接硬重载。
   `surfaceBaseAndSession(url)` 负责把地址拆成基路径与会话段，是判定的唯一依据。
 
 于是「同一工作台切会话」从「整页重载数秒」降到「一次 postMessage + 恢复内容」，bundle 只装载一次。
@@ -332,11 +333,14 @@ z 值 `auto` 的元素永远输给带层号的定位元素，所以这几枚会�
 会话段是基建能力：宿主路由（`@capyclaw/service-host` 的 `dispatch()`）剥掉挂载前缀后再剥一层
 可选的 `/s/<会话id>`，页面里的相对资源 / 相对 API 一行都不用改。
 
-会话 id 从宿主读，两个来源，按顺序取第一个有值的：
+会话 id 从宿主读，来源按顺序取第一个有值的；所有开窗入口（自动摆窗 / 链接 / `api.open` /
+原生占位）都经同一个 `currentSessionId()` 取值，首开地址从一开始就带最终 `/s/<sid>/`，
+不再出现「先开无 sid 地址、随后 retarget 再重载」：
 
 1. `ctx.get('uiSession').adapter.current` —— 聊天视图**当前绑定**的 Session，`key` 就是会话 id。
 2. `ctx.get('sidebarRight').mounted` —— 侧栏认为「在屏上」的会话。**不能只用它**：右栏一有活动面板
    它就被置空；只看它，舞台会以为「不知道在哪个会话」，永远停在旧会话那一页。
+3. 正文节点 `[data-conversation-content][data-conversation-session]` —— 宿主服务晚到时的同一会话记号。
 
 用 `ctx.get()` 而不是 `ctx.sidebarRight`：Cordis 的 ctx 是 Proxy，没在 `inject` 里声明的服务直接点
 属性会抛错；取不到就退回「工作台全局一扇窗口」，不影响舞台本体。
@@ -408,10 +412,11 @@ node --test --test-isolation=none test/effects.test.mjs
 node --test --test-isolation=none test/visibility.test.mjs
 ```
 
-本包共 **94 项**：几何、沙箱、
+本包共 **102 项**：几何、沙箱、
 单形态（读回即主区 / `place` 递 `normal` 也回不了浮窗 / 刷新不降级）、
 默认摆窗直接铺满主区且只挑工作台、内容闸（没产物删表面窗 / 产物窗不动）、换页几何继承、
-就地换会话判定（`sessionSwitchPlan` / `surfaceBaseAndSession`：同工作台只换会话段 → post，其余硬重载）、
+就地换会话判定（`sessionSwitchPlan` / `surfaceBaseAndSession`：同工作台只换会话段 → post，其余硬重载；
+换会话不重挂 iframe、不设超时重载 timer）、首开表面即带 `/s/<sid>/` 且只设置一次 src、
 `emitStage` 载荷（有舞台发 id+矩形 / 收窗发空舞台）、`onDock`（只接 hello 重发舞台）、
 `ensureMainForm` 幂等、**无界面舞台大脑（渲染返回空）**、**通用链接拦截**（`parseStagePath` 认产物/会话页、
 `matchStageSurface` 前缀带边界、命中开进舞台、修饰键/中键/download/跨源/非链接放行）、

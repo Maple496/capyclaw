@@ -31,15 +31,14 @@ export const VISIBILITY_ACK_MESSAGE = 'capyclaw:workbench:visibility-ack'
 /**
  * 就地换会话（2026-12-16）：宿主切会话时给同一扇 iframe 发 { type, sid }，表面不必整页重载。
  * 内核 client/visibility.js 登记即自动应答并派发 window 事件 SESSION_EVENT（detail = { sid, changed }），
- * 所以任何按标准加载该脚本的表面都具备此能力；宿主收到回执即取消兜底硬重载。
+ * 所以任何按标准加载该脚本的表面都具备此能力。宿主只发这条协议消息、不设超时重载兜底
+ * （看到的内容就是最终内容，不搞「先显示、超时后整页重载」）。
  */
 export const SESSION_MESSAGE = 'capyclaw:workbench:session'
 /** iframe → 宿主 的回执：{ type, sid }。 */
 export const SESSION_ACK_MESSAGE = 'capyclaw:workbench:session-ack'
 /** 表面侧 window 上的 CustomEvent 名。 */
 export const SESSION_EVENT = 'capyclaw:session'
-/** 宿主等回执的时限：超时才退回硬重载（重编辑器主线程忙时 600ms 不够，曾造成误重载闪烁）。 */
-export const SESSION_ACK_TIMEOUT_MS = 1500
 
 /**
  * 可见性状态（标准 §3）：
@@ -52,7 +51,7 @@ export const VISIBILITY_STATES = Object.freeze(['foreground', 'background', 'hid
  * 节奏/预算默认值（标准 §3/§4/§5）。运行时经 tuning 单一真源可调；
  * 这里是协议默认，不是各插件私设的第二份。
  *   detachAfterMs          hidden 持续多久才卸载 iframe（编辑器权威型可更长）
- *   visibilityAckTimeoutMs 信号发出后多久没回执算半挂起（宿主可强制重载）
+ *   visibilityAckTimeoutMs 信号发出后多久没回执（仅观测计数，宿主不得据此重载 iframe）
  *   hiddenGraceMs          shown→hidden 的去抖宽限，避免快速切换抖动
  */
 export const VISIBILITY_DEFAULTS = Object.freeze({

@@ -52,13 +52,39 @@ export function createFileCenterCore({ config = {}, log, assets } = {}) {
     resolveExternal: resolveAttachmentPath,
     bytes: resolveBytesBackend(assets),
   })
-  const ingest = createIngest(store, { maxBytes: config.maxBytes })
+  const ingest = createIngest(store, {
+    maxBytes: config.maxBytes,
+    allowPrivateNetworks: config.allowPrivateNetworks === true,
+    allowedPathRoots: Array.isArray(config.allowedPathRoots) ? config.allowedPathRoots : null,
+  })
   const routes = createRoutes({ store, ingest, log, jsonLimit: config.maxBytes })
   const tools = createTools({ store, ingest })
 
+  /* 周期 GC：否则 tmp 物化副本、孤儿 blob 与软删条目只在手动 file_gc 时才清。 */
+  const gcIntervalMs = Number(config.gcIntervalMs ?? 3600_000)
+  let gcTimer = null
+  let gcBusy = false
+  const runGc = () => {
+    if (gcBusy) return
+    gcBusy = true
+    Promise.resolve()
+      .then(() => store.gc({
+        tmpMaxAgeMs: Number(config.gcTmpMaxAgeMs) || 24 * 3600 * 1000,
+        purgeMaxAgeMs: Number(config.gcPurgeMaxAgeMs) || 7 * 24 * 3600 * 1000,
+      }))
+      .catch((error) => log?.warn?.(`[file-center] 周期 GC 失败（下轮再试）：${error?.message || error}`))
+      .finally(() => { gcBusy = false })
+  }
+  if (gcIntervalMs > 0) {
+    const kick = setTimeout(runGc, 0)
+    kick.unref?.()
+    gcTimer = setInterval(runGc, gcIntervalMs)
+    gcTimer.unref?.()
+  }
+
   const service = {
     root: store.root,
-    bytesBackend: store.stats().bytesBackend,
+    bytesBackend: store.bytesBackend,
     store,
     ingest,
     put: (buffer, input) => store.put(buffer, input),
@@ -83,9 +109,21 @@ export function createFileCenterCore({ config = {}, log, assets } = {}) {
       const task = isDownloadRequest(req, u)
         ? routes.download(req, res, u)
         : routes.handler(req, res, u)
-      return Promise.resolve(task).then(() => true, () => true)
+      return Promise.resolve(task).then(() => true, (error) => {
+        log?.warn?.(`[file-center] 路由处理失败：${error?.message || error}`)
+        try {
+          if (!res.headersSent) {
+            res.writeHead(500, { 'content-type': 'application/json; charset=utf-8', 'cache-control': 'no-store' })
+            res.end(JSON.stringify({ ok: false, code: 'INTERNAL', error: String(error?.message || error) }))
+          } else {
+            res.destroy()
+          }
+        } catch { /* 连接已断开 */ }
+        return true
+      })
     },
     dispose() {
+      if (gcTimer) { clearInterval(gcTimer); gcTimer = null }
       store.close()
     },
   }

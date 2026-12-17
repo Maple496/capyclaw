@@ -11,7 +11,7 @@
  * 阶段2（真 driver + 假时钟驱动预算）：
  *   - hidden 持续 detachAfterMs → detached 真卸载 iframe（host 容器与账本几何保留）；
  *   - 回可见 → 重建还原原 src（含会话段），onLoad 补发当前态；
- *   - ack 超时 → 兜底强制重载一次；同态只兜底一次、两次兜底冷却 ≥5s、未加载/detached 跳过；
+ *   - ack 超时只记观测计数：任何状态/加载态都不得重载或重挂 iframe；
  *   - 降级路径长藏不卸载、不发信号，行为不变。
  *
  * WINDOW_KIT.visibility 由并行代理在 window-kit 实现；这里按契约注入一只最小 stub
@@ -409,9 +409,9 @@ test('visibility：WINDOW_KIT.visibility 缺失时退回原 display 轮询（不
 /* ── 阶段2 工具：假时钟 + 真 driver（注入小预算）+ 桥截获 ─────────────── */
 
 /*
- * 假时钟：钉住 Date.now（client 的 now=()=>Date.now() 与冷却共用它），并把 win 的
+ * 假时钟：钉住 Date.now（client 的 now=()=>Date.now()），并把 win 的
  * 四件套换成可推进的账本。advance(ms) 按时间顺序触发到期的 timeout/interval，
- * 让 detachAfterMs / visibilityAckTimeoutMs / 5s 冷却都能确定性驱动。
+ * 让 detachAfterMs / visibilityAckTimeoutMs 都能确定性驱动。
  * 必须在 instrument 之后装（覆盖 instrument 的 setInterval 记录器）。
  */
 function installClock(dom) {
@@ -556,8 +556,8 @@ test('visibility 阶段2：久藏真卸载 iframe（host/账本保留），回�
   } finally { clock.restore(); dom.restore() }
 })
 
-/* ── 8. ack 超时兜底一次 + 同态不连环重载 ─────────────────────────────── */
-test('visibility 阶段2：ack 超时兜底重载一次，同态不连环重载（ack 复位后才再兜底）', () => {
+/* ── 8. ack 超时只计数，不重载 iframe ─────────────────────────────────── */
+test('visibility 阶段2：ack 超时只计数，不重载/不重挂 iframe（跨态也一样）', () => {
   const dom = installDom()
   const ins = instrument(dom)
   const clock = installClock(dom)
@@ -570,14 +570,12 @@ test('visibility 阶段2：ack 超时兜底重载一次，同态不连环重载�
     const root = mountStage(dom, internals, Spy)
     const iframe = findStageTag(dom, 'IFRAME')
     act(() => { fireLoad(iframe) })  /* 已加载，无 ack */
-    /* 300ms 无 ack → 兜底重载一次。 */
+    /* 300ms 无 ack → 只记计数，iframe 原样保留。 */
     act(() => { clock.advance(300) })
     assert.equal(holder.bridge.ackTimeouts, 1, '兜底计数 1')
-    const reloaded = findStageTag(dom, 'IFRAME')
-    assert.ok(reloaded && reloaded !== iframe, '兜底应换 key 重挂 iframe')
-    assert.ok(reloaded.getAttribute('src').indexOf('/capyclaw/ppt/s/AAA/') >= 0, '重载还原原 src')
-    act(() => { fireLoad(reloaded) })
-    /* 越过冷却（>5s），同态 foreground 仍未 ack：只计数，不再重载（同态一次护栏）。 */
+    assert.equal(findStageTag(dom, 'IFRAME'), iframe, 'ack 超时不得重载 iframe')
+    assert.ok(iframe.getAttribute('src').indexOf('/capyclaw/ppt/s/AAA/') >= 0, 'iframe src 保持不动')
+    /* 同态 foreground 仍未 ack：只计数，不重载。 */
     act(() => { clock.advance(5200) })
     dom.doc.hasFocus = () => false
     act(() => { clock.advance(200) })  /* commit background */
@@ -587,8 +585,8 @@ test('visibility 阶段2：ack 超时兜底重载一次，同态不连环重载�
     const beforeNode = findStageTag(dom, 'IFRAME')
     act(() => { clock.advance(300) })  /* foreground 再次超时 */
     assert.equal(holder.bridge.ackTimeouts, 2, '同态再超时计数照旧')
-    assert.equal(findStageTag(dom, 'IFRAME'), beforeNode, '同态只兜底一次：不第二次重载')
-    /* ack 复位同态标记后，再离开/回来超时 → 允许第二次兜底。 */
+    assert.equal(findStageTag(dom, 'IFRAME'), beforeNode, 'ack 超时不重载 iframe')
+    /* 再离开/回来超时 → 仍只计数。 */
     ackOf(ins, 'foreground')
     dom.doc.hasFocus = () => false
     act(() => { clock.advance(200) })
@@ -597,14 +595,14 @@ test('visibility 阶段2：ack 超时兜底重载一次，同态不连环重载�
     act(() => { clock.advance(200) })
     act(() => { clock.advance(300) })
     assert.equal(holder.bridge.ackTimeouts, 3, 'ack 复位后再超时计数 3')
-    assert.notEqual(findStageTag(dom, 'IFRAME'), beforeNode, 'ack 复位后允许第二次兜底重载')
+    assert.equal(findStageTag(dom, 'IFRAME'), beforeNode, 'ack 复位后仍不重载 iframe')
     act(() => { root.unmount() })
     assertNoTimerLeak(clock)
   } finally { clock.restore(); dom.restore() }
 })
 
-/* ── 9. 两次兜底冷却 ≥5s（跨态）───────────────────────────────────────── */
-test('visibility 阶段2：两次兜底重载之间冷却 ≥5s（冷却内跨态超时不重载）', () => {
+/* ── 9. 跨态 ack 超时只计数 ──────────────────────────────────────────── */
+test('visibility 阶段2：跨态 ack 超时都只计数，iframe 始终同一节点', () => {
   const dom = installDom()
   const ins = instrument(dom)
   const clock = installClock(dom)
@@ -617,32 +615,30 @@ test('visibility 阶段2：两次兜底重载之间冷却 ≥5s（冷却内跨�
     const root = mountStage(dom, internals, Spy)
     const iframe = findStageTag(dom, 'IFRAME')
     act(() => { fireLoad(iframe) })
-    act(() => { clock.advance(300) })  /* 兜底 #1（foreground），bailedAt=T1 */
+    act(() => { clock.advance(300) })  /* 超时 #1（foreground） */
     assert.equal(holder.bridge.ackTimeouts, 1)
-    const first = findStageTag(dom, 'IFRAME')
-    assert.notEqual(first, iframe, '兜底 #1 重载')
-    ackOf(ins, 'foreground')  /* 复位同态标记，让冷却成为唯一护栏 */
-    act(() => { fireLoad(first) })
-    /* 切 background 并超时：距 bailedAt 仅 ~500ms < 5s → 冷却内不重载。 */
+    assert.equal(findStageTag(dom, 'IFRAME'), iframe, '超时 #1 不重载')
+    ackOf(ins, 'foreground')
+    /* 切 background 并超时：仍不重载。 */
     dom.doc.hasFocus = () => false
     act(() => { clock.advance(200) })
     act(() => { clock.advance(300) })
     assert.equal(holder.bridge.ackTimeouts, 2, '冷却内超时计数照旧')
-    assert.equal(findStageTag(dom, 'IFRAME'), first, '冷却内不重载')
-    /* 越过冷却后回 foreground 超时 → 允许兜底 #2。 */
+    assert.equal(findStageTag(dom, 'IFRAME'), iframe, 'background 超时不重载')
+    /* 回 foreground 超时 → 仍只计数。 */
     act(() => { clock.advance(4600) })
     dom.doc.hasFocus = () => true
     act(() => { clock.advance(200) })
     act(() => { clock.advance(300) })
     assert.equal(holder.bridge.ackTimeouts, 3, '冷却后超时计数 3')
-    assert.notEqual(findStageTag(dom, 'IFRAME'), first, '冷却后允许兜底 #2 重载')
+    assert.equal(findStageTag(dom, 'IFRAME'), iframe, 'foreground 超时仍不重载')
     act(() => { root.unmount() })
     assertNoTimerLeak(clock)
   } finally { clock.restore(); dom.restore() }
 })
 
-/* ── 10. 未加载跳过兜底；加载后才兜底 ─────────────────────────────────── */
-test('visibility 阶段2：iframe 未加载时 ack 超时跳过重载，加载后才兜底', () => {
+/* ── 10. 加载前后 ack 超时都只计数 ────────────────────────────────────── */
+test('visibility 阶段2：加载前后 ack 超时都只计数，不重载 iframe', () => {
   const dom = installDom()
   const ins = instrument(dom)
   const clock = installClock(dom)
@@ -658,13 +654,13 @@ test('visibility 阶段2：iframe 未加载时 ack 超时跳过重载，加载�
     act(() => { clock.advance(300) })
     assert.equal(holder.bridge.ackTimeouts, 1, '未加载超时计数照旧')
     assert.equal(findStageTag(dom, 'IFRAME'), iframe, '未加载不重载')
-    /* 加载后切 background 超时 → 兜底重载。 */
+    /* 加载后切 background 超时 → 仍只计数，不重载。 */
     act(() => { fireLoad(iframe) })
     dom.doc.hasFocus = () => false
     act(() => { clock.advance(200) })
     act(() => { clock.advance(300) })
     assert.equal(holder.bridge.ackTimeouts, 2, '加载后超时计数 2')
-    assert.notEqual(findStageTag(dom, 'IFRAME'), iframe, '加载后兜底重载')
+    assert.equal(findStageTag(dom, 'IFRAME'), iframe, '加载后也不重载')
     act(() => { root.unmount() })
     assertNoTimerLeak(clock)
   } finally { clock.restore(); dom.restore() }

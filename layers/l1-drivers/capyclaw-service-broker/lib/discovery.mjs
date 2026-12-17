@@ -13,7 +13,8 @@
  * 口径：损坏 = 空表（诚实降级，不阻塞）；原子写（唯一 tmp + rename，
  * tmp 名带随机段——同进程并发写不会互抢同一个 tmp）。
  */
-import { readFile, rename, writeFile, mkdir, open, unlink } from 'node:fs/promises'
+import crypto from 'node:crypto'
+import { readFile, rename, writeFile, mkdir, open, unlink, stat } from 'node:fs/promises'
 import path from 'node:path'
 
 /** 每个注册表文件一条写队列：整文件读改写串行化，杜绝并发互相覆盖。 */
@@ -72,6 +73,8 @@ export function saveDiscovery(filePath, data) {
 const LOCK_STALE_MS = 15000
 const LOCK_WAIT_MS = 10000
 const LOCK_RETRY_MS = 40
+/* 锁文件刚由 open('wx') 创建、内容还没写完的空档：短于这个窗口视作「正在写」，不当陈旧抢。 */
+const LOCK_EMPTY_GRACE_MS = 2000
 
 function holderAlive(pid) {
   if (!Number.isInteger(pid) || pid <= 0) return false
@@ -84,18 +87,38 @@ export async function withDiscoveryLock(filePath, fn) {
   const lockPath = `${filePath}.lock`
   await mkdir(path.dirname(filePath), { recursive: true })
   const deadline = Date.now() + LOCK_WAIT_MS
+  const token = crypto.randomBytes(12).toString('hex')
   let fd = null
   for (;;) {
     try {
       fd = await open(lockPath, 'wx')
-      await fd.writeFile(JSON.stringify({ pid: process.pid, at: Date.now() }))
+      await fd.writeFile(JSON.stringify({ pid: process.pid, token, at: Date.now() }))
       break
     } catch (err) {
       if (err.code !== 'EEXIST') throw err
       let holder = null
-      try { holder = JSON.parse(await readFile(lockPath, 'utf8')) } catch { /* 损坏视为陈旧 */ }
-      const stale = !holder || !holderAlive(holder.pid) || (Date.now() - (holder.at || 0) > LOCK_STALE_MS)
-      if (stale) { try { await unlink(lockPath) } catch { /* 已被他方抢占 */ } continue }
+      let raw = null
+      try {
+        raw = await readFile(lockPath, 'utf8')
+        holder = JSON.parse(raw)
+      } catch { /* 空/半写/损坏：看年龄决定 */ }
+      let stale
+      if (holder && Number.isInteger(holder.pid)) {
+        stale = !holderAlive(holder.pid) || (Date.now() - (holder.at || 0) > LOCK_STALE_MS)
+      } else {
+        /* 持锁者可能刚 open('wx') 还没写完内容：给宽限，不把正在写入的锁当陈旧。 */
+        let age = Number.POSITIVE_INFINITY
+        try { age = Date.now() - (await stat(lockPath)).mtimeMs } catch { /* 已消失 */ }
+        stale = age > LOCK_EMPTY_GRACE_MS
+      }
+      if (stale) {
+        try {
+          /* 删除前确认内容没被换掉，避免删掉别人刚建立的新锁。 */
+          const nowRaw = await readFile(lockPath, 'utf8')
+          if (raw === null || nowRaw === raw) await unlink(lockPath)
+        } catch { /* 已被他方抢占 */ }
+        continue
+      }
       if (Date.now() >= deadline) throw new Error(`discovery 注册表锁等待超时（${lockPath}），请稍后重试`)
       await sleep(LOCK_RETRY_MS)
     }
@@ -104,6 +127,10 @@ export async function withDiscoveryLock(filePath, fn) {
     return await fn()
   } finally {
     try { await fd.close() } catch { /* 已关闭 */ }
-    try { await unlink(lockPath) } catch { /* 已被抢占/清理 */ }
+    /* 只释放自己持有的锁：不误删超时后已被他方接管的新锁。 */
+    try {
+      const data = JSON.parse(await readFile(lockPath, 'utf8'))
+      if (data?.token === token) await unlink(lockPath)
+    } catch { /* 已被抢占/清理 */ }
   }
 }

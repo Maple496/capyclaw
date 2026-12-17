@@ -38,9 +38,6 @@ const SKIP_PACKAGE_DIRS = new Set([...SKIP_DIRS, 'test', 'tests', '__tests__', '
 const SKIP_SOURCE_DIRS = new Set([...SKIP_DIRS, 'test', 'tests', '__tests__', 'fixtures', 'ui', 'editor', 'public', 'assets', 'docs', 'skills', 'build', 'scripts'])
 const SOURCE_EXT = /\.(?:mjs|cjs|js|mts|ts|jsx|tsx)$/
 const MAX_SOURCE_BYTES = 1_500_000
-const FORBIDDEN_ROOTS = ['artifacts', 'mirror', 'archive']
-const RUNTIME_ROOTS = ['tooling', 'scripts']
-
 function toPosix(value) {
   return String(value).split(path.sep).join('/')
 }
@@ -213,7 +210,7 @@ function packageOfPath(abs, byDir) {
 }
 
 function resolveSpecifier(spec, file, context) {
-  const { root, byDir, byName } = context
+  const { root, byDir, byName, forbiddenRoots, runtimeRoots } = context
   if (!spec) return null
   if (/^(?:node|data|file|https?):/.test(spec)) return null
   if (spec.startsWith('#')) return null
@@ -225,10 +222,10 @@ function resolveSpecifier(spec, file, context) {
     const pkg = packageOfPath(abs, byDir)
     if (pkg && pkg.name) return pkg
     const rel = toPosix(path.relative(root, abs))
-    for (const banned of FORBIDDEN_ROOTS) {
+    for (const banned of forbiddenRoots) {
       if (isPosixPrefix(rel, banned)) return { kind: 'root', root: banned, rel }
     }
-    for (const runtime of RUNTIME_ROOTS) {
+    for (const runtime of runtimeRoots) {
       if (isPosixPrefix(rel, runtime)) return { kind: 'root', root: runtime, rel }
     }
     return null
@@ -268,7 +265,16 @@ export function checkSuiteAdmission(manifest, root = ROOT) {
 
   const isolatedLayer = manifest.rules?.isolatedLayer || 'L3'
   const layer = (manifest.layers || []).find((entry) => entry.id === isolatedLayer)
-  if (!layer) return { errors, stats: { apps: 0, sidecars: sidecarPaths.size, ignored: 0 } }
+  if (!layer) {
+    /* 套件已迁到独立仓：本仓不再有 L3 层。这是唯一合法形态，必须在清单里显式声明
+     * externalApps，且磁盘上不得残留 layers/l3-suites（残留却未登记 = 绕过准入）。 */
+    if (fs.existsSync(path.join(root, 'layers', 'l3-suites'))) {
+      errors.push('layers/l3-suites 目录存在，但 layers 定义里没有 L3 —— 要么恢复 L3 层定义并过准入，要么把套件移出本仓')
+    } else if (manifest.rules?.externalApps !== true) {
+      errors.push('layers 未定义 L3 且清单未声明 rules.externalApps=true —— 套件层准入处于未声明状态')
+    }
+    return { errors, stats: { apps: 0, sidecars: sidecarPaths.size, ignored: 0, external: true } }
+  }
 
   let entries = []
   try {
@@ -328,7 +334,11 @@ export function main() {
 
   const observed = new Set()
   const stats = { packages: packages.length, files: 0, edges: 0, violations: 0, exceptionsHit: 0 }
-  const context = { root: ROOT, byDir, byName }
+  const context = {
+    root: ROOT, byDir, byName,
+    forbiddenRoots: (manifest.forbiddenRoots || []).map(toPosix),
+    runtimeRoots: (manifest.runtimeForbiddenRoots || []).map(toPosix),
+  }
   const toolingLayer = manifest.rules?.toolingLayer || 'T'
 
   for (const pkg of packages) {
@@ -358,8 +368,8 @@ export function main() {
         if (!target) continue
         if (target.kind === 'root') {
           const isTooling = pkg.layer.id === toolingLayer
-          const runtimeViolation = RUNTIME_ROOTS.includes(target.root)
-          const rootViolation = FORBIDDEN_ROOTS.includes(target.root)
+          const runtimeViolation = context.runtimeRoots.includes(target.root)
+          const rootViolation = context.forbiddenRoots.includes(target.root)
           if ((runtimeViolation && !isTooling) || rootViolation) {
             report(file, `${target.root}/`, runtimeViolation ? '运行期不得依赖构建工具' : '不得依赖产物/镜像/归档', `${pkg.name}->@${target.root}`)
           }

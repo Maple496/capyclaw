@@ -8,6 +8,7 @@
 import fs from 'node:fs'
 import path from 'node:path'
 import os from 'node:os'
+import { writeJsonAtomic } from '@capyclaw/plugin-kit/util/fs-lock'
 
 export const STORE_VERSION = 1
 
@@ -23,12 +24,26 @@ export function emptyStore() {
   return { version: STORE_VERSION, updatedAt: new Date().toISOString(), entries: {} }
 }
 
+/* 读缓存：按 (mtime,size) 失效，避免每个静态资源请求都整文件 JSON.parse。
+ * 写入后（本进程）与写入失败时都会更新/失效缓存；其它进程写文件会改变 mtime 触发重读。 */
+let cached = null
+function fileStamp(file) {
+  try {
+    const st = fs.statSync(file, { bigint: true })
+    return `${st.mtimeNs}:${st.size}`
+  } catch (error) {
+    return error.code === 'ENOENT' ? 'missing' : `error:${error.code}`
+  }
+}
+
 /**
  * 读注册表。文件不存在 → 空表；文件坏了 → 空表 + 把坏文件改名留证
  * （不能直接删：里面是用户产物的索引，删掉就再也找不回来了）。
  */
 export function readStore() {
   const file = storePath()
+  const stamp = fileStamp(file)
+  if (cached && cached.file === file && cached.stamp === stamp && stamp !== 'missing') return cached.store
   let text
   try {
     text = fs.readFileSync(file, 'utf8')
@@ -45,11 +60,13 @@ export function readStore() {
   if (!parsed || typeof parsed !== 'object' || !parsed.entries || typeof parsed.entries !== 'object') {
     return emptyStore()
   }
-  return {
+  const store = {
     version: STORE_VERSION,
     updatedAt: String(parsed.updatedAt || ''),
     entries: parsed.entries,
   }
+  cached = { file, stamp: fileStamp(file), store }
+  return store
 }
 
 /** 原子写：先写同目录临时文件再 rename，避免读到半截 JSON。 */
@@ -61,9 +78,13 @@ export function writeStore(store) {
     updatedAt: new Date().toISOString(),
     entries: store?.entries && typeof store.entries === 'object' ? store.entries : {},
   }
-  const tmp = `${file}.tmp-${process.pid}-${Date.now()}`
-  fs.writeFileSync(tmp, `${JSON.stringify(next, null, 2)}\n`, { encoding: 'utf8', mode: 0o600 })
-  fs.renameSync(tmp, file)
+  try {
+    writeJsonAtomic(file, next)
+  } catch (error) {
+    cached = null // 写失败：内存里可能已有未落盘的改动，丢弃缓存避免脏读
+    throw error
+  }
+  cached = { file, stamp: fileStamp(file), store: next }
   return next
 }
 

@@ -118,7 +118,7 @@ window.__ModuleLoader__.load({
         var slim = {}
         state.ids.forEach(function (id) {
           var s = state.sessions[id] || {}
-          slim[id] = [s.title, s.running, s.updatedAt, s.status, s.awaiting, (s.subagents || []).length]
+          slim[id] = [s.title, s.running, s.updatedAt, s.status, s.awaiting, (s.subagents || []).length, !!s.completed, !!s.completedFailed]
         })
         return JSON.stringify({ ids: state.ids, activeId: state.activeId, sessions: slim, hostReady: state.hostReady })
       }
@@ -154,10 +154,13 @@ window.__ModuleLoader__.load({
         }
         return null
       }
-      function isAwaiting(pend, id) {
-        if (!pend) return false
-        var st = pend.get(id)
-        return !!(st && st.pendingInteraction)
+      /** uiSession.sessionStatus 的只读条目（awaiting / completionUnread / completionFailed）。 */
+      function sessionStatusOf(pend, id) {
+        if (!pend) return null
+        try {
+          var st = pend.get(id)
+          return st || null
+        } catch (err) { return null }
       }
       function retain(id) {
         if (refs[id]) return
@@ -233,6 +236,7 @@ window.__ModuleLoader__.load({
               title: (prev && prev.title) || id,
               running: false, updatedAt: (prev && prev.updatedAt) || 0,
               status: 'missing', lastBeat: now, awaiting: false,
+              completed: false, completedFailed: false,
               subagents: []
             }
             return
@@ -241,11 +245,15 @@ window.__ModuleLoader__.load({
           var lastAct = Math.max(row.updatedAt || 0, liveAt[id] || 0)
           var stalled = !!row.running && lastAct > 0 && (now - lastAct) > STALL_MS
           var act = (state.activity || {})[id] || {}
+          var sst = sessionStatusOf(pend, id)
+          var unread = !!(sst && sst.completionUnread)
           next[id] = {
             title: row.displayTitle || row.title || (row.blank ? '新会话' : '会话'),
             running: !!row.running, updatedAt: row.updatedAt || 0,
             status: stalled ? 'stalled' : 'alive', lastBeat: now,
-            awaiting: isAwaiting(pend, id),
+            awaiting: !!(sst && sst.pendingInteraction),
+            completed: unread,
+            completedFailed: unread && !!sst.completionFailed,
             subagents: Array.isArray(act.subagents) ? act.subagents : []
           }
         })
@@ -271,12 +279,17 @@ window.__ModuleLoader__.load({
         if (disposed || pollBusy || !canHttp()) return
         if (Date.now() < retryAt) return
         pollBusy = true
-        fetch(location.origin + STATE_PATH, { headers: { 'Accept': 'application/json' } })
+        var opts = { headers: { 'Accept': 'application/json' } }
+        try {
+          if (typeof AbortSignal !== 'undefined' && typeof AbortSignal.timeout === 'function') opts.signal = AbortSignal.timeout(8000)
+        } catch (err) { /* 老浏览器无 timeout：保持无信号 */ }
+        fetch(location.origin + STATE_PATH, opts)
           .then(function (res) {
             if (!res.ok) throw new Error('HTTP ' + res.status)
             return res.json()
           })
           .then(function (data) {
+            if (disposed) return
             retryAt = 0
             state.hostReady = true
             state.activity = (data && data.activity && typeof data.activity === 'object') ? data.activity : {}
@@ -284,6 +297,7 @@ window.__ModuleLoader__.load({
             adopt(ids)
           })
           .catch(function () {
+            if (disposed) return
             retryAt = Date.now() + POLL_BACKOFF_MS
             if (state.hostReady !== false) { state.hostReady = false; publish() }
           })
@@ -291,8 +305,8 @@ window.__ModuleLoader__.load({
       }
       /* 把用户意图转交宿主的三个动作。客户端不做任何本地集合修改。 */
       function post(action, body) {
-        if (disposed || !canHttp()) return
-        fetch(location.origin + ACTION_PATH + action, {
+        if (disposed || !canHttp()) return null
+        return fetch(location.origin + ACTION_PATH + action, {
           method: 'POST',
           headers: { 'content-type': 'application/json' },
           body: JSON.stringify(body)
@@ -301,10 +315,12 @@ window.__ModuleLoader__.load({
           .then(function (out) {
             if (out && out.ok === false) console.warn('[session-keeper] 宿主拒绝', action, out.error)
             pullState()
+            return out || {}
           })
           .catch(function () {
             /* 宿主缺席：投影保持原样，不本地兜底；只把「未就绪」显示出来。 */
             if (state.hostReady !== false) { state.hostReady = false; publish() }
+            return null
           })
       }
 
@@ -316,18 +332,22 @@ window.__ModuleLoader__.load({
       }
       function unmanage(id) {
         if (disposed) return
-        post('close', { id: id })
-        /* 独立性闸②：人为关闭仍空白的会话顺手归档，宿主空白复用捡不到它。
-           有历史的会话绝不归档。这是唯一的客户端生命周期动作。 */
-        try {
-          var snap = readList()
-          var row = snap && snap.byId ? snap.byId[id] : null
-          var ws = svcPath('uiWorkspace')
-          if (row && row.blank && !row.running && ws && typeof ws.archiveSession === 'function') {
-            var pr = ws.archiveSession(id)
-            if (pr && typeof pr.catch === 'function') pr.catch(function () { /* 尽力而为 */ })
-          }
-        } catch (err) { /* 忽略 */ }
+        var closed = post('close', { id: id })
+        if (!closed || typeof closed.then !== 'function') return
+        closed.then(function (out) {
+          if (disposed || !out || out.ok === false) return
+          /* 独立性闸②：人为关闭仍空白的会话顺手归档，宿主空白复用捡不到它。
+             有历史的会话绝不归档。这是唯一的客户端生命周期动作。 */
+          try {
+            var snap = readList()
+            var row = snap && snap.byId ? snap.byId[id] : null
+            var ws = svcPath('uiWorkspace')
+            if (row && row.blank && !row.running && ws && typeof ws.archiveSession === 'function') {
+              var pr = ws.archiveSession(id)
+              if (pr && typeof pr.catch === 'function') pr.catch(function () { /* 尽力而为 */ })
+            }
+          } catch (err) { /* 忽略 */ }
+        }).catch(function () { /* 宿主缺席不归档 */ })
       }
       function move(id, toIndex) {
         if (disposed || state.ids.indexOf(id) < 0) return false

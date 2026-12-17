@@ -593,6 +593,8 @@ window.__ModuleLoader__.load({ id: '@capyclaw/portal-hud', factory: (require) =>
     /* 工作台窗的键就是工作台 id：一扇窗、跟着会话换地址（见表面注释）。 */
     var id = surface ? surfaceWindowId(one) : (one.id || one.path || one.url)
     if (!id) return null
+    /* 表面窗的会话 id 统一取当前会话（DOM 已有会话时不再用空 sid 先开一页）。 */
+    if (surface && !sid) sid = currentSessionId()
     var current = store.get()
     var panels = Object.assign({}, current.panels)
     var order = current.order.slice()
@@ -699,13 +701,10 @@ window.__ModuleLoader__.load({ id: '@capyclaw/portal-hud', factory: (require) =>
     var frameRef = React.useRef(null)
     var loadedRef = React.useRef(false)
     var prevUrlRef = React.useRef(targetUrl)
-    var pendingRef = React.useRef(null)
-    /* 阶段2：detached=iframe 已摘除（宿主久藏卸载，渲染面停）；reloadTick 换 key 重挂
-     * iframe 实现兜底硬重载。frameSrc 状态不动，重建时原地址（含会话段）自然还原。 */
+    /* 阶段2：detached=iframe 已摘除（宿主久藏卸载，渲染面停）。
+     * frameSrc 状态不动，重建时原地址（含会话段）自然还原。 */
     var detachedPair = React.useState(false)
     var detached = detachedPair[0]; var setDetached = detachedPair[1]
-    var reloadPair = React.useState(0)
-    var reloadTick = reloadPair[0]; var setReloadTick = reloadPair[1]
 
     /* 把本窗 iframe 指向的会话登记给宿主 driver（visibility 信号要带 sid）。
      * 声明在换地址 effect 之前：同一提交里先更新 sid，post 换会话补发状态才带对新 sid。 */
@@ -713,68 +712,36 @@ window.__ModuleLoader__.load({ id: '@capyclaw/portal-hud', factory: (require) =>
       if (bridge) bridge.setSid(surfaceBaseAndSession(targetUrl).sid)
     }, [bridge, targetUrl])
 
-    /* 阶段2：把卸载/重建/兜底重载钩子登记给宿主 driver（driver 住 EmbeddedPanel，
+    /* 阶段2：把卸载/重建钩子登记给宿主 driver（driver 住 EmbeddedPanel，
      * iframe 在本组件，经桥回调）。卸载只摘 iframe：宿主容器与窗口账本（几何真源
-     * capyclaw.portalHud.v5）不动；重建还原 frameSrc 原地址；兜底重载换 key 重挂。
+     * capyclaw.portalHud.v5）不动；重建还原 frameSrc 原地址。
      * 编辑器状态是服务端权威（journal+租约），重载后 claimLoop 自动重连，不缓存内部态。 */
     React.useEffect(function () {
       if (!bridge) return undefined
       bridge.detachFrame = function () { loadedRef.current = false; setDetached(true) }
       bridge.rehydrateFrame = function () { setDetached(false) }
-      bridge.reloadFrame = function () {
-        loadedRef.current = false
-        setReloadTick(function (n) { return n + 1 })
-      }
       bridge.isLoaded = function () { return loadedRef.current }
       return function () {
         bridge.detachFrame = null
         bridge.rehydrateFrame = null
-        bridge.reloadFrame = null
         bridge.isLoaded = null
       }
     }, [bridge])
 
-    /* 子窗口就地换会话成功的回执：清掉兜底重载定时器。 */
-    React.useEffect(function () {
-      function onMsg(ev) {
-        var d = ev.data
-        if (!d || d.type !== 'capyclaw:workbench:session-ack') return
-        var p = pendingRef.current
-        if (p && p.sid === d.sid) { clearTimeout(p.timer); pendingRef.current = null }
-      }
-      window.addEventListener('message', onMsg)
-      return function () { window.removeEventListener('message', onMsg) }
-    }, [])
-
     /* 地址变化：同一工作台只换会话 → postMessage 就地换；否则硬重载。
      * 回执由内核 visibility.js 统一应答（按标准加载它的表面零代码具备就地换会话能力），
-     * SESSION_ACK_TIMEOUT_MS 内没回执（子页是没加载内核脚本的旧 bundle）才兜底硬重载，绝不卡在旧会话。
-     * 旧值 600ms：重编辑器主线程一忙回执就晚于 600ms，被误判成「不应答」而整页重载——切会话闪一下的来源之一。 */
+     * 宿主不设超时兜底、不因 ack 晚到整页重载：同工作台换会话只走就地协议，
+     * 首次打开的地址已由窗口账本一次写定为带 /s/<sid>/ 的最终地址。 */
     React.useEffect(function () {
       var prev = prevUrlRef.current
       prevUrlRef.current = targetUrl
       var plan = sessionSwitchPlan(prev, targetUrl, loadedRef.current, sandbox)
       if (plan.mode === 'none') return
       if (plan.mode === 'post') {
-        var win = frameRef.current && frameRef.current.contentWindow
-        if (win) {
-          var timer = setTimeout(function () {
-            if (pendingRef.current && pendingRef.current.sid === plan.sid) {
-              pendingRef.current = null
-              loadedRef.current = false
-              setFrameSrc(targetUrl)
-            }
-          }, SESSION_ACK_TIMEOUT_MS)
-          pendingRef.current = { sid: plan.sid, timer: timer }
-          win.postMessage({ type: 'capyclaw:workbench:session', sid: plan.sid }, location.origin)
+        if (postSessionSwitch(frameRef.current, plan.sid)) {
           /* 会话切换不是可见性变化：不再补发 visibility 状态（会话消息本身有 session-ack）。
              之前这里补发 foreground 会让内核 visibility.js 触发 rehydrate → 二次取数/重绘闪一下。 */
-          /* 卸载 / 再换地址：撤掉这条兜底定时器，别留一个延迟回调打进已卸载的组件。
-           * 身份校验（p.timer === timer）确保只清自己这条，不误清后续新挂的。 */
-          return function () {
-            var p = pendingRef.current
-            if (p && p.timer === timer) { clearTimeout(timer); pendingRef.current = null }
-          }
+          return
         }
       }
       loadedRef.current = false
@@ -782,9 +749,6 @@ window.__ModuleLoader__.load({ id: '@capyclaw/portal-hud', factory: (require) =>
     }, [targetUrl, sandbox])
 
     var frameProps = {
-      /* key 随 reloadTick 变：兜底硬重载靠换 key 重挂 iframe（src 不变也整页重装载，
-       * onLoad 自然走 notifyLoad 补发当前态）。 */
-      key: 'hud-frame-' + reloadTick,
       /* 老面板只记了 path（没记带会话段的 url）：退回 path 也好过一扇空白窗。 */
       src: frameSrc,
       ref: function (el) { frameRef.current = el; if (bridge) bridge.bindFrame(el) },
@@ -910,9 +874,6 @@ window.__ModuleLoader__.load({ id: '@capyclaw/portal-hud', factory: (require) =>
    */
   var SEAT_ATTR = 'data-capyclaw-page-under-composer'
   var HOST_Z = '9'
-  /* 就地换会话等回执的时限。真源：@capyclaw/foundation abi/visibility.mjs SESSION_ACK_TIMEOUT_MS
-   * （本 bundle 是 CJS 自包含叶子，无法 import ESM，内联同名常量，parity 测试钉死一致）。 */
-  var SESSION_ACK_TIMEOUT_MS = 1500
   var SEAT_CSS_ID = '@capyclaw/portal-hud/embedded-composer.css'
   var SEAT_CSS = 'html[' + SEAT_ATTR + '] [data-composer-seat]{background:none!important;z-index:10!important}'
 
@@ -1007,8 +968,21 @@ window.__ModuleLoader__.load({ id: '@capyclaw/portal-hud', factory: (require) =>
       var kit = WINDOW_KIT
       frame = kit && typeof kit.mainPanel === 'function' ? kit.mainPanel() : null
     } catch (error) { frame = null }
+    /* 切会话后可能残留 0 尺寸旧节点：取可见面积最大的那个，而不是文档里第一个。 */
     var chat = null
-    try { chat = document.querySelector('[data-conversation-content]') } catch (error) { chat = null }
+    try {
+      var chats = typeof document.querySelectorAll === 'function'
+        ? Array.prototype.slice.call(document.querySelectorAll('[data-conversation-content]'))
+        : []
+      var bestArea = -1
+      for (var ci = 0; ci < chats.length; ci += 1) {
+        var nodeBox = chats[ci] && typeof chats[ci].getBoundingClientRect === 'function' ? chats[ci].getBoundingClientRect() : null
+        if (!nodeBox || !isFinite(nodeBox.width) || !isFinite(nodeBox.height)) continue
+        var area = nodeBox.width * nodeBox.height
+        if (area > bestArea) { bestArea = area; chat = chats[ci] }
+      }
+      if (!chat) chat = document.querySelector('[data-conversation-content]')
+    } catch (error) { chat = null }
     var chatBox = chat && typeof chat.getBoundingClientRect === 'function' ? chat.getBoundingClientRect() : null
     if (!frame || typeof frame.getBoundingClientRect !== 'function') return null
     var frameBox = frame.getBoundingClientRect()
@@ -1120,10 +1094,9 @@ window.__ModuleLoader__.load({ id: '@capyclaw/portal-hud', factory: (require) =>
       b.bindFrame = function (el) { b.frame = el || null }
       b.setSid = function (sid) { b.sid = sid || '' }
       /* 阶段2 钩子：由 PortalWindow 登记（单独渲染 / 底座缺失时为空，谁也不调）。
-       * detachFrame 摘 iframe、rehydrateFrame 还原、reloadFrame 兜底硬重载、isLoaded 报装载态。 */
+       * detachFrame 摘 iframe、rehydrateFrame 还原、isLoaded 报装载态。 */
       b.detachFrame = null
       b.rehydrateFrame = null
-      b.reloadFrame = null
       b.isLoaded = null
       /* 新 iframe 装载（含换会话硬重载）需要一份当前状态：driver 只在变化时发，这里显式补发。 */
       b.notifyLoad = function () {
@@ -1261,8 +1234,8 @@ window.__ModuleLoader__.load({ id: '@capyclaw/portal-hud', factory: (require) =>
      * 表面生命周期信号（docs/SURFACE-LIFECYCLE-STANDARD.md §4，阶段1 接线 + 阶段2 落地）：
      * 用 WINDOW_KIT.visibility.createDriver 取代旧 200ms display 轮询 —— probe 顺带刷
      * display（仍按 shown 切换，background 仍可见），state 经 postMessage 发进 iframe。
-     * 阶段2：detached 真卸载 iframe（onDetach）、回可见重建（send 里 rehydrate）、
-     * ack 超时兜底强制重载（onAckTimeout，同态一次 + 冷却护栏）。
+     * 阶段2：detached 真卸载 iframe（onDetach）、回可见重建（send 里 rehydrate）；
+     * ack 超时只记观测计数（onAckTimeout），不重载 iframe。
      * 底座缺失时此 effect 空转，退回上面那条原 display 轮询（不崩）。
      */
     React.useEffect(function () {
@@ -1321,11 +1294,6 @@ window.__ModuleLoader__.load({ id: '@capyclaw/portal-hud', factory: (require) =>
       }
       /* 注入时钟：detach 预算与兜底冷却共用同一份 now（默认 Date.now，测试可钉）。 */
       var now = function () { return Date.now() }
-      /* 兜底防循环护栏：同一状态只兜底重载一次（收到该状态 ack 即复位标记）；
-       * 两次兜底重载之间冷却 ≥5s，跨状态也不许连环重载。 */
-      var BAIL_COOLDOWN_MS = 5000
-      var bailedState = null
-      var bailedAt = 0
       var driver = vis.createDriver({
         probe: probe,
         send: send,
@@ -1337,19 +1305,10 @@ window.__ModuleLoader__.load({ id: '@capyclaw/portal-hud', factory: (require) =>
           bridge.detached = true
           if (typeof bridge.detachFrame === 'function') bridge.detachFrame()
         },
-        /* 阶段2 兜底：发某状态后 visibilityAckTimeoutMs 内无 ack → 对该 iframe 强制重载
-         * 一次（reload 后 onLoad 自然补发当前态）。护栏：同态只兜底一次、冷却 ≥5s、
-         * iframe 已 detached/未加载时跳过。ackTimeouts 计数照旧。 */
-        onAckTimeout: function (state) {
+        /* ack 超时只记观测计数：不重载 iframe、不换 key（首屏内容就是最终内容）。
+         * 表面的可见性状态由 onLoad/visibilitychange 补发即可。 */
+        onAckTimeout: function () {
           bridge.ackTimeouts++
-          if (bridge.detached) return
-          var loaded = typeof bridge.isLoaded === 'function' ? bridge.isLoaded() : !!bridge.frame
-          if (!bridge.frame || !loaded) return
-          if (bailedState === state) return
-          if (bailedAt && now() - bailedAt < BAIL_COOLDOWN_MS) return
-          bailedState = state
-          bailedAt = now()
-          if (typeof bridge.reloadFrame === 'function') bridge.reloadFrame()
         },
         pollMs: 200,
         now: now,
@@ -1361,8 +1320,6 @@ window.__ModuleLoader__.load({ id: '@capyclaw/portal-hud', factory: (require) =>
         var d = ev.data
         if (!d || d.type !== vis.ACK_MESSAGE) return
         driver.notifyAck(d.state)
-        /* 页面回执了：复位该状态的「只兜底一次」标记，页面恢复后允许日后再次兜底。 */
-        if (bailedState === d.state) bailedState = null
       }
       function onVis() {
         if (typeof document !== 'undefined' && !document.hidden) { force = true; driver.tick() }
@@ -1639,6 +1596,26 @@ window.__ModuleLoader__.load({ id: '@capyclaw/portal-hud', factory: (require) =>
     } catch (error) { return '' }
   }
 
+  /* 就地换会话协议（真源：@capyclaw/foundation abi/visibility.mjs SESSION_MESSAGE）。
+   * 父页只发这一条消息给同一扇 iframe，不重设 src；应答与内容切换由子页内核 visibility.js 负责。 */
+  function postSessionSwitch(frame, sid) {
+    var win = frame && frame.contentWindow
+    if (!win) return false
+    try {
+      win.postMessage({ type: 'capyclaw:workbench:session', sid: sid }, location.origin)
+      return true
+    } catch (error) { return false }
+  }
+
+  /*
+   * 当前会话 id 的唯一取法：所有开窗入口（自动摆窗 / 链接 / api.open / 空态占位）
+   * 都经这里取同一个值，不再各自拼 hudSid 或 DOM 记号。hudSid 由 StageDriver 从
+   * 服务快照同步；服务晚到时退回正文节点上的同一会话记号。
+   */
+  function currentSessionId() {
+    return hudSid || sessionIdFromDom() || ''
+  }
+
   /* /state 里最近一次的「这个工作区有哪些表面」：外部只给 id 的那一趟（api.open），
    * 标题和地址要按 id 从这份快照里补回来，否则开出来的是一扇空窗。 */
   var knownSurfaces = []
@@ -1671,7 +1648,7 @@ window.__ModuleLoader__.load({ id: '@capyclaw/portal-hud', factory: (require) =>
     }
     var surface = { id: id, label: one.title, route: one.path, kind: String(surfaceLike.kind || 'workbench') }
     /* rect 是调用方给的落点偏好（会话腾出来的那块地方）；开窗一律主区，落点只作记账参考。 */
-    return openPanelWith(one, surface, hudSid, finiteRect(surfaceLike.rect))
+    return openPanelWith(one, surface, currentSessionId(), finiteRect(surfaceLike.rect))
   }
 
   /* 最上面那扇表面窗：emitStage 要知道「主区现在是谁、占着哪儿」。
@@ -1909,9 +1886,8 @@ window.__ModuleLoader__.load({ id: '@capyclaw/portal-hud', factory: (require) =>
         if (cancelled) return
         if (store.get().order.length) return
         if (lastModeRef.current) return /* 已认领工作台：等真工作台，别先闪一张空态占位 */
-        /* 会话 id 取「内存里的」或「DOM 上的」，任一有就够：只用 hudSid 会在服务晚到 /
-         * 轮询没跑起来时永远为空，占位就永远不摆（用户看到的「直接不显示」）。 */
-        if (!(hudSid || sessionIdFromDom())) return
+        /* 会话 id 走唯一取法；拿不到就等下一拍，绝不先开无会话地址的占位页。 */
+        if (!currentSessionId()) return
         var idle = idleDefaultRow(knownSurfaces)
         if (!idle) return
         try { localStorage.setItem('capy.t.idle', String(Math.round(performance.now()))) } catch (error) { /* 忽略 */ }
@@ -2117,7 +2093,7 @@ window.__ModuleLoader__.load({ id: '@capyclaw/portal-hud', factory: (require) =>
     if (parsed) {
       if (ev.preventDefault) ev.preventDefault()
       if (ev.stopPropagation) ev.stopPropagation()
-      openPanelWith(parsed.one, null, parsed.one.sessionId || hudSid)
+      openPanelWith(parsed.one, null, parsed.one.sessionId || currentSessionId())
       return
     }
     var surface = matchStageSurface(url.pathname)
@@ -2245,12 +2221,13 @@ window.__ModuleLoader__.load({ id: '@capyclaw/portal-hud', factory: (require) =>
           if (hostReady) stageOwnedByReact = true
           /* React 宿主节点整个没了（卸载）：所有权交还保底。 */
           if (!host) stageOwnedByReact = false
-          var region = null
-          try { region = stageRegion() } catch (error) { region = null }
           if (stageOwnedByReact) {
+            /* React 已接管：不再做任何布局测量（stageRegion 里的多次 getBoundingClientRect 是热成本）。 */
             if (node && node.parentNode) node.parentNode.removeChild(node)
             return
           }
+          var region = null
+          try { region = stageRegion() } catch (error) { region = null }
           /* 全局面板（插件页等）激活或主区被别页占着：原生兜底占位也让位，不跟主区抢。
            * 此前这条兜底路径没有让位判断，插件页上会叠出空态选择器。 */
           if (globalPanelActive()) {
@@ -2269,8 +2246,9 @@ window.__ModuleLoader__.load({ id: '@capyclaw/portal-hud', factory: (require) =>
           /* 量不到区域不再「换一套定位」，而是让 region 自己退化成 fixed 口径（仍然只有一套摆放函数）。 */
           if (!region) region = fallbackStageRegion()
           if (!region || typeof document.createElement !== 'function') return
-          var sid = hudSid || sessionIdFromDom()
-          var url = String(idle.path).replace(/\/?$/, '/') + (sid ? 's/' + encodeURIComponent(sid) + '/' : '')
+          var sid = currentSessionId()
+          if (!sid) return /* 会话未定就先不画：绝不先开无会话地址的占位页再 retarget */
+          var url = String(idle.path).replace(/\/?$/, '/') + 's/' + encodeURIComponent(sid) + '/'
           if (!node) {
             node = document.createElement('div')
             node.id = IMPERATIVE_IDLE_ID
@@ -2280,11 +2258,17 @@ window.__ModuleLoader__.load({ id: '@capyclaw/portal-hud', factory: (require) =>
             frame.setAttribute('data-capyclaw-imperative-frame', '')
             frame.style.cssText = 'width:100%;height:100%;border:0;display:block;background:' + C.base
             frame.src = url
+            frame.setAttribute('data-capyclaw-session', sid)
             node.appendChild(frame)
           }
           if (!placeStageNode(node, region)) return
           var child = node.firstChild
-          if (child && child.getAttribute && sid && child.getAttribute('src') !== url) child.setAttribute('src', url)
+          /* 同一扇占位 iframe 换会话：只发就地协议，不改 src 触发整页重载。 */
+          if (child && child.getAttribute) {
+            var shownSid = child.getAttribute('data-capyclaw-session') || ''
+            if (!shownSid) child.setAttribute('data-capyclaw-session', sid)
+            else if (shownSid !== sid && postSessionSwitch(child, sid)) child.setAttribute('data-capyclaw-session', sid)
+          }
         } catch (error) { /* 保底路径自身失败：正常那条路径继续跑，不把异常抛给宿主 */ }
       }
       imperativeIdleRef = ensureImperativeIdle
@@ -2306,7 +2290,10 @@ window.__ModuleLoader__.load({ id: '@capyclaw/portal-hud', factory: (require) =>
         if (typeof window !== 'undefined' && typeof window.requestAnimationFrame === 'function') {
           var stageTicker = 0
           var stageTick = function () {
-            try { ensureImperativeIdle() } catch (error) { /* 忽略 */ }
+            /* 页面不可见时不做 DOM/布局测量，回到前台下一拍自然对齐。 */
+            try {
+              if (typeof document === 'undefined' || !document.hidden) ensureImperativeIdle()
+            } catch (error) { /* 忽略 */ }
             stageTicker = setTimeout(stageTick, 700)
           }
           stageTicker = setTimeout(stageTick, 700)

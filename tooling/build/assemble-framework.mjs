@@ -11,8 +11,9 @@
  *      并标 `dsh.member`——成员不能被当成独立 bundle 再启用一次。
  *   3. 自包含：复用 plugin-kit 的 makeSelfContained 求依赖闭包并写
  *      bundledDependencies（npm 只有这条路能把 node_modules 打进 tarball）。
- *   4. 指纹：assemble.json 记 sourceHash（声明 + README + 每个成员的 patch 原文**与全部文件内容**），
- *      `--check` 用它判断产物是否落后于源码——成员只改代码、没升版本也能查出来。
+ *   4. 指纹：assemble.json 记 sourceHash（声明 + README + 成员与其依赖闭包内每个本地包的
+ *      patch 原文**与全部文件内容**），`--check` 用它判断产物是否落后于源码——成员或闭包内
+ *      的底座包只改代码、没升版本也能查出来。
  *
  * 用法：
  *   node tooling/build/assemble-framework.mjs           拼装（写 cordis.patch.yml 与产物）
@@ -142,7 +143,29 @@ function memberFiles(dir, rel = '') {
  * 源指纹 = 进产物的全部内容：声明、README、每个成员的 patch **与文件内容**。
  * 只看「成员名 + 版本」不够——成员代码改了却没升版本时，--check 必须能看出产物落后。
  */
-function sourceHash({ declaration, members }) {
+/**
+ * 成员的本地依赖闭包：成员声明的 @capyclaw/* 依赖（递归）只要在 layers 里能解析到源目录，
+ * 就属于「源码改了产物就该重拼」的范围。只哈希 dsh.framework.members 会漏掉 foundation /
+ * plugin-kit / tool-host 这些被依赖拉进来的底座包——改它们时 --check 仍报绿。
+ */
+function closureOf(members) {
+  const byName = new Map()
+  const queue = [...members]
+  while (queue.length) {
+    const item = queue.shift()
+    if (byName.has(item.name)) continue
+    byName.set(item.name, item)
+    for (const dep of Object.keys(item.pkg.dependencies || {})) {
+      if (byName.has(dep)) continue
+      const dir = resolveMemberDir(dep)
+      if (!dir) continue
+      queue.push({ name: dep, dir, pkg: readJson(path.join(dir, 'package.json')) })
+    }
+  }
+  return [...byName.values()].sort((a, b) => (a.name < b.name ? -1 : a.name > b.name ? 1 : 0))
+}
+
+function sourceHash({ declaration, members, closure }) {
   const readme = readmeFile(FRAMEWORK_DIR)
   const payload = {
     name: declaration.name,
@@ -158,8 +181,25 @@ function sourceHash({ declaration, members }) {
         : null,
       files: memberFiles(member.dir),
     })),
+    closure: closure.map((member) => ({
+      name: member.name,
+      version: member.pkg.version,
+      patch: fs.existsSync(path.join(member.dir, 'cordis.patch.yml'))
+        ? fs.readFileSync(path.join(member.dir, 'cordis.patch.yml'), 'utf8')
+        : null,
+      files: memberFiles(member.dir),
+    })),
   }
   return crypto.createHash('sha256').update(stable(payload)).digest('hex')
+}
+
+/** 产物目录里除 package.json（装配时会 strip 重写）外的文件哈希，用于 --check 发现内容被删改。 */
+function artifactFiles(dir) {
+  return memberFiles(dir).filter(([rel]) => rel !== 'package.json')
+}
+
+function sourceFiles(dir) {
+  return memberFiles(dir).filter(([rel]) => rel !== 'package.json')
 }
 
 /**
@@ -236,6 +276,7 @@ export function assembleFramework({ check = false, quiet = false } = {}) {
   const declFile = path.join(FRAMEWORK_DIR, 'package.json')
   const declaration = readJson(declFile)
   const members = loadMembers(declaration)
+  const closure = closureOf(members)
 
   const { rows, errors } = collectRows(members)
   if (errors.length) throw new Error(`框架行冲突：\n- ${errors.join('\n- ')}`)
@@ -248,7 +289,7 @@ export function assembleFramework({ check = false, quiet = false } = {}) {
     renderCordisPatch(rows, { header: false }),
   ].join('\n')
   const patchFile = path.join(FRAMEWORK_DIR, 'cordis.patch.yml')
-  const hash = sourceHash({ declaration, members })
+  const hash = sourceHash({ declaration, members, closure })
 
   if (check) {
     const problems = []
@@ -262,17 +303,33 @@ export function assembleFramework({ check = false, quiet = false } = {}) {
           problems.push(`产物缺成员：${member.name}`)
         }
       }
+      for (const pkg of closure) {
+        const dir = path.join(FRAMEWORK_OUT, 'node_modules', pkg.name)
+        const pkgFile = path.join(dir, 'package.json')
+        if (!fs.existsSync(pkgFile)) {
+          problems.push(`产物缺依赖闭包成员：${pkg.name}`)
+          continue
+        }
+        const artifactPkg = readJson(pkgFile)
+        if (artifactPkg.version !== pkg.pkg.version) {
+          problems.push(`产物内 ${pkg.name} 版本 ${artifactPkg.version} 与源 ${pkg.pkg.version} 不一致`)
+        }
+        /* 内容指纹：package.json 已被 stripMember 改写故跳过；其余文件必须与源逐文件一致。 */
+        if (stable(artifactFiles(dir)) !== stable(sourceFiles(pkg.dir))) {
+          problems.push(`产物内 ${pkg.name} 的文件内容与源不一致（重跑 npm run assemble:framework）`)
+        }
+      }
       const bundled = readJson(path.join(FRAMEWORK_OUT, 'package.json')).bundledDependencies || []
-      const missing = members.filter((member) => !bundled.includes(member.name)).map((member) => member.name)
+      const missing = closure.filter((member) => !bundled.includes(member.name)).map((member) => member.name)
       if (missing.length) problems.push(`bundledDependencies 缺成员：${missing.join(', ')}`)
     }
     const currentPatch = fs.existsSync(patchFile) ? fs.readFileSync(patchFile, 'utf8') : null
     if (currentPatch !== patchText) problems.push('cordis.patch.yml 与成员 patch 不一致（重跑 npm run assemble:framework）')
     for (const problem of problems) console.error(`✗ ${problem}`)
     if (!problems.length && !quiet) {
-      console.log(`✓ 框架产物是最新的（${members.length} 个成员、${rows.length} 行；${hash.slice(0, 12)}…）`)
+      console.log(`✓ 框架产物是最新的（${members.length} 个成员 + 依赖闭包共 ${closure.length} 个本地包、${rows.length} 行；${hash.slice(0, 12)}…）`)
     }
-    return { ok: problems.length === 0, problems, hash, rows: rows.length, members: members.length }
+    return { ok: problems.length === 0, problems, hash, rows: rows.length, members: members.length, closure: closure.length }
   }
 
   /* 1. 源码侧 patch：让「声明了哪些行」在 git 里看得见（与套件 compose 同一约定）。 */
@@ -364,7 +421,7 @@ export function assembleFramework({ check = false, quiet = false } = {}) {
       + `源指纹 ${hash.slice(0, 12)}…`,
     )
   }
-  return { ok: true, problems: [], hash, rows: rows.length, members: members.length, vendored }
+  return { ok: true, problems: [], hash, rows: rows.length, members: members.length, closure: closure.length, vendored }
 }
 
 function main(argv) {

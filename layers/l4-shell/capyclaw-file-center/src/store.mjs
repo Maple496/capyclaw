@@ -205,7 +205,10 @@ export function createFileStore({ root, now = () => Date.now(), resolveExternal,
   function writeBlob(buffer, sha) {
     const target = blobPath(sha)
     try {
-      if (fs.statSync(target).size === buffer.length) return target
+      if (fs.statSync(target).size === buffer.length) {
+        /* 同长度不代表同内容：复用前重算一次 sha，损坏字节不得被当成有效对象。 */
+        if (sha256(fs.readFileSync(target)) === sha) return target
+      }
     } catch { /* 不存在，继续写 */ }
     const tmp = `${target}.tmp-${process.pid}-${Date.now()}-${crypto.randomBytes(3).toString('hex')}`
     fs.writeFileSync(tmp, buffer)
@@ -275,15 +278,28 @@ export function createFileStore({ root, now = () => Date.now(), resolveExternal,
 
   /** 把某条目的字节复制到目标路径（物化用）：附件走真实路径，中心字节走字节后端。 */
   function copyEntryBytes(entry, target) {
+    const tmp = `${target}.tmp-${process.pid}-${Date.now()}-${crypto.randomBytes(3).toString('hex')}`
     if (entry.origin !== ORIGIN.ATTACHMENT && !externalBytes) {
-      fs.copyFileSync(blobPath(entry.sha256), target)
-      return
+      try {
+        fs.copyFileSync(blobPath(entry.sha256), tmp)
+        fs.renameSync(tmp, target)
+        return
+      } catch (error) {
+        try { fs.rmSync(tmp, { force: true }) } catch { /* 忽略 */ }
+        throw error
+      }
     }
     const buffer = entry.origin === ORIGIN.ATTACHMENT
       ? fs.readFileSync(bytePath(entry))
       : readBlobBytes(entry.sha256)
     if (!buffer) throw failure(`文件字节缺失：${entry.ref}`, 'FILE_BLOB_MISSING')
-    fs.writeFileSync(target, buffer)
+    try {
+      fs.writeFileSync(tmp, buffer)
+      fs.renameSync(tmp, target)
+    } catch (error) {
+      try { fs.rmSync(tmp, { force: true }) } catch { /* 忽略 */ }
+      throw error
+    }
   }
 
   /**
@@ -314,7 +330,7 @@ export function createFileStore({ root, now = () => Date.now(), resolveExternal,
   }
 
   /** 写入条目的公共收尾：落库 + 视图。两种来源共用，保证对外形状一致。 */
-  function insertEntry({ name, mime, size, sha, origin, scope, workId, input }) {
+  function insertEntry({ name, mime, size, sha, origin, scope, workId, input }, { sync = true } = {}) {
     const ts = now()
     const fileId = newFileId()
     const entry = {
@@ -341,8 +357,27 @@ export function createFileStore({ root, now = () => Date.now(), resolveExternal,
       entry.sessionId, entry.producer, JSON.stringify(entry.tags), JSON.stringify(entry.meta),
       entry.createdAt, entry.updatedAt,
     )
-    syncLibrary(entry)
+    if (sync) syncLibrary(entry)
     return entry
+  }
+
+  /** 去重 + 插入在同一个 SQLite IMMEDIATE 事务里完成：同进程并发/跨进程写者都不会插出重复条目。 */
+  function insertDeduped(fields) {
+    db.exec('BEGIN IMMEDIATE')
+    try {
+      const existing = q.byShaName.get(fields.sha, fields.name, fields.scope, fields.workId)
+      if (existing) {
+        db.exec('COMMIT')
+        return { ...rowToEntry(existing), deduped: true }
+      }
+      const entry = insertEntry(fields, { sync: false })
+      db.exec('COMMIT')
+      syncLibrary(entry)
+      return entry
+    } catch (error) {
+      try { db.exec('ROLLBACK') } catch { /* 忽略 */ }
+      throw error
+    }
   }
 
   /**
@@ -359,7 +394,8 @@ export function createFileStore({ root, now = () => Date.now(), resolveExternal,
     if (existing) return { ...rowToEntry(existing), deduped: true }
 
     await writeBytes(data, input.mime)
-    return insertEntry({
+    /* await 期间（外部字节后端）另一个请求可能已插入同一条目：事务内再查一次并插入。 */
+    return insertDeduped({
       name,
       mime: input.mime,
       size: data.length,
@@ -395,7 +431,7 @@ export function createFileStore({ root, now = () => Date.now(), resolveExternal,
     const existing = q.byShaName.get(sha, name, scope, workId)
     if (existing) return { ...rowToEntry(existing), deduped: true }
 
-    return insertEntry({
+    return insertDeduped({
       name,
       mime: input.mime,
       size,
@@ -486,7 +522,9 @@ export function createFileStore({ root, now = () => Date.now(), resolveExternal,
 
     const target = path.join(targetDir, storageName(entry))
     try {
-      if (fs.statSync(target).size === entry.size) return { entry, path: target, reused: true }
+      if (fs.statSync(target).size === entry.size && fileSha(target) === entry.sha256) {
+        return { entry, path: target, reused: true }
+      }
     } catch { /* 不存在，复制 */ }
     copyEntryBytes(entry, target)
     return { entry, path: target, reused: false }
@@ -618,6 +656,7 @@ export function createFileStore({ root, now = () => Date.now(), resolveExternal,
 
   return {
     root, blobDir, libraryDir, tmpDir,
+    bytesBackend: externalBytes ? 'assets' : 'blobs',
     put, link, get, open, stream, readSha, list, update, remove, materialize, stats, gc, close,
     blobPath, bytePath,
   }

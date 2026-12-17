@@ -102,6 +102,9 @@ export function createNet(host, config = {}) {
     })().catch(() => {})
   }
 
+  let listeningFailed = false
+  let listenOnce = null
+
   function ensure() {
     if (closed) {
       throw new AbiError(ERROR_CODES.E_ADAPTER_THREW,
@@ -117,28 +120,39 @@ export function createNet(host, config = {}) {
       // 宿主网页端口可能比本插件晚 settle（cordis 只在服务 fiber 处于 active 时
       // 才把它暴露给 ctx.get），此时立刻退回独立监听会让站点永久脱离同源前缀。
       // 先短暂等待它出现，再决定嵌入还是独立端口；listen 之前挂上的路由不受影响。
-      listening = (async () => {
-        let web = webServer()
-        if (!web && shouldWaitForWeb()) {
-          const deadline = Date.now() + WEB_WAIT_MS
-          while (!web && Date.now() < deadline && !closed) {
-            await new Promise((resolve) => {
-              const timer = setTimeout(resolve, WEB_POLL_MS)
-              timer.unref?.()
-            })
-            web = webServer()
+      listenOnce = () => {
+        listeningFailed = false
+        listening = (async () => {
+          let web = webServer()
+          if (!web && shouldWaitForWeb()) {
+            const deadline = Date.now() + WEB_WAIT_MS
+            while (!web && Date.now() < deadline && !closed) {
+              await new Promise((resolve) => {
+                const timer = setTimeout(resolve, WEB_POLL_MS)
+                timer.unref?.()
+              })
+              web = webServer()
+            }
           }
-        }
-        embedded = !!web
-        info = await sharedHost.listen(
-          web ? { webServer: web, basePath: basePath() } : { port: http.port ?? 0 },
-        )
-        if (!embedded) watchForLateWeb()
-        logDecision()
-        return info
-      })()
-      // compile 阶段就可能开始监听；立即观察拒绝，但 ready 仍返回原始失败。
-      void listening.catch(() => {})
+          embedded = !!web
+          info = await sharedHost.listen(
+            web ? { webServer: web, basePath: basePath() } : { port: http.port ?? 0 },
+          )
+          if (!embedded) watchForLateWeb()
+          logDecision()
+          return info
+        })().catch((error) => {
+          /* 一次瞬时 listen 失败不等于永久失败：记下失败态，下一次 ensure/ready 重试
+           * 同一个 sharedHost（之前挂上的路由还在），而不是把 rejected promise 永久缓存。 */
+          listeningFailed = true
+          throw error
+        })
+        // compile 阶段就可能开始监听；立即观察拒绝，但 ready 仍返回原始失败。
+        void listening.catch(() => {})
+      }
+      listenOnce()
+    } else if (listeningFailed && listenOnce && !closed) {
+      listenOnce()
     }
     return sharedHost
   }

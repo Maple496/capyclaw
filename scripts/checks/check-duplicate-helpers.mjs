@@ -180,6 +180,29 @@ function artifactSourceGaps() {
     }
   }
 
+  /* 框架产物：唯一发布包的依赖闭包必须都能在本仓 layers 找到源目录并被 git 跟踪。
+   * 旧 artifacts/suites 已随套件迁出；存在时保留同一检查，避免外部仓误用。 */
+  const frameworkManifest = path.join(ROOT, 'artifacts/framework/package/assemble.json')
+  if (fs.existsSync(frameworkManifest)) {
+    let meta = null
+    try { meta = JSON.parse(fs.readFileSync(frameworkManifest, 'utf8')) } catch { /* 下面按缺失报 */ }
+    if (!meta) {
+      gaps.push('artifacts/framework/package/assemble.json 损坏：无法核对框架产物的依赖闭包源码')
+    } else {
+      const closure = [...new Set([...(meta.members || []), ...(meta.dependencies || [])])]
+      for (const member of closure) {
+        const dir = byName.get(member)
+        if (!dir) {
+          gaps.push(`框架产物成员 ${member} 在 layers 下找不到源目录——产物里的代码没有任何闸在看守它`)
+        } else if (!visibility.isVisible(dir)) {
+          gaps.push(`${rel(dir)} 未被 git 跟踪，但它是框架产物 ${member} 的源目录：本闸会整棵跳过`)
+        }
+      }
+    }
+  } else {
+    gaps.push('未找到框架拼装产物 artifacts/framework/package/assemble.json —— 先运行 npm run assemble:framework')
+  }
+
   const suitesDir = path.join(ROOT, 'artifacts/suites')
   let entries = []
   try { entries = fs.readdirSync(suitesDir, { withFileTypes: true }) } catch { return gaps }

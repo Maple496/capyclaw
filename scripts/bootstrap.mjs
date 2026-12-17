@@ -5,7 +5,7 @@
  *   1. node 版本闸（engines >=20；.nvmrc 记录推荐版本）
  *   2. npm install（workspace 链接 + package-lock 精确还原）
  *   3. playwright chromium（L6 真浏览器层的隐性依赖，浏览器二进制不进 node_modules）
- *   4. 快速冒烟 L1（秒级，证明工作区可用；--full 跑六层）
+ *   4. 快速冒烟（test:scripts，秒级；--full 跑 test:all）
  *
  * 幂等：重复执行无副作用。细节见 docs/DEVENV.md。
  */
@@ -57,14 +57,13 @@ ok('chromium 就绪')
 
 /* 4. 冒烟 */
 if (!SKIP_SMOKE) {
-  say(FULL ? '全量六层 e2e' : '快速冒烟 L1（--full 可跑六层）')
-  const layer = FULL ? [] : ['--layer', 'l1']
-  if (run('node', ['scripts/e2e-all.mjs', ...layer]).status !== 0) bad('冒烟失败')
+  say(FULL ? '全量测试（test:all）' : '快速冒烟（test:scripts；--full 跑 test:all）')
+  if (run('npm', ['run', FULL ? 'test:all' : 'test:scripts']).status !== 0) bad('冒烟失败')
   ok('工作区可用')
 }
 
 console.log(`\n环境就绪。常用命令：
-  npm run build          构建全部插件包产物
-  npm run test:e2e       六层验证（65+ 项）
-  npm run verify:install 沙箱验证 npm 渠道安装形态（删除→重装→实测）
-  npm run release        发布流水线（zip + index + registry，不发布）`)
+  npm run assemble:framework   拼装框架产物到 artifacts/framework/package
+  npm run check                结构/契约/隐私/组件版本全套门禁
+  npm run test:all             全部包单测 + 稳定性用例
+  npm run release:framework    框架发版干跑（--publish --confirm 才真发）`)

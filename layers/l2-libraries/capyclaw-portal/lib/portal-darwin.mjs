@@ -96,6 +96,19 @@ export class DarwinPortalAgent {
     this.windows = new Map()
   }
 
+  /** 确认 pid 仍是我们起的那个浏览器（命令行带同一 --user-data-dir），防 PID 复用误伤。 */
+  ownsProcess(entry) {
+    if (!entry || !Number.isInteger(entry.pid) || entry.pid <= 0) return false
+    if (!entry.userDataDir) return false
+    try {
+      const out = spawnSync('ps', ['-p', String(entry.pid), '-o', 'command='], { encoding: 'utf8', timeout: 5000 })
+      if (out.status !== 0) return false
+      return String(out.stdout || '').includes(`--user-data-dir=${entry.userDataDir}`)
+    } catch {
+      return false
+    }
+  }
+
   /** 与 PortalAgent.active 对齐：有没有我们管的窗。 */
   get active() { return this.windows.size > 0 }
 
@@ -121,7 +134,7 @@ export class DarwinPortalAgent {
       case 'open': {
         const existing = this.windows.get(key)
         if (existing && alive(existing.pid)) {
-          if (payload.activate !== false) focusPid(existing.pid)
+          if (payload.activate !== false && this.ownsProcess(existing)) focusPid(existing.pid)
           return { ok: true, hwnd: existing.pid, pid: existing.pid, rect: existing.rect, reused: true }
         }
         const exe = payload.browser || findDarwinBrowser()
@@ -129,9 +142,10 @@ export class DarwinPortalAgent {
         const rect = computeWindowRect(screenBounds(), {
           width: payload.w, height: payload.h, anchor: payload.anchor, margin: payload.margin,
         })
+        const userDataDir = String(payload.profile ?? '')
         const child = spawn(exe, [
           `--app=${payload.url}`,
-          `--user-data-dir=${payload.profile}`,
+          `--user-data-dir=${userDataDir}`,
           `--window-size=${rect.width},${rect.height}`,
           `--window-position=${rect.x},${rect.y}`,
           '--no-first-run',
@@ -139,18 +153,19 @@ export class DarwinPortalAgent {
         ], { detached: true, stdio: 'ignore' })
         child.on('error', () => { /* 起不来就记账失败，下面 alive 会剪掉 */ })
         child.unref()
-        this.windows.set(key, { pid: child.pid, url: payload.url, rect, title: payload.title })
+        this.windows.set(key, { pid: child.pid, url: payload.url, rect, title: payload.title, userDataDir })
         return { ok: true, hwnd: child.pid, pid: child.pid, rect, reused: false }
       }
       case 'focus': {
         const entry = this.windows.get(key)
-        if (entry && alive(entry.pid)) focusPid(entry.pid)
+        if (entry && alive(entry.pid) && this.ownsProcess(entry)) focusPid(entry.pid)
         return { ok: true, key }
       }
       case 'close': {
         const entry = this.windows.get(key)
         this.windows.delete(key)
         if (!entry || !alive(entry.pid)) return { closed: false }
+        if (!this.ownsProcess(entry)) return { closed: false }
         try { process.kill(entry.pid, 'SIGTERM') } catch { /* 已退出 */ }
         return { closed: true }
       }
@@ -165,7 +180,7 @@ export class DarwinPortalAgent {
       case 'restore': {
         // macOS 不跟踪最小化态：退化为带到前台。
         const entry = this.windows.get(key)
-        if (entry && alive(entry.pid)) focusPid(entry.pid)
+        if (entry && alive(entry.pid) && this.ownsProcess(entry)) focusPid(entry.pid)
         return { ok: true, key }
       }
       case 'ping':

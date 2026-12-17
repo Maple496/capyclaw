@@ -34,6 +34,16 @@ export function createEditorHost({ id, dir, basePath = '', index = 'index.html',
    * 上限 64 个文件，避免长时间运行时无界增长。 */
   const assetCache = new Map()
   const CACHE_LIMIT = 64
+  /* 字节上限：64 个条目没有字节约束时，最坏是 64 × (原始 + gzip) 的大包常驻内存。 */
+  const CACHE_MAX_BYTES = 128 * 1024 * 1024
+  let cacheBytes = 0
+  const entryBytes = (entry) => (entry.data?.length || 0) + (entry.gzip?.length || 0)
+  const dropAsset = (key) => {
+    const old = assetCache.get(key)
+    if (!old) return
+    cacheBytes -= entryBytes(old)
+    assetCache.delete(key)
+  }
 
   function readAsset(file) {
     const stat = fs.statSync(file)
@@ -43,10 +53,26 @@ export function createEditorHost({ id, dir, basePath = '', index = 'index.html',
     const data = fs.readFileSync(file)
     const type = contentType(file)
     const compressible = /^(text\/|application\/(javascript|json|xml)|image\/svg)/.test(type) && data.length > 1024
-    const entry = { etag, data, type, gzip: compressible ? zlib.gzipSync(data) : null, size: data.length }
-    if (assetCache.size >= CACHE_LIMIT) assetCache.delete(assetCache.keys().next().value)
+    const entry = { etag, data, type, gzip: null, compressible, size: data.length }
+    /* gzip 延迟到真的有人要 gzip 时再做，且受字节上限约束。 */
+    dropAsset(file)
+    while (assetCache.size > 0 && (assetCache.size >= CACHE_LIMIT || cacheBytes + entryBytes(entry) > CACHE_MAX_BYTES)) {
+      const oldest = assetCache.keys().next().value
+      if (oldest === undefined) break
+      dropAsset(oldest)
+    }
     assetCache.set(file, entry)
+    cacheBytes += entryBytes(entry)
     return entry
+  }
+
+  function gzipOf(asset) {
+    if (asset.gzip) return asset.gzip
+    if (!asset.compressible) return null
+    const gz = zlib.gzipSync(asset.data)
+    asset.gzip = gz
+    cacheBytes += gz.length
+    return gz
   }
 
   const staticRoutes = async function editorStatic(req, res, u) {
@@ -85,8 +111,8 @@ export function createEditorHost({ id, dir, basePath = '', index = 'index.html',
         res.end()
         return true
       }
-      const wantsGzip = Boolean(asset.gzip) && /\bgzip\b/.test(String(req.headers['accept-encoding'] || ''))
-      const body = wantsGzip ? asset.gzip : asset.data
+      const wantsGzip = asset.compressible && /\bgzip\b/.test(String(req.headers['accept-encoding'] || ''))
+      const body = wantsGzip ? gzipOf(asset) : asset.data
       /* 基础五项头走公共核心；本宿主在其上追加 etag/vary。
        * no-cache = 允许缓存但每次都带 ETag 回来校验；304 时不重下 4.6MB。 */
       const headers = {

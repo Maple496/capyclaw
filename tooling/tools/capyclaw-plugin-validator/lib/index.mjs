@@ -4,8 +4,40 @@
  */
 
 import { readFileSync, existsSync, statSync, readdirSync } from 'node:fs'
-import { join, basename } from 'node:path'
+import { join, basename, dirname, resolve } from 'node:path'
+import { fileURLToPath } from 'node:url'
 import semver from 'semver'
+
+/* 版本表单一真源 = layers 下各包的 package.json。校验器可能被复制到别处运行，
+ * 找不到 layers 时才退回内置快照（由 test/versions.test.mjs 钉住与源版本同步）。 */
+const VALIDATOR_ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..')
+const REPO_LAYERS = resolve(VALIDATOR_ROOT, '..', '..', '..', 'layers')
+const INFRA_FALLBACK = {
+  '@capyclaw/foundation': '0.1.29',
+  '@capyclaw/plugin-kit': '0.2.16',
+  '@capyclaw/service-host': '0.1.14',
+  '@capyclaw/tool-host': '0.3.8',
+  '@capyclaw/asset-service': '0.1.11',
+  '@capyclaw/editor-host': '0.1.12',
+  '@capyclaw/suite-kit': '0.2.14',
+}
+function readInfraVersions() {
+  const out = {}
+  for (const [name, fallback] of Object.entries(INFRA_FALLBACK)) {
+    let version = fallback
+    try {
+      const dirName = name.replace('@capyclaw/', 'capyclaw-')
+      for (const layer of readdirSync(REPO_LAYERS)) {
+        const file = join(REPO_LAYERS, layer, dirName, 'package.json')
+        if (!existsSync(file)) continue
+        const found = JSON.parse(readFileSync(file, 'utf8')).version
+        if (found) { version = found; break }
+      }
+    } catch { /* 独立运行：用 fallback */ }
+    out[name] = `^${version}`
+  }
+  return out
+}
 
 /**
  * 验证规则定义
@@ -33,21 +65,9 @@ export const RULES = {
   VALID_PLATFORMS: ['web', 'desktop', 'both'],
   
   // 基础设施包的锁定版本范围（统一走 @capyclaw/* scope 名）。
-  // M12 对齐：以 layers/<pkg>/package.json 的实际版本为准（2026-11-23 核对：
-  // foundation 0.1.10 / plugin-kit 0.2.7 / service-host 0.1.6 / tool-host 0.3.1 /
-  // asset-service 0.1.5 / suite-kit 0.2.0）。检查用 intersects/satisfies 语义，
-  // 旧声明（如 ^0.1.1、^0.3.0）仍与现值相交，不会新增噪音；真正过期的范围才告警。
-  INFRASTRUCTURE_VERSIONS: {
-    '@capyclaw/foundation': '^0.1.10',
-    '@capyclaw/plugin-kit': '^0.2.7',
-    '@capyclaw/service-host': '^0.1.6',
-    '@capyclaw/tool-host': '^0.3.1',
-    '@capyclaw/asset-service': '^0.1.5',
-    // 脚手架生成的 server/shared/editor-host.mjs 转发到本包，它却曾不在表里：
-    // 旧范围（^0.1.3）因此永不告警。2026-11-25 补，版本线取同批（11-23）的值。
-    '@capyclaw/editor-host': '^0.1.6',
-    '@capyclaw/suite-kit': '^0.2.0'
-  }
+  // 值从 layers 下各包的 package.json 现读，不再手写第二份版本表；
+  // 独立运行（找不到 layers）时退回 INFRA_FALLBACK，测试保证 fallback 与源同步。
+  INFRASTRUCTURE_VERSIONS: readInfraVersions()
 }
 
 /**

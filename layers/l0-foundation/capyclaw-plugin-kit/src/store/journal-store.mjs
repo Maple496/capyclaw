@@ -2,6 +2,7 @@
 import fs from 'node:fs'
 import path from 'node:path'
 import { tuning } from '../tuning.mjs'
+import { writeJsonAtomic } from '../util/fs-lock.mjs'
 
 export class JournalStore {
   constructor({ file, initialDoc = {} }) {
@@ -13,20 +14,31 @@ export class JournalStore {
   }
 
   _load(initialDoc) {
+    let raw
     try {
-      const parsed = JSON.parse(fs.readFileSync(this.file, 'utf8'))
+      raw = fs.readFileSync(this.file, 'utf8')
+    } catch (error) {
+      if (error.code === 'ENOENT') return { ...initialDoc }
+      throw error
+    }
+    try {
+      const parsed = JSON.parse(raw)
       if (parsed && typeof parsed === 'object' && !Array.isArray(parsed)) {
         return { ...initialDoc, ...parsed }
       }
-    } catch { /* 缺文件/坏 JSON = 初始空态 */ }
+      throw new Error('根节点不是对象')
+    } catch {
+      /* 坏文件不静默覆盖：挪开留证，避免下一次 save 用空态盖掉唯一证据。 */
+      const quarantine = `${this.file}.corrupt-${Date.now()}`
+      try { fs.renameSync(this.file, quarantine) } catch { /* 隔离失败继续空态 */ }
+      console.error(`[journal-store] 状态文件损坏，已隔离到 ${quarantine}`)
+    }
     return { ...initialDoc }
   }
 
   save() {
     fs.mkdirSync(this.dir, { recursive: true })
-    const tmp = this.file + '.tmp'
-    fs.writeFileSync(tmp, JSON.stringify(this.doc))
-    fs.renameSync(tmp, this.file)
+    writeJsonAtomic(this.file, this.doc)
     return this.doc
   }
 
@@ -59,9 +71,7 @@ export class JournalStore {
     fs.mkdirSync(this.checkpointDir, { recursive: true })
     const file = path.join(this.checkpointDir, safe + '.json')
     const payload = { name: safe, snapshot, meta: meta && typeof meta === 'object' ? meta : {}, createdAt: new Date().toISOString() }
-    const tmp = file + '.tmp'
-    fs.writeFileSync(tmp, JSON.stringify(payload))
-    fs.renameSync(tmp, file)
+    writeJsonAtomic(file, payload)
     this.journal({ type: 'checkpoint', name: safe })
     return { name: safe, createdAt: payload.createdAt, meta: payload.meta }
   }

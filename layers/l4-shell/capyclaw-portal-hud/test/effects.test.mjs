@@ -4,7 +4,7 @@
  * 用最小假 DOM + react-dom/client.createRoot + React.act 真跑 effect，钉住三处
  * 「装载时改了东西、卸载必须还回去」的修复：
  *   - PH-Leak-4 EmbeddedPanel：补 position:relative + dataset 标记，卸载快照还原；
- *   - PH-Leak-5 PortalWindow：换会话 post 分支的 600ms 兜底 timer，卸载清掉；
+ *   - PH-Leak-5 PortalWindow：同工作台换会话只发就地协议，不重挂 iframe、不设兜底 timer；
  *   - PH-Leak-6 StageDriver：立即探 fetch 的 cancelled 守卫，卸载后不再 setState。
  *
  * 假 DOM 配方与 _domprobe 验证过的一致：react-dom 18 需要 window.HTMLIFrameElement
@@ -15,6 +15,7 @@ import assert from 'node:assert/strict'
 import { createRequire } from 'node:module'
 import path from 'node:path'
 import fs from 'node:fs'
+import { SESSION_MESSAGE } from '../../../l0-foundation/capyclaw-foundation/abi/visibility.mjs'
 
 const require_ = createRequire(import.meta.url)
 const React = require_('react')
@@ -223,10 +224,8 @@ test('PH-Leak-4b EmbeddedPanel：主区原本是什么 position 就是什么，�
   } finally { dom.restore() }
 })
 
-/* ── PH-Leak-5：PortalWindow 换会话 post 分支的兜底 timer（SESSION_ACK_TIMEOUT_MS）卸载清掉 ─ */
-test('PH-Leak-5 PortalWindow：卸载清掉换会话兜底 timer', () => {
-  /* 与 @capyclaw/foundation abi/visibility.mjs SESSION_ACK_TIMEOUT_MS 一致（parity）。 */
-  const SESSION_ACK_TIMEOUT_MS = 1500
+/* ── PH-Leak-5：PortalWindow 同工作台换会话只走就地协议，不重载 iframe、不设兜底 timer ─ */
+test('PH-Leak-5 PortalWindow：同工作台换会话发协议，不重挂 iframe、不设超时重载 timer', () => {
   const dom = installDom()
   const realSet = globalThis.setTimeout
   const realClear = globalThis.clearTimeout
@@ -250,17 +249,66 @@ test('PH-Leak-5 PortalWindow：卸载清掉换会话兜底 timer', () => {
     /* 换同工作台异会话地址 → sessionSwitchPlan 判 post → 起兜底 timer。 */
     const oneB = { id: 'ppt-workbench', path: '/capyclaw/ppt/s/BBB/', title: 'PPT' }
     act(() => { root.render(React.createElement(internals.PortalWindow, { one: oneB })) })
-    const pending = setLog.filter((t) => t.ms === SESSION_ACK_TIMEOUT_MS)
-    assert.equal(pending.length, 1, `换会话 post 分支应起一个 ${SESSION_ACK_TIMEOUT_MS}ms 兜底 timer`)
-    assert.equal(setLog.some((t) => t.ms === 600), false, '600ms 旧值已废：重编辑器主线程一忙回执就晚于 600ms，会被误判成不应答而整页重载')
-    assert.ok(iframe._posted && iframe._posted.some((a) => a[0] && a[0].sid === 'BBB'), '应 postMessage 通知换会话 BBB')
+    assert.equal(findTag(container, 'IFRAME'), iframe, '同工作台换会话不得重挂 iframe')
+    assert.ok(String(iframe.getAttribute('src')).indexOf('/capyclaw/ppt/s/AAA/') >= 0, 'iframe src 保持原地址，不整页重载')
+    assert.equal(setLog.length, 0, '不再设任何 session-ack 超时重载 timer')
+    assert.ok(iframe._posted && iframe._posted.some((a) => a[0] && a[0].type === SESSION_MESSAGE && a[0].sid === 'BBB'),
+      '应 postMessage 通知换会话 BBB（消息类型与 foundation abi 一致）')
     act(() => { root.unmount() })
-    assert.ok(cleared.has(pending[0].id), '卸载应清掉兜底 timer（否则卸载后仍可能硬重载已脱挂的 iframe）')
+    assert.equal(setLog.length, 0, '没有待清的超时重载 timer')
   } finally {
     globalThis.setTimeout = realSet
     globalThis.clearTimeout = realClear
     dom.restore()
   }
+})
+
+/* ── 首开表面：单一会话 id 取法，首帧地址即最终地址，不二次 setFrameSrc ──────── */
+test('首开表面：DOM 已有会话时一次装载就带 /s/<sid>/，不发生二次 iframe src 设置', () => {
+  const dom = installDom()
+  try {
+    const session = sessionNodeStub(dom)
+    session.sid = 'S-first'
+    const internals = loadClient()
+    internals.rememberSurfaces([{ id: 'app-store-workbench', title: '应用商店', path: '/capyclaw/store/', idleDefault: true, hasContent: true }])
+    /* hudSid 还没同步（StageDriver 未挂）：openSurfaceWindow 必须从同一当前会话取法拿到 DOM sid。 */
+    act(() => { internals.openSurfaceWindow({ id: 'app-store-workbench' }) })
+    const box = internals.store.get().panels['app-store-workbench']
+    assert.ok(box, '表面窗应开出')
+    assert.equal(box.meta.sessionId, 'S-first', '账本里记的是当前会话')
+    assert.equal(box.meta.url, '/capyclaw/store/s/S-first/', '首开地址就是最终会话地址')
+
+    /* 记录 iframe 每次 src 写入：首挂一次，值就是带会话段的最终地址。 */
+    const srcWrites = []
+    const origCreate = dom.doc.createElement
+    dom.doc.createElement = (tag) => {
+      const node = origCreate(tag)
+      if (String(tag).toLowerCase() === 'iframe') {
+        const origSet = node.setAttribute
+        node.setAttribute = function (k, v) {
+          if (k === 'src') srcWrites.push(String(v))
+          return origSet.call(this, k, v)
+        }
+        let value = ''
+        Object.defineProperty(node, 'src', {
+          configurable: true,
+          get() { return value },
+          set(next) { value = String(next); srcWrites.push(value) },
+        })
+      }
+      return node
+    }
+    const container = dom.doc.createElement('div')
+    dom.doc.body.appendChild(container)
+    const root = createRoot(container)
+    act(() => { root.render(React.createElement(internals.PortalWindow, { one: box.meta })) })
+    const iframe = findTag(container, 'IFRAME')
+    assert.ok(iframe, '应渲染 iframe')
+    assert.equal(srcWrites.length, 1, '首开只设置一次 iframe src')
+    assert.equal(srcWrites[0], 'http://x/capyclaw/store/s/S-first/', '首次装载地址就带当前会话段')
+    assert.equal(iframe.getAttribute('src'), 'http://x/capyclaw/store/s/S-first/')
+    act(() => { root.unmount() })
+  } finally { dom.restore() }
 })
 
 /* ── PH-Leak-6：StageDriver 立即探 fetch 的 cancelled 守卫 ─────────────── */

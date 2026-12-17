@@ -83,7 +83,7 @@ window.__ModuleLoader__.load({
     function createBridge(ctx, keeper, local) {
       var noticeTimer = null
       var pendingOpen = null /* {id,cancel}：latest-wins，连点只保留最后一次宿主交换 */
-      var disposed = false
+  var disposed = false
 /* v0.10/v0.11 宁空不旧：切换在途期间给根元素打 data-cst-switching，由 CSS 把旧会话主区设为
          visibility:hidden（不加节点/不加遮罩/不存快照；布局保留 ⇒ 旧视图卸载时的几何与滚动记忆
          不受扰）。打标与乐观高亮在同一个按下任务里同步完成 ⇒ 「新标签亮起」与「旧内容让位」
@@ -379,6 +379,9 @@ window.__ModuleLoader__.load({
       /* 橙圈=疑似停滞：同款 spinner 但转速比蓝圈慢三倍（.8s→2.4s/圈），
          视觉上"转得吃力"，与正常运行的快蓝圈一眼可分。 */
       '.cst-tab.cst-stalled .cst-spin{border-top-color:var(--dsw-alias-state-warn-primary,#f5a524);animation-duration:2.4s;}',
+      /* 会话刚结束且用户还没点开查看：原生同款绿色圆点（失败未查看用错误色）。 */
+      '.cst-dot{flex:0 0 auto;width:6px;height:6px;border-radius:50%;background:var(--dsw-alias-state-success-primary,#22c55e);}',
+      '.cst-dot.cst-dot-failed{background:var(--dsw-alias-state-error-primary,#ef4444);}',
       '.cst-tab:focus-visible,.cst-close:focus-visible,.cst-new:focus-visible{outline:2px solid var(--dsw-alias-state-business-primary,#3b82f6);outline-offset:-2px;}',
       '.cst-title{flex:1 1 auto;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;}',
       '.cst-close{flex:0 0 auto;display:inline-flex;align-items:center;justify-content:center;width:18px;height:18px;border:none;border-radius:5px;background:transparent;color:inherit;cursor:pointer;font-size:12px;line-height:1;padding:0;opacity:.7;}',
@@ -530,11 +533,14 @@ window.__ModuleLoader__.load({
           var awaiting = !!info.awaiting
           var missing = info.status === 'missing'
           var stalled = info.status === 'stalled'
+          var completed = !!info.completed && !running && !awaiting
+          var completedFailed = !!info.completedFailed
           var subCount = (info.subagents || []).length
           var title = info.title || '会话'
           var suffix = awaiting ? '（等待你的操作）' : running ? '（运行中）' : subCount > 0 ? '（' + subCount + ' 个子代理运行中）' : stalled ? '（疑似停滞）' : missing ? '（已消失）' : ''
           return e('div', {
             key: id,
+            'data-session-id': id,
             className: 'cst-tab' + (active ? ' cst-active' : '') + (missing ? ' cst-missing' : '') + (stalled ? ' cst-stalled' : '') + (id === switching ? ' cst-switching' : '') + (id === ls.dragId ? ' cst-dragging' : '') + (ls.dropHint && ls.dropHint.overId === id ? (ls.dropHint.side === 'before' ? ' cst-drop-before' : ' cst-drop-after') : ''),
             role: 'tab', tabIndex: 0,
             'aria-selected': active, 'aria-busy': id === switching ? true : undefined,
@@ -567,6 +573,7 @@ window.__ModuleLoader__.load({
                乐观高亮已是足够点击反馈，中间态转圈只会闪一下（Chrome/Edge 无此中间态）。 */
             awaiting ? e('span', { className: 'cst-alert', 'aria-hidden': true }, '?') : null,
             running && !awaiting ? e('span', { className: 'cst-spin', 'aria-hidden': true }) : null,
+            completed ? e('span', { className: 'cst-dot' + (completedFailed ? ' cst-dot-failed' : ''), 'aria-hidden': true, title: completedFailed ? '上次运行失败，尚未查看' : '已完成，尚未查看' }) : null,
             /* 本身空闲但有运行中子代理（宿主上卷）⇒ 标题前数量徽标（2026-11-25 用户规则）。 */
             !running && !awaiting && subCount > 0 ? e('span', {
               className: 'cst-sub', 'aria-hidden': true,
@@ -742,6 +749,7 @@ window.__ModuleLoader__.load({
       var sig = ''
       var disposed = false
       var timer = null
+      var pollDelay = ANCHOR_POLL_MS
 
       function banner(text) {
         try {
@@ -846,10 +854,13 @@ window.__ModuleLoader__.load({
           resolve()
           if (mode + '|' + sig !== before || mode === 'none') notify()
         } catch (err) { noteTabsError(err) }
-        if (!disposed) timer = setTimeout(tick, ANCHOR_POLL_MS)
+        /* 找不到挂载点（mode==='none'）时退避到 5s，别让永久 500ms 轮询持续扫描祖先做布局测量。 */
+        if (mode === 'none') pollDelay = Math.min(Math.max(pollDelay, ANCHOR_POLL_MS) * 1.5, 5000)
+        else pollDelay = ANCHOR_POLL_MS
+        if (!disposed) timer = setTimeout(tick, pollDelay)
       }
       safeCall(resolve)
-      timer = setTimeout(tick, ANCHOR_POLL_MS)
+      timer = setTimeout(tick, pollDelay)
       return {
         acquire: function () {
           resolve()

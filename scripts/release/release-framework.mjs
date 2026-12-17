@@ -9,6 +9,7 @@
  * 步骤（顺序即失败即停）：
  *   1. assemble        重跑 npm run assemble:framework（成员行 + 依赖闭包 + bundledDependencies）
  *   2. check           跑 --check，产物必须与源码一致（sourceHash 覆盖成员文件内容）
+ *   2b. gates           跑 npm run check（结构/契约/隐私/组件版本全套门禁）
  *   3. pack            `npm pack` 到 dist/framework/，记录 sha256 / 大小
  *   4. self-contained  把真实 tarball 的依赖闭包验一遍（框架包是分发件，装完不得回 registry）
  *   5. verify          真机 dsh/Cordis 三阶段激活：本地 tarball 装进干净 DSH_HOME（--fast 跳过）
@@ -19,6 +20,7 @@
  *   npm run release:framework                          # 构建 + 打包 + 真机验证（不发布）
  *   npm run release:framework -- --fast                # 跳过真机验证（CI 里省网络/时间）
  *   npm run release:framework -- --publish --confirm   # 发布到 npm（不可逆，先确认）
+ *   npm run release:framework -- --allow-dirty         # 开发调试：允许带未提交改动干跑
  *
  * 证据：dist/release/framework-<version>-<timestamp>.json。
  */
@@ -57,6 +59,7 @@ const valueOf = (flag) => {
 const FAST = has('--fast')
 const PUBLISH = has('--publish')
 const CONFIRM = has('--confirm')
+const ALLOW_DIRTY = has('--allow-dirty')
 
 const run = (label, cmd, cmdArgs, options = {}) => {
   const started = Date.now()
@@ -90,11 +93,22 @@ const main = async () => {
   const stamp = new Date().toISOString().replace(/[:.]/g, '-')
   const evidence = { schemaVersion: 1, startedAt: new Date().toISOString(), commands: {}, checkpoints: {}, publish: { requested: PUBLISH, done: false } }
 
+  // 0. 干净工作区：源码有未提交改动时发出去的包无法由提交复现；干跑调试可显式 --allow-dirty。
+  if (!ALLOW_DIRTY) {
+    const dirty = spawnSync('git', ['status', '--porcelain', '--untracked-files=no'], { cwd: ROOT, encoding: 'utf8' })
+    if (dirty.status === 0 && String(dirty.stdout || '').trim()) {
+      throw new Error(`工作区有未提交改动，拒绝据此拼装/发布（开发调试可加 --allow-dirty）：\n${String(dirty.stdout).trim()}`)
+    }
+  }
+
   // 1. assemble —— 产物永远由源码重算，不允许拿旧产物发版。
   evidence.commands.assemble = run('拼装框架', NODE, [path.join(ROOT, 'tooling/build/assemble-framework.mjs')])
 
   // 2. check —— 拼装必须幂等；不一致就停下，否则发出去的包和仓库对不上。
   evidence.commands.check = run('漂移检查', NODE, [path.join(ROOT, 'tooling/build/assemble-framework.mjs'), '--check'])
+
+  // 2b. 全套门禁 —— 发布前必须与 CI 同口径；不再只靠 --check 一道。
+  evidence.commands.gates = run('全量门禁', NODE, [NPM_CLI, 'run', 'check'])
 
   const pkg = readJson(path.join(ARTIFACT, 'package.json'))
   const meta = readJson(path.join(ARTIFACT, 'assemble.json'))
@@ -128,6 +142,11 @@ const main = async () => {
   const graceMs = Number(process.env.CAPYCLAW_PUBLISH_GRACE_MS) || 900000
   const localIntegrity = `sha512-${createHash('sha512').update(fs.readFileSync(tarball)).digest('base64')}`
   const remoteVersion = spawnSync(NODE, [NPM_CLI, 'view', spec, 'version'], { cwd: ROOT, encoding: 'utf8' })
+  const remoteText = `${remoteVersion.stdout || ''}\n${remoteVersion.stderr || ''}`
+  if (remoteVersion.status !== 0 && !/E404|\b404\b|not found/i.test(remoteText)) {
+    /* 网络/鉴权等非 404 失败不能当成「版本不存在」继续发布（否则可能撞上已存在版本）。 */
+    throw new Error(`查询 registry 失败（不是 404，无法判断 ${spec} 是否已存在）：${remoteText.trim().slice(-1000)}`)
+  }
   const exists = remoteVersion.status === 0 && String(remoteVersion.stdout).trim() === pkg.version
   evidence.registry = { spec, exists }
 

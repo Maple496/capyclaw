@@ -328,6 +328,13 @@ export function createServiceApp(options = {}) {
           }
           const data = fs.readFileSync(file)
           if (MODE !== 'off' && CACHE_MAX_ENTRIES > 0 && data.length <= CACHE_MAX_BYTES) {
+            /* 覆盖已有 key 时必须先扣掉旧条目字节，否则 cacheBytes 单调膨胀，
+             * 超过上限后每次写入都先把整表清空，缓存永久失效。 */
+            const old = readCache.get(file)
+            if (old) {
+              readCache.delete(file)
+              cacheBytes -= old.data.length
+            }
             evict(data.length)
             readCache.set(file, { size: st ? st.size : data.length, mtimeMs: st ? st.mtimeMs : 0, at: Date.now(), data })
             cacheBytes += data.length

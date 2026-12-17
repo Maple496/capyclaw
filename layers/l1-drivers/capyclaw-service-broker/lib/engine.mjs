@@ -26,6 +26,28 @@ const IS_WIN = process.platform === 'win32'
 const RETIRE_WINDOW_MS = 10 * 60 * 1000
 const MAX_RETIRES = 3
 
+/** 异步杀进程树（Windows）：不阻塞事件循环。POSIX 调用方直接发信号，不走这里。 */
+function killTreeAsync(pid) {
+  if (!IS_WIN) return Promise.resolve({ status: 1 })
+  return new Promise((resolve) => {
+    let settled = false
+    const child = spawn('taskkill', ['/PID', String(pid), '/T', '/F'], { stdio: 'ignore', windowsHide: true })
+    const finish = (value) => {
+      if (settled) return
+      settled = true
+      clearTimeout(timer)
+      resolve(value)
+    }
+    const timer = setTimeout(() => {
+      try { child.kill() } catch { /* 已退出 */ }
+      finish({ status: 1, timedOut: true })
+    }, 10000)
+    timer.unref?.()
+    child.once('exit', (code) => finish({ status: code ?? 1 }))
+    child.once('error', (error) => finish({ status: 1, error }))
+  })
+}
+
 /* ------------------------------------------------------------------ *
  * 基础探测原语（与 @capyclaw/suite-kit/src/runtime.mjs 同口径）
  * ------------------------------------------------------------------ */
@@ -184,6 +206,9 @@ export class ServiceEngine {
     this._retires = new Map()
     // 自愈监督：id → 连续不健康次数（进程活着但服务不可用）。
     this._unhealthy = new Map()
+    /* 正在后台执行的自愈/恢复（不阻塞巡检轮次，也避免同一服务被重复排入）。 */
+    this._restarting = new Set()
+    this._sweepTask = null
     // 深探节流：id → 上次健康/工具探测时间。
     this._lastProbe = new Map()
     // 重启退避：id → 上次自动重启尝试时间（崩溃循环不再每 2s 硬拉一次）。
@@ -438,7 +463,9 @@ export class ServiceEngine {
         if (!replaced) {
           this.log(`! ${id} 配置已变更但无法证明旧实例归属，保留运行并标记 staleConfig`)
           this._lastSpecs.set(id, spec)
-          const row = await this._adopt(id, spec, prev.url, pid, prev.ports, true)
+          /* 保留旧配置的 specHash：下一次 up 仍能看到「配置已变更」，继续尝试替换，
+           * 不会因为这次警告被静默吞掉。 */
+          const row = await this._adopt(id, spec, prev.url, pid, prev.ports, true, undefined, null, prev.specHash)
           return { ...row, staleConfig: true }
         }
         this._guardFailures.delete(id)
@@ -533,7 +560,7 @@ export class ServiceEngine {
     const reapChild = async () => {
       if (!childIdentity || (await processIdentityAsync(child.pid)) !== childIdentity) return false
       if (IS_WIN) {
-        const result = spawnSync('taskkill', ['/PID', String(child.pid), '/T', '/F'], { stdio: 'ignore', windowsHide: true, timeout: 10000 })
+        const result = await killTreeAsync(child.pid)
         return result.status === 0
       }
       /* detached 子进程自成进程组：杀整组而非只杀根，避免孙进程泄漏。
@@ -596,7 +623,11 @@ export class ServiceEngine {
         this._guardFailures.delete(id)
         this.log(`✓ ${id} 就绪 ${url}（pid ${pid > 0 ? pid : '未知'}）`)
         this._lastSpecs.set(id, spec)
-        const owned = pid === child.pid && childIdentity && (await processIdentityAsync(child.pid)) === childIdentity
+        /* 刚拉起的进程：身份查询可能瞬时失败（Windows PowerShell 超时）。不能因一次
+         * 瞬时失败就把 owned 降级成 borrowed——那会让收据被删、之后永远停不掉也自愈不了。
+         * 只要 pid 是我们的子进程且拿到过 childIdentity，就保留 owned；真正发信号前
+         * 再按 identity 校验。 */
+        const owned = pid === child.pid && !!childIdentity
         return this._adopt(id, spec, url, pid, ports, !owned, child.pid, owned ? childIdentity : null)
       }
       await new Promise((r) => setTimeout(r, 300))
@@ -697,7 +728,7 @@ export class ServiceEngine {
 
     this.log(`⟳ ${id} 端口 ${port} 上是旧版本 ${runningVersion}（期望 ${expectVersion}），替换旧进程 pid ${pid}`)
     if (IS_WIN) {
-      const r = spawnSync('taskkill', ['/PID', String(pid), '/T', '/F'], { stdio: 'ignore', windowsHide: true, timeout: 10000 })
+      const r = await killTreeAsync(pid)
       if (r.status !== 0 && pidAlive(pid)) throw new Error(`service ${id}: 无法停止旧版本实例（pid ${pid}）`)
     } else {
       try { process.kill(pid, 'SIGTERM') } catch (err) {
@@ -737,7 +768,7 @@ export class ServiceEngine {
     }
     if (!identity || (await processIdentityAsync(pid)) !== identity) return false
     if (IS_WIN) {
-      const r = spawnSync('taskkill', ['/PID', String(pid), '/T', '/F'], { stdio: 'ignore', windowsHide: true, timeout: 10000 })
+      const r = await killTreeAsync(pid)
       if (r.status !== 0 && pidAlive(pid)) return false
     } else {
       try { process.kill(-pid, 'SIGKILL') } catch { try { process.kill(pid, 'SIGKILL') } catch { /* ESRCH */ } }
@@ -788,7 +819,7 @@ export class ServiceEngine {
       .catch(() => { /* 窗口关不掉不影响停止 */ })
   }
 
-  async _adopt(id, spec, url, healthPid, ports, reused, spawnPid, identity = null) {
+  async _adopt(id, spec, url, healthPid, ports, reused, spawnPid, identity = null, preserveSpecHash = null) {
     const pid = healthPid && healthPid > 0 ? healthPid : (spawnPid ?? null)
     const previous = this._owned.get(id)
     // A wrapper/daemon or an unrelated endpoint cannot transfer authority.
@@ -808,7 +839,7 @@ export class ServiceEngine {
       healthPath: spec.healthPath || '/healthz',
       pid,
       ports,
-      specHash: specHash(spec),
+      specHash: preserveSpecHash || specHash(spec),
       keepAlive: !!spec.keepAlive,
       reused: ownedIdentity ? false : !!reused,
       ownership: ownedIdentity ? 'owned' : 'borrowed',
@@ -883,7 +914,7 @@ export class ServiceEngine {
       const verified = await this._verifyIdentity(pid, identity)
       if (!verified.ok) throw new Error(`service ${id}: ${verified.reason}`)
       if (IS_WIN) {
-        const result = spawnSync('taskkill', ['/PID', String(pid), '/T', '/F'], { encoding: 'utf8', windowsHide: true, timeout: 10000 })
+        const result = await killTreeAsync(pid)
         if (result.status !== 0 && pidAlive(pid)) throw new Error(`service ${id}: taskkill 失败: ${result.error?.message || result.stderr || result.status}`)
       } else {
         try { process.kill(pid, 'SIGTERM') } catch (err) {
@@ -976,7 +1007,7 @@ export class ServiceEngine {
     this._guardTimer = setInterval(() => {
       if (this._stopping || this._sweeping) return
       this._sweeping = true
-      this._sweepOnce(maxConsecutive).finally(() => { this._sweeping = false })
+      this._sweepTask = this._sweepOnce(maxConsecutive).finally(() => { this._sweeping = false })
     }, intervalMs)
     this._guardTimer.unref?.()
   }
@@ -1081,7 +1112,7 @@ export class ServiceEngine {
 
   async _sweepOne(row, maxConsecutive) {
     /* error 态不是终点：带冷却地重试（见 _recoverError），不再永久移出扫描。 */
-    if (row.state === 'error') return this._recoverError(row)
+    if (row.state === 'error') { void this._recoverError(row).catch(() => {}); return }
     if (pidAlive(row.pid)) {
       /* 注意：这里**不能**无条件清 _guardFailures——进程只要活过一个巡检间隔
        * 就把计数清零，「起-死-起」崩溃循环（活得比巡检间隔长）永远打不满熔断，
@@ -1116,7 +1147,8 @@ export class ServiceEngine {
       }
       this._unhealthy.delete(row.id)
       this.log(`⟲ ${row.id} 连续 ${count} 次不健康（${probe.reason}），自愈重启`)
-      await this._withServiceLock(row.id, async () => {
+      /* 重启放后台：慢重启（默认等健康 20s）不再拖住本轮其它服务的巡检。 */
+      this._backgroundRestart(row.id, async () => {
         if (this._stopping) return
         const owned = this._owned.get(row.id)
         if (!owned || owned.pid !== row.pid) return
@@ -1141,7 +1173,7 @@ export class ServiceEngine {
     // Root death alone is not proof its descendants are gone. Serialize the
     // decision with up/stop, then require the declared ports to be free
     // before dropping the receipt or starting a replacement.
-    await this._withServiceLock(row.id, async () => {
+    this._backgroundRestart(row.id, async () => {
       if (this._stopping) return
       const owned = this._owned.get(row.id)
       /* 不是自己拉起的行（上个宿主的孤儿 / 桥拉起后被接管）也允许重启：
@@ -1189,7 +1221,7 @@ export class ServiceEngine {
     if (Date.now() - retry.lastAt < cooldown) return
     const spec = this._lastSpecs.get(row.id)
     if (!spec) return
-    await this._withServiceLock(row.id, async () => {
+    this._backgroundRestart(row.id, async () => {
       if (this._stopping) return
       this._errorRetries.set(row.id, { count: retry.count + 1, lastAt: Date.now() })
       /* error 恢复是新一轮：不背旧的连续重启计数。 */
@@ -1212,10 +1244,24 @@ export class ServiceEngine {
     return run
   }
 
+  /** 后台执行自愈/恢复（取服务级锁，但不阻塞本轮巡检：慢重启不拖住其它服务）。 */
+  _backgroundRestart(id, fn) {
+    if (this._restarting.has(id)) return
+    this._restarting.add(id)
+    void this._withServiceLock(id, fn)
+      .catch(() => {})
+      .finally(() => { this._restarting.delete(id) })
+  }
+
   async shutdown({ stopAll = false } = {}) {
     this._stopping = true
     if (this._guardTimer) { clearInterval(this._guardTimer); this._guardTimer = null }
     if (!stopAll) return { ok: true, services: [], errors: [] }
+    /* 等在途巡检与在途 up 落定后再扫注册表：否则 shutdown 扫完之后才 spawn 的服务
+     * 会变成孤儿进程（P2 竞态）。 */
+    if (this._sweepTask) { try { await this._sweepTask } catch { /* 巡检自吞错误 */ } }
+    const pending = [...this._upLocks.values()]
+    if (pending.length) await Promise.allSettled(pending)
     const services = await this._loadRegistry()
     const results = [], errors = []
     for (const row of Object.values(services)) {

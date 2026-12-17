@@ -49,9 +49,9 @@ for (const name of EXPECTED_KEYS) {
     const pkg = JSON.parse(readFileSync(join(dir, 'package.json'), 'utf8'))
     const range = RULES.INFRASTRUCTURE_VERSIONS[name]
     assert.ok(semver.validRange(range), `${name} 表项不是合法 semver 范围：${range}`)
-    assert.ok(
-      semver.satisfies(pkg.version, range),
-      `${name} 实际版本 ${pkg.version} 不被版本表范围 ${range} 覆盖——请同步更新 lib/index.mjs 的 RULES.INFRASTRUCTURE_VERSIONS`
+    assert.equal(
+      range, `^${pkg.version}`,
+      `${name} 实际版本 ${pkg.version} 与版本表 ${range} 不一致——版本表应直接由 layers 源 package.json 推导`
     )
   })
 }
