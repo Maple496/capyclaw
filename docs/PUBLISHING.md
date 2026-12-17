@@ -6,6 +6,8 @@
 以前会同步很多个分开的插件（基建库 / 桥 / skill / workbench / 工具链 / suite），
 现在全部收敛进框架包；npm 上只更新框架，其余 `@capyclaw/*` 包不再发版。
 app suite 后续迁到独立项目开发，届时同样不在本仓发布。
+唯一例外（2026-12-17 用户授权）：应用商店（`app-store-workbench` + `app-store-skill-store-guide`）作为
+内置成员随框架包一起发布，不再单独发 `@capyclaw/app-store-suite`。
 
 ## 一条命令
 

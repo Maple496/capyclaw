@@ -1,0 +1,6 @@
+# @capyclaw/app-store-workbench 自己那一行（@capyclaw/framework 成员；框架只汇总，不手抄）。
+# idleDefault:true = 主区空态选择器：portal-hud-host 把它透传到 /state，空会话就摆商店而不是露聊天窗。
+- insert:
+    - id: app-store-workbench
+      name: "@capyclaw/app-store-workbench"
+      config: {"mountPath":"/capyclaw/store","idleDefault":true}

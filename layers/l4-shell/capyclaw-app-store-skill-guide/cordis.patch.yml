@@ -1,0 +1,5 @@
+# @capyclaw/app-store-skill-store-guide bundle patch：只注册 app-store-guide 一个 skill provider。
+
+- insert:
+    - id: app-store-skill-store-guide
+      name: "@capyclaw/app-store-skill-store-guide"

@@ -1,0 +1,53 @@
+{
+  "name": "@capyclaw/app-store-workbench",
+  "version": "0.1.0",
+  "description": "应用商店——宿主工作台表面（workbench@1）：目录/简介/安装/卸载/展示管理",
+  "type": "module",
+  "main": "plugin.mjs",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/Maple496/capyclaw.git",
+    "directory": "layers/l4-shell/capyclaw-app-store-workbench"
+  },
+  "exports": {
+    ".": "./plugin.mjs",
+    "./package.json": "./package.json"
+  },
+  "engines": {
+    "node": ">=20"
+  },
+  "dsh": {
+    "member": true,
+    "category": "service",
+    "platform": "both",
+    "requires": {
+      "capabilities": {
+        "os.workbench": "^1.0.0"
+      }
+    }
+  },
+  "meta": {
+    "title": "应用商店",
+    "description": "应用商店：工具面 + HTTP 面 + 静态 UI；信息源/安装后端依赖倒置"
+  },
+  "scripts": {
+    "test": "node --test --test-isolation=none test/*.test.mjs"
+  },
+  "files": [
+    "plugin.mjs",
+    "lib/",
+    "ui/",
+    "cordis.patch.yml"
+  ],
+  "dependencies": {
+    "@capyclaw/foundation": "^0.1.29",
+    "@capyclaw/plugin-kit": "^0.2.15",
+    "@capyclaw/service-host": "^0.1.14",
+    "@capyclaw/suite-kit": "^0.2.14",
+    "@capyclaw/tool-host": "^0.3.8"
+  },
+  "license": "MIT",
+  "publishConfig": {
+    "access": "public"
+  }
+}

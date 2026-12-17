@@ -44,3 +44,8 @@
       name: "@capyclaw/capyclaw-workbench"
     - id: capyclaw-file-center
       name: "@capyclaw/capyclaw-file-center"
+    - id: app-store-workbench
+      name: "@capyclaw/app-store-workbench"
+      config: {"mountPath":"/capyclaw/store","idleDefault":true}
+    - id: app-store-skill-store-guide
+      name: "@capyclaw/app-store-skill-store-guide"

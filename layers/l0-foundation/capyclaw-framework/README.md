@@ -1,6 +1,6 @@
 # @capyclaw/framework
 
-CapyClaw 的**环境框架**：装这一个包，基建服务、桌面外壳全部就位；app 套件（浏览器 / PPT / Canvas / RSP / 邮件 / 沙箱 …）仍然独立安装。**不含** CapyClaw 环境管理器（`capyclaw`），它不再是本框架成员。
+CapyClaw 的**环境框架**：装这一个包，基建服务、桌面外壳、应用商店全部就位；其余 app 套件（浏览器 / PPT / Canvas / RSP / 邮件 / 沙箱 …）仍然独立安装。**不含** CapyClaw 环境管理器（`capyclaw`），它不再是本框架成员。
 
 ## 它包含什么
 
@@ -10,12 +10,15 @@ CapyClaw 的**环境框架**：装这一个包，基建服务、桌面外壳全�
 - 桌面外壳：`window-kit`、`session-keeper`、`session-tabs`、`caption-map`、`portal-hud` + `portal-hud-host`、`skin-clean`、`chat-slot`
 - 入口与服务：`gateway`、`delegation-channel`
 - 顶栏标签宿主与文件中心：`capyclaw-workbench`（tab-store 唯一真源 + `/capyclaw/session-tabs/{state,admit,close,move}` + running reconciler）、`capyclaw-file-center`（共享文件目录 + `/capyclaw/files` + `file_*` 工具）
+- 应用商店（内置）：`app-store-workbench`（目录/简介/安装/卸载/展示管理，`appstore_*` 工具 + `/capyclaw/store`；行带 `idleDefault:true`，是主区空态选择器）、`app-store-skill-store-guide`（`app-store-guide` 技能）
 
 > 2026-12-09 起顶栏标签宿主与文件中心是本框架的成员，不再由 app 套件 `@capyclaw/capyclaw-suite` 携带：顶栏和文件中心是每个 profile 都要的环境能力，只装 `@capyclaw/framework` 时顶栏标签必须能用，不能因为「没装额外 app」显示「宿主标签服务未就绪」。
 
+> 2026-12-17 起应用商店是本框架的内置成员（用户授权），不再由独立套件 `@capyclaw/app-store-suite` 携带：商店是「装了框架就能继续装别的 app」的入口，也是主区空态选择器（`config.idleDefault:true`），只装框架时必须开箱即在。它是唯一内置的 app，不改变「其余 app 套件独立安装」的规则。
+
 ## 它不包含什么
 
-- **app 套件**：那些是工作台（浏览器、PPT、Canvas、RSP、邮件、沙箱、演示、应用商店等），按需单独装。
+- **其余 app 套件**：那些是工作台（浏览器、PPT、Canvas、RSP、邮件、沙箱、演示等），按需单独装。应用商店是唯一例外，已内置。
 - **第三方插件**：`billion-context`、`dsh-mobile-plugin` 这类不归本包所有，仍由环境清单单独管理。
 
 ## 安装
@@ -24,7 +27,7 @@ CapyClaw 的**环境框架**：装这一个包，基建服务、桌面外壳全�
 dsh plugin add @capyclaw/framework
 ```
 
-**不要**在同一 profile 里再单独启用 `@capyclaw/core`、`@capyclaw/session-keeper`、`@capyclaw/session-tabs`、`@capyclaw/caption-map`、`@capyclaw/portal-hud`、`@capyclaw/skin-clean`、`@capyclaw/chat-slot`、`@capyclaw/window-kit`、`@capyclaw/gateway`、`@capyclaw/delegation-channel`、`@capyclaw/capyclaw-workbench`、`@capyclaw/capyclaw-file-center`：它们已经是本包的成员，行由本包统一声明；两个 bundle 各自声明同一行会让卸载被 `bundle-in-use` 守卫拒绝。同样不要再安装 `@capyclaw/capyclaw-suite`（已退役，成员已并入本包）。
+**不要**在同一 profile 里再单独启用 `@capyclaw/core`、`@capyclaw/session-keeper`、`@capyclaw/session-tabs`、`@capyclaw/caption-map`、`@capyclaw/portal-hud`、`@capyclaw/skin-clean`、`@capyclaw/chat-slot`、`@capyclaw/window-kit`、`@capyclaw/gateway`、`@capyclaw/delegation-channel`、`@capyclaw/capyclaw-workbench`、`@capyclaw/capyclaw-file-center`、`@capyclaw/app-store-workbench`、`@capyclaw/app-store-skill-store-guide`：它们已经是本包的成员，行由本包统一声明；两个 bundle 各自声明同一行会让卸载被 `bundle-in-use` 守卫拒绝。同样不要再安装 `@capyclaw/capyclaw-suite`（已退役，成员已并入本包）和 `@capyclaw/app-store-suite`（已退役，商店已并入本包）。
 
 从旧环境迁移时，先禁用上述独立包，再启用本包。
 

@@ -17,6 +17,12 @@
   对话明确授权。
 - **app suite 不在本仓演进**：browser / ppt / canvas / rsp / mail / unkernel / demo 等后续迁到独立项目；
   迁移完成前，本仓对它们的改动只限维持现状，不新开 app、不把它们当作发布对象。
+- **内置 app 的唯一例外：应用商店（2026-12-17 用户在当前对话明确授权）**：用户要求「framework 把
+  应用商店作为内置插件的一部分」。`@capyclaw/app-store-workbench` + `@capyclaw/app-store-skill-store-guide`
+  已从 `../capyclaw-app-suites/layers/l3-suites/app-store` 搬进 `layers/l4-shell/capyclaw-app-store-{workbench,skill-guide}`，
+  列入 `dsh.framework.members`，随 `@capyclaw/framework` 一起发布；行带 `config.idleDefault:true`（主区空态选择器）。
+  这不是「新开 app」，也不放宽上一条：其它 app 仍不在本仓，商店是唯一内置的 app。独立套件
+  `@capyclaw/app-store-suite` 随之退役，不得再与本框架同装（同 id 两处声明）。
 - 判据：凡出现「同步 npm / 发版」的请求，默认只指框架包；指向别的包时先说明它已不在范围内并请用户确认。
 - **app suite 源码位置（2026-12-11 起）**：套件源码已迁到同级独立仓 `../capyclaw-app-suites`
   （其内路径仍是 `layers/l3-suites/...`）。本文件下文凡是写 `../capyclaw-app-suites/layers/l3-suites/...`
@@ -24,7 +30,7 @@
 - **本仓只有框架材料（2026-12-11 用户要求「保持绝对纯净、单一职责」）**：`research/`、`mirror/`、
   `archive/`、`evolution/`、根级散落快照与临时产物都已移到仓外存档 `../capyclaw-attic/`
   （`@capyclaw/core` 是唯一需要的框架成员，已收进 `layers/l2-libraries/capyclaw-core`）。
-  不得再把非框架材料、其它项目的镜像/归档/研究快照放进本仓。
+  不得再把非框架材料、其它项目的镜像/归档/研究快照放进本仓（应用商店两包是上一条授权的内置成员，不在此列）。
 
 ## 桌面 GUI 任务路由规则（2026-11-26 用户提出）
 
@@ -74,8 +80,8 @@
   **整行静默消失**（不报错、不 warn），模型只能靠工具描述猜领域——2026-11-27 那次误路由就是这么来的。
   契约测试：`../capyclaw-app-suites/layers/l3-suites/browser/test/routing.test.mjs`；rsp 卡的排除项：`../capyclaw-app-suites/layers/l3-suites/rsp/workbench/test/routing.test.mjs`。
 - 现状：rsp / browser / ppt / canvas 四张卡已就位。内置空态展示墙 `wall` 已退役（独立 `wall-suite`
-  2026-12-11 退役，框架内置墙 2026-12-16 删除；主区空态选择器现由应用商店套件 `app-store-workbench`
-  以 `config.idleDefault:true` 承担，属套件领域）；
+  2026-12-11 退役，框架内置墙 2026-12-16 删除；主区空态选择器由应用商店 `app-store-workbench`
+  以 `config.idleDefault:true` 承担——2026-12-17 起它是框架内置成员，不再需要另装套件）；
   `file_*` 是直接 `ctx.tools.register` 的**跨领域基础设施**（文件入库；`capyclaw_*` 环境管理器已于
   2026-12-10 随宿主删除，不再存在），
   不经领域路由、也不会被模式锁过滤，不需要卡。判据：走 `tool-host` 领域（会被收纳/过滤）⇒ 必须有卡。

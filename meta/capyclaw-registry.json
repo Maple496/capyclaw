@@ -2,6 +2,38 @@
   "$schema": "https://raw.githubusercontent.com/deepseek-ai/dsh-plugins/main/registry.schema.json",
   "plugins": [
     {
+      "id": "app-store-skill-store-guide",
+      "name": "@capyclaw/app-store-skill-store-guide",
+      "version": "0.1.0",
+      "title": "应用商店",
+      "description": "应用商店的技能：新任务判断→读简介→安装→验证",
+      "category": "skills",
+      "platform": "both",
+      "dsh": "",
+      "license": "MIT",
+      "path": "layers/l4-shell/capyclaw-app-store-skill-guide",
+      "directory": "layers/l4-shell/capyclaw-app-store-skill-guide",
+      "bundle": true,
+      "client": false,
+      "suite": false
+    },
+    {
+      "id": "app-store-workbench",
+      "name": "@capyclaw/app-store-workbench",
+      "version": "0.1.0",
+      "title": "应用商店",
+      "description": "应用商店：工具面 + HTTP 面 + 静态 UI；信息源/安装后端依赖倒置",
+      "category": "service",
+      "platform": "both",
+      "dsh": "",
+      "license": "MIT",
+      "path": "layers/l4-shell/capyclaw-app-store-workbench",
+      "directory": "layers/l4-shell/capyclaw-app-store-workbench",
+      "bundle": false,
+      "client": false,
+      "suite": false
+    },
+    {
       "id": "asset-service",
       "name": "@capyclaw/asset-service",
       "version": "0.1.11",
@@ -150,7 +182,7 @@
       "name": "@capyclaw/framework",
       "version": "0.1.12",
       "title": "CapyClaw 环境框架",
-      "description": "装这一个包 = 基建服务 + 桌面外壳 + 顶栏标签宿主 + 文件中心全部就位；浏览器/PPT/Canvas 等 app 仍按需单独安装。",
+      "description": "装这一个包 = 基建服务 + 桌面外壳 + 顶栏标签宿主 + 文件中心 + 应用商店全部就位；浏览器/PPT/Canvas 等 app 仍按需单独安装。",
       "category": "service",
       "platform": "both",
       "dsh": "^0.3.0-rc.1",
@@ -403,7 +435,8 @@
     }
   ],
   "categories": {
-    "services": 13,
+    "skills": 1,
+    "services": 14,
     "ui": 7,
     "other": 4,
     "tools": 1
@@ -423,6 +456,6 @@
     "discord": "https://discord.gg/capyclaw",
     "email": "support@capyclaw.dev"
   },
-  "generatedAt": "2026-12-17T12:25:17.168Z",
+  "generatedAt": "2026-12-17T12:40:18.945Z",
   "generatedBy": "scripts/release/gen-registry.mjs"
 }

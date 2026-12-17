@@ -1,0 +1,83 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>应用商店</title>
+<link rel="stylesheet" href="style.css">
+<script>
+/* 内核可能以不带尾斜杠的路径挂载：补斜杠，保证相对 api/ 与静态资源命中。 */
+(function () {
+  var p = location.pathname
+  if (!p.endsWith('/') && !p.endsWith('.html')) {
+    location.replace(p + '/' + location.search + location.hash)
+  }
+})()
+</script>
+</head>
+<body>
+<header class="top">
+  <div class="brand">
+    <div class="logo">🛍️</div>
+    <div>
+      <h1>应用商店</h1>
+      <p class="sub">社区 app-suite 的目录 · 简介 · 安装 · 展示管理</p>
+    </div>
+  </div>
+  <div class="top-right">
+    <span id="sourceBadge" class="badge" title="信息源注册表（依赖倒置接缝）">…</span>
+    <button id="refreshBtn" class="btn ghost" title="重新拉取信息源快照">刷新目录</button>
+  </div>
+</header>
+
+<div class="toolbar">
+  <input id="search" type="search" placeholder="搜索名称 / 简介 / 标签 / 工具…" autocomplete="off">
+  <div id="tags" class="tags"></div>
+</div>
+
+<main>
+  <section id="wallSection" class="section" hidden>
+    <div class="section-head">
+      <h2>已安装工作台 · 主区展示 <span id="wallCount" class="count"></span></h2>
+      <span class="hint">拖动排序 · 「打开」认领当前会话 · 「移除」仅隐藏不卸载</span>
+    </div>
+    <p id="wallNotice" class="empty" hidden></p>
+    <div id="wallGrid" class="grid"></div>
+    <div id="wallHiddenWrap" hidden>
+      <div class="section-head"><h2>已隐藏</h2><span class="hint">恢复后回到主区展示墙</span></div>
+      <div id="wallHiddenList" class="hidden-list"></div>
+    </div>
+  </section>
+
+  <section id="installedSection" class="section" hidden>
+    <div class="section-head">
+      <h2>已安装 <span id="installedCount" class="count"></span></h2>
+      <span class="hint">拖动卡片调整主区展示顺序 · 与 AI 的 appstore_order 同一条数据面</span>
+    </div>
+    <div id="installedGrid" class="grid"></div>
+  </section>
+
+  <section class="section">
+    <div class="section-head">
+      <h2>商店目录 <span id="catalogCount" class="count"></span></h2>
+      <span class="hint">点「详情」读简介：AI 也靠这份 intro 判断新任务能否靠安装解决</span>
+    </div>
+    <div id="catalogGrid" class="grid"></div>
+    <p id="empty" class="empty" hidden>没有匹配的 app。换个关键词，或点「刷新目录」。</p>
+  </section>
+</main>
+
+<div id="modal" class="modal" hidden>
+  <div class="modal-panel" role="dialog" aria-modal="true">
+    <button id="modalClose" class="modal-close" title="关闭">✕</button>
+    <div id="modalBody"></div>
+  </div>
+</div>
+
+<div id="toast" class="toast" hidden></div>
+
+<script src="embed.js"></script>
+<script src="visibility.js"></script>
+<script src="app.js"></script>
+</body>
+</html>

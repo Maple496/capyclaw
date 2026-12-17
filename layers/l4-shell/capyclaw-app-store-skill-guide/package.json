@@ -1,0 +1,43 @@
+{
+  "name": "@capyclaw/app-store-skill-store-guide",
+  "version": "0.1.0",
+  "description": "应用商店的技能包",
+  "type": "module",
+  "main": "plugin.mjs",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/Maple496/capyclaw.git",
+    "directory": "layers/l4-shell/capyclaw-app-store-skill-guide"
+  },
+  "exports": {
+    ".": "./plugin.mjs",
+    "./package.json": "./package.json"
+  },
+  "engines": {
+    "node": ">=20"
+  },
+  "dsh": {
+    "bundle": {
+      "patch": "./cordis.patch.yml"
+    },
+    "category": "skills",
+    "platform": "both"
+  },
+  "meta": {
+    "title": "应用商店",
+    "description": "应用商店的技能：新任务判断→读简介→安装→验证"
+  },
+  "files": [
+    "plugin.mjs",
+    "skills/",
+    "cordis.patch.yml",
+    "README.md"
+  ],
+  "dependencies": {
+    "@capyclaw/foundation": "^0.1.29"
+  },
+  "license": "MIT",
+  "publishConfig": {
+    "access": "public"
+  }
+}

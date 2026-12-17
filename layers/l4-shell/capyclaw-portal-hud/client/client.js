@@ -1689,7 +1689,8 @@ window.__ModuleLoader__.load({ id: '@capyclaw/portal-hud', factory: (require) =>
    * 的工作台，不硬编码某个具体类型；绑定的脚本没注册，就露背景板。
    *
    * 空态兜底（空态选择器，现为应用商店）：会话没绑定模式（mode=''）时，若注册了带
-   * idleDefault 标记的工作台，就摆它而不是露背景板。框架不内置选择器——没装就露聊天窗。
+   * idleDefault 标记的工作台，就摆它而不是露背景板。这里只认标记、不硬编码地址——
+   * 没有这一行（内置商店被禁用）就露聊天窗。
    * 只认标记不认类型；它是空态占位，会话一旦认领真实模式必须让位（见内容闸 effect）。
    *
    * 只挑工作台，不挑会话产物：产物是用户自己发布的东西，没人叫它的时候不该自己
@@ -1771,7 +1772,7 @@ window.__ModuleLoader__.load({ id: '@capyclaw/portal-hud', factory: (require) =>
     /* 内容闸：这一页这个会话没内容（has_deck=false）→ 不摆窗、露板；
      * 内容之后建出来了（下一轮探到 has_deck=true）再自动摆。 */
     /* 内容闸只管「真工作台」：空态选择器（idleDefault）是占位页，宿主半给它 hasContent=true
-     * （或探不到内容默认放行），天然过闸；没装 idleDefault 套件就没有这一行，不会被摆。 */
+     * （或探不到内容默认放行），天然过闸；/state 里没有 idleDefault 行（商店被禁用）就不会被摆。 */
     if (pick.one && pick.one.hasContent === false) return { done: false, pick: null }
     return { done: true, pick: pick }
   }

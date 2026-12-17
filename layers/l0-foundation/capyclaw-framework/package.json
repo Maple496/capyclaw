@@ -1,7 +1,7 @@
 {
   "name": "@capyclaw/framework",
   "version": "0.1.12",
-  "description": "CapyClaw 环境框架：一个包提供全部非 app 环境（基建服务 + 桌面外壳 + 顶栏会话标签宿主 + 文件中心），app 套件保持独立安装。",
+  "description": "CapyClaw 环境框架：一个包提供全部非 app 环境（基建服务 + 桌面外壳 + 顶栏会话标签宿主 + 文件中心 + 内置应用商店），其余 app 套件保持独立安装。",
   "type": "module",
   "dsh": {
     "bundle": {
@@ -22,13 +22,15 @@
         "@capyclaw/chat-slot",
         "@capyclaw/delegation-channel",
         "@capyclaw/capyclaw-workbench",
-        "@capyclaw/capyclaw-file-center"
+        "@capyclaw/capyclaw-file-center",
+        "@capyclaw/app-store-workbench",
+        "@capyclaw/app-store-skill-store-guide"
       ]
     }
   },
   "meta": {
     "title": "CapyClaw 环境框架",
-    "description": "装这一个包 = 基建服务 + 桌面外壳 + 顶栏标签宿主 + 文件中心全部就位；浏览器/PPT/Canvas 等 app 仍按需单独安装。"
+    "description": "装这一个包 = 基建服务 + 桌面外壳 + 顶栏标签宿主 + 文件中心 + 应用商店全部就位；浏览器/PPT/Canvas 等 app 仍按需单独安装。"
   },
   "files": [
     "cordis.patch.yml",
