@@ -1,6 +1,6 @@
 {
   "name": "@capyclaw/framework",
-  "version": "0.1.14",
+  "version": "0.1.15",
   "description": "CapyClaw 环境框架：一个包提供全部非 app 环境（基建服务 + 桌面外壳 + 顶栏会话标签宿主 + 文件中心 + 内置应用商店），其余 app 套件保持独立安装。",
   "type": "module",
   "dsh": {
