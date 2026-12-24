@@ -8,7 +8,7 @@
 
 | 端点 | 方法 | 作用 |
 | --- | --- | --- |
-| `/capyclaw/session-tabs/state` | GET | 只读投影 `{ids,rev,activity,running}`，所有窗口轮询这一份 |
+| `/capyclaw/session-tabs/state` | GET | 只读投影 `{ids,rev,titles,activity,running}`，所有窗口轮询这一份 |
 | `/capyclaw/session-tabs/admit` | POST | 纳入，来源白名单校验（非法 ⇒ 400） |
 | `/capyclaw/session-tabs/close` | POST | 关闭（只人为） |
 | `/capyclaw/session-tabs/move` | POST | 排序 |
@@ -17,7 +17,10 @@
 
 **规则三（2026-11-25 用户新增）：正在运行的会话一定要出现在顶栏。** `lib/running-tabs.mjs` 的 `createRunningReconcile` 每 5s 把 live、非子代理、真实 running（`ctx.agents.get(id)?.status === 'running'`，即宿主 `agents` 服务的 `AgentStatus`）的会话 `tabStore.admit(id,'running')`（幂等）；冷会话/子代理排除。宿主-only，无客户端轮询通道。
 
-state 端点另带两个**只读**附加字段（都不是第二份标签真源，ids/rev 仍唯一）：
+state 端点另带三个**只读**附加字段（都不是第二份标签真源，ids/rev 仍唯一）：
+`titles` = `{id:title}`，仅覆盖当前标签 id，来自 `os.sessions.sessionTitles(ids)`；失败时为空对象。
+它让 session-keeper 在启动首屏直接显示真实标题，不必等 DSH 客户端拉全量会话列表
+（DSH 实时列表就绪后仍以实时列表为准）；
 `activity` = `{id:{running,subagents:[childIds]}}`（仅活跃条目），供标签画子代理徽标；
 `running` = reconciler 自检 `{ready,agentsReady,scanned,active,at}`——`agentsReady:false` 说明宿主 `agents` 服务没解析出来、判活恒 false，**要让它看得见，不要静默**。
 
@@ -37,7 +40,7 @@ DSH 的 `session.create` 只有传 `workspaceId` 才登记工作区成员；**�
 
 ## 承载形态
 
-宿主进程内插件（foundation 标准接口组合，2026-12-03 起）：`plugin.mjs` = `createPlugin` 声明 `own-server@1` 前缀 `/capyclaw/session-tabs` + `requires:['os.web@^1','os.sessions@^1']`；`lib/host.mjs` 的 `createWorkbenchHost({config,log,sessions})` 装配 tabStore + 两个 reconciler + 路由分派（state/admit/close/move），不再 `inject:['webServer']`、不再直接访问宿主服务。会话/工作区/判活全部经 `os.sessions` 状态端口（`listSessions`/`agentStatus`/`listWorkspaces`/`attachSession`），宿主服务名只出现在 foundation 的 dsh 适配器里。`lib/session-port.mjs` 已删除（迁移后无消费者）。
+宿主进程内插件（foundation 标准接口组合，2026-12-03 起）：`plugin.mjs` = `createPlugin` 声明 `own-server@1` 前缀 `/capyclaw/session-tabs` + `requires:['os.web@^1','os.sessions@^1']`；`lib/host.mjs` 的 `createWorkbenchHost({config,log,sessions})` 装配 tabStore + 两个 reconciler + 路由分派（state/admit/close/move），不再 `inject:['webServer']`、不再直接访问宿主服务。会话/工作区/判活全部经 `os.sessions` 状态端口（`listSessions`/`sessionTitles`/`agentStatus`/`listWorkspaces`/`attachSession`），宿主服务名只出现在 foundation 的 dsh 适配器里。`lib/session-port.mjs` 已删除（迁移后无消费者）。
 
 ## 测试
 
@@ -47,6 +50,6 @@ npm test
 
 - `test/workspace-attach.test.mjs`：工作区登记（路径匹配 / 幂等 / 只登记已存在 / 补登记跳过规则 / 周期运行器 + handled / 懒解析）。
 - `test/tab-store.test.mjs`：标签真源（白名单四来源含宿主-only `running` / admit 幂等 / close / move / rev）。
-- `test/host.test.mjs`：插件入口 spec 声明（own-server@1 + os.sessions/os.web、无 raw）+ state/admit/close/move 端点语义 + 持久化/释放/降级 + 工作区补登记 + 规则三（含自检与扩展上卷）。
+- `test/host.test.mjs`：插件入口 spec 声明（own-server@1 + os.sessions/os.web、无 raw）+ state/admit/close/move 端点语义 + state 只读 `titles` 首屏投影/降级 + 持久化/释放/降级 + 工作区补登记 + 规则三（含自检与扩展上卷）。
 - `test/running-tabs.test.mjs`：规则三 reconciler（只纳真实 running+live+非子代理 / 冷会话与子代理排除 / 幂等 / 懒解析 / 周期运行器 / **回归：判活只认 `agents.status`，不认 renderer 的 `getSnapshot()`**）。
 - `test/host.test.mjs`：宿主装配（state/admit/close/move 端点 / 拒客户端提交 `running` / 无子会话前缀 / 工作区补登记与 running reconciler 接线 / 持久化 / 释放）。

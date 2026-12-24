@@ -200,6 +200,17 @@ async function main() {
   assert(spinOf(tabOf(t, 's2')) === 1 && spinOf(tabOf(t, 's1')) === 0, 'spinner 来自 keeper.sessions[].running')
   assert(hasClass(tabOf(t, 's3'), 'cst-missing'), 'missing 判活态渲染为淡化标签')
   assert(texts(t).indexOf('Alpha') >= 0 && texts(t).indexOf('Gamma') >= 0, '标题来自 keeper.sessions[].title')
+  /* 启动时会话列表尚未就绪（keeper 投影 status=loading/title=''）：显示省略号，不把会话 id 当标题。 */
+  const beforeLoading = kstate
+  setKeeper({
+    phase: 'pending', ids: ['session-12345678'], activeId: null, beatAt: 1,
+    sessions: { 'session-12345678': { title: '', running: false, status: 'loading' } }
+  })
+  const tl = render()
+  assert(texts(tl).indexOf('session-12345678') < 0, '标题加载中不显示会话 id/编码')
+  assert(texts(tabOf(tl, 'session-12345678')).indexOf('…') >= 0, '标题加载中只显示省略号占位')
+  assert(!hasClass(tabOf(tl, 'session-12345678'), 'cst-missing'), '标题加载中不误显为已消失')
+  setKeeper(beforeLoading)
   /* 刚结束且未查看 ⇒ 标题前绿色圆点（失败未查看 ⇒ 错误色），原生同款状态点 */
   const beforeDot = kstate
   setKeeper({

@@ -99,9 +99,51 @@ test('state：GET 200 只读投影，非 GET 405，带 no-store', async () => {
   const get = await call(host, STATE_PATH)
   assert.equal(get.status, 200)
   assert.deepEqual(get.data.ids, [], '初始无标签：不自动纳入任何会话')
+  assert.deepEqual(get.data.titles, {}, '无标题服务时 titles 为空对象，形状稳定')
   assert.equal(get.headers['cache-control'], 'no-store')
   assert.equal((await call(host, STATE_PATH, 'DELETE')).status, 405)
   assert.equal((await call(host, TABS + 'nope')).status, 404, '未知路径 404')
+  host.dispose()
+})
+
+test('state titles：只读标题投影随首屏返回；重启（同状态文件）第一次请求就带回真实标题', async () => {
+  const state = memState()
+  const calls = []
+  const sessions = fakeSessions({ records: [{ id: 's1', live: false }, { id: 's2', live: false }] })
+  sessions.sessionTitles = async (ids) => {
+    calls.push(ids.slice())
+    const all = { s1: 'Alpha', s2: 'Beta' }
+    return Object.fromEntries(ids.filter((id) => all[id]).map((id) => [id, all[id]]))
+  }
+  const first = hostWith(sessions, { state })
+  await call(first, TABS + 'admit', 'POST', { id: 's1', source: 'user-open' })
+  await call(first, TABS + 'admit', 'POST', { id: 's2', source: 'user-open' })
+  const st = await call(first, STATE_PATH)
+  assert.deepEqual(st.data.ids, ['s1', 's2'])
+  assert.deepEqual(st.data.titles, { s1: 'Alpha', s2: 'Beta' }, 'titles 是当前标签 id→title 的只读投影')
+  assert.deepEqual(calls, [['s1', 's2']], '只查询当前标签 id')
+  assert.deepEqual((await call(first, STATE_PATH)).data.titles, { s1: 'Alpha', s2: 'Beta' })
+  first.dispose()
+
+  /* 宿主重启：标签从真源恢复，标题由轻量标题读口在首次 /state 时重新取回，不需要 DSH 客户端先拉全量列表。 */
+  const restartedSessions = fakeSessions({ records: [] })
+  restartedSessions.sessionTitles = async () => ({ s1: 'Alpha', s2: 'Beta Renamed' })
+  const second = hostWith(restartedSessions, { state })
+  const re = await call(second, STATE_PATH)
+  assert.deepEqual(re.data.ids, ['s1', 's2'], '标签仍来自唯一真源')
+  assert.deepEqual(re.data.titles, { s1: 'Alpha', s2: 'Beta Renamed' }, '重启后首次 /state 即带真实标题')
+  second.dispose()
+})
+
+test('state titles：标题解析抛错不影响标签投影（200 且 titles 为空）', async () => {
+  const sessions = fakeSessions({ records: [] })
+  sessions.sessionTitles = async () => { throw new Error('title cache down') }
+  const host = hostWith(sessions)
+  await call(host, TABS + 'admit', 'POST', { id: 's1', source: 'user-open' })
+  const st = await call(host, STATE_PATH)
+  assert.equal(st.status, 200)
+  assert.deepEqual(st.data.ids, ['s1'])
+  assert.deepEqual(st.data.titles, {})
   host.dispose()
 })
 

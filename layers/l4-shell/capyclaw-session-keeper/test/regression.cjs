@@ -33,16 +33,18 @@ const flush = async () => { for (let i = 0; i < 6; i++) await new Promise(r => s
 async function main() {
 
 /* 宿主真源的内存替身：与 lib/tab-store.mjs 同语义（白名单 + 三动作）。 */
-function makeHost(initial) {
+function makeHost(initial, initialTitles) {
   let ids = (initial || []).slice()
+  let titles = Object.assign({}, initialTitles || {})
   const actions = []
   return {
     actions,
     get ids() { return ids.slice() },
     set(next) { ids = next.slice() },   // 宿主侧外部变更（AI 派发/别窗关闭）
+    setTitles(next) { titles = Object.assign({}, next || {}) },
     handle(url, o) {
       const body = o && o.body ? JSON.parse(o.body) : {}
-      if (url.endsWith(STATE_PATH)) return { ids: ids.slice(), rev: actions.length }
+      if (url.endsWith(STATE_PATH)) return { ids: ids.slice(), rev: actions.length, titles: Object.assign({}, titles) }
       const action = url.slice(url.indexOf(ACTION) + ACTION.length)
       actions.push({ action, body })
       if (action === 'admit') {
@@ -236,6 +238,63 @@ const directory = (ids, over) => {
   assert(b.sandbox.window.__capyclaw.boot.keeper.applied === true, 'apply 成功（applied=true）')
   assert(h.ctx.reflect && typeof h.ctx.reflect.get === 'function', '桩按 0.3 形状提供 reflect.get')
   dispose()
+}
+
+/* ==== 组 0d：启动时本地会话列表未就绪——不把会话 id 当标题、不误报 missing ==== */
+{
+  const b = boot({ host: makeHost(['a', 'b']) })
+  const store = makeStore({ ids: [], byId: {}, phase: 'pending' })
+  const { keeper } = start(b, store)
+  await flush()
+  let st = keeper.getState()
+  assert(st.ids.join(',') === 'a,b', '宿主投影先到：标签集合已就绪')
+  assert(st.sessions.a.status === 'loading' && st.sessions.b.status === 'loading', '本地会话列表 pending ⇒ 标签状态 loading（不是 missing）')
+  assert(st.sessions.a.title === '' && st.sessions.b.title === '', '标题未加载时留空，不用会话 id/编码占位')
+  store.set({ ids: ['a', 'b'], byId: { a: row({ displayTitle: 'Alpha' }), b: row({ displayTitle: 'Beta' }) }, phase: 'ready' })
+  st = keeper.getState()
+  assert(st.sessions.a.title === 'Alpha' && st.sessions.b.title === 'Beta' && st.sessions.a.status === 'alive', '列表就绪后标题与存活态立即更新')
+  store.set({ ids: ['a'], byId: { a: row({ displayTitle: 'Alpha' }) }, phase: 'ready' })
+  st = keeper.getState()
+  assert(st.sessions.b.status === 'missing' && st.sessions.b.title === 'Beta', '列表就绪后真正消失 ⇒ missing，保留已加载标题')
+  keeper.manage('ghost', 'user-open'); await flush()
+  st = keeper.getState()
+  assert(st.ids.indexOf('ghost') >= 0 && st.sessions.ghost.title !== 'ghost', '列表就绪后新出现但无目录行的标签也不显示 id')
+}
+{
+  const b = boot({ host: makeHost(['session-raw']) })
+  const store = makeStore({
+    ids: ['session-raw'], phase: 'ready',
+    byId: { 'session-raw': row({ displayTitle: 'session-raw', title: undefined }) }
+  })
+  const { keeper } = start(b, store)
+  await flush()
+  assert(keeper.getState().sessions['session-raw'].title !== 'session-raw', '列表行的 displayTitle 回退到原始 id 时也不显示会话编码')
+}
+/* ==== 组 0e：宿主 /state 附带只读标题投影 —— 启动首屏直接显示真实标题 ==== */
+{
+  const b = boot({ host: makeHost(['a', 'b'], { a: 'Alpha', b: 'Beta' }) })
+  const store = makeStore({ ids: [], byId: {}, phase: 'pending' })
+  const { keeper } = start(b, store)
+  await flush()
+  let st = keeper.getState()
+  assert(st.sessions.a.title === 'Alpha' && st.sessions.b.title === 'Beta', '本地会话列表 pending 时先用宿主 titles 显示真实标题（不等全量列表）')
+  assert(st.sessions.a.status === 'loading', '状态仍如实是 loading（标题先到不代表目录已就绪）')
+  /* DSH 客户端列表就绪后以实时列表为准（改名即时），宿主投影不覆盖新标题。 */
+  store.set({ ids: ['a', 'b'], byId: { a: row({ displayTitle: 'Alpha Fresh' }), b: row({ displayTitle: 'Beta' }) }, phase: 'ready' })
+  st = keeper.getState()
+  assert(st.sessions.a.title === 'Alpha Fresh', 'DSH 客户端列表标题优先于宿主启动投影')
+  assert(st.sessions.b.status === 'alive', '列表就绪后状态回 alive')
+  b.host.set(['a', 'b', 'm']); b.host.setTitles({ a: 'Alpha Fresh', b: 'Beta', m: 'Cached Missing' })
+  b.advance(5001); b.tick(); await flush()
+  st = keeper.getState()
+  assert(st.sessions.m && st.sessions.m.status === 'missing' && st.sessions.m.title === 'Cached Missing', '缺失标签仍可用宿主标题显示（绝不退回 id）')
+}
+{
+  const b = boot({ host: makeHost(['x'], { x: 'x', y: 42 }) })
+  const store = makeStore({ ids: [], byId: {}, phase: 'pending' })
+  const { keeper } = start(b, store)
+  await flush()
+  assert(keeper.getState().sessions.x.title === '', '宿主 titles 里等于 id/非字符串的值被过滤')
 }
 
 /* ==== 组 1：规则一——客户端零持久化、零本地集合 ==== */

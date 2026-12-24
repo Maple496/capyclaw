@@ -80,6 +80,7 @@ export const { name, inject, apply } = createPlugin({
 - 可选状态端口 `os.sessions`（0.1.28）：把 dsh 的 `sessionQuery`/`sessions`、`agents`、`workspaceRegistry`
   归一化成会话列表 / 运行判活 / 工作区与归属补登记，供顶栏标签真源这类宿主形态插件消费；
   宿主没接对应服务就不宣告能力（应用用 `requires` 门控），不泄漏 `sessionController`/`settings`。
+  另有可选读口 `sessionTitles(ids)`：按点名 id 读 `sessionTitle` / 持久化 `title` 投影，供顶栏首屏直接显示标题。
 - 原生工具接口 `native-tools@1`（0.1.29）：把 DSH 的 `ctx.tools.register` 工具（file_center 的
   `file_*` 这类进程内工具）声明成标准接口，宿主能力 `os.native-tools`；与面向 MCP 工具面的
   `tool-provider@1` 是两件事，不要混用。
@@ -98,4 +99,3 @@ disposer，返回值不可靠。漏登记时，关掉插件后内核里的记录
 
 加载器侧另有两条兜底：`mount()` 遇到 `disposed` / `failed` 的旧记录会先摘掉并尽力回收；
 `start` 失败清理完成后立即让出插件名。两者共同保证「关掉 → 再启用」可重复无数次。
-

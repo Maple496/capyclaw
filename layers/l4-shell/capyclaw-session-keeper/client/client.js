@@ -64,6 +64,7 @@ window.__ModuleLoader__.load({
       var feeds = {}         // id -> {source,un}
       var lastSig = null
       var disposed = false
+      var hostTitles = {}    // 宿主 /state 附带的只读标题投影（启动首屏用，DSH 列表就绪后以列表为准）
       /* 可选服务：缺席不阻塞激活，每次用时现取（服务可能晚于本插件就绪）。
          **按路径取**：0.3 的 Cordis traceable 代理按**完整路径**检查 inject，
          `ctx.get('uiSession').sessionStatus` 这一跳会抛
@@ -154,6 +155,10 @@ window.__ModuleLoader__.load({
         }
         return null
       }
+      function hostTitle(id) {
+        var t = hostTitles[id]
+        return (typeof t === 'string' && t && t !== id) ? t : ''
+      }
       /** uiSession.sessionStatus 的只读条目（awaiting / completionUnread / completionFailed）。 */
       function sessionStatusOf(pend, id) {
         if (!pend) return null
@@ -219,6 +224,7 @@ window.__ModuleLoader__.load({
         var now = Date.now()
         var pend = readPending()
         state.phase = snap.phase === 'pending' ? 'pending' : 'ready'
+        var listReady = snap.phase !== 'pending'
         state.beatAt = now
         state.activeId = null
         ;(snap.ids || []).some(function (id) {
@@ -231,9 +237,24 @@ window.__ModuleLoader__.load({
           var row = snap.byId[id]
           var prev = state.sessions[id]
           if (!row) {
+            if (!listReady) {
+              /* 本地列表还在加载：不误报 missing，标题未知时留空由 UI 显示占位，不显示会话 id。 */
+              next[id] = {
+                title: (prev && prev.title) || hostTitle(id) || '',
+                running: !!(prev && prev.running),
+                updatedAt: (prev && prev.updatedAt) || 0,
+                status: 'loading', lastBeat: now,
+                awaiting: !!(prev && prev.awaiting),
+                completed: !!(prev && prev.completed),
+                completedFailed: !!(prev && prev.completedFailed),
+                subagents: (prev && prev.subagents) || []
+              }
+              return
+            }
             forgetFeed(id)
             next[id] = {
-              title: (prev && prev.title) || id,
+              /* 真正消失：保留已加载的标题，绝不显示会话 id。 */
+              title: (prev && prev.title) || hostTitle(id) || '',
               running: false, updatedAt: (prev && prev.updatedAt) || 0,
               status: 'missing', lastBeat: now, awaiting: false,
               completed: false, completedFailed: false,
@@ -247,8 +268,12 @@ window.__ModuleLoader__.load({
           var act = (state.activity || {})[id] || {}
           var sst = sessionStatusOf(pend, id)
           var unread = !!(sst && sst.completionUnread)
+          /* DSH 的 displayTitle 末级回退是原始 id；不把内部编码露到顶栏。 */
+          var rowTitle = (row.displayTitle && row.displayTitle !== id) ? row.displayTitle : ''
+          if (!rowTitle && row.title && row.title !== id) rowTitle = row.title
           next[id] = {
-            title: row.displayTitle || row.title || (row.blank ? '新会话' : '会话'),
+            /* 标题优先级：DSH 客户端实时列表 > 宿主只读投影（启动首屏）> 占位。 */
+            title: rowTitle || hostTitle(id) || (row.blank ? '新会话' : '会话'),
             running: !!row.running, updatedAt: row.updatedAt || 0,
             status: stalled ? 'stalled' : 'alive', lastBeat: now,
             awaiting: !!(sst && sst.pendingInteraction),
@@ -293,6 +318,7 @@ window.__ModuleLoader__.load({
             retryAt = 0
             state.hostReady = true
             state.activity = (data && data.activity && typeof data.activity === 'object') ? data.activity : {}
+            hostTitles = (data && data.titles && typeof data.titles === 'object') ? data.titles : {}
             var ids = (data && Array.isArray(data.ids)) ? data.ids.filter(function (x) { return typeof x === 'string' && x }) : []
             adopt(ids)
           })

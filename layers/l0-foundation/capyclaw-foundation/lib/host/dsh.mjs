@@ -99,6 +99,42 @@ export function createDshHost(ctx) {
           }
           return normalized
         },
+        /** 只按点名的 id 读已有标题投影（活会话 sessionTitle.get / 冷会话投影缓存）。 */
+        async sessionTitles(ids) {
+          const wanted = new Set(Array.isArray(ids) ? ids.filter((id) => typeof id === 'string' && id) : [])
+          const projections = getService(ctx, 'sessionProjections')
+          if (!wanted.size || !projections || typeof projections.getProjectionsFromCache !== 'function') return {}
+          const source = listSource()
+          if (!source) return {}
+          let records
+          try {
+            records = await (typeof source.listSessions === 'function' ? source.listSessions() : source.list())
+          } catch { return {} }
+          const out = {}
+          const liveSessions = getService(ctx, 'sessions')
+          const titleService = getService(ctx, 'sessionTitle')
+          for (const record of Array.isArray(records) ? records : []) {
+            const header = record?.header ?? record
+            const id = header?.id ?? header?.sessionId
+            if (!wanted.has(id)) continue
+            wanted.delete(id)
+            try {
+              let title
+              const live = liveSessions && typeof liveSessions.get === 'function' ? liveSessions.get(id) : undefined
+              if (live && titleService && typeof titleService.get === 'function') {
+                const snap = titleService.get(live)
+                if (snap && typeof snap.title === 'string') title = snap.title
+              }
+              if (!title) {
+                const block = projections.getProjectionsFromCache(header, ['title'], { acceptLowerFormatVersion: true })
+                title = block && block.values ? block.values.title : undefined
+              }
+              if (typeof title === 'string' && title) out[id] = title
+            } catch { /* 单条缓存损坏不影响其他标签 */ }
+            if (!wanted.size) break
+          }
+          return out
+        },
         agentStatus: (id) => agentOf(id),
         listWorkspaces() {
           const list = workspaces()

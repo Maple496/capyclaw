@@ -536,7 +536,7 @@ window.__ModuleLoader__.load({
           var completed = !!info.completed && !running && !awaiting
           var completedFailed = !!info.completedFailed
           var subCount = (info.subagents || []).length
-          var title = info.title || '会话'
+          var title = info.title || (info.status === 'loading' ? '…' : '会话')
           var suffix = awaiting ? '（等待你的操作）' : running ? '（运行中）' : subCount > 0 ? '（' + subCount + ' 个子代理运行中）' : stalled ? '（疑似停滞）' : missing ? '（已消失）' : ''
           return e('div', {
             key: id,

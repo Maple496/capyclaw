@@ -91,7 +91,10 @@ apply 结束时的服务名快照，控制台可直接读回定位「哪一层�
 - `getState()`：`{phase, ids, activeId, sessions, beatAt}`。
   - `ids`：宿主权威投影（`state.ids` **只在 `adopt(ids)` 里赋值一次**，别处不得改）。
   - `activeId`：当前主会话（首个 `retainedBy.mainView>0`），只用于判活，不用于纳入。
-  - `sessions[id]`：`{title, running, updatedAt, status, awaiting, completed, completedFailed, lastBeat, subagents}`；`status ∈ alive|stalled|missing`；
+  - `sessions[id]`：`{title, running, updatedAt, status, awaiting, completed, completedFailed, lastBeat, subagents}`；`status ∈ loading|alive|stalled|missing`；
+    `loading` 表示本地 `sessions.list` 尚未就绪（DSH 启动先 `pending` 再拉全量摘要），此时保留已知标题、未知则留空，由 session-tabs 画占位条；
+    **绝不把会话 id/编码当标题**。标题优先级：DSH 客户端实时列表 > 宿主 `/state.titles` 只读投影（启动首屏，见 capyclaw-workbench）> 占位。
+    只有列表真正 `ready` 且目录里无此行才判 `missing`；`missing` 保留上次已加载的标题。
     `subagents`＝宿主 activity 投影里该会话的运行中子代理 id 数组（缺省 `[]`），只读、不用于纳入。
 
 ## 对内职责
@@ -99,7 +102,7 @@ apply 结束时的服务名快照，控制台可直接读回定位「哪一层�
    `adopt` 后对差集释放保活、对新集建立保活。
 2. **保活**：对投影内每个会话 `ctx.sessions.retain(id,{source:'sessionKeeper'})`；移出投影即释放。
 3. **判活**：`BEAT_MS=5000` 轮询 + 列表/状态变更即时补拍；页面隐藏暂停、回可见补一拍。
-   `missing`（目录消失）/`stalled`（running 且 `max(updatedAt, 实时流 liveAt)` 超 `STALL_MS=120000` 无进展）/`alive`；
+   `loading`（本地列表尚未就绪，不误报 missing）/`missing`（列表 ready 且目录消失）/`stalled`（running 且 `max(updatedAt, 实时流 liveAt)` 超 `STALL_MS=120000` 无进展）/`alive`；
    `awaiting` / `completed`（`completionUnread`：会话刚结束、用户尚未点开查看）/ `completedFailed`（`completionFailed`，失败未查看）都读 `uiSession.sessionStatus`，与原生会话行的状态点同源。
 
 常量：`BEAT_MS=5000`、`STALL_MS=120000`、`POLL_BACKOFF_MS=30000`；
@@ -136,9 +139,10 @@ apply 结束时的服务名快照，控制台可直接读回定位「哪一层�
   规则三：host admit 拒客户端 running、running reconciler 按 `agents.get().status` 判定且排除冷/子代理；
   规则三扩展：reconciler 沿 parentSession 上卷（`origin !== 'subagent'` 祖先）+ `getActivity`、
   host state 附 `activity: runningReconcile.getActivity()`、keeper 合并 subagents、tabs 画 cst-sub 徽标）。
-- `node test/regression.cjs`：**67 断言**（宿主真源替身 + fetch 桩 + 只记账的 localStorage 桩：
+- `node test/regression.cjs`：**93 断言**（宿主真源替身 + fetch 桩 + 只记账的 localStorage 桩：
   任何客户端写入即违规）。覆盖投影跟随/心跳零纳入/三动作转交/判活三态/liveAt 回蓝/
-  关空白归档且不包装 startSession/退避与 dispose/隐藏停表/宿主缺席置 `hostReady=false` 且不兜底。
+  启动时列表 pending ⇒ loading 占位且不显示会话 id、宿主 titles 首屏标题/DSH 实时列表优先于宿主投影/列表就绪立即回填标题/关闭空白归档且不包装 startSession/
+  退避与 dispose/隐藏停表/宿主缺席置 `hostReady=false` 且不兜底。
 - 宿主侧：`layers/l4-shell/capyclaw-workbench` 的 `test/tab-store.test.mjs`（真源与白名单四来源）、
   `host.test.mjs`（端点、拒客户端 running、持久化跨重启还原、补登记不加标签、规则三接线）、
   `running-tabs.test.mjs`（规则三 reconciler：真实 running/冷与子代理排除/幂等/懒解析；

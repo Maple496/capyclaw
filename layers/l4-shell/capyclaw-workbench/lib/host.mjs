@@ -48,6 +48,9 @@ function adaptSessions(sessions) {
   if (!sessions || typeof sessions.listSessions !== 'function') return null
   return {
     listSessions: () => sessions.listSessions(),
+    ...(typeof sessions.sessionTitles === 'function'
+      ? { sessionTitles: (ids) => sessions.sessionTitles(ids) }
+      : {}),
     /* AgentRegistry 形状：get(id) ⇒ {status}。os.sessions.agentStatus 是同一判据的端口化；
      * 宿主没接 agentStatus 时返回 null，让 reconciler 把 agentsReady=false 暴露出来（不静默）。 */
     agents: () => (typeof sessions.agentStatus !== 'function'
@@ -128,12 +131,24 @@ export function createWorkbenchHost({ config = {}, log = console, sessions = nul
 
     if (suffix === '/state') {
       if (req.method !== 'GET') return json(res, 405, { error: 'GET only' })
-      /* 只读投影：ids/rev 是唯一真源；activity 是附加只读元数据，不是第二份标签集合。 */
-      return json(res, 200, {
-        ...tabStore.list(),
-        activity: runningReconcile.getActivity(),
-        running: runningReconcile.getStatus(),
-      })
+      /* 只读投影：ids/rev 是唯一真源；titles/activity 是附加只读元数据，不是第二份标签集合。 */
+      const send = (out) => {
+        const latest = tabStore.list()
+        const titles = {}
+        if (out && typeof out === 'object') {
+          for (const id of latest.ids) {
+            if (typeof out[id] === 'string' && out[id]) titles[id] = out[id]
+          }
+        }
+        json(res, 200, {
+          ...latest,
+          titles,
+          activity: runningReconcile.getActivity(),
+          running: runningReconcile.getStatus(),
+        })
+      }
+      if (!port || typeof port.sessionTitles !== 'function') return send({})
+      return Promise.resolve().then(() => port.sessionTitles(tabStore.list().ids)).then(send, () => send({}))
     }
 
     const action = suffix && suffix.startsWith('/') ? suffix.slice(1) : null

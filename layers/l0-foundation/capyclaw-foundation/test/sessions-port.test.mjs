@@ -57,6 +57,47 @@ test('listSessions：没有 sessionQuery 时回退 sessions.list，两者都缺�
   })
 })
 
+test('sessionTitles：活会话读 sessionTitle，冷会话读 title 投影缓存，只查点名的 id', async () => {
+  const cacheCalls = []
+  const live = { id: 's-live' }
+  const host = createDshHost(ctxWith({
+    sessions: {
+      get: (id) => (id === 's-live' ? live : undefined),
+      list: () => { throw new Error('有 sessionQuery 时不应走 sessions.list') },
+    },
+    sessionTitle: { get: (session) => (session === live ? { title: 'Live Title' } : undefined) },
+    sessionQuery: {
+      async listSessions() {
+        return [
+          { header: { id: 's-live' }, live: true },
+          { header: { id: 's-cold' }, live: false },
+          { header: { id: 's-empty' }, live: false },
+          { header: { id: 's-other' }, live: false },
+        ]
+      },
+    },
+    sessionProjections: {
+      getProjectionsFromCache(header, keys, options) {
+        cacheCalls.push({ id: header.id, keys: [...keys], options })
+        if (header.id === 's-cold') return { values: { title: 'Cold Title' } }
+        if (header.id === 's-empty') return { values: { title: null } }
+        return { values: { title: 'Other Title' } }
+      },
+    },
+  }))
+  assert.deepEqual(await host.sessions().sessionTitles(['s-live', 's-cold', 's-empty', 's-missing']), {
+    's-live': 'Live Title',
+    's-cold': 'Cold Title',
+  })
+  assert.deepEqual(cacheCalls.map((call) => call.id), ['s-cold', 's-empty'], '只对活会话没命中的点名 id 查缓存')
+  assert.deepEqual(cacheCalls[0].keys, ['title'])
+  assert.equal(cacheCalls[0].options.acceptLowerFormatVersion, true)
+
+  const noProjection = createDshHost(ctxWith({ sessionQuery: { listSessions: async () => [] } }))
+  assert.deepEqual(await noProjection.sessions().sessionTitles(['x']), {}, '投影服务缺席 ⇒ 空对象，不抛错')
+  assert.deepEqual(await noProjection.sessions().sessionTitles([]), {}, '空 id 列表不查任何服务')
+})
+
 test('agentStatus：agents.get(id).status 同步返回；缺服务或抛错时 undefined', () => {
   const host = createDshHost(ctxWith({ agents: { get: (id) => ({ id, status: id === 'run' ? 'running' : 'idle' }) } }))
   assert.equal(host.sessions().agentStatus('run'), 'running')
@@ -142,6 +183,7 @@ test('内核门面：宿主接入后委托到 sessions 访问器（纯数据透�
   const baseCapabilities = host.capabilities
   const sessions = {
     listSessions: async () => [{ id: 's1', live: true }],
+    sessionTitles: async (ids) => Object.fromEntries(ids.map((id) => [id, 'Title ' + id])),
     agentStatus: (id) => (id === 's1' ? 'running' : undefined),
     listWorkspaces: () => [{ path: 'C:/w1', sessionIds: ['s1'] }],
     attachSession: async (path, id) => path === 'C:/w1' && id === 's1',
@@ -152,6 +194,7 @@ test('内核门面：宿主接入后委托到 sessions 访问器（纯数据透�
   try {
     assert.equal(kernel.os.caps.has('os.sessions'), true)
     assert.deepEqual(await kernel.os.sessions.listSessions(), [{ id: 's1', live: true }])
+    assert.deepEqual(await kernel.os.sessions.sessionTitles(['s1']), { s1: 'Title s1' })
     assert.equal(kernel.os.sessions.agentStatus('s1'), 'running')
     assert.deepEqual(kernel.os.sessions.listWorkspaces(), [{ path: 'C:/w1', sessionIds: ['s1'] }])
     assert.equal(await kernel.os.sessions.attachSession('C:/w1', 's1'), true)

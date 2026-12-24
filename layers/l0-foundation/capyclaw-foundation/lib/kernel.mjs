@@ -219,6 +219,7 @@ export function createKernel(ctx, config = {}, options = {}) {
      *  宿主没接对应服务时能力不宣告（应用用 requires 门控）；不暴露 sessionController/settings。 */
     sessions: {
       listSessions: () => sessionsService().listSessions(),
+      sessionTitles: (ids) => sessionsService().sessionTitles?.(ids) ?? Promise.resolve({}),
       agentStatus: (id) => sessionsService().agentStatus(id),
       listWorkspaces: () => sessionsService().listWorkspaces(),
       attachSession: (workspacePath, sessionId) => sessionsService().attachSession(workspacePath, sessionId),
