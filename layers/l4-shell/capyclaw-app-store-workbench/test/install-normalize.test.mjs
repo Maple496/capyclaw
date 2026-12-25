@@ -8,7 +8,7 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import { mkdtempSync, mkdirSync, readFileSync, writeFileSync, symlinkSync, existsSync } from 'node:fs'
-import { tmpdir } from 'node:os'
+import { homedir, tmpdir } from 'node:os'
 import path from 'node:path'
 import { classifyCliFailure, describeCliFailure } from '../lib/cli-diagnostics.mjs'
 import { createUrlBackend, createRegistry, verifyRemoved } from '../lib/sources.mjs'
@@ -46,7 +46,7 @@ test('分类器：process still running → PROFILE_BUSY；EPERM/package.json.lo
   const busy = classifyCliFailure({ stderr: 'dsh: plugin command failed: process 320096 (pnpm add) still running; diagnostics: /x/.plugin-manager/logs/operation-a/pnpm.log' })
   assert.equal(busy.code, 'PROFILE_BUSY'); assert.equal(busy.retryable, true); assert.match(busy.remedy, /等它结束/)
   for (const s of [
-    "EPERM: operation not permitted, open 'C:\\Users\\Administrator\\.dsh\\profiles\\desktop\\package.json.lock'",
+    `EPERM: operation not permitted, open '${path.join(homedir(), '.dsh', 'profiles', 'desktop', 'package.json.lock')}'`,
     'EBUSY: resource busy or locked, rmdir',
     "EPERM: operation not permitted, unlink 'C:\\...\\node_modules\\@capyclaw\\demo-suite\\package.json'",
   ]) {
