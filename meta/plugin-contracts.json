@@ -13,7 +13,7 @@
     {
       "kind": "package",
       "name": "@capyclaw/portal",
-      "reason": "窗口外壳已退役：主区舞台由 @capyclaw/portal-hud 独占，2026-11-30 从 core/broker 依赖与 profile 链接摘除；仅保留活动台账写入（recordActivity/closeServiceWindow），由 broker 与 foundation 按需动态 import，源码与发布保留。（合并自旧的两条 'portal' / '@capyclaw/portal'，同一包的第二次登记＝第二份真源。）"
+      "reason": "旧桌面弹窗外壳已退役并从包中删除（2026-12-24）；@capyclaw/portal 现仅为端口活动台账模块（recordActivity/readLedger），由 foundation 与 portal-hud-host 消费，不再是独立窗口服务。"
     },
     {
       "name": "@capyclaw/chat-dock",
@@ -28,7 +28,7 @@
     {
       "name": "@capyclaw/wall-workbench",
       "kind": "package",
-      "reason": "已退役（2026-12-11，随 ../capyclaw-app-suites/layers/l3-suites/wall 删除）；框架内置墙亦于 2026-12-16 退役，主区空态选择器由应用商店套件（app-store-workbench，config.idleDefault:true）承担"
+      "reason": "已退役（2026-12-11，wall 套件随 app 套件迁出本仓后删除）；框架内置墙亦于 2026-12-16 退役，主区空态选择器由应用商店套件（app-store-workbench，config.idleDefault:true）承担"
     },
     {
       "name": "@capyclaw/caption-map-macos",
@@ -64,14 +64,6 @@
       "status": "installed",
       "readers": "全部应用插件",
       "note": "ABI 门面：能力探测 + 描述符 + loader"
-    },
-    {
-      "kind": "ctx-service",
-      "name": "capyclawCore",
-      "owner": "@capyclaw/core",
-      "status": "installed",
-      "readers": "诊断/排障（ctx.reflect.get）",
-      "note": "公共基建声明的聚合视图：哪些行已挂上、哪些缺失；只读诊断，不装配能力"
     },
     {
       "kind": "ctx-service",
@@ -120,14 +112,6 @@
       "status": "installed",
       "readers": "@capyclaw/session-tabs",
       "note": "受管会话保活 + 标签投影读取；唯一 UI 会话状态消费者"
-    },
-    {
-      "kind": "ctx-service",
-      "name": "captionExtra",
-      "owner": "@capyclaw/caption-map",
-      "status": "installed",
-      "readers": "@capyclaw/session-tabs",
-      "note": "caption-map 预留的挂载槽（其它 UI 往标题栏塞元素）"
     },
     {
       "kind": "window-global",
@@ -214,14 +198,6 @@
       "status": "installed",
       "readers": "portal-hud client",
       "note": "舞台注册表 + claim/state 端点"
-    },
-    {
-      "kind": "http-prefix",
-      "name": "/dsh-plugin-drop",
-      "owner": "@capyclaw/plugin-drop",
-      "status": "installed",
-      "readers": "插件页",
-      "note": "拖拽安装"
     },
     {
       "kind": "http-prefix",

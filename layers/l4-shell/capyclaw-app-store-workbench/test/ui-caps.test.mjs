@@ -34,7 +34,7 @@ test('能力 chip：description 引号/尖括号被转义（属性安全）', ()
   assert.ok(html.includes('title="说&quot;你好&quot; &lt;b&gt;&amp;&lt;/b&gt;"'))
 })
 
-test('能力 chip：catalog 真实数据渲染无 [object Object]；两处详情都走 capChip', () => {
+test('能力 chip：catalog 真实数据渲染无 [object Object]；openDetail 走 capChip', () => {
   const catalog = JSON.parse(readFileSync(path.join(HERE, '..', 'lib', 'catalog.json'), 'utf8'))
   for (const app of catalog.apps) {
     for (const c of app.capabilities || []) {
@@ -43,6 +43,6 @@ test('能力 chip：catalog 真实数据渲染无 [object Object]；两处详情
       if (typeof c === 'object' && c.title) assert.ok(html.includes(`>${esc(c.title)}<`), `${app.id} 应显示 title`)
     }
   }
-  assert.equal((src.match(/\.map\(capChip\)/g) || []).length, 2, 'openDetail 与 openWallDetail 都应走 capChip')
+  assert.equal((src.match(/\.map\(capChip\)/g) || []).length, 1, '只剩 openDetail 走 capChip（展示墙详情已删除）')
   assert.ok(!src.includes('${esc(c)}</span>'), '旧 bug 渲染不得残留')
 })

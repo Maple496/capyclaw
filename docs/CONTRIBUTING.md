@@ -81,6 +81,9 @@ npm run test:build
 # 内核单测（ABI / loader / 适配器）
 npm run test:foundation
 
+# 改了导出面 / ABI / visibility.js / tool-host / suite-kit 后：跨仓契约回归
+npm run verify:consumer -- --app-repo ../capyclaw-app-suites
+
 # 稳定交付闸：以上全部 + e2e L1–L5（离线、确定性）
 npm run check
 

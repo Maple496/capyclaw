@@ -34,8 +34,9 @@ npm run bootstrap -- --full
 
 ```bash
 npm run assemble:framework  # 拼装框架产物 → artifacts/framework/package
-npm run check              # 构建漂移 + exports/patches/foundation + 产物位置与新鲜度 + registry 一致性 + npm 清单
+npm run check              # 构建漂移 + exports/patches/foundation + 仓界闸 + 产物位置与新鲜度 + registry 一致性 + npm 清单
 npm run test:all           # 框架全部包的测试（按 package 逐个 npm test）
+npm run verify:consumer -- --app-repo ../capyclaw-app-suites   # 跨仓契约回归（见下节）
 npm run release:framework  # 框架包：装配 → pack → 自包含闸 → 真机验证（不发布）
 ```
 
@@ -45,6 +46,25 @@ npm run release:framework  # 框架包：装配 → pack → 自包含闸 → �
 > 套件的构建、e2e 七层验证、真浏览器验收不在这里：它们在独立仓
 > `../capyclaw-app-suites`（用该仓自己的 `npm run build:ppt` / `test:e2e` 等命令）。
 > 本仓 `test:all` 只覆盖框架包。
+
+### 框架 ↔ app 套件：跨仓契约回归（一条命令）
+
+框架仓的 `check` / `test:all` 是自洽的，不依赖兄弟目录；但只要改了导出面、ABI、
+`visibility.js`、tool-host / suite-kit 这类消费者依赖的入口，就要额外验证 app 仓还接得上。
+这就是 `verify:consumer` 的职责（依赖方向仍是 套件仓 → 框架产物，消费者路径必须显式给）：
+
+```bash
+npm run verify:consumer -- --app-repo ../capyclaw-app-suites
+# 等价于：① assemble:framework 拼装本仓产物
+#        ② 静态核对消费者源码里每个 @capyclaw/* import 都能在本仓产物 exports 中解析
+#        ③ 在消费者仓跑 link:framework（CAPYCLAW_FRAMEWORK_PACKAGE 指向本仓产物）
+#        ④ 在消费者仓跑 npm test（可换脚本或跳过）
+```
+
+常用变体：`--skip-build`（用现有产物）、`--consumer-script test:scripts`（只跑契约脚本测试，
+可重复给多个脚本）、`--skip-tests`（只查 ABI 解析与链接）、`--no-link`（不动消费者依赖）。
+边界与契约细节见 [reference/app-consumer-contract.md](reference/app-consumer-contract.md)；
+`npm run check:decoupling` 会禁止框架代码/配置再出现套件仓目录名或 app 专属材料。
 
 行尾：仓库以 `.gitattributes` 锁定 `eol=lf`（lock 的 sha256 与 build --check 的
 字节级比对都依赖确定行尾；Windows 上 `core.autocrlf=true` 的检出会破坏一致性）。

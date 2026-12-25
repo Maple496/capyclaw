@@ -322,10 +322,10 @@ function sessionCtx(sid) {
 }
 function deferredFetch() {
   const calls = []
-  const fn = () => {
+  const fn = (url) => {
     let resolve
     const promise = new Promise((r) => { resolve = r })
-    const entry = { promise, resolve: (body) => resolve({ ok: true, json: () => Promise.resolve(body) }) }
+    const entry = { url: String(url || ''), promise, resolve: (body) => resolve({ ok: true, json: () => Promise.resolve(body) }) }
     calls.push(entry)
     return promise
   }
@@ -449,6 +449,147 @@ test('PH-Leak-6 StageDriver：未卸载时 /state 正常写入（对照，防守
     assert.equal(internals.knownSurfaces()[0].title, 'NEW', '活着时这一探应正常写入')
     act(() => { root.unmount() })
   } finally { dom.restore() }
+})
+
+const RELOAD_PPT = { id: 'ppt-workbench', slug: 'ppt', title: 'PPT 工作台', path: '/capyclaw/ppt/', hasContent: false }
+const RELOAD_BROWSER = { id: 'browser-workbench', slug: 'browser', title: '浏览器工作台', path: '/capyclaw/browser/', hasContent: true }
+const RELOAD_SSH = { id: 'ssh-workbench', slug: 'ssh', title: 'SSH 远程连接', path: '/capyclaw/ssh/', hasContent: false }
+const RELOAD_STORE = { id: 'app-store-workbench', slug: 'app-store', title: '应用商店', path: '/capyclaw/store/', idleDefault: true, hasContent: true }
+function persistedStoreWindow(row, sid) {
+  return {
+    panels: {
+      [row.id]: { x: 708, y: 52, w: 560, h: 420, meta: { id: row.id, kind: 'surface', baseId: row.id, sessionId: sid, title: row.title, url: `/capyclaw/store/s/${sid}/`, path: row.path } },
+    },
+    order: [row.id],
+  }
+}
+
+test('重载恢复：会话有锁定模式就摆该工作台（无文档也显示），不保留上一页的应用商店', async () => {
+  const dom = installDom()
+  try {
+    const fetchMock = deferredFetch()
+    const internals = loadClient(null, fetchMock)
+    internals.store.set(persistedStoreWindow(RELOAD_STORE, 'S-prev'))
+    const container = dom.doc.createElement('div')
+    dom.doc.body.appendChild(container)
+    const root = createRoot(container)
+    act(() => { root.render(React.createElement(internals.StageDriver, { ctx: sessionCtx('S-lock') })) })
+    await act(async () => {
+      fetchMock.calls[0].resolve({ ok: true, sid: 'S-lock', mode: 'ppt', surfaces: [RELOAD_STORE, RELOAD_PPT] })
+      await flushMicrotasks()
+    })
+    const state = internals.store.get()
+    assert.deepEqual(state.order, ['ppt-workbench'], '锁定 ppt 优先于商店占位，hasContent:false 不拦默认主窗')
+    assert.equal(state.panels['ppt-workbench'].meta.sessionId, 'S-lock', '工作台直接指向当前会话')
+    assert.equal(state.panels['ppt-workbench'].meta.url, '/capyclaw/ppt/s/S-lock/', '地址按当前会话生成')
+    act(() => { root.unmount() })
+  } finally { dom.restore() }
+})
+
+test('重载恢复：锁定模式的工作台路由晚到时不烧自动摆窗机会，探到后仍摆它', async () => {
+  const dom = installDom()
+  try {
+    const fetchMock = deferredFetch()
+    const internals = loadClient(null, fetchMock)
+    internals.store.set(persistedStoreWindow(RELOAD_STORE, 'S-prev'))
+    const container = dom.doc.createElement('div')
+    dom.doc.body.appendChild(container)
+    const root = createRoot(container)
+    act(() => { root.render(React.createElement(internals.StageDriver, { ctx: sessionCtx('S-lock') })) })
+    await act(async () => {
+      fetchMock.calls[0].resolve({ ok: true, sid: 'S-lock', mode: 'browser', surfaces: [RELOAD_STORE, RELOAD_PPT] })
+      await flushMicrotasks()
+    })
+    assert.deepEqual(internals.store.get().order, [], '锁定的浏览器工作台暂未探通：先收掉上一页商店，不摆错窗')
+    await act(async () => {
+      fetchMock.calls[1].resolve({ ok: true, sid: 'S-lock', mode: 'browser', surfaces: [RELOAD_STORE, RELOAD_PPT, RELOAD_BROWSER] })
+      await flushMicrotasks()
+    })
+    assert.deepEqual(internals.store.get().order, ['browser-workbench'], '路由探到后自动摆出锁定工作台')
+    act(() => { root.unmount() })
+  } finally { dom.restore() }
+})
+
+test('重载恢复：会话没有锁定模式时只摆应用商店，不恢复上一页的其他工作台', async () => {
+  const dom = installDom()
+  try {
+    const fetchMock = deferredFetch()
+    const internals = loadClient(null, fetchMock)
+    internals.store.set(persistedStoreWindow(RELOAD_PPT, 'S-prev'))
+    const container = dom.doc.createElement('div')
+    dom.doc.body.appendChild(container)
+    const root = createRoot(container)
+    act(() => { root.render(React.createElement(internals.StageDriver, { ctx: sessionCtx('S-new') })) })
+    await act(async () => {
+      fetchMock.calls[0].resolve({ ok: true, sid: 'S-new', mode: '', surfaces: [RELOAD_PPT, RELOAD_STORE] })
+      await flushMicrotasks()
+    })
+    const state = internals.store.get()
+    assert.deepEqual(state.order, ['app-store-workbench'], '无锁定模式默认只显示应用商店')
+    assert.equal(state.panels['app-store-workbench'].meta.sessionId, 'S-new', '商店占位指向当前会话')
+    act(() => { root.unmount() })
+  } finally { dom.restore() }
+})
+
+test('启动竞态：先收到 no-sid 响应（含应用商店）不得摆商店；DOM 锁定 ssh 后只摆 ssh 工作台', async () => {
+  const dom = installDom()
+  const mo = installMutationObserverStub()
+  try {
+    const session = sessionNodeStub(dom)
+    session.sid = ''
+    const fetchMock = deferredFetch()
+    const internals = loadClient(null, fetchMock)
+    /* 早期会话服务也还没给出会话：与真实启动一致，sid 只能等 DOM 晚到。 */
+    const noSessionCtx = {
+      get(name) {
+        if (name === 'uiSession') return { adapter: { current: { getSnapshot: () => '' } } }
+        return null
+      },
+    }
+    const orders = []
+    const realSet = internals.store.set
+    internals.store.set = function (next) {
+      orders.push(((next && next.order) || []).slice())
+      return realSet(next)
+    }
+    const container = dom.doc.createElement('div')
+    dom.doc.body.appendChild(container)
+    const root = createRoot(container)
+    act(() => { root.render(React.createElement(internals.StageDriver, { ctx: noSessionCtx })) })
+    assert.equal(fetchMock.calls.length, 1, '启动早期只有轮询这一拍在探 /state')
+    assert.equal(fetchMock.calls[0].url, '/__portal_hud__/state', '会话未定：首拍不带 sid（宿主会回 no-sid 清单）')
+
+    /* 宿主对 no-sid 请求回全局列表：sid:''、mode:''、含 idleDefault 的应用商店（真实故障的响应形状）。 */
+    await act(async () => {
+      fetchMock.calls[0].resolve({ ok: true, sid: '', mode: '', surfaces: [RELOAD_STORE, RELOAD_SSH] })
+      await flushMicrotasks()
+    })
+    assert.deepEqual(internals.store.get().order, [], 'no-sid 响应不得自动打开应用商店或任何窗')
+    assert.equal(orders.length, 0, 'no-sid 响应期间不得发生任何开窗 / 改账本')
+    assert.equal(internals.knownView().kind, 'empty', 'no-sid 响应不得被写成某个会话的合法视图')
+
+    /* 随后正文节点挂出会话且该会话锁定 ssh：useActiveSession 经 MutationObserver 同拍认领。 */
+    act(() => {
+      session.sid = 'S-lock'
+      mo.instances[0].trigger()
+    })
+    assert.equal(fetchMock.calls.length, 2, 'sid 一出现立即探该会话的 /state')
+    assert.ok(fetchMock.calls[1].url.indexOf('/__portal_hud__/state?sid=S-lock') === 0, '立即探带当前请求 sid')
+    assert.deepEqual(internals.store.get().order, [], '合法视图未回前仍不拿 no-sid 清单摆商店')
+
+    await act(async () => {
+      fetchMock.calls[1].resolve({ ok: true, sid: 'S-lock', mode: 'ssh', surfaces: [RELOAD_STORE, RELOAD_SSH] })
+      await flushMicrotasks()
+    })
+    const state = internals.store.get()
+    assert.deepEqual(state.order, ['ssh-workbench'], '最终只摆会话锁定的 ssh 工作台')
+    assert.equal(state.panels['ssh-workbench'].meta.sessionId, 'S-lock')
+    assert.equal(state.panels['ssh-workbench'].meta.url, '/capyclaw/ssh/s/S-lock/')
+    assert.ok(orders.length >= 1, '合法响应后确实摆了锁定工作台')
+    assert.ok(orders.every((order) => order.indexOf('app-store-workbench') < 0),
+      '中间任何一次账本变化都没有出现应用商店（不是先摆商店再被覆盖）')
+    act(() => { root.unmount() })
+  } finally { mo.restore(); dom.restore() }
 })
 
 /* ── P1：EmbeddedPanel 让位判定降频 + 整页隐藏跳过布局遍历 ─────────────── */

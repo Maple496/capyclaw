@@ -57,6 +57,8 @@ function loadPlugin(options = {}) {
   let captured = null
 
   const g = globalThis
+  const dockState = options.dockState || null
+  const hasDocked = () => !!(dockState ? dockState.docked : options.docked)
   const storage = {
     _v: new Map(),
     getItem(key) { return this._v.has(key) ? this._v.get(key) : null },
@@ -88,7 +90,7 @@ function loadPlugin(options = {}) {
     hidden: false,
     documentElement: {
       /* 跨插件 DOM 契约：chat-slot 停靠时在 html 上写 data-capyclaw-chat-docked。 */
-      hasAttribute(name) { return !!options.docked && name === 'data-capyclaw-chat-docked' },
+      hasAttribute(name) { return hasDocked() && name === 'data-capyclaw-chat-docked' },
     },
     body: {
       style: {},
@@ -136,6 +138,9 @@ function loadPlugin(options = {}) {
   g.document.querySelector = (selector) => {
     if (selector.indexOf('_mainPanel') >= 0) return stageFrame
     if (selector === '[data-global-panel]') return globalPanelNode
+    if (selector.indexOf('data-sidebar-collapsed') >= 0 || selector.indexOf('data-sidebar-drawer') >= 0) {
+      return (options.collapsed || options.drawer) ? { nodeType: 1 } : null
+    }
     if (options.conversation) {
       if (selector === '[data-conversation-content]') return options.conversation.body
     }
@@ -147,6 +152,7 @@ function loadPlugin(options = {}) {
   }
   g.__ModuleLoader__ = { load({ id, factory }) { captured = { id, factory } } }
   g.window.__ModuleLoader__ = g.__ModuleLoader__
+  if (options.dockOwner) g.window.__CAPYCLAW_CHAT_DOCK_OWNER__ = '@capyclaw/chat-slot'
   g.fetch = () => Promise.resolve({ ok: true, status: 200, json: () => Promise.resolve(stateResponse) })
 
   /* 会话浮窗那一路要真的摸 DOM：装一个可选的假会话面板（钉住 / 收放 / 输入框几何都记在它身上）。 */
@@ -158,7 +164,7 @@ function loadPlugin(options = {}) {
         setProperty(key, value) { rootVars[key] = String(value) },
         getPropertyValue(key) { return rootVars[key] || '' },
       },
-      hasAttribute(name) { return !!options.docked && name === 'data-capyclaw-chat-docked' },
+      hasAttribute(name) { return hasDocked() && name === 'data-capyclaw-chat-docked' },
     }
     const created = []
     g.document.getElementById = (id) => created.find((one) => one.id === id) || null
@@ -314,7 +320,7 @@ test('只有一种形态：没有球、没有清单，舞台大脑只管摆窗',
   assert.equal(html, '')
 })
 
-test('默认就是主窗：只认会话绑定模式对应、且注册了的工作台；没绑定/没注册就不自己弹窗', () => {
+test('默认就是主窗：锁定模式只认对应且注册了的工作台；无锁定只走 idleDefault（这里没有就 null）', () => {
   const { internals } = boot()
   const { stateView, defaultSurfaceRow } = internals
   const sid = 'a1b2c3d4-0000-4000-8000-000000000000'
@@ -364,23 +370,56 @@ test('默认就是主窗：只认会话绑定模式对应、且注册了的工�
 
 })
 
-test('装载后这一下自己摆窗的判定：内容闸——有内容才摆，没内容露背景板；摆过 / 已有窗不再摆', () => {
+test('默认主窗：视图带 sid 只对同一会话有效；陈旧视图不选行，sid:"" 的注入视图可采用', () => {
+  const { internals } = boot()
+  const { defaultSurfaceRow } = internals
+  const sid = 'a1b2c3d4-0000-4000-8000-000000000000'
+  const locked = { kind: 'list', mode: 'ssh', surfaces: [{ id: 'ssh-workbench', slug: 'ssh', path: '/capyclaw/ssh/' }], sid }
+  assert.equal(defaultSurfaceRow(locked, sid).one.id, 'ssh-workbench', '同会话视图正常选中锁定模式工作台')
+  assert.equal(defaultSurfaceRow(locked, 'other-session'), null, '旧会话视图不得用于新会话')
+  assert.equal(defaultSurfaceRow(locked, ''), null, '会话未定时不得用带 sid 的视图')
+
+  const injected = {
+    kind: 'list', mode: '', sid: '',
+    surfaces: [{ id: 'app-store-workbench', path: '/capyclaw/store/', idleDefault: true }],
+  }
+  assert.equal(defaultSurfaceRow(injected, sid).one.id, 'app-store-workbench', 'sid:"" 的注入视图与具体会话无关，可采用')
+
+  /* rememberSurfaces(rows, mode) 兼容旧调用：第二参可选 mode，写出 sid:'' 的通用 knownView。 */
+  const loaded = loadPlugin()
+  const api = loaded.moduleExports.__internals
+  api.rememberSurfaces([
+    STORE_IDLE_ROW,
+    { id: 'ssh-workbench', slug: 'ssh', title: 'SSH 远程连接', path: '/capyclaw/ssh/', hasContent: false },
+  ], 'ssh')
+  const view = api.knownView()
+  assert.equal(view.kind, 'list')
+  assert.equal(view.sid, '', '注入视图 sid 为空：与具体会话无关')
+  assert.equal(view.mode, 'ssh', '第二参 mode 写入 knownView')
+  assert.equal(api.defaultSurfaceRow(view, sid).one.id, 'ssh-workbench', '锁定 ssh → 选 ssh 工作台，不是 idleDefault')
+  api.rememberSurfaces([STORE_IDLE_ROW])
+  assert.equal(api.knownView().mode, '', '省略 mode 默认空串')
+  assert.equal(api.defaultSurfaceRow(api.knownView(), sid).one.id, 'app-store-workbench', '无锁定模式 → idleDefault')
+})
+
+test('装载后默认主窗判定：锁定模式优先（hasContent:false 不拦）、路由晚到不烧机会；摆过 / 已有窗不再摆', () => {
   const { internals } = boot()
   const { autoOpenPlan, stateView } = internals
   const sid = 'a1b2c3d4-0000-4000-8000-000000000000'
   const empty = { panels: {}, order: [], open: false }
   const list = stateView({ ok: true, mode: 'ppt', sessions: [], surfaces: [PPT] })
 
-  /* 这个会话绑定 ppt + 有内容（hasContent 非 false）+ 一扇没开 + 探得通：摆那扇，这一下之后不再试。 */
+  /* 这个会话锁定 ppt + 一扇没开 + 探得通：摆那扇，这一下之后不再试。 */
   const first = autoOpenPlan(empty, list, sid, false)
   assert.equal(first.pick.one.id, 'ppt-workbench')
   assert.equal(first.done, true)
 
-  /* 没内容（hasContent:false）：不摆窗，露出主题背景板；deck 可能稍后建出，下轮再试。 */
+  /* 没内容（hasContent:false）不改变默认主窗：锁定了 ppt 就显示 ppt，空态由工作台自己画。 */
   const noDeck = stateView({ ok: true, mode: 'ppt', sessions: [], surfaces: [Object.assign({}, PPT, { hasContent: false })] })
-  assert.deepEqual(autoOpenPlan(empty, noDeck, sid, false), { done: false, pick: null })
+  assert.equal(autoOpenPlan(empty, noDeck, sid, false).pick.one.id, 'ppt-workbench')
+  assert.equal(autoOpenPlan(empty, noDeck, sid, false).done, true)
 
-  /* 没报 hasContent 的工作台（browser/canvas）默认放行：绑定 browser 仍自动摆。 */
+  /* 没报 hasContent 的工作台（browser/canvas）同样按锁定模式自动摆。 */
   const plain = stateView({ ok: true, mode: 'browser', sessions: [], surfaces: [{ id: 'browser-workbench', title: '浏览器工作台', path: '/capyclaw/browser/' }] })
   assert.equal(autoOpenPlan(empty, plain, sid, false).pick.one.id, 'browser-workbench')
 
@@ -391,8 +430,10 @@ test('装载后这一下自己摆窗的判定：内容闸——有内容才摆�
   /* 模式锁随后认领到位：同一次装载下一轮仍能把窗摆出来。 */
   assert.equal(autoOpenPlan(empty, stateView({ ok: true, mode: 'ppt', surfaces: [PPT] }), sid, false).pick.one.id, 'ppt-workbench')
 
-  /* 绑定的脚本没注册：露聊天窗（done:true）。 */
-  assert.deepEqual(autoOpenPlan(empty, stateView({ ok: true, mode: 'browser', surfaces: [PPT] }), sid, false), { done: true, pick: null })
+  /* 绑定的工作台这一拍还没探活出来（启动路由晚挂载）：不烧机会，等它出现再摆；期间也不摆商店。 */
+  assert.deepEqual(autoOpenPlan(empty, stateView({ ok: true, mode: 'browser', surfaces: [PPT] }), sid, false), { done: false, pick: null })
+  const browserReady = stateView({ ok: true, mode: 'browser', surfaces: [PPT, { id: 'browser-workbench', title: '浏览器工作台', path: '/capyclaw/browser/' }] })
+  assert.equal(autoOpenPlan(empty, browserReady, sid, false).pick.one.id, 'browser-workbench')
 
   /* 会话还没认出来：等下一轮，别拿空 sid 摆窗。 */
   assert.deepEqual(autoOpenPlan(empty, list, '', false), { done: false, pick: null })
@@ -419,7 +460,7 @@ test('空态选择器（idleDefault）：空态兜底摆选择器；真实模式
   const pick = defaultSurfaceRow(idle, sid)
   assert.equal(pick.one.id, 'example-workbench', '空态兜底挑 idleDefault 那扇')
   assert.equal(pick.surface, true)
-  assert.equal(autoOpenPlan(empty, idle, sid, false).pick.one.id, 'example-workbench', '内容闸放行就自动摆空态选择器')
+  assert.equal(autoOpenPlan(empty, idle, sid, false).pick.one.id, 'example-workbench', '无锁定模式就自动摆空态选择器')
   assert.equal(autoOpenPlan(empty, idle, sid, false).done, true)
 
   /* 空态但没注册 idleDefault 套件：露聊天窗（不硬塞普通工作台）。 */
@@ -431,9 +472,9 @@ test('空态选择器（idleDefault）：空态兜底摆选择器；真实模式
   assert.equal(defaultSurfaceRow(claimed, sid).one.id, 'ppt-workbench', 'mode=ppt 压过 idleDefault')
   assert.equal(autoOpenPlan(empty, claimed, sid, false).pick.one.id, 'ppt-workbench')
 
-  /* 墙的内容闸：hasContent:false 时也不摆（等下一轮），与真实工作台同一条闸。 */
+  /* 无锁定模式时应用商店是默认主窗：内容标志不把占位页挡掉。 */
   const wallNoContent = stateView({ ok: true, mode: '', surfaces: [Object.assign({}, WALL, { hasContent: false })] })
-  assert.deepEqual(autoOpenPlan(empty, wallNoContent, sid, false), { done: false, pick: null })
+  assert.equal(autoOpenPlan(empty, wallNoContent, sid, false).pick.one.id, 'example-workbench')
 
   /* 只注册了墙、没别的工作台：空态照样摆墙（选择器列出空清单也是合法空态）。 */
   const onlyWall = stateView({ ok: true, mode: '', surfaces: [WALL] })
@@ -652,6 +693,30 @@ test('全局面板显式判据：读不到 layout 服务时退回 DOM 的 [data-
   assert.equal(mainShowingOtherPage(), false, '主区子节点为空 → 不让位')
 })
 
+test('主区舞台让位判据：侧栏折叠 / 抽屉 / 停靠尚未回来时隐藏，停靠回来才恢复', () => {
+  const plain = boot()
+  assert.equal(plain.internals.stageVisibleNow(), true, '正常停靠布局下舞台可见')
+  assert.equal(plain.internals.stageYieldsToNativeChat(), false)
+
+  const collapsed = boot({ collapsed: true })
+  assert.equal(collapsed.internals.stageVisibleNow(), false, '点「折叠侧栏」后舞台让位，不压原生聊天')
+  assert.equal(collapsed.internals.stageYieldsToNativeChat(), true)
+
+  const drawer = boot({ drawer: true })
+  assert.equal(drawer.internals.stageVisibleNow(), false, '抽屉形态同样让位')
+
+  const fresh = boot({ dockOwner: true, docked: false })
+  assert.equal(fresh.internals.stageVisibleNow(), true, '首次装载还没停靠过（空白会话 / hero）保持旧行为，空态商店照常显示')
+
+  const dockState = { docked: true }
+  const docked = boot({ dockOwner: true, dockState })
+  assert.equal(docked.internals.stageVisibleNow(), true, '侧栏展开、chat-slot 停靠完成时显示')
+  dockState.docked = false
+  assert.equal(docked.internals.stageVisibleNow(), false, '停靠过的会话一旦停靠标记消失（折叠后刚展开）先让位，避免 45% 叠影')
+  dockState.docked = true
+  assert.equal(docked.internals.stageVisibleNow(), true, 'chat-slot 重新停靠后恢复显示')
+})
+
 /**
  * 给原生兜底空态选择器用例装一套够用的假 DOM：可增删子节点、带 style/属性，fake body 记账。
  * 只覆盖 ensureImperativeIdle 会走到的 API；测试结束调用 cleanup() 还原到极简夹具。
@@ -663,6 +728,7 @@ function installImperativeStageDom(options = {}) {
   const bodyChildren = []
   const created = []
   let globalPanel = !!options.globalPanel
+  let collapsed = !!options.collapsed || !!options.drawer
   let hostNode = null
   const sessionId = options.sessionId || ''
   if (options.emptyHost) {
@@ -742,6 +808,9 @@ function installImperativeStageDom(options = {}) {
   }
   doc.querySelector = (selector) => {
     if (selector === '[data-global-panel]') return globalPanel ? { nodeType: 1 } : null
+    if (selector.indexOf('data-sidebar-collapsed') >= 0 || selector.indexOf('data-sidebar-drawer') >= 0) {
+      return collapsed ? { nodeType: 1 } : null
+    }
     if (selector === '[data-capyclaw-embedded-host]') return hostNode
     if (selector === '[data-capyclaw-portal-fallback]') return null
     if (selector === '[data-conversation-content]') return sessionId ? { getAttribute: () => sessionId } : null
@@ -763,6 +832,7 @@ function installImperativeStageDom(options = {}) {
     stageLayer: () => bodyChildren.find((one) => one.getAttribute && one.getAttribute('data-capyclaw-stage-layer') !== null) || null,
     makeNode,
     setGlobalPanel(value) { globalPanel = !!value },
+    setCollapsed(value) { collapsed = !!value },
     setHost(node) { hostNode = node },
     cleanup() {
       delete doc.getElementById
@@ -782,6 +852,7 @@ function installImperativeStageDom(options = {}) {
 /* 应用商店那种 idleDefault 行：/state 里的形状（宿主半 mountToPath 已补尾斜杠）。 */
 const STORE_IDLE_ROW = { id: 'app-store-workbench', title: '应用商店', path: '/capyclaw/store/', slug: 'app-store', idleDefault: true, lastAt: '', hasContent: true }
 const PPT_PLAIN_ROW = { id: 'ppt-workbench', title: 'PPT', path: '/capyclaw/ppt/', slug: 'ppt', lastAt: '', hasContent: true }
+const SSH_LOCK_ROW = { id: 'ssh-workbench', title: 'SSH 远程连接', path: '/capyclaw/ssh/', slug: 'ssh', lastAt: '', hasContent: false }
 
 test('全局面板激活且没有可用 React 宿主：原生兜底占位不创建、已有则移除', () => {
   const loaded = loadPlugin()
@@ -861,6 +932,54 @@ test('原生兜底占位：会话 id 未定时不创建（不先显示空会话�
   api.rememberSurfaces([STORE_IDLE_ROW])
   api.ensureImperativeIdle()
   assert.equal(dom.idle(), null, '拿不到会话 id 就不画占位 iframe')
+  dom.cleanup()
+})
+
+test('折叠侧栏时原生兜底舞台直接隐藏，展开后恢复（不按 45% 叠在原生聊天上）', () => {
+  const loaded = loadPlugin()
+  const dom = installImperativeStageDom({ globalPanel: false, precreateIdle: true, sessionId: 'S-collapse', collapsed: true })
+  mount(loaded)
+  const api = loaded.moduleExports.__internals
+  api.rememberSurfaces([STORE_IDLE_ROW])
+  api.ensureImperativeIdle()
+  assert.equal(dom.idle(), null, '折叠态下旧占位被移除、不创建新占位')
+
+  dom.setCollapsed(false)
+  api.ensureImperativeIdle()
+  assert.ok(dom.idle(), '侧栏展开后原生兜底占位恢复')
+
+  dom.setCollapsed(true)
+  api.ensureImperativeIdle()
+  assert.equal(dom.idle(), null, '再次折叠立即隐藏')
+  dom.cleanup()
+})
+
+test('原生兜底默认主窗：锁定模式选 defaultSurfaceRow 选中的工作台（不是 idleDefault），并随选择更新 iframe', () => {
+  const loaded = loadPlugin()
+  const dom = installImperativeStageDom({ globalPanel: false, precreateIdle: false, sessionId: 'S-ssh' })
+  mount(loaded)
+  const api = loaded.moduleExports.__internals
+
+  /* 无锁定模式：先按 idleDefault 行画商店（向后兼容的旧行为不变）。 */
+  api.rememberSurfaces([STORE_IDLE_ROW, SSH_LOCK_ROW])
+  api.ensureImperativeIdle()
+  const idle = dom.idle()
+  assert.ok(idle, '无锁定模式时原生兜底仍采用 idleDefault 行')
+  const frame = idle.firstChild
+  assert.equal(frame.src, '/capyclaw/store/s/S-ssh/', '无锁定模式地址来自 idleDefault 行')
+
+  /* rememberSurfaces 第二参 mode='ssh'：锁定模式优先于 idleDefault，同一兜底节点换到 ssh 地址。 */
+  api.rememberSurfaces([STORE_IDLE_ROW, SSH_LOCK_ROW], 'ssh')
+  api.ensureImperativeIdle()
+  assert.equal(dom.idle(), idle, '仍是同一扇原生兜底节点（不重复创建）')
+  assert.equal(idle.firstChild, frame, '仍是同一个 iframe 节点')
+  assert.equal(frame.src, '/capyclaw/ssh/s/S-ssh/', '锁定模式选 ssh 工作台，不是应用商店')
+  assert.equal(frame.getAttribute('data-capyclaw-session'), 'S-ssh', '会话标记仍是当前会话')
+
+  /* 无锁定模式但没有 idleDefault 行：与正常路径同一个 defaultSurfaceRow → 选不出，收掉旧兜底节点。 */
+  api.rememberSurfaces([SSH_LOCK_ROW], '')
+  api.ensureImperativeIdle()
+  assert.equal(dom.idle(), null, '无锁定模式且无 idleDefault 行 → 收掉旧兜底节点')
   dom.cleanup()
 })
 

@@ -34,6 +34,7 @@
  *
  * host 是**窄接口**：working set 只有宿主服务包（webServer/toolHost/tools/systemPrompt/
  * assets/serviceHost），不含原生 ctx——应用拿不到 ctx 上的其它能力，装配知识留在内核。
+ * pluginManager 是新增的宿主插件管理服务（可选，供工作台热安装/卸载用；缺席时应用降级）。
  */
 import { AbiError, ERROR_CODES } from '../../abi/errors.mjs'
 import { CONTROL_MODES, controlModeHint } from '../../abi/control-mode.mjs'
@@ -56,6 +57,7 @@ function hostServices(ctx) {
     workspace: getService(ctx, 'workspace') || null,
     workStore: getService(ctx, 'workStore') || null,
     /* 直连套件（capyclaw/unkernel）解析数据目录/台账时需要的宿主 profile 服务。 */
+    pluginManager: getService(ctx, 'pluginManager') || null,
     profileContext: getService(ctx, 'profileContext') || null,
   }
 }
@@ -237,7 +239,7 @@ export function createWorkbenchAdapter({ log }) {
       const os = context?.os
       if (!os || !os.workbench) {
         throw new AbiError(ERROR_CODES.E_CAP_MISSING,
-          'os.workbench 不可用：workbench@1 需要 @capyclaw/core 提供内核端口',
+          'os.workbench 不可用：workbench@1 需要 @capyclaw/framework 装配的 @capyclaw/foundation 内核端口',
           { plugin: spec.name, capability: 'os.workbench' })
       }
       const ctx = context?.ctx

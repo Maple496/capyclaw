@@ -11,11 +11,11 @@ deepseekharness_dev/
 ├── layers/
 │   ├── l0-foundation/     # 基石包：foundation（ABI/端口）、plugin-kit、framework（发布外壳）
 │   ├── l1-drivers/        # 宿主驱动插件：tool-host、service-host、service-broker、asset-service、editor-host、gateway
-│   ├── l2-libraries/      # 库：core、suite-kit、document-workbench、window-kit、portal、portal-hud、host-shell
-│   └── l4-shell/          # 壳插件：workbench、session-keeper、session-tabs、skin-clean、file-center、chat-slot…
+│   ├── l2-libraries/      # 库：suite-kit、window-kit、portal（端口活动台账）
+│   └── l4-shell/          # 壳插件：workbench、session-keeper、session-tabs、skin-clean、file-center、chat-slot、应用商店…
 ├── tooling/
 │   ├── build/             # 框架拼装：assemble-framework.mjs（layers → artifacts/framework/package）
-│   └── tools/             # 开发工具：capyclaw-plugin-validator / capyclaw-plugin-release（私有）
+│   └── tools/             # 开发工具：capyclaw-plugin-validator
 ├── scripts/               # 仓库运维与闸：checks/ release/ test/ verify/
 ├── meta/                  # 清单：architecture / foundation.allowlist / plugin-contracts / registry / npm-table
 └── artifacts/framework/   # 拼装产物（npm 发布对象，勿手改）

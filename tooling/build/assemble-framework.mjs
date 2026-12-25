@@ -91,10 +91,33 @@ function memberRows(dir) {
   return rows
 }
 
-/** 汇总全部成员的行：同 id 必须完全一致，否则报错（两处真相 = 事故形状）。 */
-function collectRows(members) {
+/**
+ * 框架底座行：由 framework 包 `dsh.framework.baseRows` 声明（框架自带的基础服务行，
+ * 不依赖额外声明包）。与成员行同 id 时 name/config 必须完全一致，冲突即报错。
+ */
+function loadBaseRows(declaration) {
+  const raw = declaration?.dsh?.framework?.baseRows
+  if (raw === undefined) return []
+  if (!Array.isArray(raw)) throw new Error(`${FRAMEWORK_DIR}/package.json: dsh.framework.baseRows 必须是数组`)
+  return raw.map((row) => {
+    if (!row?.id || !row?.name) throw new Error(`${FRAMEWORK_DIR}/package.json: baseRows 行缺少 id 或 name`)
+    return {
+      id: row.id,
+      name: row.name,
+      ...(row.config === undefined ? {} : { config: row.config }),
+      ...(row.disabled === undefined ? {} : { disabled: row.disabled }),
+    }
+  })
+}
+
+/** 汇总底座行与全部成员的行：同 id 必须完全一致，否则报错（两处真相 = 事故形状）。 */
+function collectRows(members, baseRows = []) {
   const owners = new Map()
   const errors = []
+  for (const row of baseRows) {
+    if (owners.has(row.id)) errors.push(`底座行重复：${row.id}`)
+    else owners.set(row.id, { row, owner: 'framework baseRows' })
+  }
   for (const member of members) {
     for (const row of memberRows(member.dir)) {
       const current = owners.get(row.id)
@@ -204,7 +227,7 @@ function sourceFiles(dir) {
 
 /**
  * 成员目录索引：不猜目录名（`@capyclaw/capyclaw-workbench` 的目录是 `capyclaw/workbench`），
- * 而是扫 layers 各层（含一层子目录，如套件里的 workbench）与 layers，
+ * 而是扫框架各层（含一层子目录，如工作台子包），
  * 以 package.json 的 name 建 name → dir 的索引。
  */
 let PACKAGE_INDEX = null
@@ -222,7 +245,7 @@ function packageIndex() {
       /* 坏 package.json 不参与索引 */
     }
   }
-  for (const layer of [...BASE_LAYERS, 'l3-suites', 'l4-shell']) {
+  for (const layer of [...BASE_LAYERS, 'l4-shell']) {
     const layerDir = path.join(REPO_ROOT, 'layers', layer)
     if (!fs.existsSync(layerDir)) continue
     for (const entry of fs.readdirSync(layerDir, { withFileTypes: true })) {
@@ -255,13 +278,10 @@ function loadMembers(declaration) {
     if (!dir) throw new Error(`成员 ${name} 解析不到实体目录（layers/{l0..l4}/* 或 layers/*）`)
     /**
      * app 套件永远不进环境框架（用户规则：apps 独立安装）。
-     * 这里用结构判据而不是名单：实时发现的 app 声明与 l3-suites 层都不许当成员，
+     * 这里用结构判据而不是名单：带 app 声明的包不许当框架成员，
      * 否则「大套件」的形状会从后门回来，而且 app 的启用/停用会被框架绑死。
      */
     const rel = path.relative(REPO_ROOT, dir).split(path.sep).join('/')
-    if (rel.startsWith('layers/l3-suites/')) {
-      throw new Error(`成员 ${name} 位于 ${rel}：app 套件/工作台不得作为环境框架成员（apps 独立安装）`)
-    }
     if (fs.existsSync(path.join(dir, 'capyclaw.app.json'))) {
       throw new Error(`成员 ${name} 带 app 声明（${rel}/capyclaw.app.json）：app 套件保持独立安装`)
     }
@@ -276,15 +296,21 @@ export function assembleFramework({ check = false, quiet = false } = {}) {
   const declFile = path.join(FRAMEWORK_DIR, 'package.json')
   const declaration = readJson(declFile)
   const members = loadMembers(declaration)
-  const closure = closureOf(members)
+  const baseRows = loadBaseRows(declaration)
+  const baseMembers = baseRows.map((row) => {
+    const dir = resolveMemberDir(row.name)
+    if (!dir) throw new Error(`底座行 ${row.id} 的包 ${row.name} 解析不到实体目录（layers/{l0..l4}/*）`)
+    return { name: row.name, dir, pkg: readJson(path.join(dir, 'package.json')) }
+  })
+  const closure = closureOf([...members, ...baseMembers])
 
-  const { rows, errors } = collectRows(members)
+  const { rows, errors } = collectRows(members, baseRows)
   if (errors.length) throw new Error(`框架行冲突：\n- ${errors.join('\n- ')}`)
 
   const patchText = [
     '# 由 tooling/build/assemble-framework.mjs 生成，不要手改：',
     '# 行的唯一来源是每个成员包自己的 cordis.patch.yml，本文件只是汇总。',
-    '# 改成员或换行请改 package.json 的 dsh.framework.members / 成员包本身，然后重跑 npm run assemble:framework。',
+    '# 改成员/底座行请改 package.json 的 dsh.framework.members|baseRows 或成员包本身，然后重跑 npm run assemble:framework。',
     '',
     renderCordisPatch(rows, { header: false }),
   ].join('\n')
@@ -354,7 +380,10 @@ export function assembleFramework({ check = false, quiet = false } = {}) {
     author: declaration.author,
     license: declaration.license,
     publishConfig: declaration.publishConfig,
-    dependencies: Object.fromEntries(members.map((member) => [member.name, `^${member.pkg.version}`])),
+    dependencies: {
+      ...Object.fromEntries(baseMembers.map((member) => [member.name, `^${member.pkg.version}`])),
+      ...Object.fromEntries(members.map((member) => [member.name, `^${member.pkg.version}`])),
+    },
   }
   writeJson(path.join(FRAMEWORK_OUT, 'package.json'), outPkg)
   writeJson(path.join(FRAMEWORK_OUT, 'framework.json'), {

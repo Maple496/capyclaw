@@ -17,10 +17,10 @@
 >
 > **2026-12-16 切会话闪屏修复**：舞台宿主改挂应用内容框架（切会话不搬家、iframe 不重载）；让位判据收敛为 `globalPanelActive()` 单一真源（删除几何猜测）；session-tabs 看门狗最多续命 2 轮、临时探针已删。
 
-- **自动摆窗（按内容）**：装载后看「这个会话有没有内容」（宿主探工作台桥的 `/status` 的
-  `has_deck` / `has_content`），有内容才把**当前会话注册的工作台**直接铺满主区；没内容、或一个
-  工作台都没注册，就露出 dsh 自己的主题背景板、不弹窗。摆哪扇由注册表定（ppt/canvas/excel 类型无关），
-  不硬编码某个具体类型；
+- **自动摆窗（按会话锁定模式）**：每次重新加载，宿主 `/state` 的 `mode` 非空就显示同 slug 的已注册
+  工作台（即使 `hasContent:false`、路由晚到也会在后续轮询补上）；`mode` 为空才显示带 `idleDefault`
+  的空态选择器（现为应用商店）；都没有就露出 dsh 自己的主题背景板。摆哪扇**只由** `defaultSurfaceRow(view, sid)`
+  决定（ppt/canvas/ssh 等工作台类型无关），不硬编码某个具体类型；
 - **手动入口 = 点链接**：聊天里发布的产物链接（`/s/<会话id>/f|app/<名字>`、`/s/<会话id>/`）或
   工作台地址（`/capyclaw/<名字>/…`），点一下就开进主区舞台。这是一个**通用链接拦截**，按路径形状认，
   不为某个特例单开接口；修饰键 / 中键 / `download` / 跨源一律放行（要新标签就让你新标签）；
@@ -39,7 +39,7 @@
 
 > **0.4.0 删浮标（纯主区舞台）**：右下角浮标 + 页面清单整套删除（`badgeText` / `endpointLabel` /
 > `surfaceCount` / `panelGroups` / `hudHost` / 球与清单渲染）。舞台大脑从 `Hud` 改名 `StageDriver`，
-> **无界面**（渲染返回 `null`），只保留轮询 / 内容闸 / 换会话 / 发舞台。产物页与工作台的手动入口
+> **无界面**（渲染返回 `null`），只保留轮询 / 默认主窗 / 换会话 / 发舞台。产物页与工作台的手动入口
 > 改成通用链接拦截（`onStageLinkClick`）。副窗收起后的召回按钮（历史）由 `@capyclaw/chat-dock` 自己画，
 > 当前停靠件 chat-slot 不画召回按钮；本包已不再监听 `capyclaw:dock`（2026-12-03 删除死契约，装载不再挂 hello 重发）。宿主半 `/state` 删 `sessions` /
 > `updatedAt`，只回 `{ ok, sid, surfaces }`。
@@ -83,7 +83,7 @@ chat-slot 也 `require` 同一份；模块系统保证 provider 先装载且记�
 
 | 半块 | 干什么 | 注册 id（`shell.overlay`） |
 |---|---|---|
-| `StageDriver` | **无界面**舞台大脑：1.5s 轮询 `/__portal_hud__/state`、内容闸自动摆窗、换会话收/指窗、发舞台 | `capyclaw-portal-hud`（`order: 90`） |
+| `StageDriver` | **无界面**舞台大脑：1.5s 轮询 `/__portal_hud__/state`、按锁定模式 / `idleDefault` 自动摆窗、换会话收/指窗、发舞台 | `capyclaw-portal-hud`（`order: 90`） |
 | `PortalWindows` | 窗口层：账本 / `EmbeddedPanel`（页面一律嵌主区） | `capyclaw-portal-windows`（`order: 91`） |
 
 会话副窗那条注册（`capyclaw-portal-native`，`order: 93`）已随副窗搬去 chat-dock（现归档）；
@@ -130,8 +130,9 @@ chat-slot 也 `require` 同一份；模块系统保证 provider 先装载且记�
 
 带 `?sid=<会话id>` 时还会对每扇工作台探 `<path>s/<会话id><bridgePath>/status`（会话级，走工作台自己的会话
 dispatch），把 `has_deck` / `has_content` 译成行里的 `hasContent`（缓存 3s，比探活短，deck 中途建出要快认）；
-没带 sid 或探不到就默认 `true`。客户端的内容闸据此决定「这个会话要不要自动摆工作台」。响应里回 echo `sid`，
-客户端只认「为当前会话探过的那份」，防止换会话的旧数据动窗。
+没带 sid 或探不到就默认 `true`。客户端**不再**用 `hasContent` 决定摆不摆默认主窗（锁定模式就显示该工作台，
+空态由工作台自己画）。响应里回 echo `sid`：客户端只认「为当前请求会话探过的」那份，no-sid 响应只更新目录，
+不写入可供默认决策的 `knownView`；换会话后旧响应按 echo sid 丢弃。
 
 ## 挂载：一个插槽 + 一个 portal
 
@@ -177,16 +178,22 @@ containing block 就变成那一条容器——窗口会按「容器顶部 + y�
 | | 唯一形态 |
 |---|---|
 | 长什么样 | 那一页铺满主区（`inset: 0`）；会话被钉成副窗那半在 chat-dock |
-| 怎么进去 | 自动（内容闸摆窗）/ 点链接（链接拦截）/ `open()` / `place()` —— 所有开窗路一律 `layer: 'main'` |
+| 怎么进去 | 自动（按会话锁定模式 / `idleDefault` 摆窗）/ 点链接（链接拦截）/ `open()` / `place()` —— 所有开窗路一律 `layer: 'main'` |
 | 怎么出来 | 没有「出来」：外部 `api.close(id)` 关掉那扇窗，发空舞台，副窗释放回主区 |
 
-**默认就是主窗，且按内容自动摆**。装载后是否摆窗看「这个会话有没有内容」：宿主半对每个
-工作台探 `<path>s/<会话id><bridgePath>/status`（`bridgePath` 来自 `__host__` 自描述），把会话级 `has_deck` / `has_content` 译成行里的 `hasContent`
-（没报这个字段的工作台默认放行）。`autoOpenPlan` 只在 `hasContent !== false` 时把**注册的工作台**
-直接铺满主区（`defaultSurfaceRow` 只挑工作台，不挑会话产物；摆哪扇由注册表定，不硬编码类型）；
-没内容、或一个工作台都没注册，就不摆，露出 dsh 自己的主题背景板。内容稍后才建出来也没关系 ——
-内容闸没把「做过」记死，下一轮轮询探到有内容就会摆。那一下自动摆窗每次装载只做一次
-（`autoOpenSpent`），刷新算新的一次。
+**默认就是主窗，按会话锁定模式自动摆**。用户的规则：每次重新加载 DSH，会话有锁定模式就显示该模式的
+工作台（不受 `hasContent:false` 影响，路由晚到要在后续轮询补上）；只有没有锁定模式时才显示 `idleDefault`
+（应用商店）。选哪一扇只由唯一函数 `defaultSurfaceRow(view, sid)` 决定（`mode` 非空 → 同 slug 工作台；
+`mode` 空 → `idleDefaultRow`；无则 `null`；`view.sid` 非空时只对同一会话有效）。
+
+正常路径是 `StageDriver` 的 `[data, sid]` effect：`autoOpenPlan` 是**唯一**会自动调用
+`openPanelWith/openSurfaceWindow` 打开默认窗的路径（用户点链接 / `api.open` 除外）。换会话立即探与
+1.5s 轮询共用一个响应落点 `acceptState(body, requestedSid)`：请求带 sid 时只收 echo sid 相等的响应；
+no-sid 响应只更新 `knownSurfaces` 与原始数据，不写 `knownView`、不参与默认决策。路由 / 模式晚到
+不会把「做过」记死，下一轮探到就会摆。那一下自动摆窗每次装载只做一次（`autoOpenSpent`），刷新算新的一次。
+原生 DOM 兜底 `ensureImperativeIdle` 复用同一个 `defaultSurfaceRow(knownView, sid)`（`knownView` 来自
+最近一次合法 `/state` 或 `rememberSurfaces(rows, mode)` 注入的 `sid:''` 通用视图）；它画出的 iframe
+也按选中行的 path 拼 `/s/<sid>/`，选中的工作台变了就更新地址、视图陈旧就摘掉旧节点。
 
 摆窗 / 换页 / `place()` / 收窗 / 轮询末尾都走同一个 `emitStage()`：把账本顶层那扇主区窗的
 id 与矩形发出去（没有就发空舞台）。副窗（chat-dock）听到舞台自己钉 / 放，本包不碰副窗状态。
@@ -272,7 +279,7 @@ z 值 `auto` 的元素永远输给带层号的定位元素，所以这几枚会�
 
 判据不能用 `conversationShown()`：chat-dock 会把会话正文搬进侧栏副窗，那份
 `[data-conversation-content]` 脱离了 React 容器、宿主切页也卸不掉，于是「会话还在屏幕上」恒真，
-嵌入页永远不让位。现在的判据只剩**一条真源**——全局面板的显式信号 `globalPanelActive()`：
+嵌入页永远不让位。全局面板让位只认**一条真源**——全局面板的显式信号 `globalPanelActive()`：
 优先读布局服务的 `layout.panelInfo.getSnapshot().activePanelId !== null && !== undefined`
 （DSH 0.3 AppFrame 的 MainPanel 此时渲染 `data-global-panel`；chat-slot 的 `globalPanelActive` 用同一判据），
 读不到服务再退回 DOM 上的 `[data-global-panel]`。`mainShowingOtherPage()` 只是它的别名（对外
@@ -284,8 +291,8 @@ z 值 `auto` 的元素永远输给带层号的定位元素，所以这几枚会�
 
 - 占着（`globalPanelActive()` 为真）→ 宿主 `display: none`；回到会话（该信号为假）→ 再显示出来。
   用隐藏而不是卸载：回来时 iframe 不重载、deck 不丢。
-- 原生兜底占位（没挂上 React 宿主时那条路径，画的是清单里 idleDefault 行）的让位条件同样合并到
-  `globalPanelActive()` 一处，不再在插件页上叠出空态选择器。
+- 原生兜底占位（没挂上 React 宿主时那条路径，画 `defaultSurfaceRow(knownView, sid)` 选出的默认行）的
+  让位条件同样合并到 `globalPanelActive()` 一处，不再在插件页上叠出空态选择器。
 
 用户的原话：「为什么不能和原生的那个聊天窗口的行为一样呢? 该隐藏就隐藏?」
 
@@ -295,6 +302,28 @@ z 值 `auto` 的元素永远输给带层号的定位元素，所以这几枚会�
 （≈400ms，回来仍够快）；正在展示时保持每拍查（要尽快发现别页抢占）。500ms 重挂看门狗同样在
 隐藏时跳过 `isConnected` 检查。实测 60s 强制布局读：可见+已让位 300→150（−50%）、整页隐藏
 300→0（−100%）；正在展示且主区为会话/空壳时本就近乎 0 读，不受影响。
+
+### 折叠侧栏 / 抽屉形态：舞台整块让位给原生聊天（2026-12-24）
+
+点侧栏「折叠侧栏」（或进入抽屉形态）时，侧栏列不在，`@capyclaw/chat-slot` 会把聊天窗还原成
+DSH 原生布局并撤掉 `html[data-capyclaw-chat-docked]`，聊天占满整个主区。舞台若还显示，
+`stageRegion()` 量不到位于左侧的聊天列，就会退回「主区左 45% 起铺」的旧兜底——画面变成
+「左聊天、右商店、输入框横跨两半」。
+
+所以 `stageVisibleNow()` = `!globalPanelActive() && !stageYieldsToNativeChat()`，是宿主显示/隐藏
+舞台（含原生兜底占位）的唯一判据：
+
+- `stageYieldsToNativeChat()` 只认显式 DOM 契约：`data-sidebar-collapsed="true"` /
+  `data-sidebar-drawer`（与 chat-slot 的 `HOST_CONTRACT` 同一组标记）→ 让位；
+- chat-slot 在场（`window.__CAPYCLAW_CHAT_DOCK_OWNER__`）且**完成过停靠**（`chatDockSeen`
+  首次看到停靠标记时上锁）但 `data-capyclaw-chat-docked` 又不见了（折叠后刚展开的瞬间）→
+  也先让位，等它重新停靠再显示，避免展开瞬间闪一下 45% 叠影；从未停靠过的首次装载
+  （空白会话 / hero）保持旧行为，空态选择器照常显示；
+- 没装 chat-slot 的旧环境没有 owner 标记，行为不变（只认全局面板）。
+
+让位时宿主用 `display: none` 藏起来（iframe 不卸载、不重载），并摘掉
+`html[data-capyclaw-page-under-composer]` 把输入框底座底色还给原生聊天；展开并重新停靠后
+自动恢复。原生兜底占位（`ensureImperativeIdle`）走同一个 `stageVisibleNow()`。
 
 ### 工作台窗口为什么带会话
 
@@ -306,9 +335,10 @@ z 值 `auto` 的元素永远输给带层号的定位元素，所以这几枚会�
 `meta.sessionId` 与 `meta.url` 换成 B（`/capyclaw/ppt/s/B/`），键、几何、顺序都不动，舞台切到 B。
 改动前开的旧窗（meta 里没有 `kind`/`sessionId`）也一并指过来，路径与某个工作台对上就算它；
 会话产物窗走网关路径（`/s/<会话id>/f/…`），对不上，不会被误指。
-内容闸判定「这个会话没产物」**或「这扇窗所属的工作台已不在注册表里」**（`shownRow` 为空）时走
-`dropSurfaceWindows()`：把表面窗（含按 path 认出的旧窗）删掉，产物窗（`/s/<sid>/f/…`）不动。
-这保证卸载后 / 无内容的会话露出的是背景板，而不是一扇残留的旧窗。
+换会话后，摆着的窗既不是新会话的空态选择器（且新会话无锁定模式）、也不是新会话锁定的那扇工作台
+（含已不在注册表里，`shownRow` 为空），就走 `dropSurfaceWindows()`：把表面窗（含按 path 认出的旧窗）
+删掉，产物窗（`/s/<sid>/f/…`）不动；否则 `retargetSurfaces()` 把它指向新会话。这保证卸载后 /
+模式不符的会话露出的是背景板，而不是一扇残留的旧窗。
 
 ### 切换提速：同一工作台只换会话 → 就地换，不整页重载
 
@@ -396,8 +426,12 @@ GET /__portal_hud__/state?sid=<会话id>
 ——现由应用商店（`app-store-workbench`，`idleDefault:true`）提供。没装 idleDefault 套件的 profile，
 空态就是裸聊天窗。点选卡片仍走 `POST /__portal_hud__/claim { sid, kind }` 显式认领会话模式（explicit）。
 
-客户端的三条路（正常轮询 `defaultSurfaceRow` / 有限次重试兜底 / 原生 DOM 兜底 `ensureImperativeIdle`）
-统一只认 `idleDefaultRow(knownSurfaces)`，**不硬编码任何 app 地址**；清单没回来或没有 idleDefault 行就不画。
+客户端只有**一条默认选择规则**：`defaultSurfaceRow(view, sid)`（`mode` 非空 → 同 slug 工作台；`mode`
+为空 → `idleDefaultRow`；无则 `null`）。正常数据 effect 的 `autoOpenPlan` 与原生 DOM 兜底
+`ensureImperativeIdle` 都只消费它的结果，**不硬编码任何 app 地址**；清单 / 合法视图没回来或选不出就不画。
+`rememberSurfaces(rows, mode)` 向后兼容（第二参可选，默认 `''`），同时写出 `knownView`
+`{ kind:'list', mode, surfaces, sid:'' }`（空 sid 表示与会话无关的注入视图）；真实 `/state` 响应写入
+带 echo sid 的 `knownView`。原生兜底遇到真实视图的 `sid` 与当前会话不符时视为无效，不画并移除旧节点。
 
 宿主半的只读数据口只有 `/state` 这一条；认领口见上。曾经另有自诊口
 `POST/GET /__portal_hud__/diag`（内存留最近 40 条客户端上报），属临时诊断 —— 定位完成后
@@ -412,7 +446,7 @@ node --test --test-isolation=none test/effects.test.mjs
 node --test --test-isolation=none test/visibility.test.mjs
 ```
 
-本包共 **102 项**：几何、沙箱、
+本包共 **111 项**：几何、沙箱、
 单形态（读回即主区 / `place` 递 `normal` 也回不了浮窗 / 刷新不降级）、
 默认摆窗直接铺满主区且只挑工作台、内容闸（没产物删表面窗 / 产物窗不动）、换页几何继承、
 就地换会话判定（`sessionSwitchPlan` / `surfaceBaseAndSession`：同工作台只换会话段 → post，其余硬重载；
@@ -420,8 +454,9 @@ node --test --test-isolation=none test/visibility.test.mjs
 `emitStage` 载荷（有舞台发 id+矩形 / 收窗发空舞台）、`onDock`（只接 hello 重发舞台）、
 `ensureMainForm` 幂等、**无界面舞台大脑（渲染返回空）**、**通用链接拦截**（`parseStagePath` 认产物/会话页、
 `matchStageSurface` 前缀带边界、命中开进舞台、修饰键/中键/download/跨源/非链接放行）、
-**空态选择器按 idleDefault 行通用化**（不内置选择器地址 / 无 idle 行不画 / 原生兜底走同一行）、
-**让位只认全局面板显式信号**（骨架大盒子不算别页）、**舞台宿主挂在应用框架下**、
+**默认主窗单一选择**（锁定模式优先于 `idleDefault` / `hasContent:false` 不拦 / no-sid 响应不参与 /
+原生兜底走同一选择函数 / 不内置选择器地址）、
+**让位只认显式信号**（全局面板 `globalPanelActive` / 折叠侧栏与抽屉形态的 `stageYieldsToNativeChat`，骨架大盒子不算别页）、**舞台宿主挂在应用框架下**、
 `stageRegion` 瞬时为 null 不搬家 / 脱挂才重挂。
 可见性订阅（`visibility.js` 协议）与 effects 见对应测试文件。
 

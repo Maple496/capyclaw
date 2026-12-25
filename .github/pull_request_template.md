@@ -1,34 +1,32 @@
 ## 这个 PR 做了什么
 
-<!-- 一句话说明改动目的 -->
+<!-- 一句话说明改动目的。本仓只维护框架（@capyclaw/framework），app 套件不在本仓。 -->
 
 ## 改动落在哪一层
 
-> 本仓是插件工程，产物零手写。请勾选真实改动的位置——**reviewer 会据此决定看哪些文件**。
+> 本仓是框架工程，运行时源码按层组织、产物 gitignored。请勾选真实改动的位置——reviewer 会据此决定看哪些文件。
 
-- [ ] `layers/l3-suites/<id>/src/**` — 业务实现（唯一手写处）
-- [ ] `layers/l3-suites/<id>/build/build-plugin.mjs` — 本项目构建声明（端口 / 包外壳 / 套件 / skill 表）
-- [ ] `tooling/build/**` — 三项目共用流水线（改这里影响全部 bridge）
-- [ ] `layers/**` — 运行时基建（foundation / plugin-kit / 公共插件）
-- [ ] `layers/l4-shell/**` — 官方插件本体
-- [ ] `tooling/tools/**` `scripts/**` — 工具链与运维入口
-- [ ] `docs/**` `*.md` — 文档
+- [ ] `layers/l0-foundation/**` — 基石层（foundation / plugin-kit / framework bundle）
+- [ ] `layers/l1-drivers/**` — 宿主驱动（每个包提供一个 ctx 服务）
+- [ ] `layers/l2-libraries/**` — 被组合的库（suite-kit / portal / window-kit）
+- [ ] `layers/l4-shell/**` — 框架内置插件与呈现外壳
+- [ ] `tooling/build/**` `tooling/tools/**` — 框架构建与校验工具链
+- [ ] `scripts/**` — 框架自检、发布、探针
+- [ ] `meta/**` `docs/**` — 清单与文档
+- [ ] `.github/**` `*.md` — 治理模板与说明
 
 ## 生成物
 
-- [ ] 我已运行 `npm run build`，`layers/l3-suites/*/artifacts/**` 已随源码同步重生
-- [ ] `npm run check` 通过（产物零漂移 / 无未登记文件）
+- [ ] 已运行 `npm run assemble:framework`；`artifacts/framework/package`（gitignored 的拼装产物）与源码一致
+- [ ] `npm run check` 通过（含 `check:decoupling` 仓界闸与 `check:assemble:framework` 漂移检查）
 
-> `artifacts/**` 是 B 段生成物（`.gitattributes` 标记 `linguist-generated`）。
-> 它出现在本 PR 里是**预期**的——那是构建结果，不是手写内容。请优先审 `src/` 与 `tooling/build/`。
+> 本仓不提交任何构建产物；`artifacts/` 一律 gitignored。不要在本仓新增 app 套件源码、`capyclaw.app.json`
+> 或 `layers/l3-suites` —— `check:decoupling` 会直接判红。
 
 ## 验证
 
-- [ ] `npm run test:build`（渲染层 golden + 双入口一致）
-- [ ] `npm run test:foundation`（改了 foundation / ABI 时）
-- [ ] `npm run verify:delivery`（完整交付闸）
-- [ ] `npm run verify:standalone`（改了打包 / suite 拼装时）
+- [ ] `npm run test:all`（框架全部包的测试）
+- [ ] 改了导出面 / ABI / `visibility.js` / tool-host / suite-kit 等消费者依赖的入口：
+      `npm run verify:consumer -- --app-repo ../capyclaw-app-suites`
 - [ ] `npm run check:privacy`（未引入本机路径 / 真实邮箱 / 凭据；CI 会再跑一次）
-
-> 涉及 foundation 或 Host 契约的改动，须追加 `--with-install --with-browser --with-dsh`；
-> 本机无 dsh 时该层显示为「未验证」，不得表述为已通过。
+- [ ] `npm run check:repro`（改了构建链或依赖时：两次干净拼装指纹一致）

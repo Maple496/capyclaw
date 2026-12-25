@@ -1,14 +1,9 @@
 {
   "name": "@capyclaw/app-store-skill-store-guide",
-  "version": "0.1.0",
+  "version": "0.3.0",
   "description": "应用商店的技能包",
   "type": "module",
   "main": "plugin.mjs",
-  "repository": {
-    "type": "git",
-    "url": "git+https://github.com/Maple496/capyclaw.git",
-    "directory": "layers/l4-shell/capyclaw-app-store-skill-guide"
-  },
   "exports": {
     ".": "./plugin.mjs",
     "./package.json": "./package.json"
@@ -37,6 +32,11 @@
     "@capyclaw/foundation": "^0.1.29"
   },
   "license": "MIT",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/Maple496/capyclaw.git",
+    "directory": "layers/l4-shell/capyclaw-app-store-skill-guide"
+  },
   "publishConfig": {
     "access": "public"
   }

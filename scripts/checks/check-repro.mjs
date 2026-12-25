@@ -10,8 +10,8 @@
  *   任何一条不满足 ⇒ 报错退出（否则「同一条命令两台机器装出不同目录树」无从判定）。
  *
  * B 段 产物确定性（默认执行，可用 --no-build 跳过）：
- *   固定 SOURCE_DATE_EPOCH，完整跑两遍构建链（四桥 → assemble --all → assemble:framework），
- *   每遍开始前先删掉产物目录（artifacts/suites/<id>/package、artifacts/framework/package），
+ *   固定 SOURCE_DATE_EPOCH，完整跑两遍构建链（只拼装框架：assemble-framework），
+ *   每遍开始前先删掉产物目录（artifacts/framework/package），
  *   即两遍都是「从空目录开始」的干净构建；两遍都对产物目录树取指纹
  *   （相对路径 + sha256 + 大小），指纹必须完全一致。
  *   SOURCE_DATE_EPOCH 缺省 '0'。
@@ -201,8 +201,8 @@ function checkLockCoverage() {
 
 /* ---------------------------------------------------------------- B 段 */
 
-/* 2026-12-11 起 app 套件源码在独立项目（capyclaw-app-suites），本仓只复现框架产物：
- * 四桥 / 套件装配不再属于框架构建链，只保留 assemble-framework 这一步。 */
+/* 2026-12-11 起 app 套件已迁出本仓，本仓只复现框架产物：
+ * 套件构建/装配不属于框架构建链，只保留 assemble-framework 这一步。 */
 const BUILD_STEPS = (() => [
   { label: '框架装配', cwd: ROOT, args: [path.join(ROOT, 'tooling/build/assemble-framework.mjs')] },
 ])()
@@ -211,14 +211,6 @@ function artifactDirs() {
   const dirs = []
   const framework = path.join(ROOT, 'artifacts/framework/package')
   if (fs.existsSync(framework)) dirs.push(framework)
-  const suitesRoot = path.join(ROOT, 'artifacts/suites')
-  if (fs.existsSync(suitesRoot)) {
-    for (const entry of fs.readdirSync(suitesRoot, { withFileTypes: true })) {
-      if (!entry.isDirectory()) continue
-      const target = path.join(suitesRoot, entry.name, 'package')
-      if (fs.existsSync(target)) dirs.push(target)
-    }
-  }
   return dirs
 }
 

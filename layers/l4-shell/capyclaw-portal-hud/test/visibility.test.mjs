@@ -159,12 +159,15 @@ function installStage(dom) {
   frame.style.position = 'relative'
   frame.getBoundingClientRect = () => ({ left: 0, top: 0, width: 1280, height: 800, right: 1280, bottom: 800 })
   dom.doc.body.appendChild(frame)
-  const state = { frame, globalPanel: false, panelReads: 0 }
+  const state = { frame, globalPanel: false, panelReads: 0, collapsed: false, drawer: false }
   dom.doc.querySelector = (selector) => {
     if (selector.indexOf('_mainPanel') >= 0) return state.frame
     if (selector === '[data-global-panel]') {
       state.panelReads++
       return state.globalPanel ? { nodeType: 1 } : null
+    }
+    if (selector.indexOf('data-sidebar-collapsed') >= 0 || selector.indexOf('data-sidebar-drawer') >= 0) {
+      return (state.collapsed || state.drawer) ? { nodeType: 1 } : null
     }
     return null
   }
@@ -403,6 +406,52 @@ test('visibility：WINDOW_KIT.visibility 缺失时退回原 display 轮询（不
     assert.equal(postedStates(iframe).length, 0, '缺失时不发 visibility 信号')
     act(() => { root.unmount() })
     assert.ok(ins.timers.every((t) => t.cleared), '卸载清全部定时器')
+  } finally { dom.restore() }
+})
+
+/* ── 6b. 折叠侧栏：主区舞台让位给原生聊天；展开且重新停靠后恢复 ─────────── */
+test('visibility：折叠侧栏时舞台直接隐藏并撤掉输入框底色属性，展开停靠回来后恢复（iframe 不重载）', () => {
+  const dom = installDom()
+  const ins = instrument(dom)
+  try {
+    const stage = installStage(dom)
+    /* chat-slot 在场：初始已停靠。 */
+    dom.win.__CAPYCLAW_CHAT_DOCK_OWNER__ = '@capyclaw/chat-slot'
+    dom.doc.documentElement.setAttribute('data-capyclaw-chat-docked', '')
+    const stub = makeVisibilityStub()
+    const internals = loadClient({ ...WINDOW_KIT_MODULE, visibility: stub.visibility })
+    const container = dom.doc.createElement('div')
+    dom.doc.body.appendChild(container)
+    const root = createRoot(container)
+    act(() => { root.render(React.createElement(internals.EmbeddedPanel, null, React.createElement(internals.PortalWindow, { one: ONE }))) })
+    const frame = stage.frame
+    const iframe = findStageTag(dom, 'IFRAME')
+    const host = hostOf(frame)
+    const driver = stub.calls.created[0].driver
+    assert.equal(internals.stageVisibleNow(), true, '停靠态舞台可用')
+    assert.equal(host.style.display, 'block', '默认显示')
+    assert.equal(dom.doc.documentElement.hasAttribute('data-capyclaw-page-under-composer'), true, '显示时摘掉输入框底座底色')
+
+    /* 点「折叠侧栏」：DSH 立 data-sidebar-collapsed，chat-slot 撤掉停靠标记并还原原生聊天。 */
+    stage.collapsed = true
+    dom.doc.documentElement.removeAttribute('data-capyclaw-chat-docked')
+    act(() => { driver.tick() })
+    assert.equal(host.style.display, 'none', '折叠后舞台直接隐藏，不再按 45% 叠在聊天上')
+    assert.equal(dom.doc.documentElement.hasAttribute('data-capyclaw-page-under-composer'), false, '隐藏后把输入框底座底色还给原生聊天')
+    assert.equal(findStageTag(dom, 'IFRAME'), iframe, '藏起来不卸载 iframe，展开不丢页面状态')
+
+    /* 展开：侧栏动作已撤销，但 chat-slot 停靠标记还没回来 → 继续等，不闪 45%。 */
+    stage.collapsed = false
+    act(() => { driver.tick(); driver.tick() })
+    assert.equal(host.style.display, 'none', '停靠标记未回来前仍不显示')
+
+    /* chat-slot 重新停靠 → 舞台恢复。 */
+    dom.doc.documentElement.setAttribute('data-capyclaw-chat-docked', '')
+    act(() => { driver.tick(); driver.tick() })
+    assert.equal(host.style.display, 'block', '重新停靠后舞台恢复')
+    assert.equal(dom.doc.documentElement.hasAttribute('data-capyclaw-page-under-composer'), true, '恢复后再摘底座底色')
+    assert.equal(findStageTag(dom, 'IFRAME'), iframe, '同一 iframe 节点，不重载')
+    act(() => { root.unmount() })
   } finally { dom.restore() }
 })
 

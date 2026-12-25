@@ -1,15 +1,15 @@
 {
   "name": "@capyclaw/portal",
   "version": "0.1.17",
-  "description": "DSH 基础设施标准件：服务就绪后把它的页面弹成置顶小窗（Edge/Chromium app 窗口 + Win32 几何/置顶），业务插件只需在 services.json 里声明 window。",
+  "description": "DSH 端口活动台账：记录被操作过的服务（id/URL/标题/次数），供主区舞台补活动信息；不弹窗、不写窗口代码。",
   "type": "module",
-  "main": "./lib/index.mjs",
+  "main": "./lib/ledger.mjs",
   "exports": {
-    ".": "./lib/index.mjs",
+    ".": "./lib/ledger.mjs",
     "./package.json": "./package.json"
   },
   "files": [
-    "lib/",
+    "lib/ledger.mjs",
     "README.md"
   ],
   "scripts": {
@@ -30,8 +30,8 @@
   "keywords": [
     "dsh",
     "dsh-plugin",
-    "window",
-    "portal"
+    "activity",
+    "ledger"
   ],
   "bugs": {
     "url": "https://github.com/Maple496/capyclaw/issues"

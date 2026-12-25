@@ -1,11 +1,10 @@
 #!/usr/bin/env node
 /**
- * 层间依赖闸：把「五层 + 只允许自上而下」从文档约定变成可执行检查。
+ * 框架层间依赖闸：把「框架四层 + 工具层，只允许自上而下」从文档约定变成可执行检查。
  *
  * 单一真源：`meta/architecture.json`
  *   - layers：层定义（id/rank/path）；包按最深匹配路径归层，不另存成员表
- *   - rules：同层规则、L3 跨 app 隔离、工具层 id
- *   - ignoredPaths：未准入占位（例如 .gitignore 里的 ink）
+ *   - rules：工具层 id
  *   - exceptions：逐条豁免（from → to，reason + until），阶段到期自动变红
  *
  * 判定范围：`layers/**` 与 `tooling/**` 下的包。`test/`、`fixtures/`、`build/`、
@@ -17,10 +16,11 @@
  *
  * 规则（rank 越大越靠上，依赖只能从 rank 大指向 rank 小）：
  *   - 逆向依赖（下层 import 上层）一律违规；
- *   - 同层默认允许；L3 例外——不同 app 目录之间禁止互相 import（同一 app 的成员包允许）；
+ *   - 同层允许（框架包之间可互相引用）；
  *   - 运行期任何层不得 import tooling/ 或 scripts/（构建工具只能在构建期使用）；
  *   - 任何层不得 import artifacts/、mirror/、archive/（产物与分发镜像不是源码依赖）。
  *
+ * 本闸只管框架自己；app 套件已迁出本仓，套件准入与跨 app 隔离不在框架仓重现。
  * 与 check-foundation-only 的分工：那边管「插件属于哪种 ABI 准入类」，这边管
  * 「代码在层之间能不能互相依赖」。一个包要两边都过。
  *
@@ -81,12 +81,6 @@ export function layerOfRelPath(manifest, relPath) {
   return null
 }
 
-/** L3 的 app 归属：`layers/l3-suites/<app>/...` → `<app>`；其它层返回 null。 */
-export function appKeyOfRelPath(relPath) {
-  const match = /^layers\/l3-suites\/([^/]+)/.exec(toPosix(relPath))
-  return match ? match[1] : null
-}
-
 /** 从源码里抽依赖说明符（import / export from / import() / require()），去重。 */
 export function parseSpecifiers(text) {
   const out = new Set()
@@ -121,30 +115,22 @@ export function classifyEdge(manifest, src, dst) {
   if (!src || !dst || !src.layer || !dst.layer) return null
   if (src.name === dst.name) return null
   const toolingLayer = manifest.rules?.toolingLayer || 'T'
-  const isolatedLayer = manifest.rules?.isolatedLayer || 'L3'
   if (src.layer.id === toolingLayer) return null
   if (dst.layer.id === toolingLayer) return `运行期依赖构建工具（${src.layer.id}→${dst.layer.id}）`
   if (dst.layer.rank > src.layer.rank) return `逆向依赖（${src.layer.id}→${dst.layer.id}）`
-  if (dst.layer.rank === src.layer.rank && src.layer.id === isolatedLayer) {
-    const fromApp = appKeyOfRelPath(src.rel)
-    const toApp = appKeyOfRelPath(dst.rel)
-    if (fromApp && toApp && fromApp !== toApp) return `跨 app 依赖（${fromApp}→${toApp}）`
-  }
   return null
 }
 
 function collectPackages(root, manifest) {
   const packages = []
   const errors = []
-  const ignored = (manifest.ignoredPaths || []).map((entry) => toPosix(entry.path))
-  const isIgnored = (rel) => ignored.some((prefix) => isPosixPrefix(rel, prefix))
 
   for (const layer of manifest.layers) {
     const baseRel = toPosix(layer.path)
     const baseAbs = path.join(root, baseRel)
     if (!fs.existsSync(baseAbs)) continue
     const walk = (dir, rel, depth) => {
-      if (depth > 7 || isIgnored(rel)) return
+      if (depth > 7) return
       const manifestFile = path.join(dir, 'package.json')
       if (fs.existsSync(manifestFile)) {
         let pkg = null
@@ -236,81 +222,11 @@ function resolveSpecifier(spec, file, context) {
   return byName.get(name) || null
 }
 
-const SUITE_APP_MANIFEST = 'capyclaw.app.json'
-
-/**
- * 套件层准入：L3 顶层目录必须是 app、ignoredPaths 占位或 sidecars 特殊成员之一。
- * 特殊成员登记在清单 `sidecars`（path + role + reason），必须有真实目录、不得同时是 app。
- */
-export function checkSuiteAdmission(manifest, root = ROOT) {
-  const errors = []
-  const sidecars = manifest.sidecars || []
-  const sidecarPaths = new Set()
-  for (const entry of sidecars) {
-    if (!entry?.path) {
-      errors.push(`特殊成员缺 path：${JSON.stringify(entry)}`)
-      continue
-    }
-    if (!entry.role || !String(entry.role).trim()) errors.push(`特殊成员缺 role：${entry.path}`)
-    if (!entry.reason || String(entry.reason).trim().length < 10) errors.push(`特殊成员必须写清 reason（≥10 字）：${entry.path}`)
-    if (!fs.existsSync(path.join(root, entry.path))) {
-      errors.push(`特殊成员指向不存在的目录：${entry.path}`)
-      continue
-    }
-    if (fs.existsSync(path.join(root, entry.path, SUITE_APP_MANIFEST))) {
-      errors.push(`特殊成员与 app 重复登记：${entry.path} —— 有 ${SUITE_APP_MANIFEST} 的就是 app，请从 sidecars 移除`)
-    }
-    sidecarPaths.add(entry.path)
-  }
-
-  const isolatedLayer = manifest.rules?.isolatedLayer || 'L3'
-  const layer = (manifest.layers || []).find((entry) => entry.id === isolatedLayer)
-  if (!layer) {
-    /* 套件已迁到独立仓：本仓不再有 L3 层。这是唯一合法形态，必须在清单里显式声明
-     * externalApps，且磁盘上不得残留 layers/l3-suites（残留却未登记 = 绕过准入）。 */
-    if (fs.existsSync(path.join(root, 'layers', 'l3-suites'))) {
-      errors.push('layers/l3-suites 目录存在，但 layers 定义里没有 L3 —— 要么恢复 L3 层定义并过准入，要么把套件移出本仓')
-    } else if (manifest.rules?.externalApps !== true) {
-      errors.push('layers 未定义 L3 且清单未声明 rules.externalApps=true —— 套件层准入处于未声明状态')
-    }
-    return { errors, stats: { apps: 0, sidecars: sidecarPaths.size, ignored: 0, external: true } }
-  }
-
-  let entries = []
-  try {
-    entries = fs.readdirSync(path.join(root, layer.path), { withFileTypes: true })
-  } catch {
-    return { errors, stats: { apps: 0, sidecars: sidecarPaths.size, ignored: 0 } }
-  }
-
-  const ignoredPaths = (manifest.ignoredPaths || []).map((entry) => entry.path).filter(Boolean)
-  let apps = 0
-  let ignored = 0
-  for (const dirent of entries) {
-    if (!dirent.isDirectory()) continue
-    const rel = `${layer.path}/${dirent.name}`
-    if (ignoredPaths.some((prefix) => isPosixPrefix(rel, prefix))) {
-      ignored++
-      continue
-    }
-    if (sidecarPaths.has(rel)) continue
-    if (fs.existsSync(path.join(root, rel, SUITE_APP_MANIFEST))) {
-      apps++
-      continue
-    }
-    errors.push(`套件层成员未登记：${rel} —— 顶层目录必须是 app（${SUITE_APP_MANIFEST}）、ignoredPaths 占位或 sidecars 特殊成员`)
-  }
-  return { errors, stats: { apps, sidecars: sidecarPaths.size, ignored } }
-}
-
 export function main() {
   const manifest = loadManifest()
   const errors = []
   const { packages, errors: packageErrors } = collectPackages(ROOT, manifest)
   errors.push(...packageErrors)
-
-  const admission = checkSuiteAdmission(manifest, ROOT)
-  errors.push(...admission.errors)
 
   const byName = new Map()
   const byDir = [...packages].sort((a, b) => b.dir.length - a.dir.length)
@@ -405,7 +321,7 @@ export function main() {
 
   console.log(`层间依赖通过：${stats.packages} 个包，${stats.files} 个源文件，${stats.edges} 条包间依赖引用，`
     + `${stats.violations} 条越界引用（豁免命中 ${stats.exceptionsHit} 条 / 登记 ${exceptions.size} 条），`
-    + `套件准入 ${admission.stats.apps} 个 app / ${admission.stats.sidecars} 个特殊成员 / ${admission.stats.ignored} 个占位，阶段 ${manifest.phase}`)
+    + `阶段 ${manifest.phase}`)
   return { ok: true, errors, stats }
 }
 

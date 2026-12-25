@@ -1,16 +1,15 @@
 /**
- * 底座（base）唯一登记处 —— 依赖倒置的落点。
+ * 底座（base）唯一登记处 —— 框架基础包的公共登记。
  *
- * 规则（由 tooling/build/check-app-standard.mjs 强制）：
- *   1. 套件清单里**只能**通过这里列出的包名依赖基建实现；清单不得把某个
- *      layers/* 的具体目录当作依赖（那是把实现路径焊进产品）。
- *   2. 版本由底座自己拥有：套件只写 range，实际版本从 layers/<包>/package.json 读；
- *      两者不满足时构建闸直接失败，避免 8 个套件各自抄一份版本号、慢慢漂移。
- *   3. 新增基建包必须先在这里登记，否则任何套件引用它都会在闸上失败——
- *      这是「同一套标准底座」的入口，不是可选约定。
+ * 规则：
+ *   1. 框架基础包只能通过这里登记的包名定位；不得把某个 layers/* 的具体目录当作约定
+ *      （那是把实现路径焊进产品）。
+ *   2. 版本由源包自己拥有：实际版本从 layers/<layer>/<pkg>/package.json 读。
+ *   3. 新增基建包必须先在这里登记——这是「同一套标准底座」的入口，不是可选约定。
  *
  * 为什么是白名单而不是自动扫描 layers：底座是**产品承诺**，不是目录里有什么就用什么。
- * 自动扫描会让「有人往 packages/ 里丢一个实验包」变成事实上的公共 API。
+ * 自动扫描会让「有人往 layers/ 里丢一个实验包」变成事实上的公共 API。
+ * 本仓只有框架：表里只登记框架自己的基建包，不含外部 app 套件库。
  */
 import fs from 'node:fs'
 import path from 'node:path'
@@ -23,14 +22,14 @@ export const BASE_ROOT = 'layers'
 export const BASE_ROOT_ABS = path.join(REPO_ROOT, BASE_ROOT)
 
 /**
- * 底座所在的层。layers/ 下还有业务套件（l3-suites）与外壳（l4-shell），
+ * 底座所在的层。layers/ 下还有外壳（l4-shell），
  * 判「是不是底座目录」不能只看 layers 前缀，必须看具体层。
  */
 export const BASE_LAYERS = Object.freeze(['l0-foundation', 'l1-drivers', 'l2-libraries'])
 export const BASE_LAYERS_ABS = BASE_LAYERS.map((layer) => path.join(BASE_ROOT_ABS, layer))
 
-/** layers/ 下全部层级目录（自上而下）。 */
-export const LAYERS = Object.freeze(['l0-foundation', 'l1-drivers', 'l2-libraries', 'l3-suites', 'l4-shell'])
+/** 框架 layers/ 下全部层级目录。 */
+export const LAYERS = Object.freeze(['l0-foundation', 'l1-drivers', 'l2-libraries', 'l4-shell'])
 
 const PKG_DIR_CACHE = new Map()
 
@@ -75,8 +74,7 @@ export function isInsideBaseLayers(absPath) {
  * 包名 → 所在层级目录。
  *
  * 层级是目录布局（layers/l0-foundation …）；底座表是产品承诺（BASE_PACKAGES）。
- * 两张表都只登记「跨套件共享的基建」：宿主服务、工具面、资产、编辑器与库。
- * 业务工作台（workbench）/技能（skill）是各套件自己的成员，永远不进这两张表。
+ * 两张表都只登记「框架共享的基建」：宿主服务、工具面、资产、编辑器与库。
  */
 export const BASE_LAYER = Object.freeze({
   '@capyclaw/foundation': 'l0-foundation',
@@ -87,7 +85,6 @@ export const BASE_LAYER = Object.freeze({
   '@capyclaw/editor-host': 'l1-drivers',
   '@capyclaw/service-broker': 'l1-drivers',
   '@capyclaw/suite-kit': 'l2-libraries',
-  '@capyclaw/document-workbench': 'l2-libraries',
 })
 
 /**
@@ -102,7 +99,6 @@ export const BASE_PACKAGES = Object.freeze({
   '@capyclaw/foundation': 'capyclaw-foundation',
   '@capyclaw/plugin-kit': 'capyclaw-plugin-kit',
   '@capyclaw/suite-kit': 'capyclaw-suite-kit',
-  '@capyclaw/document-workbench': 'capyclaw-document-workbench',
 })
 
 export function isBasePackage(name) {

@@ -1,6 +1,6 @@
 {
   "name": "@capyclaw/framework",
-  "version": "0.1.15",
+  "version": "0.1.17",
   "description": "CapyClaw 环境框架：一个包提供全部非 app 环境（基建服务 + 桌面外壳 + 顶栏会话标签宿主 + 文件中心 + 内置应用商店），其余 app 套件保持独立安装。",
   "type": "module",
   "dsh": {
@@ -11,7 +11,6 @@
     "platform": "both",
     "framework": {
       "members": [
-        "@capyclaw/core",
         "@capyclaw/window-kit",
         "@capyclaw/gateway",
         "@capyclaw/session-keeper",
@@ -25,6 +24,14 @@
         "@capyclaw/capyclaw-file-center",
         "@capyclaw/app-store-workbench",
         "@capyclaw/app-store-skill-store-guide"
+      ],
+      "baseRows": [
+        { "id": "capyclaw-foundation", "name": "@capyclaw/foundation" },
+        { "id": "tool-host", "name": "@capyclaw/tool-host" },
+        { "id": "service-host", "name": "@capyclaw/service-host" },
+        { "id": "asset-service", "name": "@capyclaw/asset-service" },
+        { "id": "service-broker", "name": "@capyclaw/service-broker", "config": { "discover": "suites" } },
+        { "id": "editor-host", "name": "@capyclaw/editor-host" }
       ]
     }
   },

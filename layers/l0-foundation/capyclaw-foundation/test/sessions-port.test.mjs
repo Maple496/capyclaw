@@ -98,6 +98,31 @@ test('sessionTitles：活会话读 sessionTitle，冷会话读 title 投影缓�
   assert.deepEqual(await noProjection.sessions().sessionTitles([]), {}, '空 id 列表不查任何服务')
 })
 
+test('listSessions/sessionTitles 共享短缓存：并发与同拍调用只扫一次宿主列表', async () => {
+  let scans = 0
+  const host = createDshHost(ctxWith({
+    sessionQuery: {
+      async listSessions() {
+        scans += 1
+        return [{ header: { id: 'a' }, live: false }, { header: { id: 'b' }, live: false }]
+      },
+    },
+    sessionProjections: {
+      getProjectionsFromCache(header) {
+        return { values: { title: header.id === 'a' ? 'Alpha' : 'Beta' } }
+      },
+    },
+  }))
+  const service = host.sessions()
+  const [one, two] = await Promise.all([service.listSessions(), service.listSessions()])
+  assert.deepEqual(one.map((row) => row.id), ['a', 'b'])
+  assert.deepEqual(two, one)
+  assert.equal(scans, 1, '并发 listSessions 共用同一在途列表')
+  const titles = await service.sessionTitles(['a', 'b'])
+  assert.deepEqual(titles, { a: 'Alpha', b: 'Beta' }, '标题查询直接复用同拍列表，不再扫一遍')
+  assert.equal(scans, 1)
+})
+
 test('agentStatus：agents.get(id).status 同步返回；缺服务或抛错时 undefined', () => {
   const host = createDshHost(ctxWith({ agents: { get: (id) => ({ id, status: id === 'run' ? 'running' : 'idle' }) } }))
   assert.equal(host.sessions().agentStatus('run'), 'running')

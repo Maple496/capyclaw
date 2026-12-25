@@ -30,9 +30,9 @@
 > **构建阶段**术语（A 业务 → B 打包 → C 拼装 → D 二次打包），与目录无关。
 
 ```
-layers/l0-foundation/   基石层：foundation（ABI/内核）、plugin-kit
+layers/l0-foundation/   基石层：foundation（ABI/内核）、plugin-kit、framework（发布外壳）
 layers/l1-drivers/      驱动层：service-host / tool-host / asset-service / editor-host / service-broker / gateway
-layers/l2-libraries/    库层：suite-kit / capyclaw-core / window-kit / portal
+layers/l2-libraries/    库层：suite-kit / window-kit / portal（端口活动台账）
 layers/l4-shell/        外壳层：portal-hud / portal-hud-host / session-keeper / session-tabs / caption-map / chat-slot / skin-clean / delegation-channel / capyclaw
 
 tooling/build/          框架拼装与构建基建（assemble-framework / base / 镜像准入）
@@ -50,7 +50,10 @@ docs/ meta/ scripts/    文档、生成清单与准入表、运维入口（scrip
 | **tooling/** | 构建/拼装/校验工具，唯一实现 | `npm run build` / `assemble:framework` / `release:framework` / `check` |
 | **artifacts/** | 拼装产物（gitignored） | 框架拼装产物 `artifacts/framework`（npm 发布源） |
 
-`@capyclaw/core` 是公共基建的唯一声明点，源码在 `layers/l2-libraries/capyclaw-core`（2026-12-11 从 `mirror/official` 收进 `layers/`）：foundation / tool-host / service-host / asset-service / service-broker / editor-host 这些服务提供行只在它的 `cordis.patch.yml` 里插一次，因此任一功能包都能单独卸载，不会再撞 `bundle-in-use`。
+底座服务行（foundation / tool-host / service-host / asset-service / service-broker / editor-host）现由
+`layers/l0-foundation/capyclaw-framework/package.json` 的 `dsh.framework.baseRows` 声明：拼装器生成
+`cordis.patch.yml` 时把它与成员行去重合并，并把对应包一起收进依赖闭包。原聚合包 `@capyclaw/core`
+已于 2026-12-24 并入框架拼装并移除（诊断服务无消费者，一并删除）。
 
 跨层的东西只剩 `scripts/`、`docs/`、`meta/capyclaw-registry.json`。
 
@@ -106,6 +109,7 @@ npm run assemble:framework      # 框架拼装 → artifacts/framework/package
 npm run check                   # 全套结构/元数据/拼装漂移闸
 npm run check:repro             # 可复现闸：工具链钉死 + 两次干净拼装指纹一致
 npm run test:all                # 各包单元/契约测试
+npm run verify:consumer -- --app-repo ../capyclaw-app-suites   # 跨仓契约回归：拼装 + exports 对账 + 消费者测试
 npm run release:framework       # 发布干跑（装配 + 验证，不发布）
 npm run release:framework -- --publish --confirm   # 真发布到 npm
 npm run check:assemble:framework# 拼装产物是否落后于源码（CI 常态闸）
@@ -126,16 +130,14 @@ app 套件不在本仓：源码与构建在独立项目 `capyclaw-app-suites`（
 layers/     运行时基建（四层，依赖单向向下；只列各层实际存在的包）
   l0-foundation/   基石层：@capyclaw/foundation（ABI/内核）、@capyclaw/plugin-kit（插件 SDK：HTTP/MCP、校验、打包、技能 provider）
   l1-drivers/      驱动层：service-host / tool-host / asset-service / editor-host / service-broker / gateway
-  l2-libraries/    库层：suite-kit（suite/domain 清单校验与组合）、capyclaw-core（公共基建唯一声明点）、host-shell、portal、window-kit
+  l2-libraries/    库层：suite-kit（suite/domain 清单校验与组合）、portal（端口活动台账）、window-kit
   l4-shell/        外壳层：独立插件，见下方
 
 tooling/build/    框架拼装与构建基建：assemble-framework.mjs / base.mjs / check-image-admission.mjs / lib/
 tooling/tools/    插件工具链：plugin-validator（结构与规范校验）
-tooling/templates/ 插件模板
-
 layers/l4-shell/   独立插件（框架成员，随框架包分发）
-  plugin-drop、portal-hud、portal-hud-host、chat-slot、caption-map、session-keeper、session-tabs、
-  skin-clean、delegation-channel、capyclaw（退役件与归档不在本仓）
+  app-store-workbench、app-store-skill-store-guide、portal-hud、portal-hud-host、chat-slot、caption-map、
+  session-keeper、session-tabs、skin-clean、delegation-channel、capyclaw-workbench、capyclaw-file-center
 
 scripts/      仓库运维入口（校验、registry 生成、框架发布）
 docs/         工程文档（guides / reference）
@@ -197,7 +199,7 @@ npm 上本仓只维护一个包 [`@capyclaw/framework`](https://www.npmjs.com/pa
 
 | 包 | 版本 | 说明 |
 |---|---|---|
-| [`@capyclaw/framework`](https://www.npmjs.com/package/@capyclaw/framework) | 0.1.15 | CapyClaw 环境框架：一个包提供全部非 app 环境（基建服务 + 桌面外壳 + 顶栏会话标签宿主 + 文件中心 + 内置应用商店），其余 app 套件保持独立安装 |
+| [`@capyclaw/framework`](https://www.npmjs.com/package/@capyclaw/framework) | 0.1.17 | CapyClaw 环境框架：一个包提供全部非 app 环境（基建服务 + 桌面外壳 + 顶栏会话标签宿主 + 文件中心 + 内置应用商店），其余 app 套件保持独立安装 |
 <!-- npm-table-end -->
 
 ---
@@ -213,6 +215,7 @@ npm 上本仓只维护一个包 [`@capyclaw/framework`](https://www.npmjs.com/pa
 ## 更多文档
 
 - [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) — 架构与依赖方向
+- [docs/reference/app-consumer-contract.md](docs/reference/app-consumer-contract.md) — 框架 ↔ app 套件边界、显式清单根与跨仓验证
 - [docs/PUBLISHING.md](docs/PUBLISHING.md) — 发布流程
 - [docs/guides/](docs/guides/) — 插件开发指南
 - [docs/CONTRIBUTING.md](docs/CONTRIBUTING.md) — 贡献指南

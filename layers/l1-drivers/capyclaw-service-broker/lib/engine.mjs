@@ -780,45 +780,6 @@ export class ServiceEngine {
     return true
   }
 
-  /* ---------- 端口活动（基建能力，业务插件零代码） ----------
-   * 分层例外：broker 是独立进程、没有 ctx 可注入 portal，记账/关窗用动态 import；
-   * 已登记在 meta/architecture.json 的 exceptions（until P1 平台服务改造）。 */
-
-  /**
-   * 把自己的服务记进「端口活动台账」——**不开窗**。
-   *
-   * 窗口不在自动流程里：台账只供主区舞台（@capyclaw/portal-hud）补标题/最近使用
-   * 时间，开不开窗由舞台的内容闸与链接拦截决定。这里只保证「基建拉起来的服务」
-   * 在台账里露过脸，计数靠后续每次调用累加。仅对 services.json 里声明了 window
-   * 的服务生效（workbench 走进程内 cordis 行，不经此路径）。
-   */
-  _maybeMarkActivity(id, spec, url, ownedKey) {
-    if (!spec?.window || !ownedKey) return
-    Promise.resolve()
-      .then(async () => {
-        const { recordActivity } = await import('@capyclaw/portal')
-        recordActivity({
-          id,
-          url: String(url || '').replace(/\/(healthz|health)\/?$/, ''),
-          title: spec.window?.title || spec.title || id,
-          window: spec.window,
-          kind: 'service',
-        })
-      })
-      .catch((error) => {
-        this.log(`! ${id} 记账失败（服务不受影响）：${error?.message || error}`)
-      })
-  }
-
-  _maybeCloseWindow(id) {
-    Promise.resolve()
-      .then(async () => {
-        const { closeServiceWindow } = await import('@capyclaw/portal')
-        await closeServiceWindow(id)
-      })
-      .catch(() => { /* 窗口关不掉不影响停止 */ })
-  }
-
   async _adopt(id, spec, url, healthPid, ports, reused, spawnPid, identity = null, preserveSpecHash = null) {
     const pid = healthPid && healthPid > 0 ? healthPid : (spawnPid ?? null)
     const previous = this._owned.get(id)
@@ -831,7 +792,6 @@ export class ServiceEngine {
     const ownedIdentity = identity || (previous?.pid === pid && (await processIdentityAsync(pid)) === previous.identity ? previous.identity : null)
     if (ownedIdentity) this._owned.set(id, { pid, identity: ownedIdentity })
     else this._owned.delete(id)
-    this._maybeMarkActivity(id, spec, url, ownedIdentity)
     const row = {
       id,
       state: 'running',
@@ -944,7 +904,6 @@ export class ServiceEngine {
     })
     if (absent(pid)) removeReceipt(this.discoveryPath, id)
     this._owned.delete(id)
-    this._maybeCloseWindow(id)
     this.log(`■ ${id} 已停止（pid ${pid}）`)
     return { id, state: 'stopped', stopped: true }
   }

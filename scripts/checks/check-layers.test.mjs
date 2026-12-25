@@ -1,9 +1,8 @@
 /**
- * `check:layers` 的契约测试：层定义、归层、依赖方向、豁免格式与真实仓库结果。
+ * `check:layers` 的契约测试：框架层定义、归层、依赖方向、豁免格式与真实仓库结果。
  * 跑法：node --test scripts/checks/check-layers.test.mjs（已挂到 npm run test:layers 与 test:scripts）。
  *
- * 2026-12-11：app 套件迁出本仓（用户规则，见 AGENTS.md），框架仓只剩 L0/L1/L2/L4 + 工具层，
- * L3（套件层）与套件准入规则不再属于框架；对应断言随实现一起删除，不是放宽。
+ * 框架仓只有 L0/L1/L2/L4 + 工具层；本闸只约束框架自己的包，不包含任何套件准入逻辑。
  */
 import test from 'node:test'
 import assert from 'node:assert/strict'
@@ -112,9 +111,10 @@ test('当前仓库通过层间依赖闸', () => {
   assert.ok(result.stats.packages > 0, '应至少扫描到一个包')
 })
 
-test('框架清单不含套件层与套件登记', () => {
+test('框架清单不含套件层与套件准入字段（只描述框架四层 + 工具层）', () => {
   assert.ok(!manifest.layers.some((entry) => entry.id === 'L3'), '框架仓不得再声明 L3 套件层')
-  assert.deepEqual(manifest.sidecars ?? [], [], '框架仓不再登记套件特殊成员')
-  assert.deepEqual(manifest.ignoredPaths ?? [], [], '框架仓不再登记套件占位目录')
+  assert.equal('sidecars' in manifest, false, '框架清单不得保留套件特殊成员字段')
+  assert.equal('ignoredPaths' in manifest, false, '框架清单不得保留套件占位目录字段')
+  assert.equal(manifest.rules?.externalApps, undefined, '框架清单不得保留套件层准入开关')
   assert.ok(!ROOT.endsWith('l3-suites'))
 })

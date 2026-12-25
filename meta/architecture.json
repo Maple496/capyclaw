@@ -1,5 +1,5 @@
 {
-  "$comment": "分层与依赖方向的单一真源。check:layers 以本文件为准：层定义、同层规则、禁入根、豁免表。层成员不在这里重复登记——包按所在路径归层，成员表由 scripts/checks/check-layers.mjs 现场推导，避免文档/清单两份漂移。改动层级或豁免只改这里。",
+  "$comment": "框架分层与依赖方向的单一真源。check:layers 以本文件为准：层定义、禁入根、豁免表。层成员不在这里重复登记——包按所在路径归层，由 scripts/checks/check-layers.mjs 现场推导，避免文档/清单两份漂移。改动层级或豁免只改这里。app 套件不在本仓，本文件不声明任何套件层规则。",
   "phase": "P0",
   "layers": [
     {
@@ -34,16 +34,8 @@
     }
   ],
   "rules": {
-    "externalApps": true,
-    "sameLayerAllowed": [
-      "L0",
-      "L1",
-      "L2",
-      "L4"
-    ],
     "toolingLayer": "T",
-    "note": "依赖只能从 rank 大指向 rank 小；同层默认允许，L3 例外：不同 app 目录之间禁止互相 import（同一 app 的成员包允许）。运行期任何层不得 import tooling/ 或 scripts/；任何层不得 import artifacts/、mirror/、archive/。",
-    "sidecarRule": "L3 顶层目录三选一：app（有 capyclaw.app.json）、ignoredPaths 占位（未准入的本地目录）、sidecars 特殊成员（role + reason）。不在三者之内的目录直接红——特殊成员必须显式登记，不得静默存在，也不得伪装成 app。"
+    "note": "依赖只能从 rank 大指向 rank 小；同层允许。运行期任何层不得 import tooling/ 或 scripts/；任何层不得 import artifacts/、mirror/、archive/。"
   },
   "forbiddenRoots": [
     "artifacts",
@@ -54,19 +46,11 @@
     "tooling",
     "scripts"
   ],
-  "ignoredPaths": [],
-  "sidecars": [],
   "exceptions": [
     {
       "from": "@capyclaw/foundation",
       "to": "@capyclaw/portal",
       "reason": "活动台账的旧写入口：embedded 工作台宿主里 portal 不是 ctx 服务，只能按 profile 位置动态 import（lib/workbench/faces.mjs 的 loadPortalFallback）。P1 平台服务改造把 portal 升为 ctx 服务或改为台账事件后删除。",
-      "until": "P1"
-    },
-    {
-      "from": "@capyclaw/service-broker",
-      "to": "@capyclaw/portal",
-      "reason": "端口活动台账与关窗：broker 是独立进程，没有 ctx 可注入 portal，只能动态 import（lib/engine.mjs 的 _maybeMarkActivity/_maybeCloseWindow）。P1 改为订阅台账事件或由宿主侧注入后删除。",
       "until": "P1"
     }
   ]

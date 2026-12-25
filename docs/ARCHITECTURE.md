@@ -23,9 +23,9 @@
 
 | 目录 | 层 | 职责 |
 | --- | --- | --- |
-| `layers/l0-foundation/` | L0 | 契约底座：ABI、内核、插件 SDK（`capyclaw-foundation`、`capyclaw-plugin-kit`、`caption-map`） |
+| `layers/l0-foundation/` | L0 | 契约底座：ABI、内核、插件 SDK（`capyclaw-foundation`、`capyclaw-plugin-kit`、`capyclaw-framework` 发布外壳） |
 | `layers/l1-drivers/` | L1 | 宿主驱动：每个包提供且只提供一个 `ctx` 服务（`service-host`、`service-broker`、`asset-service`、`editor-host`、`gateway`、`tool-host`） |
-| `layers/l2-libraries/` | L2 | 被套件组合的半成品，自身不挂载（`host-shell`、`portal`、`suite-kit`、`window-kit`、`capyclaw-core` 声明点） |
+| `layers/l2-libraries/` | L2 | 被套件组合的半成品，自身不挂载（`suite-kit`、`window-kit`、`portal` 端口活动台账） |
 | `layers/l4-shell/` | L4 | 外壳与呈现：只决定放到屏幕哪里，不持业务数据（会话与标签、文件中心、工作台、HUD、skin） |
 | `tooling/` | T | 构建工具，只在构建期运行，不属于运行期分层 |
 
@@ -53,7 +53,7 @@ npm run check:assemble:framework # 产物与源码漂移检查（sourceHash）
 - **宿主**：框架以 dsh 插件形态挂载；`cordis.patch.yml` 只做 `insert`，不改 dsh 源码。
 - **服务**：L1 驱动向 `ctx` 提供服务（HTTP 宿主、服务总线、资产、编辑器宿主、工具面）；
   配置与装配由 `service-host` / `service-broker` 负责。
-- **呈现**：`portal` / `portal-hud` / `window-kit` / `host-shell` 决定屏幕布局；套件的 UI
+- **呈现**：`portal-hud` / `portal-hud-host` / `chat-slot` / `window-kit` 决定屏幕布局；套件的 UI
   由套件自己提供，框架只给挂载点与可见性订阅器（`capyclaw-foundation/client/visibility.js`
   是唯一实现）。
 - **会话与标签**：真源在宿主 `capyclaw-workbench/lib/tab-store.mjs`，规则见 AGENTS.md
@@ -67,8 +67,9 @@ npm run check:assemble:framework # 产物与源码漂移检查（sourceHash）
 `../capyclaw-app-suites/docs/`。框架侧承诺的 ABI 在
 [spec/plugin-abi.md](spec/plugin-abi.md) 与 [reference/plugin-structure.md](reference/plugin-structure.md)。
 
-改框架对外 API 时，跑 `npm run test:all` 与
-[history/unification-verification.md](history/unification-verification.md) 里的验证矩阵。
+改框架对外 API / 导出面时，跑 `npm run test:all` 与
+`npm run verify:consumer -- --app-repo ../capyclaw-app-suites`（拼装产物与消费者 import 对账 +
+消费者测试），详见 [reference/app-consumer-contract.md](reference/app-consumer-contract.md)。
 
 ## 6. 发布
 

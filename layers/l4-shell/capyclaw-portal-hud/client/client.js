@@ -6,7 +6,8 @@
  *
  * 两半，都在这一份里：
  *   - `StageDriver`    挂 `shell.overlay`（order 90）：**无界面**的舞台大脑——轮询宿主
- *     `/state` 拿这个会话有哪些工作台、按内容闸自动摆窗、发 `capyclaw:stage`；渲染返回 null。
+ *     `/state` 拿这个会话有哪些工作台、按会话锁定模式（无锁定则 idleDefault）自动摆窗、
+ *     发 `capyclaw:stage`；渲染返回 null。
  *   - `PortalWindows`  挂 `shell.overlay`（order 91）：把页面嵌进主区（EmbeddedPanel）。
  *     **形态只有一种**：页面铺满主区，没有浮窗态、没有形态切换。
  *
@@ -28,8 +29,10 @@
  * 的根层，窗口自身 pointer-events:auto；视口顶部让出 --dsh-frame-top-clearance（顶栏高度）。
  * 几何常量与算式（gutter/默认尺寸/层叠/夹算式/DOM 探针）全在 window-kit，本包只引用。
  *
- * 业务侧不声明窗口几何：工作台就绪只把编辑地址记进活动台账，开不开窗由本包的
- * 内容闸（hasContent）与通用链接拦截决定。
+ * 业务侧不声明窗口几何：工作台就绪只把编辑地址记进活动台账，默认主窗选哪一扇只由
+ * `defaultSurfaceRow(view, sid)` 决定（锁定模式 → 同 slug 工作台；无锁定 → idleDefault），
+ * 正常自动开窗只走 `[data, sid]` effect 里的 `autoOpenPlan`，原生兜底 `ensureImperativeIdle`
+ * 复用同一个选择函数；手动入口是通用链接拦截与显式 API。
  */
 window.__ModuleLoader__.load({ id: '@capyclaw/portal-hud', factory: (require) => {
   var module = { exports: {} }; var exports = module.exports
@@ -89,8 +92,8 @@ window.__ModuleLoader__.load({ id: '@capyclaw/portal-hud', factory: (require) =>
   markPhase('module')
   /* StageDriver 是否真的被渲染过（slots 登记成功 ≠ 壳会渲染）。 */
   var stageAlive = false
-  /* 保底空态选择器的节点 id（见 apply 里的 ensureImperativeIdle）。不认具体 app：
-   * 地址来自 /state 里带 idleDefault 标记的那一行（现为应用商店）。 */
+  /* 原生兜底默认主窗的节点 id（见 apply 里的 ensureImperativeIdle）。不认具体 app：
+   * 行由 defaultSurfaceRow(knownView, sid) 选出（锁定模式工作台，或无锁定时的 idleDefault 行）。 */
   var IMPERATIVE_IDLE_ID = 'capyclaw-imperative-idle'
   /* 挂载形态写进显式注册表：slots（0.2 浮层插槽）/ fallback（0.3 自建 body 根）/ failed。
      0.3 上这是「主区为什么空着」唯一能一眼看到的自证信息。 */
@@ -338,8 +341,8 @@ window.__ModuleLoader__.load({ id: '@capyclaw/portal-hud', factory: (require) =>
   function stateView(data) {
     var error = data && data.ok === false ? String(data.error || '宿主半不可用') : ''
     var surfaces = data && Array.isArray(data.surfaces) ? data.surfaces : []
-    /* 会话绑定的主区模式（宿主半从 work-store 会话模式锁读出）：选择由它驱动。
-     * 三种视图都带上它，换会话/内容闸判定都要用。读不到就是 ''（无绑定 → 聊天窗）。 */
+    /* 会话绑定的主区模式（宿主半从 work-store 会话模式锁读出）：默认选择由它驱动。
+     * 三种视图都带上它，换会话/默认主窗判定都要用。读不到就是 ''（无绑定 → idleDefault / 聊天窗）。 */
     var mode = String((data && data.mode) || '')
     if (error) return { kind: 'error', error: error, surfaces: [], mode: mode }
     if (!surfaces.length) return { kind: 'empty', error: '', surfaces: [], mode: mode }
@@ -449,8 +452,8 @@ window.__ModuleLoader__.load({ id: '@capyclaw/portal-hud', factory: (require) =>
       /*
        * 只有一种形态：每一页都铺满主区（`layer: 'main'`），会话钉成停泊副窗。
        * 旧账本可能还留着浮窗形态（layer 空）或「换回原位」的 from —— 读回来一律
-       * 升成主区、抹掉旧形态的标记。刷新丢掉的只是会话那枚 DOM 钉子，内容闸
-       * 探回来之后会发 stage，chat-dock 听到就把会话重新钉上（见 StageDriver 里的 emitStage）。
+       * 升成主区、抹掉旧形态的标记。刷新丢掉的只是会话那枚 DOM 钉子，数据 effect
+       * 跑起来之后会发 stage，chat-dock 听到就把会话重新钉上（见 StageDriver 里的 emitStage）。
        */
       order.forEach(function (id) {
         var one = panels[id]
@@ -497,10 +500,10 @@ window.__ModuleLoader__.load({ id: '@capyclaw/portal-hud', factory: (require) =>
     } catch (error) { /* 隐私模式忽略 */ }
   }
 
-  /* 空态由「这个会话有没有内容」决定（内容闸）：宿主半探会话级 /status，给每个工作台
-   * 行挂 hasContent（ppt 即 has_deck，见 index.js withContent）；客户端 autoOpenPlan
-   * 据此决定摆不摆窗 —— 有内容就展示，没内容露宿主自己的主题背景板。不再在浏览器侧
-   * 记「用过哪扇」的小账：那份小账只认「开过」，认不出「这个会话到底有没有东西可看」。 */
+  /* 宿主半仍会给每个工作台行挂 hasContent（会话级 /status 探测，ppt 即 has_deck，见 index.js
+   * withContent），但它不再是「摆不摆默认主窗」的闸：每次重新加载，会话有锁定模式就显示该
+   * 模式的工作台（即使 hasContent:false，空态由工作台自己画）；没有锁定模式才显示 idleDefault
+   * （现为应用商店）。选择只来自 defaultSurfaceRow，不在浏览器侧记「用过哪扇」的小账。 */
 
   /**
    * 极简 store：舞台大脑与窗口半不在同一个渲染树里，靠它共享账本。
@@ -577,7 +580,7 @@ window.__ModuleLoader__.load({ id: '@capyclaw/portal-hud', factory: (require) =>
    *   会话面板钉成停泊副窗那半截在 @capyclaw/chat-dock：本包发 capyclaw:stage，它听→钉/放。
    *
    * 没有右上角浮窗态，也没有「翻回去」这条路：开窗即主区（openPanelWith / placePanel），
-   * 刷新读回来也是主区（readStored），内容闸探回来后发 stage，chat-dock 把会话重新钉上。
+   * 刷新读回来也是主区（readStored），默认主窗数据回来后发 stage，chat-dock 把会话重新钉上。
    * chat-dock 没装载时照旧只铺页面 —— 不算失败（两包互不依赖）。
    *
    * 「关闭副窗」是 chat-dock 的 API（nativeClose）：会话收起（stowed），召回按钮由
@@ -1124,7 +1127,7 @@ window.__ModuleLoader__.load({ id: '@capyclaw/portal-hud', factory: (require) =>
       /* yielded 本地镜像 shown：check 是唯一改 shown 的地方，闭包里读它判降频。 */
       var yielded = false
       function check() {
-        var next = !globalPanelActive()
+        var next = stageVisibleNow()
         yielded = !next
         setShown(function (prev) { return prev === next ? prev : next })
       }
@@ -1257,7 +1260,7 @@ window.__ModuleLoader__.load({ id: '@capyclaw/portal-hud', factory: (require) =>
         var measure = force || lastShown || (tick % 2 === 0)
         force = false
         if (!measure) return { shown: lastShown, tabHidden: false, focused: focused }
-        var next = !globalPanelActive() && !!hostRef.current
+        var next = stageVisibleNow() && !!hostRef.current
         lastShown = next
         setShown(function (prev) { return prev === next ? prev : next })
         return { shown: next, tabHidden: false, focused: focused }
@@ -1583,6 +1586,44 @@ window.__ModuleLoader__.load({ id: '@capyclaw/portal-hud', factory: (require) =>
   var mainShowingOtherPage = globalPanelActive
 
   /*
+   * 主区舞台此时该不该让位给 DSH 原生聊天？
+   *
+   * 2026-12-24（用户报「点折叠侧栏后布局混乱」）：侧栏折叠 / 抽屉形态下，chat-slot 会把
+   * 聊天窗还原成原生布局（撤掉 html[data-capyclaw-chat-docked]），聊天占满整个主区。
+   * 舞台若继续显示，就会按「量不到聊天列 → 主区左 45%」的旧兜底压到聊天上，形成
+   * 「左聊天、右商店、输入框横跨两半」。折叠态的主区是原生聊天，舞台整块隐藏；
+   * 侧栏展开、chat-slot 重新停靠（停靠标记回来）后自动恢复，iframe 只是 display:none 不重载。
+   *
+   * 判据只用显式 DOM 契约，不量几何：
+   *   - data-sidebar-collapsed="true"（点「折叠侧栏」后的窄轨）或 data-sidebar-drawer → 让位；
+   *   - chat-slot 在场、**曾经完成过停靠**（chatDockSeen）但停靠标记又不见了（折叠后刚展开
+   *     的瞬间）→ 也先让位，避免展开瞬间闪一下 45% 叠影；从没停靠过（首次装载的空白会话 /
+   *     hero）保持旧行为，空态选择器照常显示；
+   *   - 没装 chat-slot 的旧环境没有 owner 标记，仍按原行为只认全局面板。
+   */
+  var chatDockSeen = false
+
+  function stageYieldsToNativeChat() {
+    try {
+      if (typeof document === 'undefined' || !document) return false
+      var el = document.documentElement
+      if (el && typeof el.hasAttribute === 'function' && el.hasAttribute('data-sidebar-drawer')) return true
+      if (typeof document.querySelector === 'function'
+        && document.querySelector('[data-sidebar-collapsed="true"],[data-sidebar-drawer]')) return true
+      var docked = !!(el && typeof el.hasAttribute === 'function' && el.hasAttribute('data-capyclaw-chat-docked'))
+      if (docked) chatDockSeen = true
+      var owner = typeof window !== 'undefined' ? window.__CAPYCLAW_CHAT_DOCK_OWNER__ : ''
+      if (owner && chatDockSeen && !docked) return true
+    } catch (error) { /* 判断失败退回显示：布局碰撞比整块空白轻 */ }
+    return false
+  }
+
+  /* 舞台此刻是否可见（唯一判据）：全局面板未占主区，且不需要让位给原生聊天。 */
+  function stageVisibleNow() {
+    return !globalPanelActive() && !stageYieldsToNativeChat()
+  }
+
+  /*
    * 0.3 把「这一屏是哪个会话」直接写在正文节点上：
    * `[data-conversation-content][data-conversation-session]`。
    * 它不依赖任何 Cordis 服务，是 sid 最靠得住的一来源，也是 Hook 之外的第二道兜底
@@ -1619,6 +1660,14 @@ window.__ModuleLoader__.load({ id: '@capyclaw/portal-hud', factory: (require) =>
   /* /state 里最近一次的「这个工作区有哪些表面」：外部只给 id 的那一趟（api.open），
    * 标题和地址要按 id 从这份快照里补回来，否则开出来的是一扇空窗。 */
   var knownSurfaces = []
+  /*
+   * 最近一次**合法** `/state` 响应归一出的视图（stateView + echo sid）——默认主窗选择的唯一数据源。
+   *   - 真实响应带 echo sid：已知会话后只覆盖同一会话的视图；
+   *   - no-sid 响应（宿主没认出会话）不代表任何会话，绝不写入这里；
+   *   - rememberSurfaces 注入的视图 sid:'' 表示与会话无关（单测 / 外部注入），原生兜底可采用。
+   * 自动摆窗只经 defaultSurfaceRow(knownView, sid) 从这份视图选行。
+   */
+  var knownView = { kind: 'empty', error: '', surfaces: [], mode: '', sid: '' }
 
   /*
    * 对外开窗入口（控制台、快捷键可以调）：把手上的表面交给窗口层，
@@ -1682,8 +1731,8 @@ window.__ModuleLoader__.load({ id: '@capyclaw/portal-hud', factory: (require) =>
    * 「默认」那一页：当前会话**绑定的模式**对应、且**注册了**的工作台（ppt / browser /
    * canvas …都一样）。
    *
-   * 形态只有一种（历史决定）：装载后（内容闸允许时）直接把工作台摆成铺满主区的
-   * 那扇窗，会话跟着钉成副窗。**摆哪扇由会话绑定的模式决定**（宿主半从 work-store
+   * 形态只有一种（历史决定）：装载后直接把工作台摆成铺满主区的那扇窗，会话跟着钉成副窗。
+   * **摆哪扇由会话绑定的模式决定**（宿主半从 work-store
    * 会话模式锁读出 mode），不由「装了哪些工作台 + 谁最近用过」决定 —— 后者会让装上
    * browser-suite 后所有会话的主区都被最新那扇抢走。surfaces 只列这个 profile 注册了
    * 的工作台，不硬编码某个具体类型；绑定的脚本没注册，就露背景板。
@@ -1691,7 +1740,7 @@ window.__ModuleLoader__.load({ id: '@capyclaw/portal-hud', factory: (require) =>
    * 空态兜底（空态选择器，现为应用商店）：会话没绑定模式（mode=''）时，若注册了带
    * idleDefault 标记的工作台，就摆它而不是露背景板。这里只认标记、不硬编码地址——
    * 没有这一行（内置商店被禁用）就露聊天窗。
-   * 只认标记不认类型；它是空态占位，会话一旦认领真实模式必须让位（见内容闸 effect）。
+   * 只认标记不认类型；它是空态占位，会话一旦有锁定模式必须让位（见 StageDriver 数据 effect）。
    *
    * 只挑工作台，不挑会话产物：产物是用户自己发布的东西，没人叫它的时候不该自己
    * 弹出来。没有可摆的工作台就返回 null —— 主区露宿主主题背景板（聊天窗），
@@ -1706,7 +1755,7 @@ window.__ModuleLoader__.load({ id: '@capyclaw/portal-hud', factory: (require) =>
   }
 
   /* 空态选择器行：/state 里第一个带 idleDefault 的行（类型无关，现为应用商店）。没有 → null。
-   * 舞台大脑的三条路（正常轮询 / 重试兜底 / 原生兜底）都只认它，谁都不硬编码地址。 */
+   * 只供 defaultSurfaceRow 在「没有锁定模式」时选用；没有任何其它自动开窗路径直接调它。 */
   function idleDefaultRow(rows) {
     var list = Array.isArray(rows) ? rows : []
     for (var k = 0; k < list.length; k++) {
@@ -1715,14 +1764,21 @@ window.__ModuleLoader__.load({ id: '@capyclaw/portal-hud', factory: (require) =>
     return null
   }
 
+  /*
+   * **唯一**的默认工作台选择函数：会话绑定的模式非空 → 同 slug 的工作台；模式为空 → idleDefaultRow；
+   * 无匹配 / 无可用视图 → null。正常数据 effect（autoOpenPlan）与原生兜底（ensureImperativeIdle）
+   * 都只能消费它的结果，没有第二套选行逻辑。
+   * 视图若带会话（真实 /state 响应）：只对同一个会话有效，陈旧视图不得选中任何行。
+   */
   function defaultSurfaceRow(view, sid) {
     if (!view || view.kind !== 'list') return null
+    if (view.sid && String(view.sid) !== String(sid || '')) return null
     var surfaces = Array.isArray(view.surfaces) ? view.surfaces : []
     if (!surfaces.length) return null
     /* **选择由会话绑定的模式驱动**，不由「装了哪些工作台 + 谁最近用过」驱动：
      *   - 会话没绑定模式（mode=''）→ 有 idleDefault（空态选择器）就摆它，没有则 null 露聊天窗；
      *   - 绑定的那扇脚本没注册（surfaces 里没有同 slug 的）→ null，露聊天窗；
-     *   - 注册着 → 挑它。摆不摆再由内容闸（autoOpenPlan 看 hasContent）决定。
+     *   - 注册着 → 挑它（hasContent:false 不改变选择：工作台自己显示空态）。
      * 这样装没装 browser-suite 都不会把别的会话的主区抢走——每个会话只认自己绑定的那扇。 */
     var mode = String(view.mode || '')
     if (!mode) {
@@ -1745,40 +1801,34 @@ window.__ModuleLoader__.load({ id: '@capyclaw/portal-hud', factory: (require) =>
   /*
    * 装载后这一下要不要自己摆一扇窗 —— 判定单独写出来，好照着测。
    *
-   * **按内容判定**：这一页这个会话有内容（hasContent !== false，ppt 即 has_deck）
-   * 才自动摆窗；没内容就露宿主自己的主题背景板。不再由「台账里谁最新」决定 ——
-   * 那份台账是全局的，装配即记账，会让每个会话一装载就被摆上 ppt。
+   * **按会话锁定的模式判定**，选择结果只来自 defaultSurfaceRow：
+   *   - 锁定模式 → 同 slug 工作台（不受 hasContent:false 影响，路由晚到时不烧机会）；
+   *   - 没锁定模式 → idleDefault 行（现为应用商店）；
+   *   - 两者都选不出 → 这次先不摆，下一轮数据回来再判。
    *
    * 返回 `{ done, pick }`：
    *   - `pick` 非空 → 把这一页摆成铺满主区的窗（会话跟着钉成副窗）；
    *   - `done` 为真 → 这一下之后不必再试（已经有窗、或做过了）；
-   *   - `done` 为假 → 还差东西（没认出会话 / 工作台没探通 / 内容还没建出来），下一轮再试。
+   *   - `done` 为假 → 还差东西（没认出会话 / 工作台没探通），下一轮再试。
    */
   function autoOpenPlan(state, view, sid, spent) {
     if (spent) return { done: true, pick: null }
     if (state && state.order && state.order.length) return { done: true, pick: null }
-    /* 还没认出会话：等内容闸能按会话探，再决定。 */
+    /* 还没认出会话：等 sid 就绪能按会话探，再决定。 */
     if (!sid) return { done: false, pick: null }
     var pick = defaultSurfaceRow(view, sid)
     if (!pick) {
-      var surfaces = (view && view.kind === 'list' && Array.isArray(view.surfaces)) ? view.surfaces : []
-      /* 模式锁还没认领（mode=''）：别把这一次机会烧掉 —— 模式是首次用工具时才懒认领的，
-       * 往往晚于页面装载；在这里记 done 会让认领成功后本次装载永远不再自动摆窗
-       * （真实报障：订票会话主区一直是聊天背景板）。保持没做过，等下一轮轮询再判。 */
-      if (!String((view && view.mode) || '')) return { done: false, pick: null }
-      /* 探通了、模式也绑了，但绑的那扇没注册 → 露板、不再试。 */
-      return surfaces.length ? { done: true, pick: null } : { done: false, pick: null }
+      /* 还没绑定模式时等懒认领；已锁定模式时行的探活也可能晚于 /state 第一拍。
+       * 两种情况都不烧机会：下一轮数据回来后仍摆对应工作台（无锁定时摆 idleDefault）。 */
+      return { done: false, pick: null }
     }
-    /* 内容闸：这一页这个会话没内容（has_deck=false）→ 不摆窗、露板；
-     * 内容之后建出来了（下一轮探到 has_deck=true）再自动摆。 */
-    /* 内容闸只管「真工作台」：空态选择器（idleDefault）是占位页，宿主半给它 hasContent=true
-     * （或探不到内容默认放行），天然过闸；/state 里没有 idleDefault 行（商店被禁用）就不会被摆。 */
-    if (pick.one && pick.one.hasContent === false) return { done: false, pick: null }
+    /* 锁定模式（或空态的 idleDefault）就是这次装载的主窗：hasContent 只描述工作台里有没有
+     * 已建文档，不改变模式选择；没有文档时工作台自己也该显示，由它自己给空态。 */
     return { done: true, pick: pick }
   }
 
   /*
-   * 舞台大脑：**无界面**。只负责轮询 /state、按内容闸自动摆窗、换会话时收/指窗、
+   * 舞台大脑：**无界面**。只负责轮询 /state、按锁定模式 / idleDefault 自动摆窗、换会话时收/指窗、
    * 末尾幂等发 capyclaw:stage。渲染返回 null —— 它不画任何东西，界面只有窗口层。
    * 产物页/工作台的手动入口是通用链接拦截（onStageLinkClick），不在这里。
    */
@@ -1794,27 +1844,48 @@ window.__ModuleLoader__.load({ id: '@capyclaw/portal-hud', factory: (require) =>
     var dataState = React.useState({ ok: true, surfaces: [] })
     var data = dataState[0]; var setData = dataState[1]
 
-    /* 会话一换：记下当前会话（轮询按它探内容）、重新给一次自动摆窗的机会。
-     * 真正的「收掉 / 指向新会话 / 按内容恢复」放在下面的内容闸 effect —— 那里
-     * 拿到的是「为这个会话探过的」数据，不会用旧会话的内容旗标误判。 */
+    /*
+     * `/state` 响应的唯一应用口（换会话立即探与 1.5s 轮询共用）：
+     *   - 只收对象；请求带了 sid 时，响应 echo 的 `body.sid` 必须与之相等，否则丢弃（陈旧/错会话响应）；
+     *   - 空 sid 响应（宿主没认出会话）只更新目录与原始数据，**不写 knownView**：
+     *     它不代表任何一个会话，不能被默认选择拿去开窗；
+     *   - 合法响应同步更新 knownSurfaces、knownView（stateView + sid）与 data；
+     *     真正自动摆窗只由下面 [data, sid] effect 里的 autoOpenPlan 做。
+     */
+    function acceptState(body, requestedSid) {
+      if (!body || typeof body !== 'object') return false
+      var want = String(requestedSid || '')
+      var got = String(body.sid || '')
+      if (want && got !== want) return false
+      var viewSid = want || got
+      if (Array.isArray(body.surfaces)) knownSurfaces = body.surfaces
+      if (viewSid) {
+        var view = stateView(body)
+        view.sid = viewSid
+        knownView = view
+      }
+      setData(body)
+      return true
+    }
+
+    /* 会话一换：记下当前会话（轮询与 immediate 探针都按它请求）、重新给一次自动摆窗的机会。
+     * 真正的「收掉 / 指向新会话 / 恢复默认主窗」放在下面 [data, sid] 的单一 effect ——
+     * 那里拿到的是「为这个会话探过的」数据，不会用旧会话的数据误判。 */
     React.useEffect(function () {
       hudSid = sid
       /* 换会话 = 重新给一次自动恢复的机会（autoOpenSpent 本是每装载一次）。 */
       autoOpenSpent = false
-      /* 卸载 / 再换会话守卫：这一探的异步回调晚到时不再 setData / 改 knownSurfaces，
-       * 别把状态写进已卸载的组件、也别用旧会话的内容旗标污染新会话。 */
+      /* 卸载 / 再换会话守卫：这一探的异步回调晚到时不再 setData / 写 knownSurfaces / knownView，
+       * 别把状态写进已卸载的组件、也别用旧会话的数据污染新会话。 */
       var cancelled = false
       /* 提速：换会话立刻探一次新会话的 /state，不等下一轮 1.5s 轮询，
-       * 让内容闸 / 换地址在一个往返内就发生；常规轮询照常继续兜底。 */
+       * 让换地址 / 默认主窗在一个往返内就发生；常规轮询照常继续兜底。 */
       if (sid) {
         fetch(PREFIX + '/state?sid=' + encodeURIComponent(sid), { headers: { accept: 'application/json' } })
           .then(function (res) { return res.json() })
           .then(function (body) {
             if (cancelled) return
-            if (body && typeof body === 'object' && body.sid === sid) {
-              setData(body)
-              if (Array.isArray(body.surfaces)) knownSurfaces = body.surfaces
-            }
+            acceptState(body, sid)
           })
           .catch(function () { /* 立即探失败由常规轮询兜底 */ })
       }
@@ -1832,13 +1903,13 @@ window.__ModuleLoader__.load({ id: '@capyclaw/portal-hud', factory: (require) =>
         if (document.hidden) { schedule(POLL_MS); return }
         if (inflight) { schedule(delay); return }
         inflight = true
-        fetch(PREFIX + '/state' + (hudSid ? '?sid=' + encodeURIComponent(hudSid) : ''), { headers: { accept: 'application/json' } })
+        /* 每次请求现取当前会话（hudSid || DOM）：不依赖挂载那一拍的闭包，也不沿用启动早期的空 sid。 */
+        var askSid = currentSessionId()
+        fetch(PREFIX + '/state' + (askSid ? '?sid=' + encodeURIComponent(askSid) : ''), { headers: { accept: 'application/json' } })
           .then(function (res) { return res.json() })
           .then(function (body) {
-            if (!stopped && body && typeof body === 'object') {
-              setData(body)
-              if (Array.isArray(body.surfaces)) knownSurfaces = body.surfaces
-            }
+            /* 换会话后晚到的响应：echo sid 与本次请求的 sid 不一致 → acceptState 丢弃。 */
+            if (!stopped) acceptState(body, askSid)
             delay = POLL_MS
           })
           .catch(function () { delay = Math.min(15000, delay * 2) })
@@ -1849,61 +1920,28 @@ window.__ModuleLoader__.load({ id: '@capyclaw/portal-hud', factory: (require) =>
     }, [])
 
     /*
-     * **内容闸 + 默认主窗。** 只认「为当前会话探过的」那份数据（宿主回 echo sid）：
-     * 换会话后旧数据先别动窗，等这一会话的内容旗标探回来再决定。
+     * **默认主窗 + 换会话收/指窗。** 只认「为当前会话探过的」那份数据（宿主回 echo sid）：
+     * 换会话后旧数据先别动窗，等这一会话的合法响应回来再决定。
      *
-     *   - 换会话：摆着的那扇在新会话没内容 → 收掉露板（会话副窗跟着放回主区）；有内容 → 指向新会话；
-   *   - 同一会话：不强行收窗（用户手动开的窗不被内容变化关掉）；唯一例外是模式认领
-   *     （''→某种类）时空态选择器让位——它是占位不是用户请来的窗；
-     *   - 一扇窗都没开且这个会话有内容 → 自动摆成铺满主区的窗（autoOpenPlan）。
+     * 规则只有一条：会话有锁定模式 → 显示该模式同 slug 的工作台（hasContent:false 不拦，
+     * 路由晚到就下一轮补上）；没有锁定模式 → 显示 idleDefault 行（现为应用商店）。
+     * 选择只来自 defaultSurfaceRow，实际自动开窗只走本 effect 末尾的 autoOpenPlan。
+     *
+     *   - 换会话：摆着的那扇若不是新会话的空态选择器（且无锁定模式）、也不是新会话锁定的
+     *     工作台 → 收掉露板（会话副窗跟着放回主区）；否则指向新会话；
+     *   - 同一会话：不强行收窗（用户手动开的窗不被数据变化关掉）；唯一例外是模式认领
+     *     （''→某种类）时空态选择器让位——它是占位不是用户请来的窗；
+     *   - 一扇窗都没开 → autoOpenPlan 按 defaultSurfaceRow 的结果摆默认主窗。
      * 摆出来就是唯一形态（页面主区 + 会话副窗），没有第三种形态可收。
      * 每次轮询末尾 emitStage() 幂等同步：刷新后重钉会话副窗也走这里。
-     * `data` 每次轮询都是新对象，所以内容晚一点才建出来也能补上这一下。
+     * `data` 每次轮询都是新对象，所以路由/模式晚一点回来也能补上这一下。
      */
     var lastSidRef = React.useRef(null)
     var lastModeRef = React.useRef(null)
-    /*
-     * 兜底：装载后主区还空着，就把空态选择器（/state 里带 idleDefault 的那一行）摆上。
-     *
-     * 正常路径是「轮询 /state → 内容闸 → autoOpenPlan」，但重启后这条链上任何一环
-     * 慢一拍（数据没回来、echo 的 sid 还没对齐、页面隐藏时轮询让位），用户看到的就是
-     * 一片黑——2026-12-13 反复复发的就是这个形态。空态选择器只是「这个会话还没挑工作台」
-     * 的占位，摆上去永远比空着正确；真工作台认领后上面的模式认领分支会把它收掉。
-     *
-     * 做成「有限次重试、空着就摆」而不是一次性 setTimeout：一次性定时器挂在 [sid] 上，
-     * 换会话 / sid 晚到都会把它清掉重排，实测要 3 秒才出来（用户报「加载这么慢」）。
-     * 换会话后空着也会补摆——这正是「有些会话不显示」的那条。
-     *
-     * 类型无关：只认清单里带 idleDefault 的那一行（现为应用商店），不硬编码任何地址；
-     * 清单还没回来 / 没装 idleDefault 套件，这一拍就跳过。
-     */
-    React.useEffect(function () {
-      /* 有限次重试，不是永久 interval：每会话最多试 6 次（0.3~8s），成或不成都会停。
-       * 永久 interval 会把测试进程吊住不退出（实测挂死 200s+），而且页面关掉才随文档销毁。 */
-      var timers = []
-      var attempts = [300, 700, 1400, 2600, 5000, 8000]
-      var cancelled = false
-      function tryOnce() {
-        if (cancelled) return
-        if (store.get().order.length) return
-        if (lastModeRef.current) return /* 已认领工作台：等真工作台，别先闪一张空态占位 */
-        /* 会话 id 走唯一取法；拿不到就等下一拍，绝不先开无会话地址的占位页。 */
-        if (!currentSessionId()) return
-        var idle = idleDefaultRow(knownSurfaces)
-        if (!idle) return
-        try { localStorage.setItem('capy.t.idle', String(Math.round(performance.now()))) } catch (error) { /* 忽略 */ }
-        try { openSurfaceWindow(idle) } catch (error) { /* 兜底失败不报死：正常那条路径继续跑 */ }
-      }
-      for (var i = 0; i < attempts.length; i += 1) timers.push(setTimeout(tryOnce, attempts[i]))
-      return function () {
-        cancelled = true
-        for (var j = 0; j < timers.length; j += 1) clearTimeout(timers[j])
-      }
-    }, [sid])
 
     React.useEffect(function () {
       var dataSid = (data && data.sid) || ''
-      if (dataSid !== (sid || '')) return /* 旧会话的数据，等内容闸探回来 */
+      if (dataSid !== (sid || '')) return /* 旧会话 / no-sid 的数据，等当前会话的合法响应 */
       var switched = lastSidRef.current !== sid
       lastSidRef.current = sid
       var view = stateView(data)
@@ -1917,18 +1955,18 @@ window.__ModuleLoader__.load({ id: '@capyclaw/portal-hud', factory: (require) =>
           for (var i = 0; i < rows.length; i++) {
             if (surfaceWindowId(rows[i]) === shown.id) { shownRow = rows[i]; break }
           }
-          /* 空态选择器例外：新会话也没绑定模式时，它跟着指过去（是空态占位，不是模式窗）。 */
+          /* 空态选择器：新会话也没锁定模式时，它跟着指过去（是空态占位，不是模式窗）。 */
           var idleKeep = !!(shownRow && shownRow.idleDefault) && !modeNow
-          /* 空态选择器同样豁免内容闸（同上：它是占位，不是该会话的内容窗）。 */
-          var contentOk = !(shownRow && shownRow.hasContent === false) || idleKeep
-          if (!shownRow || !contentOk || (surfaceSlug(shownRow) !== modeNow && !idleKeep)) {
-            /* 那扇窗现在没注册（不在 surfaces 里）、新会话没内容、或新会话绑定的模式不是它：
+          /* 新会话锁定的正是这扇工作台：保留它（即使还没建文档，工作台会自己显示空态）。 */
+          var lockedKeep = !!(shownRow && modeNow) && surfaceSlug(shownRow) === modeNow
+          if (!shownRow || !(idleKeep || lockedKeep)) {
+            /* 那扇窗现在没注册（不在 surfaces 里）、或新会话的模式既不是空态也不是它：
              * 收掉露背景板。没注册还留着旧窗，就违背「按注册呈现、没注册露 dsh 背景」；
              * 模式不符还 retarget，就会把 browser 窗硬塞进 ppt 会话——正是要修的框架病。 */
             var dropped = dropSurfaceWindows(current, rows)
             if (dropped) store.set(dropped)
           } else {
-            /* 注册着、有内容、且正是新会话绑定的那扇（或同为空态选择器）：把这扇窗指向新会话。 */
+            /* 注册着、且正是新会话锁定的那扇（或同为空态选择器）：把这扇窗指向新会话。 */
             var retargeted = retargetSurfaces(current, sid, rows)
             if (retargeted) store.set(retargeted)
           }
@@ -1936,7 +1974,7 @@ window.__ModuleLoader__.load({ id: '@capyclaw/portal-hud', factory: (require) =>
       }
       /* 同会话内模式认领（''→某种类，空态选择器点选或工具懒认领）：空态选择器必须让位。
        * 模式锁终生固化，同会话只会从无到有；摆着的是 idleDefault 占位就收掉，并重新给
-       * 真实工作台一次自动摆窗机会（显式认领已豁免内容闸，宿主半给 hasContent=true）。
+       * 锁定的工作台一次自动摆窗机会。
        * 用户手动开的窗（非 idleDefault）不动——同会话不强行收窗的旧语义保留。 */
       if (!switched && lastModeRef.current !== null && lastModeRef.current !== modeNow && modeNow) {
         var cur = store.get()
@@ -2196,12 +2234,13 @@ window.__ModuleLoader__.load({ id: '@capyclaw/portal-hud', factory: (require) =>
       }
       pump()
       /*
-       * ── 可见性保底：React 那条路（slots 登记 / 自建根）没起来时，用自己的 DOM 摆空态选择器 ──
+       * ── 可见性保底：React 那条路（slots 登记 / 自建根）没起来时，用自己的 DOM 摆默认主窗 ──
        *
        * 为什么需要它：冷启动（整机重启应用，不是刷新页面）时壳经常**根本不渲染**我们登记进
        * `shell.overlay` 的那两条 entry —— 登记成功、树永远不挂，主区全黑；刷新页面又正常。
-       * 它本身只是一个 iframe（/state 里 idleDefault 行的 path + 会话段），不需要 React 也能画；
-       * 地址不硬编码，清单没回来之前不画。
+       * 它本身只是一个 iframe（默认主窗的 path + 会话段），不需要 React 也能画；选哪一行只走
+       * 同一个 defaultSurfaceRow(knownView, sid)：锁定模式 → 该模式工作台；无锁定模式 → idleDefault。
+       * 地址不硬编码，合法视图没回来之前不画。
        * React 那条路一旦真的挂上（出现 `data-capyclaw-embedded-host`），这里立刻把
        * 保底节点摘掉，保证任何时刻主区只有一层。
        */
@@ -2231,29 +2270,37 @@ window.__ModuleLoader__.load({ id: '@capyclaw/portal-hud', factory: (require) =>
           try { region = stageRegion() } catch (error) { region = null }
           /* 全局面板（插件页等）激活或主区被别页占着：原生兜底占位也让位，不跟主区抢。
            * 此前这条兜底路径没有让位判断，插件页上会叠出空态选择器。 */
-          if (globalPanelActive()) {
+          if (!stageVisibleNow()) {
             if (node && node.parentNode) node.parentNode.removeChild(node)
             return
           }
           if (document.querySelector('[data-capyclaw-portal-fallback]')) return
-          /* 类型无关：只认 /state 清单里带 idleDefault 的那一行（现为应用商店）。
-           * 清单还没回来（冷启动第一拍 / 轮询没跑起来）或没装 idleDefault 套件 → 不画；
-           * 已经画着的旧节点也摘掉，不留一张陈旧 iframe。 */
-          var idle = idleDefaultRow(knownSurfaces)
-          if (!idle || !idle.path) {
+          /*
+           * 与正常路径**同一个选择函数** defaultSurfaceRow(knownView, sid)，不再直接读 knownSurfaces：
+           *   - 锁定模式 → 同 slug 工作台；无锁定模式 → idleDefault（现为应用商店）；选不出 → 不画；
+           *   - 真实 /state 视图带 echo sid，换会话后旧视图（view.sid !== 当前 sid）无效 → 不画；
+           *     rememberSurfaces 注入的视图 sid:'' 与具体会话无关，可采用；
+           *   - 没得选 / 视图陈旧 / 会话未定：已经画着的旧节点也摘掉，不留陈旧 iframe。
+           */
+          var sid = currentSessionId()
+          var view = knownView
+          var pick = sid && view && (!view.sid || String(view.sid) === String(sid))
+            ? defaultSurfaceRow(view, sid) : null
+          var chosen = pick && pick.one
+          if (!sid || !chosen || !chosen.path) {
             if (node && node.parentNode) node.parentNode.removeChild(node)
             return
           }
           /* 量不到区域不再「换一套定位」，而是让 region 自己退化成 fixed 口径（仍然只有一套摆放函数）。 */
           if (!region) region = fallbackStageRegion()
           if (!region || typeof document.createElement !== 'function') return
-          var sid = currentSessionId()
-          if (!sid) return /* 会话未定就先不画：绝不先开无会话地址的占位页再 retarget */
-          var url = String(idle.path).replace(/\/?$/, '/') + 's/' + encodeURIComponent(sid) + '/'
+          var basePath = String(chosen.path)
+          var url = basePath.replace(/\/?$/, '/') + 's/' + encodeURIComponent(sid) + '/'
           if (!node) {
             node = document.createElement('div')
             node.id = IMPERATIVE_IDLE_ID
             node.setAttribute('data-capyclaw-imperative-idle', '')
+            node.setAttribute('data-capyclaw-imperative-path', basePath)
             node.style.cssText = 'box-sizing:border-box;overflow:hidden;background:' + C.base
             var frame = document.createElement('iframe')
             frame.setAttribute('data-capyclaw-imperative-frame', '')
@@ -2264,8 +2311,17 @@ window.__ModuleLoader__.load({ id: '@capyclaw/portal-hud', factory: (require) =>
           }
           if (!placeStageNode(node, region)) return
           var child = node.firstChild
-          /* 同一扇占位 iframe 换会话：只发就地协议，不改 src 触发整页重载。 */
-          if (child && child.getAttribute) {
+          var prevPath = typeof node.getAttribute === 'function'
+            ? (node.getAttribute('data-capyclaw-imperative-path') || '') : ''
+          if (prevPath !== basePath) {
+            /* 默认主窗换了（如空态占位让位给锁定模式工作台）：iframe 换到新选中行的地址。 */
+            node.setAttribute('data-capyclaw-imperative-path', basePath)
+            if (child) {
+              child.src = url
+              if (typeof child.setAttribute === 'function') child.setAttribute('data-capyclaw-session', sid)
+            }
+          } else if (child && child.getAttribute) {
+            /* 同一扇占位 iframe 换会话：只发就地协议，不改 src 触发整页重载。 */
             var shownSid = child.getAttribute('data-capyclaw-session') || ''
             if (!shownSid) child.setAttribute('data-capyclaw-session', sid)
             else if (shownSid !== sid && postSessionSwitch(child, sid)) child.setAttribute('data-capyclaw-session', sid)
@@ -2281,7 +2337,8 @@ window.__ModuleLoader__.load({ id: '@capyclaw/portal-hud', factory: (require) =>
        * 三条通道那时早已各自停下，于是主区黑到下次刷新 —— 用户看到的「切几次标签又黑」。
        *
         * 现在只有一个循环、每次重新对齐、不记「已经挂过」这种结论：
-        *   宿主画出来 → 宿主当所有者；没画出来 → 原生占位（idleDefault 行）。两者用同一个 placeStageNode()。
+        *   宿主画出来 → 宿主当所有者；没画出来 → 原生占位（defaultSurfaceRow 的选择结果）。
+        *   两者用同一个 placeStageNode()。
        *
        * 用 setTimeout 而不是 rAF：窗口被盖住 / 最小化时 Chromium 会停 rAF（DevTools 一开就是）。
        * 测试环境没有 window.requestAnimationFrame，整段跳过，不会把 `node --test` 吊住。
@@ -2378,13 +2435,30 @@ window.__ModuleLoader__.load({ id: '@capyclaw/portal-hud', factory: (require) =>
       surfaceWindowUrl: surfaceWindowUrl,
       surfaceBaseAndSession: surfaceBaseAndSession,
       sessionSwitchPlan: sessionSwitchPlan,
-      rememberSurfaces: function (rows) { knownSurfaces = Array.isArray(rows) ? rows : [] },
+      /*
+       * 注入 / 更新表面清单（向后兼容：第一参 rows，第二参可选 mode，默认 ''）。
+       * 同时写出与会话无关的 knownView（sid:''）：锁定模式 '' → idleDefault；给定 mode（如 'ssh'）→
+       * 同 slug 工作台。真实 /state 响应另外带上 echo sid，只有 rememberSurfaces 用空 sid 表示通用视图。
+       */
+      rememberSurfaces: function (rows, mode) {
+        knownSurfaces = Array.isArray(rows) ? rows : []
+        knownView = {
+          kind: 'list',
+          mode: String(mode || ''),
+          surfaces: knownSurfaces,
+          sid: '',
+        }
+      },
       /* 只读快照：单测验证「卸载守卫挡住晚到的 /state 写入」时拿它对照。 */
       knownSurfaces: function () { return knownSurfaces.slice() },
+      /* 最近一次合法 /state（或 rememberSurfaces 注入）的默认选择视图。 */
+      knownView: function () { return knownView },
       conversationShown: conversationShown,
       /* 「主区被别页占着」的判据：嵌入页让位就靠它，单测直接调这一条。 */
       mainShowingOtherPage: mainShowingOtherPage,
       globalPanelActive: globalPanelActive,
+      stageYieldsToNativeChat: stageYieldsToNativeChat,
+      stageVisibleNow: stageVisibleNow,
       resolveService: resolveService,
       /* 原生兜底空态选择器的单测入口（实现在 apply 闭包里）。 */
       ensureImperativeIdle: function () { return imperativeIdleRef ? imperativeIdleRef() : undefined },

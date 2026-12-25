@@ -1,14 +1,12 @@
 {
   "name": "@capyclaw/foundation",
-  "version": "0.1.29",
+  "version": "0.1.30",
   "description": "dsh 插件基石层：接口 ABI、插件加载器与内核服务 ctx.os。应用插件只声明接口，不写装配代码。",
   "type": "module",
   "main": "./lib/host.mjs",
   "exports": {
     ".": "./lib/host.mjs",
     "./abi": "./abi/index.mjs",
-    "./app-manifest": "./abi/app-manifest.mjs",
-    "./kit": "./kit/index.mjs",
     "./runtime": "./runtime/index.mjs",
     "./service": "./lib/ctx-service.mjs",
     "./files": "./lib/files.mjs",
@@ -38,7 +36,6 @@
   "files": [
     "abi/",
     "lib/",
-    "kit/",
     "runtime/",
     "client/",
     "cordis.patch.yml",

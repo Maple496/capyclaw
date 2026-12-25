@@ -15,7 +15,6 @@ export const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '
 export const SUPPORT_LIBS = [
   'layers/l0-foundation/capyclaw-plugin-kit',
   'layers/l2-libraries/capyclaw-suite-kit',
-  'layers/l2-libraries/capyclaw-host-shell',
   'layers/l2-libraries/capyclaw-portal',
 ]
 

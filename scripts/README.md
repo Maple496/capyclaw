@@ -5,16 +5,17 @@
 | 文件 | 作用 | npm 入口 |
 |---|---|---|
 | `bootstrap.mjs` | 干净环境重建（安装 → 浏览器依赖 → 冒烟） | `npm run bootstrap` |
+| `verify/consumer-contract.mjs` | 跨仓消费者契约回归（拼装 → exports 静态对账 → 消费者重链 → 消费者测试） | `npm run verify:consumer -- --app-repo <套件仓>` |
 | `verify/test-all-report.mjs` | 逐段跑 `test:all` 并落日志 | `npm run test:all:report` |
 
 ## 子目录
 
 ```
-checks/    静态与交付闸：check-*（导出/patch/基石层/分层/自包含/组件版本/隐私/重复实现等）
+checks/    静态与交付闸：check-*（导出/patch/基石层/分层/仓界/自包含/组件版本/隐私/重复实现等）
            与 check-layers.test.mjs
 release/   框架发布：release-framework（装配→门禁→打包→验证→发布）、bump（版本）、
            gen-registry / gen-npm-table（清单生成）、deprecate-legacy（历史包退役）
-verify/    测试汇总报告（test-all-report）
+verify/    测试汇总报告（test-all-report）与跨仓消费者契约验证（consumer-contract）
 sandbox/   隔离环境验证（真实 dsh 激活、框架验收）
 test/      scripts 自身的单元测试（含服务编排稳定性、broker、doctor、资源闭合等）
 perf/      客户端成本基准：client-boot-cost（每个 client/*.js 的解析 + 注册启动成本）、

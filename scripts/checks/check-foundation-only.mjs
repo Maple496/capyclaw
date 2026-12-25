@@ -1,11 +1,8 @@
 #!/usr/bin/env node
 /**
- * 基石层准入闸：所有 dsh 插件必须归入准入类之一。
+ * 基石层准入闸：本仓所有 dsh 框架插件必须归入准入类之一。
  *
- * 扫描范围：layers、layers/l4-shell、layers/l3-suites、archive/b-suites。套件侧的宿主/技能/编辑器
- * 成员包（dsh.member）与独立 bundle/client 插件一样纳入准入——此前只扫 layers 与
- * layers/l4-shell，套件宿主长期游离在闸外（审查 H1），现已扩面。mirror/official 是 layers 的
- * 逐字节镜像，由 `npm run d:check` 校验，不在此重复统计。
+ * 扫描范围：`layers/**`（框架源码）。测试夹具、脚本与仓外 app 套件不参与本仓准入统计。
  *
  * 判定：
  * - 标准应用插件（main 与 lib/ 下的源码）必须 import `@capyclaw/foundation/abi`，

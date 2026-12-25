@@ -51,20 +51,8 @@ const ALLOWED = new Map([
     '服务代理的恢复路径：被监管服务崩溃/锁失效后强杀重生'],
   ['layers/l2-libraries/capyclaw-suite-kit/src/profile.mjs',
     'profile 安装与 doctor：调 pnpm install 与 dsh --dump-config，属于安装期工具而非应用运行期'],
-  ['layers/l2-libraries/capyclaw-host-shell/src/auth-proxy.mjs',
-    '宿主壳：认证代理拉起的 dsh web 子进程，是宿主生命周期的一部分'],
-  ['layers/l2-libraries/capyclaw-host-shell/src/foreground-guard.mjs',
-    '宿主壳：前台守卫查询/结束 dsh 进程，进程边界所有者'],
-  ['layers/l2-libraries/capyclaw-host-shell/src/process-manager.mjs',
-    '宿主壳：start/stop/restart 宿主进程的唯一实现'],
-  ['layers/l2-libraries/capyclaw-host-shell/src/start-safe.mjs',
-    '宿主壳：安全启动宿主（失败回退/端口占用重试）'],
-  ['layers/l2-libraries/capyclaw-portal/lib/index.mjs',
-    '基建能力：把服务页面弹到桌面（open/xdg-open/osascript 是唯一手段），不属于应用'],
-  ['layers/l2-libraries/capyclaw-portal/lib/portal-darwin.mjs',
-    'macOS 桌面弹窗后端：osascript 调系统 UI，平台的进程调用无法避免'],
   /* ── 独立被控端：不在 DSH 宿主里跑 ─────────────────────────────── */
-  /* 2026-12-11：rsp-agent-win 随 app 套件迁到 capyclaw-app-suites 项目，框架仓不再登记其 spawn 豁免。 */
+/* 2026-12-11：rsp-agent-win 随 app 套件迁出本仓，框架仓不再登记其 spawn 豁免。 */
 ])
 
 /* 应用层现存的直接 spawn：只告警，迁移到 `os.exec` 后删除条目。

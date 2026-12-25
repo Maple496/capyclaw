@@ -18,8 +18,8 @@
 | --- | --- | --- |
 | **L0 契约底座** | 定义 ABI、插件装载、HTTP/MCP/校验/锁等通用件；**不含任何业务状态** | `foundation`(0.1.29)、`plugin-kit`(0.2.15) |
 | **L1 驱动** | 每个包**只提供一个 ctx 服务**，或只独占一组 HTTP 前缀 | `service-host`→`serviceHost`、`editor-host`→`editorHost`、`asset-service`→`assets`、`tool-host`→`toolHost`、`service-broker`→`serviceBroker`、`gateway`→`/s` + `/__gateway__` |
-| **L2 库** | 被套件组合的“半成品”，自身不挂载、不占前端槽 | `suite-kit`、`document-workbench`、`host-shell`、`window-kit` |
-| **L4 外壳** | 只管“把东西放到屏幕上的哪里”，不持有业务数据 | `portal-hud`、`caption-map`、`chat-slot`、`session-keeper`、`session-tabs`、`skin-clean`、`plugin-drop` |
+| **L2 库** | 被套件组合的“半成品”，自身不挂载、不占前端槽 | `suite-kit`、`portal`（端口活动台账）、`window-kit` |
+| **L4 外壳** | 只管“把东西放到屏幕上的哪里”，不持有业务数据 | `portal-hud`、`caption-map`、`chat-slot`、`session-keeper`、`session-tabs`、`skin-clean`、`app-store-workbench` |
 
 **app 套件（原 L3）不在本仓**：ppt / canvas / browser / rsp / mail / unkernel / demo 的源码在独立仓 `../capyclaw-app-suites/layers/l3-suites/`，它们依赖框架（方向只能是套件仓 → 框架仓），本仓不得反向 import。套件接入规范的文档也在该仓。
 
@@ -33,7 +33,7 @@
 - **扫描范围**：`test/`、`fixtures/`、`build/`、`scripts/`、`editor/`、`ui/` 等目录不参与——它们是测试夹具、构建期脚本或第三方资产，不是运行时依赖；运行期源码才受层规则约束。
 - **新增包/新 app 的接入标准**：放进对应层目录 → 包名唯一 → 运行时依赖只向下 → 新 app 放独立仓 `../capyclaw-app-suites/layers/l3-suites/<app>/` 并只依赖框架 → 清单里不需要登记成员（路径推导），只有例外才登记。构建脚本放包内 `build/`，不要混进运行期源码目录。
 - **套件层准入（原 P0 闸）**：app / `ignoredPaths` 占位 / `sidecars` 特殊成员的三选一准入规则随套件源码迁到独立仓，在该仓的 `check:layers` 里执行；本仓四层 + 工具层的闸照旧。
-- **当前例外（P1 前有效）**：`@capyclaw/foundation → @capyclaw/portal`、`@capyclaw/service-broker → @capyclaw/portal`，都是活动台账的旧写入口；P1 把 portal 升为 ctx 服务（或改为台账事件订阅）后删除。
+- **当前例外（P1 前有效）**：`@capyclaw/foundation → @capyclaw/portal`（活动台账动态导入；P1 改为 ctx 服务或台账事件订阅后删除）。broker 的台账写入/关窗旧入口已于 2026-12-24 删除。
 - **两个闸分工**：`check:foundation` 管「插件属于哪种 ABI 准入类」，`check:layers` 管「代码在层之间能不能互相依赖」；新包两边都要过。
 
 ### 1.2 平台工具是保留命名空间（P1，2026-12-09）
@@ -103,7 +103,7 @@
 
 8. ~~embedded 宿主「面」装配（工具/描述符/`__host__`/握手/台账/释放）在生成模板与 browser 手写宿主各一份~~ **已完成**（2026-12-02）：先收敛到 `@capyclaw/suite-kit/workbench-faces` 单一实现，同日再下沉为内核端口 `ctx.os.workbench`（见第 10 条）；`tooling/build/bridge-build.mjs` 生成模板与 `../capyclaw-app-suites/layers/l3-suites/browser/src/server/embedded-host.mjs` 都只声明数据并调用六个 helper，「怎么装配」只有一份代码。（现状补记 2026-12-09：browser 的手写 `src/server/embedded-host.mjs` 已删除，browser 的宿主改由 `bridge-build.mjs` 的 `service` 形态模板生成，三个桥套件全部走同一份模板；wall 套件已于 2026-12-11 退役。）
 
-9. ~~一次性子进程（mail/browser/ppt 共 5 处直接 `child_process.spawn`）绕过 ABI~~ **已完成**（2026-12-02）：内核新增 `os.exec` 端口（`layers/l0-foundation/capyclaw-foundation/lib/subsystems/exec.mjs`，超时/杀进程/输出采集/截断只有一份实现），mail（himalaya）、browser（Chromium 安装/孤儿进程）、ppt（LibreOffice 渲染/系统 curl 兜底）全部改走宿主注入的 `ctx.os.exec.spawn`/`execFile`；`scripts/checks/check-child-process.mjs` 的债务表已清零，ALLOWED 只留进程边界所有者（broker / host-shell / portal / rsp-agent 等）。
+9. ~~一次性子进程（mail/browser/ppt 共 5 处直接 `child_process.spawn`）绕过 ABI~~ **已完成**（2026-12-02）：内核新增 `os.exec` 端口（`layers/l0-foundation/capyclaw-foundation/lib/subsystems/exec.mjs`，超时/杀进程/输出采集/截断只有一份实现），mail（himalaya）、browser（Chromium 安装/孤儿进程）、ppt（LibreOffice 渲染/系统 curl 兜底）全部改走宿主注入的 `ctx.os.exec.spawn`/`execFile`；`scripts/checks/check-child-process.mjs` 的债务表已清零，ALLOWED 只留进程边界所有者（broker、foundation 等；host-shell / portal 弹窗后端 / plugin-drop 已于 2026-12-24 随包移除）。
 
 10. ~~工作台面装配的实现住在 L2 库、应用不得不 import `@capyclaw/suite-kit`~~ **已完成**（2026-12-02）：下沉为内核端口 `ctx.os.workbench`，唯一实现 `layers/l0-foundation/capyclaw-foundation/lib/workbench/faces.mjs`（`BASE_CAPABILITIES` 恒含 `os.workbench`，宿主服务由 `lib/host/dsh.mjs` 的 `workbench()` 现查）。桥套件生成模板与 browser 手写宿主改为 `resolveWorkbenchFaces(ctx)` 后调用 `faces.*`：有内核端口就用端口，内核缺席（standalone/单测）才动态回退 suite-kit 的兼容 re-export（仍是同一份实现）。（现状补记 2026-12-09：browser 手写宿主与 raw@1 宿主模板均已删除，`resolveWorkbenchFaces` 只剩内核端口 `ctx.os.workbench` 一处；三个桥套件的宿主全部由 `bridge-build.mjs` 生成，`workbenchAbi: 'workbench'` 必填。）应用层对 suite-kit 的**静态**依赖因此归零，依赖方向为「应用 → ABI → 内核」，L0 不 import L2。
 

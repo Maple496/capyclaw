@@ -11,8 +11,8 @@ const SKIP = new Set(['node_modules', '.git', 'dist', '.dsh', '.zcode'])
 const errors = []
 const manifests = []
 
-/* 与 git 索引对齐：被忽略的未准入目录（projects/ink、capyclaw-ink-capture）
- * 仍在磁盘上，但不应参与计数与校验，否则本机与 CI 结果不一致。 */
+/* 与 git 索引对齐：未被 git 跟踪的目录不在本仓范围内，不参与计数与校验，
+ * 否则本机与 CI 结果不一致。 */
 const visibility = createVisibility(ROOT)
 
 function walk(dir) {

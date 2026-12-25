@@ -22,7 +22,7 @@
     "base": {
       "type": "array",
       "items": { "type": "string", "minLength": 1 },
-      "description": "用到的底座包（npm 名，如 @capyclaw/tool-host）。role/version/provides 由底座自己的 dsh-suite.json 拥有，套件不得在此复述——依赖倒置的唯一写法。见 tooling/build/lib/manifest-base.mjs。"
+      "description": "用到的底座包（npm 名，如 @capyclaw/tool-host）。role/version/provides 由底座自己的 dsh-suite.json 拥有，套件不得在此复述——依赖倒置的唯一写法。底座登记见 tooling/build/base.mjs。"
     },
     "components": {
       "type": "array",

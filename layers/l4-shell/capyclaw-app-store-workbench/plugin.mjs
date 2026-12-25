@@ -7,7 +7,7 @@ import { setup } from './lib/host.mjs'
 
 export const { name, inject, apply } = createPlugin({
   name: 'app-store-workbench-host',
-  requires: ['os.workbench@^1'],
+  requires: ['os.workbench@^1', 'os.exec@^1'],
   implements: [
     workbench({
       id: 'app-store-workbench',

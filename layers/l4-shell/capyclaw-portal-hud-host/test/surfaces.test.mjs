@@ -73,12 +73,12 @@ test('mountToPath：相对挂载补首尾斜杠，绝对 URL 只认同源', () =
 
 test('readRegistration：只认带 mountPath 的注册行，类型无关', () => {
   writeRegistration(
-    ['@capyclaw/ppt-suite', '@capyclaw/canvas-suite', '@capyclaw/core'],
+    ['@capyclaw/ppt-suite', '@capyclaw/canvas-suite', '@capyclaw/plain-bundle'],
     {
       '@capyclaw/ppt-suite': suiteRows('ppt-workbench', '/capyclaw/ppt'),
       '@capyclaw/canvas-suite': suiteRows('canvas-workbench', '/capyclaw/canvas'),
-      /* core 没有带 mountPath 的行 → 不是工作台，不该出现。 */
-      '@capyclaw/core': [{ id: 'core', name: '@capyclaw/core', config: {} }],
+      /* 不带 mountPath 的 bundle 行 → 不是工作台，不该出现。 */
+      '@capyclaw/plain-bundle': [{ id: 'plain-bundle', name: '@capyclaw/plain-bundle', config: {} }],
     },
   )
   const rows = readRegistration()
@@ -287,6 +287,44 @@ test('探活结果有缓存：轮询不会每次都真打过去', async () => {
   await surfaceRows()
   await surfaceRows()
   assert.equal(calls, 3, '三条候选只探一轮，第二轮起走缓存')
+})
+
+test('空结果不长期缓存：启动早期探测为空，路由起来后 1s 内即可恢复', async () => {
+  __hudInternals.setToolHost(null)
+  writeLedger([])
+  writeRegistration(['@capyclaw/ppt-suite'], { '@capyclaw/ppt-suite': suiteRows('ppt-workbench', '/capyclaw/ppt') })
+  setProbe(async () => false)
+  assert.deepEqual(await surfaceRows(), [], '路由尚未挂载：探活为空')
+  setProbe(async () => true)
+  await new Promise((resolve) => setTimeout(resolve, 1050))
+  const rows = await surfaceRows()
+  assert.deepEqual(rows.map((one) => one.path), ['/capyclaw/ppt/'], '空缓存 1s 后重探，不把主区锁空 15s')
+  resetCache()
+})
+
+test('部分就绪不长期缓存：锁定的工作台路由晚挂载，1s 后重探补入 surfaces', async () => {
+  const realNow = Date.now
+  let now = realNow()
+  Date.now = () => now
+  try {
+    __hudInternals.setToolHost(null)
+    writeLedger([])
+    writeRegistration(['@capyclaw/ppt-suite', '@capyclaw/browser-suite'], {
+      '@capyclaw/ppt-suite': suiteRows('ppt-workbench', '/capyclaw/ppt'),
+      '@capyclaw/browser-suite': suiteRows('browser-workbench', '/capyclaw/browser'),
+    })
+    let browserReady = false
+    setProbe(async (target) => target.startsWith('/capyclaw/ppt/') || (browserReady && target.startsWith('/capyclaw/browser/')))
+    let rows = await surfaceRows()
+    assert.deepEqual(rows.map((one) => one.path), ['/capyclaw/ppt/'], '启动早期只有 ppt 路由已挂')
+    browserReady = true
+    now += 1050
+    rows = await surfaceRows()
+    assert.deepEqual(rows.map((one) => one.path).sort(), ['/capyclaw/browser/', '/capyclaw/ppt/'], '部分结果只缓存 1s，晚挂载的工作台下一拍补入')
+  } finally {
+    Date.now = realNow
+    resetCache()
+  }
 })
 
 test('并集：注册表在场时 manifest/台账里活着的也上墙（混装世代不丢工作台）', async () => {

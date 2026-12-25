@@ -283,7 +283,7 @@ export function createPlugin(definition, baseUrl) {
     const os = ctx?.os
     if (!os || typeof os.mount !== 'function') {
       throw new AbiError(ERROR_CODES.E_KERNEL_MISSING,
-        'ctx.os 不可用：请先安装并启用 @capyclaw/core（公共基建唯一声明者），它会连同 @capyclaw/foundation 一起挂上 os 内核', { plugin: spec.name })
+        'ctx.os 不可用：请先安装并启用 @capyclaw/framework（它连同 @capyclaw/foundation 一起挂上 os 内核）', { plugin: spec.name })
     }
     if (!baseUrl) {
       throw new AbiError(ERROR_CODES.E_BASE_URL_MISSING,

@@ -1560,7 +1560,7 @@ window.__ModuleLoader__.load({
           })
           /* 不观察 style：自己的内联写入会触发死循环；class 变化覆盖侧栏折叠/路由 */
           mo.observe(document.body, {
-            childList: true, subtree: true, characterData: true,
+            childList: true, subtree: true,
             attributes: true, attributeFilter: ['class', 'data-slot', 'data-windows-titlebar', 'data-sidebar-drawer', 'data-sidebar-collapsed'],
           })
           var ro = typeof ResizeObserver === 'function' ? new ResizeObserver(schedule) : null

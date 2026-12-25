@@ -43,11 +43,14 @@ import path from 'node:path'
 
 import { createPlugin, ownServer } from '@capyclaw/foundation/abi'
 import { sessionState } from '@capyclaw/plugin-kit/store/session-state'
+import { readLedger as readPortalLedger } from '@capyclaw/portal'
 
 const PREFIX = '/__portal_hud__'
 const HOME = String(process.env.DSH_HOME || '').trim() || path.join(os.homedir(), '.dsh')
 /** 工作台探活结果缓存：`/state` 每 1.5s 轮询一次，不能每次都真打过去。 */
 const SURFACE_TTL_MS = 15_000
+/** 空结果只短暂缓存：冷启动时路由可能还没挂好，探到空不能让主区一直空 15s。 */
+const EMPTY_SURFACE_TTL_MS = 1000
 const PROBE_TIMEOUT_MS = 1200
 /** 内容旗标缓存比探活短：deck 是会话中途才建出来的，得快点认出来。 */
 const CONTENT_TTL_MS = 3000
@@ -66,27 +69,19 @@ function readJsonFile(file, fallback) {
  * 老版本记的 `count` 丢掉。
  */
 function readLedger() {
-  const cached = ledgerCache
-  const file = path.join(HOME, 'portal-ledger.json')
-  const stamp = fileStamp(file)
-  if (cached && cached.file === file && cached.stamp === stamp) return cached.value
-  const parsed = readJsonFile(file, null)
-  const list = parsed && Array.isArray(parsed.ports) ? parsed.ports : []
-  const value = {
-    updatedAt: String((parsed && parsed.updatedAt) || ''),
-    entries: list
+  const ledger = readPortalLedger()
+  return {
+    updatedAt: String(ledger.updatedAt || ''),
+    entries: ledger.ports
       .map((one) => ({
-        id: String((one && one.id) || ''),
-        title: String((one && one.title) || ''),
-        url: String((one && one.url) || ''),
-        lastAt: String((one && one.lastAt) || ''),
+        id: String(one.id || ''),
+        title: String(one.title || ''),
+        url: String(one.url || ''),
+        lastAt: String(one.lastAt || ''),
       }))
       .filter((one) => one.id || one.url),
   }
-  ledgerCache = { file, stamp: fileStamp(file), value }
-  return value
 }
-let ledgerCache = null
 let registrationCache = null
 
 function fileStamp(file) {
@@ -362,9 +357,11 @@ async function surfaceRows() {
    * 「要消失一起消失（宿主死、全探不通），要不消失一起不消失（活着都上墙)」。 */
   const toolHost = getToolHost()
   const registryLive = !!(toolHost && typeof toolHost.listSurfaces === 'function')
+  const registered = []
+  if (registryLive) registered.push(...toolHost.listSurfaces())
+  registered.push(...readRegistration())
   const sources = []
-  if (registryLive) sources.push(...toolHost.listSurfaces())
-  sources.push(...readRegistration())
+  sources.push(...registered)
   for (const entry of readLedger().entries) {
     const target = ledgerPath(entry)
     if (target) sources.push({ id: entry.id || target, title: entry.title, path: target, lastAt: entry.lastAt || '' })
@@ -388,7 +385,7 @@ async function surfaceRows() {
   /* 最近用过的排前（台账 lastAt 仅作排序线索）；没记录的按注册顺序稳定排后。 */
   candidates.sort((a, b) => String(b.lastAt).localeCompare(String(a.lastAt)))
   const key = candidates.map((one) => one.path).join('|')
-  if (key === surfaceCache.key && Date.now() - surfaceCache.at < SURFACE_TTL_MS) return surfaceCache.rows
+  if (key === surfaceCache.key && Date.now() - surfaceCache.at < (surfaceCache.ttl || 0)) return surfaceCache.rows
   /* 成员资格取两个信号的或：静态入口 `/x/` 能开（200），**或**挂载自描述 `/x/__host__` 能答。
    * 只看静态入口时，「工作台真挂着、这一拍静态面读不到 / 还没起来」会把整面墙抽空——2026-12-11
    * 套件目录迁移后运行中的旧宿主就是这种形状（六个工作台 __host__ 全 200、静态入口全 404，
@@ -410,7 +407,13 @@ async function surfaceRows() {
       return Object.assign({}, one, { slug: surfaceSlugOf(one.id), bridgePath: (desc && desc.bridgePath) || '' })
     }),
   )
-  surfaceCache = { at: Date.now(), key, rows }
+  /* 已注册但这一拍还没探通（启动中路由晚挂载）：只短暂缓存部分结果，下一拍重探。 */
+  const readyPaths = new Set(rows.map((one) => one.path))
+  const waiting = registered.some((one) => one && one.path && !readyPaths.has(one.path))
+  surfaceCache = {
+    at: Date.now(), key, rows,
+    ttl: rows.length && !waiting ? SURFACE_TTL_MS : EMPTY_SURFACE_TTL_MS,
+  }
   return rows
 }
 
@@ -474,6 +477,9 @@ const contentCache = new Map()
 const contentInflight = new Map()
 
 async function surfaceContent(row, sid) {
+  /* 没有文档桥（自描述 url 就是入口本身）的工作台不可能报会话内容，
+     直接默认放行，不再每轮发一个注定 404 的 /status 探测。 */
+  if (!row || !row.bridgePath) return true
   const key = `${row.path}|${sid}`
   const hit = contentCache.get(key)
   if (hit && Date.now() - hit.at < CONTENT_TTL_MS) return hit.hasContent

@@ -1,0 +1,129 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://capyclaw.com/store/catalog.schema.json",
+  "title": "CapyClaw 应用商店目录",
+  "description": "在线目录（https://capyclaw.com/store/catalog.json）与本地回退目录（workbench/lib/catalog.json）共用的形状。required 是硬约束（lib/catalog-validate.mjs 报 errors）；x-recommended 是建议字段（报 warnings）：engines / author / license / permissions。",
+  "type": "object",
+  "required": ["apps"],
+  "properties": {
+    "$schema": { "type": "string" },
+    "catalogVersion": { "type": "string", "description": "目录快照版本（日期或任意标识）" },
+    "source": {
+      "type": "object",
+      "properties": {
+        "id": { "type": "string" },
+        "title": { "type": "string" },
+        "kind": { "type": "string" },
+        "description": { "type": "string" }
+      }
+    },
+    "apps": {
+      "type": "array",
+      "items": { "$ref": "#/$defs/app" }
+    }
+  },
+  "$defs": {
+    "app": {
+      "type": "object",
+      "description": "一个 app-suite 的目录条目",
+      "required": ["id", "name", "package", "version", "tagline", "intro", "tags", "capabilities", "tools"],
+      "x-recommended": ["engines", "author", "license", "permissions"],
+      "properties": {
+        "id": { "type": "string", "pattern": "^[a-z0-9][a-z0-9-]*$", "description": "app id = 工作区目录名，全目录唯一" },
+        "name": { "type": "string", "minLength": 1 },
+        "package": { "type": "string", "pattern": "^@[a-z0-9-]+/[a-z0-9-]+$", "description": "套件外壳包名" },
+        "version": { "type": "string", "pattern": "^\\d+\\.\\d+\\.\\d+(?:-[0-9A-Za-z.-]+)?$", "description": "精确 semver（不是 range）" },
+        "author": { "type": "string", "minLength": 1, "description": "发布者。官方为 capyclaw；社区为 community:<name>（现阶段只是标签，没有验证过的发布者身份）" },
+        "license": { "type": "string", "minLength": 1, "description": "SPDX 标识，如 MIT / Apache-2.0 / GPL-3.0-or-later" },
+        "icon": { "type": "string" },
+        "color": { "type": "string", "pattern": "^#[0-9a-fA-F]{6}$" },
+        "tagline": { "type": "string", "minLength": 1 },
+        "intro": { "type": "string", "minLength": 1, "description": "给 AI 读的能力简介：能解决什么任务、边界在哪。新任务判断「能否靠装这个插件解决」的依据" },
+        "tags": { "type": "array", "items": { "type": "string" } },
+        "capabilities": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "required": ["id"],
+            "properties": {
+              "id": { "type": "string" },
+              "title": { "type": "string" },
+              "description": { "type": "string" }
+            }
+          }
+        },
+        "tools": { "type": "array", "items": { "type": "string" } },
+        "community": { "type": "boolean" },
+        "engines": {
+          "type": "object",
+          "properties": {
+            "node": { "type": "string" },
+            "dsh": { "type": "string", "description": "DSH 版本 range；安装预检据此报 INCOMPATIBLE_DSH" }
+          }
+        },
+        "permissions": {
+          "type": "array",
+          "description": "面向用户的权限声明（这个 app 会做什么）。发布时应从套件 dsh-suite.json 的 requires.capabilities 推导（os.exec→subprocess，host.http→http，tools.registry→tools，os.workbench→workbench），并补上清单表达不了的 network / filesystem / desktop-control / credentials / microphone。安装预览与详情卡直接展示。",
+          "items": {
+            "oneOf": [
+              { "$ref": "#/$defs/permissionId" },
+              {
+                "type": "object",
+                "required": ["id"],
+                "properties": {
+                  "id": { "$ref": "#/$defs/permissionId" },
+                  "title": { "type": "string" }
+                }
+              }
+            ]
+          }
+        },
+        "install": {
+          "type": "object",
+          "description": "可安装包描述。不是必填：占位条目（包还没发布）可以没有 install，但没有 tarball/file 的条目不可安装（NO_PACKAGE），校验器对此报 warning",
+          "properties": {
+            "backend": { "type": "string", "enum": ["capyclaw-url"] },
+            "package": { "type": "string" },
+            "suite": { "type": "string" },
+            "version": { "type": "string" },
+            "tarball": { "type": "string", "pattern": "^https?://" },
+            "file": { "type": "string" },
+            "integrity": { "type": "string", "pattern": "^sha512-" },
+            "sha512": { "type": "string", "pattern": "^[0-9a-f]{128}$" },
+            "bytes": { "type": "integer", "minimum": 1 },
+            "note": { "type": "string" }
+          }
+        },
+        "views": { "type": "integer", "minimum": 0 },
+        "downloads": { "type": "integer", "minimum": 0 },
+        "stats": { "type": "object" },
+        "size": {
+          "type": "object",
+          "properties": {
+            "packed": { "type": "integer" },
+            "unpacked": { "type": "integer" },
+            "files": { "type": "integer" }
+          }
+        },
+        "publishedAt": { "type": "string", "format": "date-time" },
+        "homepage": { "type": "string", "format": "uri" },
+        "repository": { "type": "string", "format": "uri" },
+        "changelog": { "type": "string" },
+        "deprecated": {
+          "type": "object",
+          "description": "弃用标记（预留）：商店应在详情与安装预览里显著提示",
+          "properties": {
+            "since": { "type": "string" },
+            "reason": { "type": "string" },
+            "replacedBy": { "type": "string" }
+          }
+        }
+      }
+    },
+    "permissionId": {
+      "type": "string",
+      "enum": ["subprocess", "desktop-control", "credentials", "microphone", "network", "filesystem", "http", "tools", "workbench"],
+      "description": "权限词表见 lib/permissions.mjs：high = subprocess / desktop-control / credentials / microphone；medium = network / filesystem；low = http / tools / workbench"
+    }
+  }
+}

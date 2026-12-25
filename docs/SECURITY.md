@@ -16,20 +16,20 @@ npm publish --access public
 #### 2. 查看和管理 owner
 ```bash
 # 查看谁可以发布这个包
-npm owner ls @capyclaw/plugin-drop
+npm owner ls @capyclaw/framework
 
 # 输出示例：
 # your-username <your-email@example.com>
 
 # 添加信任的维护者（谨慎！）
-npm owner add trusted-user @capyclaw/plugin-drop
+npm owner add trusted-user @capyclaw/framework
 
 # 移除维护者
-npm owner rm untrusted-user @capyclaw/plugin-drop
+npm owner rm untrusted-user @capyclaw/framework
 ```
 
 #### 3. 包名保护
-- ✅ `@capyclaw/plugin-drop` 一旦发布就属于你
+- ✅ `@capyclaw/framework` 一旦发布就属于你
 - ✅ 别人无法创建同名包
 - ✅ 即使删除包，24小时内也无法被他人占用
 
@@ -190,7 +190,7 @@ npm token create --cidr=0.0.0.0/0
 
 ```bash
 # 一旦发布某个版本，就无法修改
-npm publish @capyclaw/plugin-drop@1.1.0
+npm publish @capyclaw/framework@1.1.0
 
 # 即使是 owner 也不能修改已发布的版本
 # 只能发布新版本
@@ -200,7 +200,7 @@ npm publish @capyclaw/plugin-drop@1.1.0
 
 ```bash
 # 如果版本有问题，标记为废弃
-npm deprecate @capyclaw/plugin-drop@1.1.0 "请升级到 1.1.1"
+npm deprecate @capyclaw/framework@1.1.0 "请升级到 1.1.1"
 
 # 不要 unpublish（会影响依赖它的用户）
 ```
@@ -216,7 +216,7 @@ npm deprecate @capyclaw/plugin-drop@1.1.0 "请升级到 1.1.1"
 # 检查邮箱：your-email@example.com
 
 # 如果看到不是你发布的，立即：
-npm owner rm suspicious-user @capyclaw/plugin-drop
+npm owner rm suspicious-user @capyclaw/framework
 npm token revoke <token-id>
 ```
 
@@ -224,7 +224,7 @@ npm token revoke <token-id>
 
 ```bash
 # 每月检查一次
-npm owner ls @capyclaw/plugin-drop
+npm owner ls @capyclaw/framework
 npm token list
 
 # 撤销不再使用的 token
@@ -256,7 +256,7 @@ npm audit fix
 
 3. ✅ 定期检查 npm owners
    ```bash
-   npm owner ls @capyclaw/plugin-drop
+   npm owner ls @capyclaw/framework
    ```
 
 ### 标准配置（推荐做）
@@ -297,9 +297,9 @@ npm audit fix
 
 3. **检查包的 owners**
    ```bash
-   npm owner ls @capyclaw/plugin-drop
+   npm owner ls @capyclaw/framework
    # 移除可疑用户
-   npm owner rm suspicious-user @capyclaw/plugin-drop
+   npm owner rm suspicious-user @capyclaw/framework
    ```
 
 4. **联系 NPM 支持**
@@ -339,7 +339,7 @@ A: 使用 NPM 的密码重置功能：https://www.npmjs.com/forgot
 ### Q: 我可以让朋友帮我发布吗？
 A: 可以，但要谨慎：
 ```bash
-npm owner add friend-username @capyclaw/plugin-drop
+npm owner add friend-username @capyclaw/framework
 ```
 只添加完全信任的人，他们将有完全的发布权限。
 
@@ -355,7 +355,7 @@ A: 不需要！公开包的组织是免费的。
 ### Q: 如何撤销已发布的版本？
 A: 不推荐撤销。改用 deprecate：
 ```bash
-npm deprecate @capyclaw/plugin-drop@1.0.0 "有安全问题，请升级到 1.0.1"
+npm deprecate @capyclaw/framework@1.0.0 "有安全问题，请升级到 1.0.1"
 ```
 
 ---

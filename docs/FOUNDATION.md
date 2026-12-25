@@ -97,7 +97,7 @@ exec / workbench / proc / plugins / assets / caps。
 ├─ ./abi                 契约   —— 描述符、校验、loader 与 Cordis 兼容入口
 ├─ ./kit                 兼容库 —— plugin-kit 重导出（含 Node/dsh 耦合）
 ├─ ./runtime             宿主   —— createKernel，供 dsh 之外的宿主装配插件
-└─ supply.manifest.json  供应表 —— 构建期注入的唯一清单
+└─ ./service / ./files / ./workbench   端口辅助入口
 ```
 
 三条硬约束：

@@ -38,8 +38,6 @@ const PATTERNS = [
  * 值是理由——没有理由的豁免等于没有闸。 */
 const ALLOWED = new Map([
   /* ── 宿主与基建自身 ────────────────────────────────────────────── */
-  ['layers/l2-libraries/capyclaw-host-shell/src/auth-proxy.mjs',
-    'dsh web 的认证代理：登录面本身，端口来自 DSH_PROXY_PORT'],
   ['layers/l1-drivers/capyclaw-service-broker/server.mjs',
     '服务代理的进程入口：端口的分配者，控制面必须自己监听'],
   ['layers/l1-drivers/capyclaw-service-broker/lib/host.mjs',

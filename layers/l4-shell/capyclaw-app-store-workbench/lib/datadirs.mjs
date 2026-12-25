@@ -4,22 +4,15 @@
  * 预览（store.appData）/ 卸载随删（purgeData:true）/ 独立清除（store.purgeData）
  * 都以声明为唯一真源，绝不硬编码任何散落路径。
  *
- * scope → 绝对路径映射（实证结论）：
+ * scope → 绝对路径映射：
  * - home:    process.env.DSH_HOME || ~/.dsh
- *   证据：layers/l3-suites/ppt/src/server/store/sessions.mjs:52 与
- *   layers/l3-suites/canvas/src/server/store/sessions.mjs:46-47 都用 DSH_HOME||~/.dsh；
- *   磁盘上 ppt-sessions / canvas-sessions 实在 ~/.dsh 下（homedir 直下没有）。
- *   （规格字面是 DSH_HOME||os.homedir()，按实证调整为 ~/.dsh 回退。）
  * - profile: 宿主注入 profileDir（profileContext.dir）|| process.env.DSH_PROFILE_DIR || ~/.dsh
- *   证据：unkernel 数据实在 ~/.dsh/profiles/desktop/plugin-data/unkernel；
- *   DSH 服务器进程未设 DSH_PROFILE_DIR（状态文件落在 ~/.dsh/.capyclaw/），
- *   故由 host.mjs 经 profileContext.dir 注入真实 profile 目录。
+ *   DSH 服务器进程未必设置 DSH_PROFILE_DIR；由 host.mjs 经 profileContext.dir 注入真实 profile 目录。
  */
 import fs from 'node:fs/promises'
-import { existsSync } from 'node:fs'
 import path from 'node:path'
 import os from 'node:os'
-import { fileURLToPath } from 'node:url'
+import { collectSuitePermissions } from './permissions.mjs'
 
 const SCOPES = new Set(['home', 'profile'])
 
@@ -83,51 +76,86 @@ export async function dirBytes(abs) {
   return total
 }
 
-function isRepoRoot(dir) {
-  return existsSync(path.join(dir, 'layers', 'l3-suites')) || existsSync(path.join(dir, 'artifacts', 'suites'))
-}
-
 /**
- * 仓库根解析：config.repoRoot 优先；其次 process.cwd()（须含工作区标志目录）；
- * 再从模块位置向上祖先游走（拼装包经 link 装在仓库 artifacts 内，向上必能命中）；
- * 2026-12-17 起商店是框架内置成员、住在框架仓里，app 清单在兄弟仓 capyclaw-app-suites，
- * 所以每层祖先再试一次它的兄弟目录 `../capyclaw-app-suites`。
- * DSH 服务器 cwd 不一定是仓库；都找不到回退 cwd（reader 读不到清单→[]）。
+ * 清单根归一：数组或 path.delimiter 分隔字符串；配置优先，环境变量兜底。
+ * 绝不从模块位置或 cwd 猜测套件仓路径。
  */
-export function resolveRepoRoot({ repoRoot, cwd = process.cwd(), moduleDir = fileURLToPath(new URL('.', import.meta.url)) } = {}) {
-  if (repoRoot) return repoRoot
-  if (isRepoRoot(cwd)) return cwd
-  let dir = path.resolve(moduleDir)
-  for (let i = 0; i < 12; i++) {
-    if (isRepoRoot(dir)) return dir
-    const sibling = path.join(dir, '..', 'capyclaw-app-suites')
-    if (isRepoRoot(sibling)) return sibling
-    const parent = path.dirname(dir)
-    if (parent === dir) break
-    dir = parent
+export function resolveManifestRoots({ manifestRoots, env = process.env } = {}) {
+  const parse = (value) => {
+    const raw = Array.isArray(value) ? value : (typeof value === 'string' ? value.split(path.delimiter) : [])
+    const out = []
+    const seen = new Set()
+    for (const item of raw) {
+      if (typeof item !== 'string') continue
+      const trimmed = item.trim()
+      if (!trimmed) continue
+      const abs = path.resolve(trimmed)
+      const key = process.platform === 'win32' ? abs.toLowerCase() : abs
+      if (seen.has(key)) continue
+      seen.add(key)
+      out.push(abs)
+    }
+    return out
   }
-  return cwd
+  const configured = parse(manifestRoots)
+  if (configured.length) return configured
+  return parse(env?.CAPYCLAW_APP_MANIFEST_ROOTS)
 }
 
 /**
- * 清单读取器（解析顺序）：先工作区真源 layers/l3-suites/<id>/capyclaw.app.json，
- * 回退拼装产物 artifacts/suites/<id>/package/capyclaw.app.json。
+ * 清单读取器：只在显式给出的清单根内查找，按根顺序取第一个命中。
+ * 每个根下先 <root>/<id>/capyclaw.app.json（工作区布局），
+ * 再 <root>/<id>/package/capyclaw.app.json（拼装产物布局）。
  * 不缓存：后续改声明后商店无需重拼装即可读到最新。读不到→null。
  */
-export function createManifestReader({ repoRoot, log = console } = {}) {
+export function createManifestReader({ manifestRoots = [], profileDir = null, log = console } = {}) {
+  const roots = resolveManifestRoots({ manifestRoots, env: {} })
   async function readManifest(appId) {
-    if (!repoRoot || typeof appId !== 'string' || !appId || /[\\/]/.test(appId) || appId.includes('..')) return null
-    const candidates = [
-      path.join(repoRoot, 'layers', 'l3-suites', appId, 'capyclaw.app.json'),
-      path.join(repoRoot, 'artifacts', 'suites', appId, 'package', 'capyclaw.app.json'),
-    ]
-    for (const file of candidates) {
-      try {
-        const parsed = JSON.parse(await fs.readFile(file, 'utf8'))
-        if (parsed && typeof parsed === 'object') return parsed
-      } catch { /* 试下一个候选 */ }
+    if (typeof appId !== 'string' || !appId || /[\\/]/.test(appId) || appId.includes('..')) return null
+    for (const root of roots) {
+      for (const dir of [path.join(root, appId), path.join(root, appId, 'package')]) {
+        try {
+          const parsed = JSON.parse(await fs.readFile(path.join(dir, 'capyclaw.app.json'), 'utf8'))
+          if (parsed && typeof parsed === 'object') return parsed
+        } catch { /* 试下一个候选 */ }
+      }
     }
     return null
+  }
+  /** 读一个 JSON 文件：不存在 / 不合法 → null。 */
+  async function readJson(file) {
+    try {
+      const parsed = JSON.parse(await fs.readFile(file, 'utf8'))
+      return parsed && typeof parsed === 'object' ? parsed : null
+    } catch { return null }
+  }
+  /**
+   * 权限声明（安装预览 / 详情卡用）：已装包（profile node_modules/<pkg>/dsh-suite.json）优先，
+   * 其次显式清单根里的 <root>/<id>/dsh-suite.json 或 <root>/<id>/package/dsh-suite.json。
+   * 收集 packages[*].requires.capabilities + 成员 package.json 的 dsh.requires.capabilities + 外壳 package.json 的 dsh.requires.capabilities，
+   * 经 permissions.mjs 归一成 [{ id, title, risk, via, from }]；都读不到 → []（调用方据此标 permissionsDeclared:false）。
+   */
+  async function readPermissions(appId, { packageName = null } = {}) {
+    if (!appId || typeof appId !== 'string' || /[\\/]/.test(appId) || appId.includes('..')) return []
+    const candidates = []
+    if (profileDir && packageName && /^@[a-z0-9-]+\/[a-z0-9-]+$/.test(packageName)) {
+      candidates.push({ dir: path.join(profileDir, 'node_modules', ...packageName.split('/')), from: 'installed' })
+    }
+    for (const root of roots) {
+      candidates.push({ dir: path.join(root, appId), from: 'manifest' })
+      candidates.push({ dir: path.join(root, appId, 'package'), from: 'manifest' })
+    }
+    for (const { dir, from } of candidates) {
+      const suite = await readJson(path.join(dir, 'dsh-suite.json'))
+      if (!suite || typeof suite !== 'object') continue
+      const shell = await readJson(path.join(dir, 'package.json'))
+      const list = await collectSuitePermissions(suite, {
+        readMemberPackage: (memberPath) => readJson(path.join(dir, memberPath, 'package.json')),
+        shellRequires: shell?.dsh?.requires?.capabilities || null,
+      })
+      return list.map((p) => ({ ...p, from }))
+    }
+    return []
   }
   return {
     readManifest,
@@ -136,5 +164,6 @@ export function createManifestReader({ repoRoot, log = console } = {}) {
       const s = (await readManifest(appId))?.surface
       return typeof s === 'string' && s ? s : null
     },
+    readPermissions,
   }
 }

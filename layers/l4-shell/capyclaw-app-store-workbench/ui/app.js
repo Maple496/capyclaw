@@ -1,15 +1,14 @@
 /**
- * 应用商店 UI：目录/搜索/标签过滤/详情卡/安装进度/已安装拖动排序。
- * 数据面与 AI 工具面同源：/api/catalog、/api/state、/api/install、/api/uninstall、/api/order、
- * /api/app-data（数据空间预览）、/api/purge-data（独立清除数据）。
+ * 应用商店 UI：单一应用网格（搜索/标签过滤）+ 详情卡 + 安装/卸载预览确认。
+ * 数据面与 AI 工具面同源：/api/catalog、/api/state、/api/install-preview、/api/uninstall-preview、
+ * /api/install、/api/uninstall、/api/app-data、/api/purge-data、/api/refresh、/api/view。
+ * 只展示服务器给的真实数据：缺字段显示「—」，不编造数字；是否安装只看服务端给的 app.installed。
+ * 卡片与详情底部共用同一按钮规则：已安装 →「卸载」；未安装 →「安装」（没有可安装包时禁用并显示「暂无可安装包」）。
  * 生命周期走内核 visibility.js（CapyclawVisibility），隐藏时停轮询、回前台 rehydrate。
  */
 (() => {
   const $ = (sel) => document.querySelector(sel)
-  const state = { apps: [], snapshot: null, query: '', tag: '', lastStateJson: '', polling: null, dragId: null, wallDragId: null, sid: '', wall: { surfaces: [], error: null } }
-  /* sid 从宿主主区路径的 /s/<sid>/ 段解码；独立打开/旧路径无 sid 时展示墙降级为提示。 */
-  const sidMatch = location.pathname.match(/\/s\/([^/]+)\//)
-  state.sid = sidMatch ? decodeURIComponent(sidMatch[1]) : ''
+  const state = { apps: [], query: '', tag: '', lastStateJson: '', polling: null }
 
   const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]))
   /* cap-chips:start —— 能力 chip 渲染（可单测纯函数：test/ui-caps.test.mjs 按标记提取本段进 vm）。
@@ -22,10 +21,62 @@
     return `<span class="chip"${desc ? ` title="${esc(desc)}"` : ''}>${esc(label)}</span>`
   }
   /* cap-chips:end */
+  /* 权限 chip：p 为字符串 id 或 {id,title,risk}；risk 高/中/低/未知用颜色区分，id 放 title 做 tooltip。 */
+  const RISK_LABEL = { high: '高', medium: '中', low: '低', unknown: '?' }
+  const permChip = (p) => {
+    if (p == null) return ''
+    const id = typeof p === 'string' ? p : (p.id || '')
+    const title = (typeof p === 'object' && p.title) || id
+    const risk = (typeof p === 'object' && p.risk) || 'unknown'
+    return `<span class="perm risk-${esc(risk)}" title="${esc(id)}">${esc(title)}<i>${RISK_LABEL[risk] || '?'}</i></span>`
+  }
+  const permChips = (list) => (Array.isArray(list) ? list : []).map(permChip).join('')
+  /* install-label:start —— 安装方式文案（可单测纯函数：test/ui-install-label.test.mjs 按标记提取本段进 vm）。
+   * 目录条目有可安装包（install.tarball / install.file）→ 可安装；没有 →「暂无可安装包」（按钮禁用，appstore_install 返回 NO_PACKAGE）。
+   * 卡片按钮只显示「安装」或「暂无可安装包」；没有模拟安装。 */
+  const isCloud = (app) => app?.install?.backend === 'capyclaw-url' || app?.installRecord?.backend === 'capyclaw-url'
+  const hasTarball = (app) => !!(app?.install?.tarball || app?.install?.file)
+  const installLabel = (app) => (hasTarball(app)
+    ? `云端安装 · v${app.version || ''}`
+    : '暂无可安装包')
+  /* install-label:end */
+  /* install-state-label:start —— 安装状态与数字格式化（可单测纯函数：test/ui-install-label.test.mjs）。
+   * installState 只由服务器按 profile 推导：enabled/disabled/broken/not-installed/unknown。
+   * 卡片与详情只按服务端 app.installed 分流出「安装/卸载」按钮；不从 installRecord 或 /api/state 二次推断已安装。 */
+  const INSTALL_STATE_LABEL = { enabled: '已启用', 'pending-restart': '已启用（待重启）', disabled: '已停用', broken: '损坏', 'not-installed': '未安装', unknown: '未知' }
+  const INSTALL_STATE_CLASS = { enabled: 'ok', 'pending-restart': 'pending', disabled: 'off', broken: 'bad' }
+  const INSTALL_STATE_HINT = {
+    enabled: 'bundle 在 profile 启用列表里，且包已装进 node_modules。',
+    'pending-restart': 'bundle 在 profile 启用列表里且包已装；正在运行的是旧版本，重启 DSH 后加载新版本。',
+    disabled: '包在 profile 里，但 bundle 不在启用列表：请到插件管理里启用（商店不提供启用按钮）。',
+    broken: 'bundle 在启用列表里，但 node_modules 里没有这个包：请重新安装。',
+    'not-installed': 'profile 里没有这个包。',
+    unknown: '读不到 profile，无法判断安装状态。',
+  }
+  const installStateLabel = (app) => INSTALL_STATE_LABEL[app?.installState] || '未知'
+  const installStateHint = (app) => INSTALL_STATE_HINT[app?.installState] || INSTALL_STATE_HINT.unknown
+  const installStateClass = (app) => INSTALL_STATE_CLASS[app?.installState] || ''
+  /* 缺字段显示「—」，不显示 0 或占位假数。 */
+  const fmtNum = (n) => (n === null || n === undefined || n === '' || !Number.isFinite(Number(n)) ? '—' : Number(n).toLocaleString())
+  const fmtSize = (size) => {
+    const packed = typeof size === 'number' ? size : size?.packed
+    return Number.isFinite(Number(packed)) && packed !== null && packed !== undefined && Number(packed) >= 0 ? fmtBytes(packed) : '—'
+  }
+  const fmtDate = (iso) => {
+    if (!iso) return '—'
+    const d = new Date(iso)
+    return Number.isNaN(d.getTime()) ? String(iso) : d.toLocaleDateString()
+  }
+  /* install-state-label:end */
   const api = async (path, opts) => {
     const res = await fetch(path, opts)
     const body = await res.json().catch(() => ({}))
-    if (!res.ok || body.ok === false) throw Object.assign(new Error(body.error || `HTTP ${res.status}`), { code: body.code })
+    if (!res.ok || body.ok === false) {
+      /* 把服务端的诊断字段一并挂到 Error 上：retryable / remedy / restored / rollback / stderrTail / diagnosticsLog / op / phase。 */
+      const err = new Error(body.error || `HTTP ${res.status}`)
+      for (const k of ['code', 'retryable', 'remedy', 'restored', 'rollback', 'stderrTail', 'diagnosticsLog', 'consistency', 'op', 'phase', 'verify', 'pnpmMayStillRun']) if (body[k] !== undefined) err[k] = body[k]
+      throw err
+    }
     return body
   }
   const post = (path, payload) => api(path, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(payload) })
@@ -41,6 +92,7 @@
   }
 
   /* ---------- 数据空间（卸载确认与详情「存储空间」共用同一投影与格式化） ---------- */
+  /* fmtBytes 是纯函数：install-state-label 段在 vm 里单测时需要它，这里保持无外部依赖。 */
   function fmtBytes(n) {
     const b = Number(n) || 0
     if (b < 1024) return `${b} B`
@@ -49,6 +101,13 @@
     let i = 0
     while (v >= 1024 && i < units.length - 1) { v /= 1024; i++ }
     return `${v >= 100 ? Math.round(v) : v.toFixed(1)} ${units[i]}`
+  }
+
+  function fmtTime(iso) {
+    if (!iso) return '—'
+    const d = new Date(iso)
+    if (Number.isNaN(d.getTime())) return String(iso)
+    return d.toLocaleString()
   }
 
   /* appData 投影：逐目录 scope:path＋人类可读体积＋不存在标注＋合计。 */
@@ -63,24 +122,25 @@
       <div class="data-total">合计 <strong>${fmtBytes(data.totalBytes || 0)}</strong></div></div>`
   }
 
-  /* ---------- 渲染 ---------- */
-  function cardHtml(app, { installed }) {
+  /* ---------- 渲染（唯一应用网格） ---------- */
+  function cardHtml(app) {
+    const installed = app.installed === true
     const tags = (app.tags || []).slice(0, 3).map((t) => `<span class="chip">${esc(t)}</span>`).join('')
-    const stateBadge = installed ? '<span class="state">已安装</span>' : ''
-    const handle = installed ? '<span class="handle" title="拖动排序">⠿</span>' : ''
+    const installable = hasTarball(app)
     const action = installed
       ? `<button class="btn danger" data-act="uninstall" data-id="${esc(app.id)}">卸载</button>`
-      : `<button class="btn primary" data-act="install" data-id="${esc(app.id)}">安装</button>`
-    return `<article class="card" data-id="${esc(app.id)}" ${installed ? 'draggable="true"' : ''}>
-      ${stateBadge}
-      <div class="card-head">${handle}
+      : `<button class="btn primary" data-act="install" data-id="${esc(app.id)}" ${installable ? '' : 'disabled'}>${installable ? '安装' : '暂无可安装包'}</button>`
+    /* 卡片 meta：下载量、浏览量、包大小（packed）——只展示目录给的真实数字，缺字段「—」。没有评分。 */
+    const meta = `<div class="meta"><span title="下载量">⬇ ${fmtNum(app.downloads)}</span><span title="浏览量">👁 ${fmtNum(app.views)}</span><span title="包大小（压缩后）">${fmtSize(app.size)}</span></div>`
+    return `<article class="card" data-id="${esc(app.id)}">
+      <div class="card-head">
         <div class="icon" style="background:${esc(app.color || '#5b9bd5')}">${esc(app.icon || '📦')}</div>
         <div><div class="card-title">${esc(app.name)}<span class="card-ver">v${esc(app.version)}</span></div>
         <div class="detail-sub">${esc(app.author || '')}</div></div>
       </div>
       <p class="tagline">${esc(app.tagline)}</p>
       <div class="chips">${tags}</div>
-      <div class="meta"><span>⬇ ${Number(app.downloads || 0).toLocaleString()}</span><span>★ ${esc(app.rating ?? '-')}</span><span>${esc(app.sourceId || '')}</span></div>
+      ${meta}
       <div class="card-foot"><button class="btn" data-act="detail" data-id="${esc(app.id)}">详情</button>${action}</div>
     </article>`
   }
@@ -96,16 +156,9 @@
 
   function render() {
     const list = filtered()
-    const installed = list.filter((a) => a.installed)
-    const rest = list.filter((a) => !a.installed)
-    $('#installedSection').hidden = installed.length === 0
-    $('#installedCount').textContent = installed.length ? `(${installed.length})` : ''
-    $('#catalogCount').textContent = `(${rest.length})`
-    $('#installedGrid').innerHTML = installed.map((a) => cardHtml(a, { installed: true })).join('')
-    $('#catalogGrid').innerHTML = rest.map((a) => cardHtml(a, { installed: false })).join('')
-    $('#empty').hidden = rest.length > 0 || installed.length > 0
+    $('#catalogGrid').innerHTML = list.map((a) => cardHtml(a)).join('')
+    $('#empty').hidden = list.length > 0
     renderTags()
-    renderSourceBadge()
   }
 
   function renderTags() {
@@ -114,197 +167,63 @@
       .concat(tags.map((t) => `<button class="tag-chip ${state.tag === t ? 'on' : ''}" data-tag="${esc(t)}">${esc(t)}</button>`)).join('')
   }
 
-  function renderSourceBadge() {
-    const srcs = state.snapshot?.sources || []
-    const live = srcs.some((s) => s.realtime)
-    const el = $('#sourceBadge')
-    el.textContent = srcs.length ? `${srcs.map((s) => s.title || s.id).join(' + ')}${live ? ' · 实时' : ' · 离线快照'}` : '无信息源'
-    el.classList.toggle('live', live)
-  }
-
-  /* ---------- 主区展示墙（portal-hud state/claim） ---------- */
-  const WALL_NOTICE = '主区展示墙需宿主登录态：请在 DSH 主区新会话查看；下方为商店目录'
-  const findSurface = (id) => (state.wall.surfaces || []).find((s) => s.id === id)
-
-  async function loadWall() {
-    if (!state.sid) { state.wall.error = 'no-sid'; renderWall(); return }
-    try {
-      const res = await fetch('/__portal_hud__/state?sid=' + encodeURIComponent(state.sid))
-      const body = await res.json().catch(() => ({}))
-      if (!res.ok || body.ok === false) throw Object.assign(new Error(body.error || `HTTP ${res.status}`), { code: body.code })
-      state.wall.surfaces = (body.surfaces || []).filter((s) => !s.builtin)
-      state.wall.error = null
-    } catch (e) {
-      state.wall.error = e.message || String(e)
-    }
-    renderWall()
-  }
-
-  /* 按 wallOrder 排（未列出的按返回顺序追加，sort 稳定），过滤 wallHidden。 */
-  function wallOrdered() {
-    const snap = state.snapshot || {}
-    const order = Array.isArray(snap.wallOrder) ? snap.wallOrder : []
-    const hidden = new Set(Array.isArray(snap.wallHidden) ? snap.wallHidden : [])
-    const all = state.wall.surfaces || []
-    const visible = all.filter((s) => !hidden.has(s.id))
-    visible.sort((a, b) => {
-      const ia = order.indexOf(a.id)
-      const ib = order.indexOf(b.id)
-      if (ia >= 0 && ib >= 0) return ia - ib
-      if (ia >= 0) return -1
-      if (ib >= 0) return 1
-      return 0
-    })
-    return { visible, hiddenList: all.filter((s) => hidden.has(s.id)) }
-  }
-
-  function wallCardHtml(s) {
-    return `<article class="card wall-card" data-id="${esc(s.id)}" draggable="true">
-      <div class="card-head"><span class="handle" title="拖动排序">⠿</span>
-        <div class="icon" style="background:#5b9bd5">${esc((s.title || s.id).slice(0, 1))}</div>
-        <div><div class="card-title">${esc(s.title || s.id)}</div>
-        <div class="detail-sub">${esc(s.slug || '')}${s.suite ? ' · ' + esc(s.suite) : ''}</div></div>
-      </div>
-      <div class="meta"><span>${esc(s.path || '')}</span></div>
-      <div class="card-foot">
-        <button class="btn primary" data-act="wall-open" data-id="${esc(s.id)}">打开</button>
-        <button class="btn" data-act="wall-detail" data-id="${esc(s.id)}">详情</button>
-        <button class="btn danger" data-act="wall-remove" data-id="${esc(s.id)}">移除</button>
-      </div>
-    </article>`
-  }
-
-  function renderWall() {
-    const notice = $('#wallNotice')
-    const grid = $('#wallGrid')
-    const hiddenWrap = $('#wallHiddenWrap')
-    $('#wallSection').hidden = false
-    if (state.wall.error || !state.sid) {
-      notice.hidden = false
-      notice.textContent = WALL_NOTICE
-      grid.innerHTML = ''
-      hiddenWrap.hidden = true
-      $('#wallCount').textContent = ''
-      return
-    }
-    notice.hidden = true
-    const { visible, hiddenList } = wallOrdered()
-    $('#wallCount').textContent = visible.length ? `(${visible.length})` : ''
-    grid.innerHTML = visible.map(wallCardHtml).join('')
-    hiddenWrap.hidden = hiddenList.length === 0
-    $('#wallHiddenList').innerHTML = hiddenList.map((s) => `
-      <div class="hidden-item" data-id="${esc(s.id)}">
-        <span>${esc(s.title || s.id)} <code class="tool">${esc(s.slug || '')}</code></span>
-        <button class="btn" data-act="wall-unhide" data-id="${esc(s.id)}">恢复</button>
-      </div>`).join('')
-  }
-
-  async function wallOpen(id) {
-    const s = findSurface(id)
-    if (!s) return
-    try {
-      const res = await fetch('/__portal_hud__/claim', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ sid: state.sid, kind: s.slug }) })
-      const body = await res.json().catch(() => ({}))
-      if (!res.ok || body.ok === false) {
-        toast(body.lockedTo ? `会话已固化到「${body.lockedTo}」，无法认领 ${s.title || s.id}` : `认领失败：${body.error || 'HTTP ' + res.status}`, true)
-        return
-      }
-      toast(`已认领当前会话到 ${s.title || s.id}`)
-    } catch (e) { toast(`认领失败：${e.message}`, true) }
-  }
-
-  function openWallDetail(id) {
-    const s = findSurface(id)
-    if (!s) return
-    const app = state.apps.find((a) => a.id === s.suite || a.id === s.slug)
-    const caps = app ? (app.capabilities || []).map(capChip).join('') : ''
-    const tools = app ? (app.tools || []).map((t) => `<code class="tool">${esc(t)}</code>`).join(' ') : ''
-    $('#modalBody').innerHTML = `
-      <div class="detail-head">
-        <div class="icon" style="background:${esc(app?.color || '#5b9bd5')}">${esc(app?.icon || '🧰')}</div>
-        <div><div class="detail-title">${esc(s.title || s.id)}</div>
-        <div class="detail-sub">${esc(s.slug || '')}${s.suite ? ' · ' + esc(s.suite) : ''}</div></div>
-      </div>
-      <div class="detail-sec"><h3>表面信息</h3>
-        <dl class="kv">
-          <dt>id</dt><dd>${esc(s.id)}</dd>
-          <dt>suite</dt><dd>${esc(s.suite || '—')}</dd>
-          <dt>path</dt><dd>${esc(s.path || '')}</dd>
-          <dt>lastAt</dt><dd>${esc(s.lastAt || '')}</dd>
-        </dl>
-      </div>
-      ${app ? `<div class="detail-intro">${esc(app.intro)}</div>
-      <div class="detail-sec"><h3>能力</h3><div class="chips">${caps || '<span class="chip">—</span>'}</div></div>
-      <div class="detail-sec"><h3>工具面</h3><div class="chips">${tools || '<span class="chip">—</span>'}</div></div>` : ''}
-      <div class="detail-intro">移除只把该工作台从主区展示墙隐藏，不卸载插件；真实卸载请在对话里说『卸载 X』，走插件管理并需确认。</div>
-      <div class="detail-foot"><button class="btn ghost" data-act="close">关闭</button></div>`
-    $('#modal').hidden = false
-  }
-
-  function confirmWallRemove(id) {
-    const s = findSurface(id)
-    if (!s) return
-    $('#modalBody').innerHTML = `
-      <div class="detail-title">移除「${esc(s.title || s.id)}」？</div>
-      <div class="detail-intro">移除只把该工作台从主区展示墙隐藏，不卸载插件；真实卸载请在对话里说『卸载 X』，走插件管理并需确认。可随时在「已隐藏」里恢复。</div>
-      <div class="detail-foot">
-        <button class="btn danger" data-act="wall-hide-confirm" data-id="${esc(id)}">确认移除</button>
-        <button class="btn ghost" data-act="close">取消</button>
-      </div>`
-    $('#modal').hidden = false
-  }
-
-  async function doWallHide(id) {
-    try { await post('api/wall-hide', { id }); closeDetail(); toast(`已隐藏 ${id}（未卸载）`); await reload() }
-    catch (e) { toast(`隐藏失败：${e.message}`, true) }
-  }
-
-  async function doWallUnhide(id) {
-    try { await post('api/wall-unhide', { id }); toast(`已恢复 ${id}`); await reload() }
-    catch (e) { toast(`恢复失败：${e.message}`, true) }
-  }
-
-  async function commitWallOrder(ids) {
-    try { await post('api/wall-order', { order: ids }); await reload() }
-    catch (e) { toast(`排序失败：${e.message}`, true) }
-  }
-
   /* ---------- 详情 ---------- */
+  /* 「数据与安装」区块：只展示目录/服务器给的真实数据，缺字段「—」。 */
+  function dataInstallHtml(app) {
+    const rec = app.installRecord
+    const size = app.size || {}
+    const row = (k, v) => `<dt>${esc(k)}</dt><dd>${v}</dd>`
+    const unpacked = size.unpacked
+    return `<div class="detail-sec"><h3>数据与安装</h3>
+        <dl class="kv">
+          ${row('版本', esc(app.version || '—'))}
+          ${row('发布时间', esc(fmtDate(app.publishedAt)))}
+          ${row('包大小', `压缩 ${esc(fmtSize(size))} · 解压 ${esc(unpacked == null || !Number.isFinite(Number(unpacked)) ? '—' : fmtBytes(unpacked))} · ${fmtNum(size.files)} 个文件`)}
+          ${row('下载量', esc(fmtNum(app.downloads)))}
+          ${row('浏览量', esc(fmtNum(app.views)))}
+          ${row('统计时间', esc(fmtDate(app.statsAt)))}
+          ${row('统计口径', esc(app.statsMethod || '—'))}
+          ${app.engines?.dsh || app.install?.engines?.dsh ? row('要求 DSH 版本', esc(app.engines?.dsh || app.install?.engines?.dsh)) : ''}
+          ${app.permissions?.length ? row('权限声明', permChips(app.permissions)) : ''}
+          ${app.install?.tarball ? row('套件包', `<code class="tool">${esc(app.install.tarball)}</code>`) : ''}
+          ${app.installed && rec ? `${row('安装命令', rec.command ? `<code class="tool">${esc(rec.command)}</code>` : '—')}${row('安装时间', esc(rec.installedAt ? fmtTime(rec.installedAt) : '—'))}${row('写入 profile', rec.profile ? `<code class="tool">${esc(rec.profile)}</code>` : '—')}` : ''}
+        </dl>
+      </div>`
+  }
+
   async function openDetail(id) {
     const app = state.apps.find((a) => a.id === id)
     if (!app) return
+    /* 每次打开详情计一次浏览（服务器记 history；是否匿名上报由服务器配置决定）。失败静默。 */
+    post('api/view', { id }).catch(() => {})
+    const installed = app.installed === true
     const caps = (app.capabilities || []).map(capChip).join('')
     const tools = (app.tools || []).map((t) => `<code class="tool">${esc(t)}</code>`).join(' ')
-    const rec = app.installRecord
+    const installable = hasTarball(app)
+    const foot = installed
+      ? `<button class="btn danger" data-act="uninstall" data-id="${esc(app.id)}">卸载</button>`
+      : `<button class="btn primary" data-act="install" data-id="${esc(app.id)}" ${installable ? '' : 'disabled'}>${installable ? '安装' : '暂无可安装包'}</button>`
     $('#modalBody').innerHTML = `
       <div class="detail-head">
         <div class="icon" style="background:${esc(app.color || '#5b9bd5')}">${esc(app.icon || '📦')}</div>
         <div><div class="detail-title">${esc(app.name)} <span class="card-ver">v${esc(app.version)}</span></div>
-        <div class="detail-sub">${esc(app.author || '')} · ${esc(app.license || '')} · 更新 ${esc(app.updatedAt || '')}</div></div>
+        <div class="detail-sub">${esc(app.author || '')} · ${esc(app.license || '')} · 发布 ${esc(fmtDate(app.publishedAt))}</div></div>
       </div>
       <div class="detail-intro">${esc(app.intro)}</div>
       <div class="detail-sec"><h3>能力</h3><div class="chips">${caps || '<span class="chip">—</span>'}</div></div>
       <div class="detail-sec"><h3>工具面</h3><div class="chips">${tools || '<span class="chip">—</span>'}</div></div>
-      <div class="detail-sec"><h3>来源与安装</h3>
-        <dl class="kv">
-          <dt>包名</dt><dd>${esc(app.package || '')}</dd>
-          <dt>信息源</dt><dd>${esc(app.sourceId || '')}</dd>
-          <dt>安装后端</dt><dd>${esc(app.install?.backend || 'local-demo')}</dd>
-          <dt>社区</dt><dd>${esc(app.community || '')}</dd>
-          <dt>状态</dt><dd>${app.installed ? `已安装（${esc(rec?.installedAt || '')}，${rec?.simulated ? '本地模拟' : '真实'}）` : '未安装'}</dd>
-        </dl>
-      </div>
-      ${app.installed ? `<div class="detail-sec" id="storageSec" data-id="${esc(id)}"><h3>存储空间</h3><div class="detail-intro">读取中…</div></div>` : ''}
+      ${dataInstallHtml(app)}
+      ${app.installState === 'pending-restart' ? '<div class="detail-intro restart-note">⚠️ profile 里已启用且包已装；本进程加载的可能是旧版本，重启 DSH 后加载新版本。</div>' : ''}
+      ${app.installState === 'disabled' ? '<div class="detail-intro restart-note">ℹ️ 包在 profile 里但未启用：请到插件管理里启用。</div>' : ''}
+      ${installed ? `<div class="detail-sec" id="storageSec" data-id="${esc(id)}"><h3>存储空间</h3><div class="detail-intro">读取中…</div></div>` : ''}
       <ul class="stages" id="stages" hidden></ul>
       <div class="detail-foot">
-        ${app.installed
-          ? `<button class="btn danger" data-act="uninstall" data-id="${esc(app.id)}">卸载</button>`
-          : `<button class="btn primary" data-act="install" data-id="${esc(app.id)}">安装</button>`}
+        ${foot}
         <button class="btn ghost" data-act="close">关闭</button>
       </div>`
     $('#modal').hidden = false
     /* 存储空间区：与卸载确认模态共用 appData 投影；异步填充，data-id 校验防串页。 */
-    if (app.installed) {
+    if (installed) {
       try {
         const data = await api('api/app-data?id=' + encodeURIComponent(id))
         const sec = $('#storageSec')
@@ -326,10 +245,13 @@
   async function reload() {
     const [cat, snap] = await Promise.all([api('api/catalog'), api('api/state')])
     state.apps = cat.apps || []
-    state.snapshot = snap
-    state.lastStateJson = JSON.stringify({ installed: snap.installed, order: snap.order, wallOrder: snap.wallOrder, wallHidden: snap.wallHidden })
+    state.lastStateJson = installedStateDigest(snap)
     render()
-    renderWall()
+  }
+
+  async function refreshCatalog() {
+    try { await post('api/refresh', {}); await reload(); toast('目录已刷新') }
+    catch (e) { toast(`刷新失败：${e.message}`, true) }
   }
 
   async function doInstall(id) {
@@ -345,40 +267,108 @@
           stagesEl.insertAdjacentHTML('beforeend', `<li class="done">✓ ${esc(s.stage)}（${s.pct}%）</li>`)
           await new Promise((r) => setTimeout(r, 90))
         }
+        for (const w of (res.record?.steps || []).find((x) => x.step === 'preflight')?.warnings || []) stagesEl.insertAdjacentHTML('beforeend', `<li class="warn">⚠ ${esc(w)}</li>`)
+        const v = res.record?.verify
+        if (v) stagesEl.insertAdjacentHTML('beforeend', `<li class="done">✓ 校验：${esc(v.package || '')}@${esc(v.actualVersion || '—')} 已进启用列表</li>`)
       }
-      toast(`${res.app?.name || id} 安装完成${res.record?.simulated ? '（本地演示）' : ''}`)
+      toast(res.hotEffectConfirmed === true || res.needsRestart === false
+        ? `${res.app?.name || id} 安装完成并通过校验：已热生效`
+        : `${res.app?.name || id} 安装完成并通过校验：已写入 profile，重启 DSH 后生效`)
       await reload()
       if (inModal) openDetail(id)
     } catch (e) {
-      toast(e.code === 'ALREADY_INSTALLED' ? '已经安装过了' : `安装失败：${e.message}`, true)
-      if (inModal) stagesEl.hidden = true
+      /* 失败原因结构化展示：一句话结论 + 能否重试 + 怎么修 + 是否已回滚 + DSH 原话尾部。 */
+      const head = e.code === 'ALREADY_INSTALLED' ? '已经安装过了'
+        : e.code === 'OP_IN_PROGRESS' ? `${e.op === 'uninstall' ? '卸载' : '安装'}正在进行中（${e.phase || ''}），请等它结束再试`
+        : e.code === 'NO_PACKAGE' ? '该 app 尚未发布安装包（不是安装故障）'
+        : `安装失败（${e.code || 'UNKNOWN'}）`
+      toast(`${head}：${e.message}`, true)
+      if (inModal) {
+        stagesEl.hidden = false
+        stagesEl.innerHTML = `<li class="fail">✗ ${esc(head)}</li>`
+          + (e.retryable === true ? '<li class="warn">↻ 这类失败可以重试</li>' : (e.retryable === false ? '<li class="warn">⚠ 这类失败重试没用，按下面建议处理</li>' : ''))
+          + (e.restored || e.rollback?.ok ? '<li class="done">✓ profile 已回滚，没有留下半成品</li>' : '')
+          + (e.rollback && !e.rollback.ok ? `<li class="fail">✗ 自动回滚失败：${esc(e.rollback.error || '')}；请重启 DSH 后重试</li>` : '')
+          + (e.consistency?.problems?.length ? `<li class="fail">✗ ${esc(e.consistency.problems.join('；'))}</li>` : '')
+          + (e.pnpmMayStillRun ? '<li class="warn">⚠ pnpm 可能仍在后台运行：先刷新看状态，不要马上重复安装</li>' : '')
+          + (e.remedy ? `<li class="remedy">→ ${esc(e.remedy)}</li>` : '')
+          + (e.stderrTail ? `<li class="raw">${esc(e.stderrTail.slice(-800))}</li>` : '')
+          + (e.diagnosticsLog ? `<li class="raw">诊断日志：${esc(e.diagnosticsLog)}</li>` : '')
+      }
     }
   }
 
-  /* 数据动作确认模态（卸载 / 清除数据共用组件）：先预览声明目录体积再确认。 */
+  /* 安装确认：先取预览（包/版本/大小/写入项），渲染出来再让用户点确认；不可安装时禁用确认。 */
+  async function confirmInstall(id) {
+    const app = state.apps.find((a) => a.id === id)
+    let p
+    try { p = await api('api/install-preview?id=' + encodeURIComponent(id)) }
+    catch (e) { toast(`读取安装预览失败${e.code ? `（${e.code}）` : ''}：${e.message}`, true); return }
+    const why = !p.installable
+      ? (p.code === 'NO_PACKAGE' ? '目录里没有这个 app 的可安装包，暂不能从商店安装。'
+        : p.code === 'ALREADY_INSTALLED' ? '已经安装过了。' : '商店当前没有可用的安装后端。')
+      : ''
+    const dl = (p.dataDirs || []).length ? `<dt>数据目录</dt><dd>${p.dataDirs.map((d) => `<code class="tool">${esc(d.scope)}:${esc(d.path)}</code>`).join(' ')}</dd>` : ''
+    $('#modalBody').innerHTML = `
+      <div class="detail-title">安装「${esc(app?.name || id)}」？</div>
+      <div class="detail-intro">将调用 DSH 插件管理器（优先，热生效）把套件装进当前 profile；装后校验包版本与启用列表，环境不支持热重载时需重启 DSH 后生效。</div>
+      ${why ? `<div class="detail-intro restart-note">${esc(why)}</div>` : ''}
+      <dl class="kv">
+        <dt>包</dt><dd><code class="tool">${esc(p.package || '—')}</code></dd>
+        <dt>版本</dt><dd>${esc(p.version || '—')}</dd>
+        <dt>大小</dt><dd>压缩 ${p.bytes == null ? '—' : fmtBytes(p.bytes)} · 解压 ${p.unpacked == null ? '—' : fmtBytes(p.unpacked)}</dd>
+        <dt>套件包</dt><dd><code class="tool">${esc(p.tarball || '—')}</code></dd>
+        <dt>写入 profile</dt><dd><code class="tool">${esc(p.profile || '—')}</code></dd>
+        ${p.engines ? `<dt>要求 DSH</dt><dd>${esc(p.engines.dsh)}${p.engines.running ? `（当前运行 ${esc(p.engines.running)}）` : '（读不到当前版本）'}</dd>` : ''}
+        <dt>权限</dt><dd>${p.permissionsDeclared ? permChips(p.permissions) : '<span class="perm-none">未声明</span>'}<span class="perm-note">${esc(p.permissionsNote || (p.permissionsDeclared ? '' : '目录与套件清单都没有声明权限'))}</span></dd>
+        <dt>将写入</dt><dd>${(p.writes || []).map((w) => `<code class="tool">${esc(w)}</code>`).join(' ')}</dd>
+        ${dl}
+      </dl>
+      <ul class="stages" id="stages" hidden></ul>
+      <div class="detail-foot">
+        <button class="btn primary" data-act="install-confirm" data-id="${esc(id)}" ${p.installable ? '' : 'disabled'}>确认安装</button>
+        <button class="btn ghost" data-act="close">取消</button>
+      </div>`
+    $('#modal').hidden = false
+  }
+
+  /* 卸载确认：先取卸载预览（依赖者 / 受保护 / 数据目录 / 将移除什么）；受保护时显示原因并禁用确认。 */
   async function confirmDataAction(id, mode) {
     const app = state.apps.find((a) => a.id === id)
     let data
-    try { data = await api('api/app-data?id=' + encodeURIComponent(id)) }
-    catch (e) { toast(`读取数据目录失败：${e.message}`, true); return }
+    let p = null
+    try {
+      if (mode === 'uninstall') p = await api('api/uninstall-preview?id=' + encodeURIComponent(id))
+      else data = await api('api/app-data?id=' + encodeURIComponent(id))
+    } catch (e) { toast(`读取预览失败${e.code ? `（${e.code}）` : ''}：${e.message}`, true); return }
+    if (p) data = { dirs: p.dataDirs || [], totalBytes: p.totalBytes || 0 }
     const dirs = data.dirs || []
     const isUninstall = mode === 'uninstall'
     const name = esc(app?.name || id)
+    const deps = (p?.dependents || []).map((d) => `<code class="tool">${esc(d.bundle)}</code>（${esc((d.via || []).join('/'))}）`).join('、')
+    const blocked = isUninstall && p?.protected
+      ? (p.reason === 'STORE_SELF'
+        ? '<div class="detail-intro restart-note">⛔ 应用商店自身受保护，不能卸载。</div>'
+        : `<div class="detail-intro restart-note">⛔ 以下已启用的 bundle 依赖 ${esc(p.package || '')}，卸载被拒绝：${deps}。请先卸载或停用这些依赖者。</div>`)
+      : ''
     const intro = isUninstall
-      ? '卸载将从已安装区移除该 app，并清理展示墙上的对应条目。'
+      ? (p?.hotApply
+        ? `卸载将调用 DSH 插件管理器从当前 profile 摘除该套件（移除 ${esc((p?.removes || []).join('、'))}）；支持热重载时立即生效，否则重启 DSH 后生效。`
+        : `卸载将从当前 profile 摘除该套件（移除 ${esc((p?.removes || []).join('、'))}）：本地 link 开发包走本地链接卸载，未接入宿主插件管理器时回退 DSH CLI，重启 DSH 后生效。`)
       : '清除数据只删除该 app 清单声明的数据目录，不卸载 app；操作不可恢复。'
-    const noDirs = dirs.length ? '' : `<div class="detail-intro">该 app 未声明数据目录，${isUninstall ? '卸载不删任何数据' : '没有可清除的数据'}。</div>`
+    const noDirs = dirs.length ? '' : `<div class="detail-intro">该 app 未声明数据目录，${isUninstall ? '卸载不删任何数据' : '没有可清除的数据'}</div>`
     const checkbox = isUninstall
-      ? `<label class="purge-check"><input type="checkbox" id="purgeOnUninstall" ${dirs.length ? 'checked' : 'disabled'}>同时删除应用数据（不可恢复）</label>`
+      ? `<label class="purge-check"><input type="checkbox" id="purgeOnUninstall" ${dirs.length && !blocked ? 'checked' : 'disabled'}>同时删除应用数据（不可恢复）</label>`
       : ''
     $('#modalBody').innerHTML = `
       <div class="detail-title">${isUninstall ? `卸载「${name}」？` : `清除「${name}」的数据？`}</div>
       <div class="detail-intro">${intro}</div>
+      ${blocked}
       ${dataDirsHtml(data)}
       ${noDirs}
       ${checkbox}
       <div class="detail-foot">
-        <button class="btn danger" data-act="${isUninstall ? 'uninstall-confirm' : 'purge-confirm'}" data-id="${esc(id)}">${isUninstall ? '确认卸载' : '确认清除'}</button>
+        <button class="btn danger" data-act="${isUninstall ? 'uninstall-confirm' : 'purge-confirm'}" data-id="${esc(id)}" ${blocked ? 'disabled' : ''}>${isUninstall ? '确认卸载' : '确认清除'}</button>
         <button class="btn ghost" data-act="close">取消</button>
       </div>`
     $('#modal').hidden = false
@@ -391,10 +381,24 @@
       const res = await post('api/uninstall', { id, purgeData })
       const errs = res.errors || []
       if (errs.length) toast(`已卸载 ${id}；删除数据 ${fmtBytes(res.totalBytes || 0)}，失败目录：${errs.map((x) => x.path).join('、')}`, true)
-      else toast(`已卸载 ${id}${purgeData ? `，删除数据 ${fmtBytes(res.totalBytes || 0)}` : '（数据保留）'}`)
+      else toast(`已卸载 ${id}，${res.hotEffectConfirmed === true || res.needsRestart === false ? '已热生效' : '重启 DSH 后生效'}${purgeData ? `，删除数据 ${fmtBytes(res.totalBytes || 0)}` : '；数据保留'}`)
       closeDetail()
       await reload()
-    } catch (e) { toast(`卸载失败：${e.message}`, true) }
+    } catch (e) {
+      const head = e.code === 'OP_IN_PROGRESS' ? `${e.op === 'install' ? '安装' : '卸载'}正在进行中（${e.phase || ''}），请等它结束再试`
+        : `卸载失败（${e.code || 'UNKNOWN'}）`
+      toast(`${head}：${e.message}`, true)
+      const stagesEl = $('#stages')
+      if (stagesEl && !$('#modal').hidden) {
+        stagesEl.hidden = false
+        stagesEl.innerHTML = `<li class="fail">✗ ${esc(head)}</li>`
+          + (e.retryable === true ? '<li class="warn">↻ 这类失败可以重试</li>' : (e.retryable === false ? '<li class="warn">⚠ 这类失败重试没用，按下面建议处理</li>' : ''))
+          + (e.restored ? '<li class="done">✓ DSH 已自动回滚 profile</li>' : '')
+          + (e.remedy ? `<li class="remedy">→ ${esc(e.remedy)}</li>` : '')
+          + (e.stderrTail ? `<li class="raw">${esc(e.stderrTail.slice(-800))}</li>` : '')
+          + (e.diagnosticsLog ? `<li class="raw">诊断日志：${esc(e.diagnosticsLog)}</li>` : '')
+      }
+    }
   }
 
   async function doPurgeData(id) {
@@ -408,28 +412,19 @@
     } catch (e) { toast(`清除失败：${e.message}`, true) }
   }
 
-  async function commitOrder(ids) {
-    try { await post('api/order', { order: ids }); await reload() }
-    catch (e) { toast(`排序失败：${e.message}`, true) }
-  }
-
   /* ---------- 事件 ---------- */
   document.addEventListener('click', (ev) => {
     const btn = ev.target.closest('[data-act]')
     if (btn) {
       const { act, id } = btn.dataset
       if (act === 'detail') openDetail(id)
-      else if (act === 'install') doInstall(id)
+      else if (act === 'install') confirmInstall(id)
+      else if (act === 'install-confirm') doInstall(id)
       else if (act === 'uninstall') confirmDataAction(id, 'uninstall')
       else if (act === 'uninstall-confirm') doUninstall(id)
       else if (act === 'purge-data') confirmDataAction(id, 'purge')
       else if (act === 'purge-confirm') doPurgeData(id)
       else if (act === 'close') closeDetail()
-      else if (act === 'wall-open') wallOpen(id)
-      else if (act === 'wall-detail') openWallDetail(id)
-      else if (act === 'wall-remove') confirmWallRemove(id)
-      else if (act === 'wall-hide-confirm') doWallHide(id)
-      else if (act === 'wall-unhide') doWallUnhide(id)
       return
     }
     const chip = ev.target.closest('[data-tag]')
@@ -439,72 +434,17 @@
   $('#modalClose').addEventListener('click', closeDetail)
   document.addEventListener('keydown', (ev) => { if (ev.key === 'Escape') closeDetail() })
   $('#search').addEventListener('input', (ev) => { state.query = ev.target.value; render() })
-  $('#refreshBtn').addEventListener('click', async () => {
-    try { await post('api/refresh', {}); await reload(); toast('目录已刷新') }
-    catch (e) { toast(`刷新失败：${e.message}`, true) }
-  })
+  $('#refreshBtn').addEventListener('click', refreshCatalog)
 
-  /* 拖动排序（已安装区）：dragover 定位插入点，drop 提交新顺序。 */
-  const grid = $('#installedGrid')
-  grid.addEventListener('dragstart', (ev) => {
-    const card = ev.target.closest('.card')
-    if (!card) return
-    state.dragId = card.dataset.id
-    card.classList.add('dragging')
-    ev.dataTransfer.effectAllowed = 'move'
-    ev.dataTransfer.setData('text/plain', state.dragId)
-  })
-  grid.addEventListener('dragend', () => {
-    state.dragId = null
-    grid.querySelectorAll('.card').forEach((c) => c.classList.remove('dragging', 'drop-target'))
-  })
-  grid.addEventListener('dragover', (ev) => {
-    if (!state.dragId) return
-    ev.preventDefault()
-    const card = ev.target.closest('.card')
-    grid.querySelectorAll('.drop-target').forEach((c) => c.classList.remove('drop-target'))
-    if (card && card.dataset.id !== state.dragId) card.classList.add('drop-target')
-  })
-  grid.addEventListener('drop', (ev) => {
-    ev.preventDefault()
-    if (!state.dragId) return
-    const target = ev.target.closest('.card')
-    const ids = [...grid.querySelectorAll('.card')].map((c) => c.dataset.id).filter((id) => id !== state.dragId)
-    const at = target ? ids.indexOf(target.dataset.id) : ids.length
-    ids.splice(at < 0 ? ids.length : at, 0, state.dragId)
-    commitOrder(ids)
-  })
-
-  /* 拖动排序（主区展示墙）：与已安装区同实现风格，提交 wallOrder。 */
-  const wallGrid = $('#wallGrid')
-  wallGrid.addEventListener('dragstart', (ev) => {
-    const card = ev.target.closest('.card')
-    if (!card) return
-    state.wallDragId = card.dataset.id
-    card.classList.add('dragging')
-    ev.dataTransfer.effectAllowed = 'move'
-    ev.dataTransfer.setData('text/plain', state.wallDragId)
-  })
-  wallGrid.addEventListener('dragend', () => {
-    state.wallDragId = null
-    wallGrid.querySelectorAll('.card').forEach((c) => c.classList.remove('dragging', 'drop-target'))
-  })
-  wallGrid.addEventListener('dragover', (ev) => {
-    if (!state.wallDragId) return
-    ev.preventDefault()
-    const card = ev.target.closest('.card')
-    wallGrid.querySelectorAll('.drop-target').forEach((c) => c.classList.remove('drop-target'))
-    if (card && card.dataset.id !== state.wallDragId) card.classList.add('drop-target')
-  })
-  wallGrid.addEventListener('drop', (ev) => {
-    ev.preventDefault()
-    if (!state.wallDragId) return
-    const target = ev.target.closest('.card')
-    const ids = [...wallGrid.querySelectorAll('.card')].map((c) => c.dataset.id).filter((id) => id !== state.wallDragId)
-    const at = target ? ids.indexOf(target.dataset.id) : ids.length
-    ids.splice(at < 0 ? ids.length : at, 0, state.wallDragId)
-    commitWallOrder(ids)
-  })
+  /* ---------- 安装状态变化检测（数据真源仍是服务器 /api/state → profile；本地只存基线，不推断） ---------- */
+  /* install-state-digest:start — 纯函数，可单测（test/ui-install-label.test.mjs）：
+   * 把服务器返回的 installed 投影成比较用的稳定摘要（只取已安装 app id 集合，键序/记录内容不影响）。
+   * 本地绝不从它反推任何 app 是否已安装。 */
+  const installedStateDigest = (snap) => {
+    const value = snap?.['installed']
+    return JSON.stringify(value && typeof value === 'object' && !Array.isArray(value) ? Object.keys(value).sort() : [])
+  }
+  /* install-state-digest:end */
 
   /* ---------- 生命周期与实时轮询 ---------- */
   function startPolling() {
@@ -512,8 +452,7 @@
     state.polling = setInterval(async () => {
       try {
         const snap = await api('api/state')
-        const json = JSON.stringify({ installed: snap.installed, order: snap.order, wallOrder: snap.wallOrder, wallHidden: snap.wallHidden })
-        if (json !== state.lastStateJson) await reload()
+        if (installedStateDigest(snap) !== state.lastStateJson) await reload()
       } catch { /* 轮询失败静默，下一轮再试 */ }
     }, 8000)
   }
@@ -530,12 +469,12 @@
       },
       suspendRender: () => stopPolling(),
       resumeRender: () => startPolling(),
-      rehydrate: () => { reload().catch(() => {}); loadWall() },
+      rehydrate: () => { reload().catch(() => {}) },
     })
   }
   document.addEventListener('visibilitychange', () => {
     if (document.hidden) stopPolling()
-    else { reload().catch(() => {}); startPolling(); loadWall() }
+    else { reload().catch(() => {}); startPolling() }
   })
 
   /* 舞台 retarget：同工作台换会话不重载 iframe，只 postMessage。
@@ -544,12 +483,12 @@
     if (e.origin !== location.origin) return
     const d = e.data
     if (!d || d.type !== 'capyclaw:workbench:session') return
-    state.sid = String(d.sid || '')
+    const sid = String(d.sid || '')
     if (e.source && typeof e.source.postMessage === 'function') {
-      e.source.postMessage({ type: 'capyclaw:workbench:session-ack', sid: state.sid }, location.origin)
+      e.source.postMessage({ type: 'capyclaw:workbench:session-ack', sid }, location.origin)
     }
-    loadWall()
+    reload().catch(() => {})
   })
 
-  reload().then(loadWall).then(startPolling).catch((e) => toast(`加载失败：${e.message}`, true))
+  reload().then(startPolling).catch((e) => toast(`加载失败：${e.message}`, true))
 })()

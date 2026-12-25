@@ -105,8 +105,8 @@ token 取 `DSH_BROKER_TOKEN`，没设时从 `$DSH_HOME/broker-token` 读（不�
 里 `policy === 'anonymous'` 直接放行，仍保留 Host/Origin 同源栅栏（跨站 Origin 403，本地进程可访问，
 与 0.2.2 之前的无鉴权行为一致）。
 
-落点固定为 framework 的六个注册点（`capyclaw-service-host` 的 `registerPrefix`、foundation 的
-`own-server` 多前缀 / `net.mjs` 迟到补挂 / `workbench/faces.mjs` 自检与表面路由、`capyclaw-plugin-drop`），
+落点固定为 framework 的注册点（`capyclaw-service-host` 的 `registerPrefix`、foundation 的
+`own-server` 多前缀 / `net.mjs` 迟到补挂 / `workbench/faces.mjs` 自检与表面路由），
 回归测试见 `capyclaw-service-host/test/mount-deferred.test.mjs` 与 foundation 的 `interfaces` / `workbench`
 测试。事故记录（2026-12-14）：DSH 升到 `0.3.0-rc.1` 后，ppt/canvas 桥全部 401，工具链反复重试成「卡点」。
 

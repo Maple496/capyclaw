@@ -1,14 +1,9 @@
 {
   "name": "@capyclaw/app-store-workbench",
-  "version": "0.1.0",
-  "description": "应用商店——宿主工作台表面（workbench@1）：目录/简介/安装/卸载/展示管理",
+  "version": "0.3.0",
+  "description": "应用商店——宿主工作台表面（workbench@1）：在线目录 + 本地目录合并；安装/卸载优先宿主 pluginManager 热应用（HMR），缺席时回退 DSH 自己的 dsh plugin add/remove（平台不存插件本体）",
   "type": "module",
   "main": "plugin.mjs",
-  "repository": {
-    "type": "git",
-    "url": "git+https://github.com/Maple496/capyclaw.git",
-    "directory": "layers/l4-shell/capyclaw-app-store-workbench"
-  },
   "exports": {
     ".": "./plugin.mjs",
     "./package.json": "./package.json"
@@ -22,13 +17,14 @@
     "platform": "both",
     "requires": {
       "capabilities": {
-        "os.workbench": "^1.0.0"
+        "os.workbench": "^1.0.0",
+        "os.exec": "^1.0.0"
       }
     }
   },
   "meta": {
     "title": "应用商店",
-    "description": "应用商店：工具面 + HTTP 面 + 静态 UI；信息源/安装后端依赖倒置"
+    "description": "应用商店：工具面 + HTTP 面 + 静态 UI；目录在线源（capyclaw.com）+ 本地源合并；安装/卸载优先宿主 pluginManager 热应用，缺席时经 os.exec.spawn 回退 dsh plugin add/remove（不下载不存包）"
   },
   "scripts": {
     "test": "node --test --test-isolation=none test/*.test.mjs"
@@ -47,6 +43,11 @@
     "@capyclaw/tool-host": "^0.3.8"
   },
   "license": "MIT",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/Maple496/capyclaw.git",
+    "directory": "layers/l4-shell/capyclaw-app-store-workbench"
+  },
   "publishConfig": {
     "access": "public"
   }

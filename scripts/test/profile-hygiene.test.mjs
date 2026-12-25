@@ -153,7 +153,11 @@ test('第三方 scope 里的别名链接不算错名（@local/x → 声明 @jimp
   assert.equal(result.ok, true, `别家 scope 的别名不是我们的卫生问题：${result.errors.join('\n')}`)
 })
 
-test('真 profile（存在才跑）：@capyclaw 下不该有实体副本', (t) => {
+test('真 profile（显式开启才跑）：@capyclaw 下不该有实体副本', {
+  skip: process.env.CAPYCLAW_TEST_REAL_PROFILE === '1'
+    ? false
+    : '本机真实 profile 检查走 npm run check:profile，避免单测依赖机器状态',
+}, (t) => {
   const real = process.env.CAPYCLAW_PROFILE_DIR || defaultProfileDir()
   if (!fs.existsSync(real)) {
     t.skip(`本机没有 profile：${real}`)

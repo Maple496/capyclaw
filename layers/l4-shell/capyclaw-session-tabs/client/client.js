@@ -856,7 +856,9 @@ window.__ModuleLoader__.load({
         } catch (err) { noteTabsError(err) }
         /* 找不到挂载点（mode==='none'）时退避到 5s，别让永久 500ms 轮询持续扫描祖先做布局测量。 */
         if (mode === 'none') pollDelay = Math.min(Math.max(pollDelay, ANCHOR_POLL_MS) * 1.5, 5000)
-        else pollDelay = ANCHOR_POLL_MS
+        /* captionExtra 已连上：挂载变化走它的订阅通知，轮询只作服务晚退的兜底；
+           降级宿主没有订阅，保留 2s 复核。 */
+        else pollDelay = mode === 'caption' ? 5000 : 2000
         if (!disposed) timer = setTimeout(tick, pollDelay)
       }
       safeCall(resolve)

@@ -14,7 +14,7 @@ const home = mkdtempSync(path.join(tmpdir(), 'portal-ledger-test-'))
 process.env.DSH_HOME = home
 process.env.DSH_PORTAL_LEDGER = path.join(home, 'portal-ledger.json')
 
-const { recordActivity, readLedger, resetLedger, ledgerPath, servicePort } = await import('../lib/index.mjs')
+const { recordActivity, readLedger, resetLedger, ledgerPath, servicePort } = await import('../lib/ledger.mjs')
 
 test('ledgerPath 跟随 DSH_PORTAL_LEDGER', () => {
   assert.equal(ledgerPath(), process.env.DSH_PORTAL_LEDGER)

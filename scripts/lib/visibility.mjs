@@ -2,9 +2,8 @@
  * 扫描可见性：让「扫文件系统」的闸与「git 索引」保持一致。
  *
  * 为什么需要：check:exports / check:foundation / gen-registry 都是直接
- * readdir 遍历磁盘。本地开发机上，被 .gitignore 忽略的目录（未准入的
- * layers/l3-suites/ink/、archive/official/capyclaw-ink-capture/）依然在磁盘上，
- * 于是：
+ * readdir 遍历磁盘。本地开发机上，被 .gitignore 忽略的未跟踪目录（历史残留、
+ * 临时产物）依然在磁盘上，于是：
  *   - 闸的计数与 CI 不一致（本机 26 包 / CI 25 包），让人误判是否全绿；
  *   - 发现集只靠 private:true 偶挡住未准入包——那是运气，不是设计。
  *
@@ -84,8 +83,8 @@ function degraded(reason) {
 
 export function createVisibility(root) {
   if (!gitAvailable(root)) {
-    /* 以前这里静默返回「全部可见」：本地沙箱禁用子进程时，check:ports 会扫到
-     * gitignore 的 ink 并误报，而人看不出原因是 git 不可用。降级可以，但必须点名。 */
+    /* 以前这里静默返回「全部可见」：本地沙箱禁用子进程时，扫描闸会扫到
+     * gitignore 的残留物并误报，而人看不出原因是 git 不可用。降级可以，但必须点名。 */
     return degraded('git 不可用（或 root 不是工作树根），无法按跟踪状态过滤')
   }
 

@@ -74,10 +74,8 @@ for (const base of SCAN_ROOTS) {
 for (const dup of dupPkgs) errors.push(`同一包名有两份实体（会形成第二个实现）：${dup}`)
 
 /**
- * 套件清单（dsh-suite.json / suite.json）：能力名与版本的真源。
- *
- * 只扫 layers（手写源）。archive/b-suites 是被归档的历史套件、mirror/official 是生成镜像，
- * 两者都不参与契约归属判定——镜像的一致性由 `npm run d:check` 管，不在这里重复。
+ * 框架内插件/套件形态清单（dsh-suite.json / suite.json）：能力名与版本的真源。
+ * 只扫 layers（手写源）；生成物与仓外材料不参与契约归属判定。
  */
 const manifestFiles = []
 function walkManifests(dir) {

@@ -106,11 +106,11 @@ export function isUsablePackage(dir) {
  * 查找顺序（先近后远，staging 内已有的优先，避免重复劳动）：
  *   1. `<staging>/node_modules/<name>`  —— 已拼装/已 vendor 的成员
  *   2. `<root>/node_modules/<name>`     —— 仓库已安装的第三方依赖与 workspace 链接
- *   3. `<root>/packages/<dir名>`        —— 公共基建包
- *   4. `<root>/layers/l4-shell/<dir名>`
- *   5. `<root>/projects/<项目>/artifacts/plugin/<dir名>` —— 各项目的构建产物
+ *   3. `<root>/layers/<layer>/<dir名>`  —— 框架四层（l0-foundation / l1-drivers /
+ *      l2-libraries / l4-shell）的源码包
  *
  * `@scope/name` → 目录名候选 `@scope/name` 与 `scope-name` 两种形态都试。
+ * 本仓只有框架：不扫描已迁出的 app 套件目录，也不猜测外部仓的构建产物。
  */
 export function createWorkspaceResolver({ root, stagingDir, skipStaging = false }) {
   const dirNameCandidates = (name) => {
@@ -123,31 +123,14 @@ export function createWorkspaceResolver({ root, stagingDir, skipStaging = false 
     return [...out]
   }
 
-  /** 项目产物目录：projects/<任意>/artifacts/plugin。 */
-  const projectArtifactDirs = () => {
-    const out = []
-    const projectsDir = path.join(root, 'layers/l3-suites')
-    let projects = []
-    try { projects = fs.readdirSync(projectsDir, { withFileTypes: true }) } catch { return out }
-    for (const entry of projects) {
-      if (!entry.isDirectory()) continue
-      out.push(path.join(projectsDir, entry.name, 'artifacts', 'plugin'))
-    }
-    return out
-  }
-
   return function resolve(name) {
     for (const candidate of dirNameCandidates(name)) {
       const direct = [
         ...(skipStaging ? [] : [path.join(stagingDir, 'node_modules', candidate)]),
         path.join(root, 'node_modules', candidate),
-        ...['l0-foundation', 'l1-drivers', 'l2-libraries', 'l3-suites', 'l4-shell'].map((layer) => path.join(root, 'layers', layer, candidate)),
+        ...['l0-foundation', 'l1-drivers', 'l2-libraries', 'l4-shell'].map((layer) => path.join(root, 'layers', layer, candidate)),
       ]
       for (const dir of direct) {
-        if (hasPackage(dir)) return dir
-      }
-      for (const base of projectArtifactDirs()) {
-        const dir = path.join(base, candidate)
         if (hasPackage(dir)) return dir
       }
     }

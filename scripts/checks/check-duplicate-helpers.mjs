@@ -121,8 +121,6 @@ const ALLOWED = new Map([
    * 不是「第四份宿主实现」；新客户端请复用这一段形状，不要再发明新写法。 */
   ['layers/l4-shell/capyclaw-chat-slot/client/client.js',
     '浏览器半：页面侧单文件客户端，经 Cordis 反射取宿主服务，无法 import 宿主 Node 模块'],
-  ['layers/l4-shell/capyclaw-plugin-drop/client.js',
-    '浏览器半：页面侧单文件客户端，经 Cordis 反射取宿主服务，无法 import 宿主 Node 模块'],
   ['layers/l4-shell/capyclaw-portal-hud/client/client.js',
     '浏览器半：页面侧单文件客户端，经 Cordis 反射取宿主服务，无法 import 宿主 Node 模块'],
   ['layers/l4-shell/capyclaw-session-keeper/client/client.js',
@@ -135,7 +133,7 @@ const SKIP_DIRS = new Set([
   'node_modules', '.git', 'dist', 'artifacts', 'test', 'coverage',
   'vendor', 'fixtures', 'examples', 'archive',
 ])
-/* tooling/build 是产物生成器：桥接套件的宿主模板写在这里，漏扫它等于四个套件的宿主无人看守。 */
+/* tooling/build 是框架产物生成器与模板所在处：漏扫它等于生成物无人看守。 */
 const ROOTS = ['layers', 'tooling/tools', 'tooling/build', 'scripts']
 
 function rel(target) {
@@ -160,12 +158,10 @@ function collectSources(dir, depth = 0, out = []) {
 }
 
 /**
- * 已发布套件的源码必须能被本闸扫到。
+ * 框架产物的源码必须能被本闸扫到。
  *
- * 历史教训（2026-11-27）：`layers/l3-suites/unkernel/` 整目录未被 git 跟踪，而 visibility 的语义是
- * 「跟踪 = 属于本仓」，于是本闸对这一棵树**整棵跳过**——契约看起来全绿，实际那个套件的宿主
- * 里还躺着一份裸 reflect 解析，直到 Linux 沙箱收 @file 引用失败才暴露。闸不该有盲区：
- * 产物里列出的成员，其源目录若扫不到，必须点名。
+ * 历史教训：源码目录若未被 git 跟踪，visibility 会把它整棵跳过——闸看起来全绿，实际那份代码
+ * 从未被检查过。闸不该有盲区：框架产物里列出的成员，其源目录若扫不到，必须点名。
  */
 function artifactSourceGaps() {
   const gaps = []
@@ -180,8 +176,7 @@ function artifactSourceGaps() {
     }
   }
 
-  /* 框架产物：唯一发布包的依赖闭包必须都能在本仓 layers 找到源目录并被 git 跟踪。
-   * 旧 artifacts/suites 已随套件迁出；存在时保留同一检查，避免外部仓误用。 */
+  /* 框架产物：唯一发布包的依赖闭包必须都能在本仓 layers 找到源目录并被 git 跟踪。 */
   const frameworkManifest = path.join(ROOT, 'artifacts/framework/package/assemble.json')
   if (fs.existsSync(frameworkManifest)) {
     let meta = null
@@ -203,44 +198,8 @@ function artifactSourceGaps() {
     gaps.push('未找到框架拼装产物 artifacts/framework/package/assemble.json —— 先运行 npm run assemble:framework')
   }
 
-  const suitesDir = path.join(ROOT, 'artifacts/suites')
-  let entries = []
-  try { entries = fs.readdirSync(suitesDir, { withFileTypes: true }) } catch { return gaps }
-  for (const entry of entries) {
-    if (!entry.isDirectory()) continue
-    const manifest = path.join(suitesDir, entry.name, 'package', 'assemble.json')
-    if (!fs.existsSync(manifest)) continue
-    let meta
-    try { meta = JSON.parse(fs.readFileSync(manifest, 'utf8')) } catch { continue }
-    /* 桥接套件（browser/ppt/canvas）的成员源码由 tooling/build/bridge-build.mjs 生成在
-     * layers/l3-suites/<id>/artifacts/ 下，本来就不在源目录里——「找不到源目录」对它们是正常状态，
-     * 不点名；桥接宿主模板由 ALLOWED 里那条豁免单独盯。 */
-    const bridged = BRIDGE_SUITES.has(eventName(meta))
-    for (const member of meta.members || []) {
-      const dir = byName.get(member)
-      if (!dir) {
-        if (!bridged) {
-          gaps.push(`套件 ${entry.name} 的成员 ${member} 在 layers/l3-suites、layers/l4-shell、layers 下找不到源目录`
-            + '——产物里的代码没有任何闸在看守它')
-        }
-        continue
-      }
-      if (!visibility.isVisible(dir)) {
-        gaps.push(`${rel(dir)} 未被 git 跟踪，但它是已发布套件 ${entry.name} 的成员源码：`
-          + '本闸会整棵跳过，契约看起来全绿实则无人检查'
-          + '（`git add` 该目录；若它不该发布，就从套件成员里移除并按 assemble 重装）')
-      }
-    }
-  }
   return gaps
 }
-
-/** assemble.json 的套件身份：优先取 bridge 字段，其次取目录名。 */
-function eventName(meta) {
-  return String(meta.bridge || meta.suite || '').replace(/^@capyclaw\//, '').replace(/-suite$/, '')
-}
-
-const BRIDGE_SUITES = new Set(['browser', 'ppt', 'canvas'])
 
 /** 找某个目录下所有 package.json（限深度，跳过 node_modules 等）。 */
 function findPackages(dir, depth = 0, out = []) {

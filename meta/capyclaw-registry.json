@@ -4,7 +4,7 @@
     {
       "id": "app-store-skill-store-guide",
       "name": "@capyclaw/app-store-skill-store-guide",
-      "version": "0.1.0",
+      "version": "0.3.0",
       "title": "应用商店",
       "description": "应用商店的技能：新任务判断→读简介→安装→验证",
       "category": "skills",
@@ -20,9 +20,9 @@
     {
       "id": "app-store-workbench",
       "name": "@capyclaw/app-store-workbench",
-      "version": "0.1.0",
+      "version": "0.3.0",
       "title": "应用商店",
-      "description": "应用商店：工具面 + HTTP 面 + 静态 UI；信息源/安装后端依赖倒置",
+      "description": "应用商店：工具面 + HTTP 面 + 静态 UI；目录在线源（capyclaw.com）+ 本地源合并；安装/卸载优先宿主 pluginManager 热应用，缺席时经 os.exec.spawn 回退 dsh plugin add/remove（不下载不存包）",
       "category": "service",
       "platform": "both",
       "dsh": "",
@@ -114,22 +114,6 @@
       "suite": false
     },
     {
-      "id": "core",
-      "name": "@capyclaw/core",
-      "version": "0.1.19",
-      "title": "CapyClaw 公共基建",
-      "description": "公共服务的唯一提供方：所有 CapyClaw 插件依赖它，而不是各自重复声明。",
-      "category": "service",
-      "platform": "both",
-      "dsh": "^0.3.0-rc.1",
-      "license": "MIT",
-      "path": "layers/l2-libraries/capyclaw-core",
-      "directory": "layers/l2-libraries/capyclaw-core",
-      "bundle": true,
-      "client": false,
-      "suite": false
-    },
-    {
       "id": "delegation-channel",
       "name": "@capyclaw/delegation-channel",
       "version": "0.1.2",
@@ -164,7 +148,7 @@
     {
       "id": "foundation",
       "name": "@capyclaw/foundation",
-      "version": "0.1.29",
+      "version": "0.1.30",
       "title": "插件基石层",
       "description": "接口 ABI、插件加载器与 ctx.os 内核服务；应用插件只声明接口",
       "category": "service",
@@ -180,7 +164,7 @@
     {
       "id": "framework",
       "name": "@capyclaw/framework",
-      "version": "0.1.15",
+      "version": "0.1.17",
       "title": "CapyClaw 环境框架",
       "description": "装这一个包 = 基建服务 + 桌面外壳 + 顶栏标签宿主 + 文件中心 + 应用商店全部就位；浏览器/PPT/Canvas 等 app 仍按需单独安装。",
       "category": "service",
@@ -210,38 +194,6 @@
       "suite": false
     },
     {
-      "id": "host-shell",
-      "name": "@capyclaw/host-shell",
-      "version": "0.1.8",
-      "title": "@capyclaw/host-shell",
-      "description": "DSH 宿主壳标准件：零登录 auth-proxy、安全启动 start-safe、单实例锁、前台运行守卫与精确进程管理——与 @deepseek-ai/dsh 同装即得可跑的宿主。",
-      "category": "",
-      "platform": "",
-      "dsh": "",
-      "license": "MIT",
-      "path": "layers/l2-libraries/capyclaw-host-shell",
-      "directory": "layers/l2-libraries/capyclaw-host-shell",
-      "bundle": false,
-      "client": false,
-      "suite": false
-    },
-    {
-      "id": "plugin-drop",
-      "name": "@capyclaw/plugin-drop",
-      "version": "0.1.8",
-      "title": "拖拽安装",
-      "description": "把插件压缩包拖到插件页直接安装：自动解包、校验 package.json 与补丁文件，落到本地 drop 目录。",
-      "category": "tool",
-      "platform": "both",
-      "dsh": "^0.3.0-rc.1",
-      "license": "MIT",
-      "path": "layers/l4-shell/capyclaw-plugin-drop",
-      "directory": "layers/l4-shell/capyclaw-plugin-drop",
-      "bundle": true,
-      "client": true,
-      "suite": false
-    },
-    {
       "id": "plugin-kit",
       "name": "@capyclaw/plugin-kit",
       "version": "0.2.16",
@@ -262,7 +214,7 @@
       "name": "@capyclaw/portal",
       "version": "0.1.17",
       "title": "@capyclaw/portal",
-      "description": "DSH 基础设施标准件：服务就绪后把它的页面弹成置顶小窗（Edge/Chromium app 窗口 + Win32 几何/置顶），业务插件只需在 services.json 里声明 window。",
+      "description": "DSH 端口活动台账：记录被操作过的服务（id/URL/标题/次数），供主区舞台补活动信息；不弹窗、不写窗口代码。",
       "category": "",
       "platform": "",
       "dsh": "",
@@ -436,10 +388,9 @@
   ],
   "categories": {
     "skills": 1,
-    "services": 14,
+    "services": 13,
     "ui": 7,
-    "other": 4,
-    "tools": 1
+    "other": 3
   },
   "author": {
     "name": "CapyClaw Team",
@@ -456,6 +407,6 @@
     "discord": "https://discord.gg/capyclaw",
     "email": "support@capyclaw.dev"
   },
-  "generatedAt": "2026-12-24T02:10:38.494Z",
+  "generatedAt": "2026-12-25T01:37:00.229Z",
   "generatedBy": "scripts/release/gen-registry.mjs"
 }

@@ -29,7 +29,7 @@
   的路径都指该仓；本仓不再有 `layers/l3-suites`。
 - **本仓只有框架材料（2026-12-11 用户要求「保持绝对纯净、单一职责」）**：`research/`、`mirror/`、
   `archive/`、`evolution/`、根级散落快照与临时产物都已移到仓外存档 `../capyclaw-attic/`
-  （`@capyclaw/core` 是唯一需要的框架成员，已收进 `layers/l2-libraries/capyclaw-core`）。
+  （2026-12-24 收口：`@capyclaw/core` 已并入框架拼装并移除；`host-shell`、`plugin-drop` 等无消费者件同步清理。）
   不得再把非框架材料、其它项目的镜像/归档/研究快照放进本仓（应用商店两包是上一条授权的内置成员，不在此列）。
 
 ## 桌面 GUI 任务路由规则（2026-11-26 用户提出）
@@ -235,3 +235,20 @@
   注：2026-11-25 新增的 `running` 来源（规则三）是用户明确授权的新规则，与第 2 条 `host` 事故
   本质不同（宿主-only、按真实 running 判定、无客户端通道）——不得当作「复发」移除，也不得借它
   恢复「凡 live 就纳入」。
+
+## 框架 ↔ app 套件解耦（2026-12-24 新增，与既有规则并行）
+
+- **依赖方向只有一条**：app 套件仓 → 已拼装框架产物。框架仓的源码 / 脚本 / 配置不得出现套件仓
+  目录名或路径（`../capyclaw-app-suites`），不得探测兄弟目录 / 祖先目录；`npm run check:decoupling`
+  是静态闸（已并入 `npm run check`），同时禁止 `capyclaw.app.json`、`layers/l3-suites`、
+  `artifacts/suites` 以及 `.gitignore` / `.gitattributes` 的套件时代残留回流。
+- **跨仓回归入口**（消费者路径必须显式给，不内置默认值）：
+  `npm run verify:consumer -- --app-repo ../capyclaw-app-suites`
+  = 拼装框架产物 → 静态核对消费者每个 `@capyclaw/*` import 能否在产物 `exports` 中解析 →
+  调消费者 `link:framework`（`CAPYCLAW_FRAMEWORK_PACKAGE` 指向本仓产物）→ 跑消费者 `npm test`。
+  选项：`--skip-build`、`--consumer-script <name>`（可重复）、`--skip-tests`、`--no-link`。
+  改了导出面 / ABI / `visibility.js` / tool-host / suite-kit 后跑它。
+- **内置应用商店不探测套件仓**：app 清单根只来自 `config.manifestRoots` 或环境变量
+  `CAPYCLAW_APP_MANIFEST_ROOTS`（`path.delimiter` 分隔）；每个根下按 `<appId>/capyclaw.app.json`
+  或 `<appId>/package/capyclaw.app.json` 查找；读不到 → 按安装时快照工作。
+- 契约与验证细节：[docs/reference/app-consumer-contract.md](docs/reference/app-consumer-contract.md)。

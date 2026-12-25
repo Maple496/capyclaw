@@ -3,16 +3,11 @@
  * 运行态版本漂移闸：profile **真正加载的那份代码**，必须与锁文件记录的一致。
  *
  * 为什么需要这条闸（2026-11-30 真事故）：
- *   用户的 profile 里 26 个 `@capyclaw/*` 是 `link:`，直接指回本仓工作区；
- *   7 个 suite 指到 `artifacts/suites/<suite>/package`——**gitignore 的构建产物**；
- *   还有 3 个指到 `default-workspace\capyclaw-plugins`（根本不进 git）；
- *   剩下 2 个是 profile 里的 npm 副本。
- *
+ *   用户的 profile 里 `@capyclaw/*` 有的是 `link:`（直接指回本仓工作区），
+ *   有的是 `artifacts/` 等 **gitignore 的构建产物**，还混着 npm 副本。
  *   于是「版本」这个词在运行态根本不存在——**磁盘上现在是什么，跑的就是什么**。
- *   实测事故：`layers/l4-shell/capyclaw-caption-map/client/client.chat.js` 里有一处
- *   11-28 留下的 A/B 开关（`if (window.__CAPYCLAW_CHAT_DOCK !== true) return function(){}`），
- *   它在工作区里躺了两天没人提交，于是左侧聊天窗静默消失——用户重装 DSH 也修不好，
- *   因为安装器只换外壳，外壳加载的是这棵**没提交的树**。
+ *   实测事故：一处工作区里未提交的 A/B 开关躺了两天，导致界面部件静默消失；
+ *   用户重装 DSH 也修不好，因为安装器只换外壳，外壳加载的是本仓**没提交的树**。
  *
  * 这条闸不试图禁止开发机改代码（那不可能，也不该）。它做的是另一件事：
  *   **让「运行的不是提交过的那份」变成一件必须被看见、必须被确认的事。**

@@ -19,6 +19,7 @@
 > `unification-verification.md`、发布快照与 workstore 演进分析在 `../history/`。
 - **service-standard.md** - 服务标准
 - **plugin-structure.md** - 插件结构规范
+- **app-consumer-contract.md** - 框架 ↔ app 套件边界：消费者导出面、显式清单根、`verify:consumer`
 - **capability-routing.md** - **能力路由规范**：每个工具面领域必须声明路由卡（模型第一时间发现工具、准确选工具）
 - **renderer-abi-draft.md** - **呈现层接口草案（v0.1，待评审）**：把 UI 线与宿主 GUI 外壳的呈现扩展收敛成 `renderer@1` / `layout@1` / `skin@1` 声明，含迁移顺序与待拍板项
 

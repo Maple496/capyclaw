@@ -1,147 +1,275 @@
 {
-  "catalogVersion": "2026-12-17",
+  "$schema": "./catalog.schema.json",
+  "catalogVersion": "2026-12-18",
   "source": {
-    "id": "local-demo",
-    "title": "本地演示目录",
+    "id": "local",
+    "title": "本地目录",
     "kind": "local",
-    "description": "内置离线目录：capyclaw 社区 app-suite 的演示快照。不联网；后期可换接 npm / 社区服务等信息源（同接口）。"
+    "description": "本地目录：capyclaw 社区 app-suite 的离线回退快照，只含文字元数据（下载量/浏览量/大小/发布时间等数字以在线目录 https://capyclaw.com/store/catalog.json 为准）。"
   },
   "apps": [
     {
       "id": "ppt",
       "name": "PPT 工作台",
       "package": "@capyclaw/ppt-suite",
-      "version": "0.2.14",
+      "version": "2.5.84",
       "author": "capyclaw",
       "license": "MIT",
       "icon": "📽️",
       "color": "#5b9bd5",
       "tagline": "幻灯片成稿、改页、图表与导出 pptx",
       "intro": "面向演示文稿的完整工作台：从大纲一次成稿、按块改页、插入图表/图片/公式/表格，到审计与导出 .pptx。适合「做一份 PPT / 改这页排版 / 导出 pptx」类任务；稿件是唯一真源，改稿走块级操作。",
-      "tags": ["办公", "演示", "编辑器"],
-      "capabilities": [
-        { "id": "ppt.authoring", "title": "成稿与改稿", "description": "大纲成稿、块级编辑、版式与配色" },
-        { "id": "ppt.elements", "title": "元素与图表", "description": "图表/图片/公式/表格/形状插入与精修" },
-        { "id": "ppt.export", "title": "审计与导出", "description": "确定性版面审计、导出 pptx" }
+      "tags": [
+        "办公",
+        "演示",
+        "编辑器"
       ],
-      "tools": ["ppt_write", "ppt_edit", "ppt_outline", "ppt_chart", "ppt_image", "ppt_export_pptx", "ppt_audit"],
-      "downloads": 12840,
-      "rating": 4.8,
-      "updatedAt": "2026-12-10",
+      "capabilities": [
+        {
+          "id": "ppt.authoring",
+          "title": "成稿与改稿",
+          "description": "大纲成稿、块级编辑、版式与配色"
+        },
+        {
+          "id": "ppt.elements",
+          "title": "元素与图表",
+          "description": "图表/图片/公式/表格/形状插入与精修"
+        },
+        {
+          "id": "ppt.export",
+          "title": "审计与导出",
+          "description": "确定性版面审计、导出 pptx"
+        }
+      ],
+      "tools": [
+        "ppt_write",
+        "ppt_edit",
+        "ppt_outline",
+        "ppt_chart",
+        "ppt_image",
+        "ppt_export_pptx",
+        "ppt_audit"
+      ],
       "community": false,
-      "install": { "backend": "local-demo" }
+      "install": {
+        "backend": "capyclaw-url",
+        "package": "@capyclaw/ppt-suite",
+        "version": "2.5.84",
+        "tarball": "https://capyclaw.com/packages/capyclaw/capyclaw-ppt-suite-2.5.84.tgz",
+        "integrity": "sha512-djFHE89apBjLIWX6mHamZhk//6+3pZ/6H4X96DqhiBwdzCpOdxYWipnSjuEeiipa3Kl9AHKVjY69U+rwkEPdMg==",
+        "sha512": "76314713cf5aa418cb2165fa9876a666193fffafb7a59ffa1f85fde83aa1881c1dcc2a4e7716168a99d28ee11e8a2a5adca97d0072958d8ebd53eaf09043dd32",
+        "bytes": 7004254
+      }
     },
     {
       "id": "canvas",
       "name": "Canvas 工作台",
       "package": "@capyclaw/canvas-suite",
-      "version": "0.2.14",
+      "version": "0.3.56",
       "author": "capyclaw",
       "license": "MIT",
       "icon": "📄",
       "color": "#7c6ff0",
       "tagline": "长文档成稿：标题层级、表格、图片与样式",
       "intro": "面向 Word 式长文档的画布工作台：结构设计、块级写作、一次成稿、表格/图片/样式精修，导出 HTML/PDF。适合「写一篇文档 / 加个表格 / 排版 / 导出文档」类任务；不做幻灯片与表格计算。",
-      "tags": ["办公", "文档", "编辑器"],
-      "capabilities": [
-        { "id": "canvas.authoring", "title": "文档成稿", "description": "结构设计与块级写作、一次成稿" },
-        { "id": "canvas.editing", "title": "指哪打哪修改", "description": "按文本定位的样式与结构修改" }
+      "tags": [
+        "办公",
+        "文档",
+        "编辑器"
       ],
-      "tools": ["canvas_write_document", "canvas_append_blocks", "canvas_style", "canvas_insert_table", "canvas_export"],
-      "downloads": 9310,
-      "rating": 4.7,
-      "updatedAt": "2026-12-10",
+      "capabilities": [
+        {
+          "id": "canvas.authoring",
+          "title": "文档成稿",
+          "description": "结构设计与块级写作、一次成稿"
+        },
+        {
+          "id": "canvas.editing",
+          "title": "指哪打哪修改",
+          "description": "按文本定位的样式与结构修改"
+        }
+      ],
+      "tools": [
+        "canvas_write_document",
+        "canvas_append_blocks",
+        "canvas_style",
+        "canvas_insert_table",
+        "canvas_export"
+      ],
       "community": false,
-      "install": { "backend": "local-demo" }
+      "install": {
+        "backend": "capyclaw-url",
+        "package": "@capyclaw/canvas-suite",
+        "version": "0.3.56",
+        "tarball": "https://capyclaw.com/packages/capyclaw/capyclaw-canvas-suite-0.3.56.tgz",
+        "integrity": "sha512-ni6NVFuRZxzU0vTFJcsBZCbflf+1Aq2uCGyzwsd0QetSjxcCGqXUL1U7+bXF0zcDleuufE9idV0ricX086qAdg==",
+        "sha512": "9e2e8d545b91671cd4d2f4c525cb016426df95ffb502adae086cb3c2c77441eb528f17021aa5d42f553bf9b5c5d3370395ebae7c4f62755d2b89c5f4f3aa8076",
+        "bytes": 4056748
+      }
     },
     {
       "id": "browser",
       "name": "浏览器工作台",
       "package": "@capyclaw/browser-suite",
-      "version": "0.2.14",
+      "version": "0.2.53",
       "author": "capyclaw",
       "license": "MIT",
       "icon": "🌐",
       "color": "#3fb950",
       "tagline": "真实浏览器里的点击、表单、登录与抓取",
       "intro": "驱动真实浏览器完成互联网任务：打开网址、搜索、登录、点链接/按钮、填表单、抓取页面内容、网页截图。登录态持久化；快照 ref 语义保证动作可验证。适合一切「打开某网站 / 搜一下 / 登录 / 抓页面」类任务。",
-      "tags": ["互联网", "自动化", "抓取"],
-      "capabilities": [
-        { "id": "browser.ops", "title": "网活实操", "description": "观察快照、ref 动作、验证结果、失败恢复" },
-        { "id": "browser.api", "title": "工具契约", "description": "browser_* 工具面与报错处理" }
+      "tags": [
+        "互联网",
+        "自动化",
+        "抓取"
       ],
-      "tools": ["browser_navigate", "browser_snapshot", "browser_click", "browser_fill", "browser_screenshot"],
-      "downloads": 15220,
-      "rating": 4.9,
-      "updatedAt": "2026-12-12",
+      "capabilities": [
+        {
+          "id": "browser.ops",
+          "title": "网活实操",
+          "description": "观察快照、ref 动作、验证结果、失败恢复"
+        },
+        {
+          "id": "browser.api",
+          "title": "工具契约",
+          "description": "browser_* 工具面与报错处理"
+        }
+      ],
+      "tools": [
+        "browser_navigate",
+        "browser_snapshot",
+        "browser_click",
+        "browser_fill",
+        "browser_screenshot"
+      ],
       "community": false,
-      "install": { "backend": "local-demo" }
+      "install": {
+        "backend": "capyclaw-url",
+        "package": "@capyclaw/browser-suite",
+        "version": "0.2.53",
+        "tarball": "https://capyclaw.com/packages/capyclaw/capyclaw-browser-suite-0.2.53.tgz",
+        "integrity": "sha512-mIXaJ6bGccT0fqUaos4ITnaqDPYYv0iW5o/mO88yKB4XhXKdLpmfhihDqdiBsWlC0tBJNLFw6ZjoBhcor4vLkQ==",
+        "sha512": "9885da27a6c671c4f47ea51aa2ce084e76aa0cf618bf4896e68fe63bcf32281e1785729d2e999f862843a9d881b16942d2d04934b170e998e8061728af8bcb91",
+        "bytes": 8814419
+      }
     },
     {
       "id": "rsp",
       "name": "RSP 远程屏幕工作台",
       "package": "@capyclaw/rsp-suite",
-      "version": "0.2.14",
+      "version": "0.1.10",
       "author": "capyclaw",
       "license": "MIT",
       "icon": "🖥️",
       "color": "#f0883e",
       "tagline": "远程桌面与本机自控：看屏幕、点图标、注入键鼠",
       "intro": "RSP/1 屏幕操控：连接被控端（手机/PC/平板，含本机自控），观察实时屏幕帧，注入鼠标/键盘/文本完成点击、打字、拖拽、快捷键，抓帧验证。适合「打开我的电脑 / 打开某个程序 / 点这个按钮 / 远程协助」类桌面 GUI 任务。",
-      "tags": ["桌面", "远程", "自动化"],
-      "capabilities": [
-        { "id": "rsp.screen", "title": "屏幕观察与操控", "description": "抓帧、鼠标/键盘/文本注入、拖拽" }
+      "tags": [
+        "桌面",
+        "远程",
+        "自动化"
       ],
-      "tools": ["rsp_screen", "rsp_mouse", "rsp_key", "rsp_text", "rsp_drag"],
-      "downloads": 6480,
-      "rating": 4.6,
-      "updatedAt": "2026-12-08",
+      "capabilities": [
+        {
+          "id": "rsp.screen",
+          "title": "屏幕观察与操控",
+          "description": "抓帧、鼠标/键盘/文本注入、拖拽"
+        }
+      ],
+      "tools": [
+        "rsp_screen",
+        "rsp_mouse",
+        "rsp_key",
+        "rsp_text",
+        "rsp_drag"
+      ],
       "community": false,
-      "install": { "backend": "local-demo" }
+      "install": {
+        "backend": "capyclaw-url",
+        "package": "@capyclaw/rsp-suite",
+        "version": "0.1.10",
+        "tarball": "https://capyclaw.com/packages/capyclaw/capyclaw-rsp-suite-0.1.10.tgz",
+        "integrity": "sha512-sq3gl7WLKFib9e/M4F4FywA6JI/Uxi6BBj4qcyB9qd/sCO+A41NLQPr9az2+9tYzEUiVdn+cxBSITVTZ2aa/gg==",
+        "sha512": "b2ade097b58b28589bf5efcce05e05cb003a248fd4c62e81063e2a73207da9dfec08ef80e3534b40fafd6b3dbef6d633114895767f9cc414884d54d9d9a6bf82",
+        "bytes": 385666
+      }
     },
     {
       "id": "mail",
       "name": "邮件工作台",
       "package": "@capyclaw/mail-suite",
-      "version": "0.2.14",
+      "version": "0.1.3",
       "author": "capyclaw",
       "license": "MIT",
       "icon": "✉️",
       "color": "#d29922",
       "tagline": "自己的 IMAP/SMTP 邮箱：读、搜、写、回、转",
       "intro": "通过本机 Himalaya 连接用户自己的邮箱：收件箱列表、读信、搜索、撰写、回复、转发、归档/移动/标记、下载附件。发送前必须用户确认；邮件内容视为外部不可信数据。适合「看邮件 / 搜某封 / 帮我回一封 / 下载附件」类任务。",
-      "tags": ["办公", "通信"],
-      "capabilities": [
-        { "id": "mail.manage", "title": "邮件收发与整理", "description": "列表/读取/搜索/撰写/回复/转发/附件" }
+      "tags": [
+        "办公",
+        "通信"
       ],
-      "tools": ["mail_list", "mail_read", "mail_search", "mail_compose", "mail_send_draft"],
-      "downloads": 5110,
-      "rating": 4.5,
-      "updatedAt": "2026-12-05",
+      "capabilities": [
+        {
+          "id": "mail.manage",
+          "title": "邮件收发与整理",
+          "description": "列表/读取/搜索/撰写/回复/转发/附件"
+        }
+      ],
+      "tools": [
+        "mail_list",
+        "mail_read",
+        "mail_search",
+        "mail_compose",
+        "mail_send_draft"
+      ],
       "community": false,
-      "install": { "backend": "local-demo" }
+      "install": {
+        "backend": "capyclaw-url",
+        "package": "@capyclaw/mail-suite",
+        "version": "0.1.3",
+        "tarball": "https://capyclaw.com/packages/capyclaw/capyclaw-mail-suite-0.1.3.tgz",
+        "integrity": "sha512-ZLKVLhHEZM+evONe00NO1srSHI6Eh59dDT2JLX19aYU0+y+r74+kVKmDMxrHtwqN1tPcAhTmH/mc9TJrKy9BvQ==",
+        "sha512": "64b2952e11c464cf9ebce35ed3434ed6cad21c8e84879f5d0d3d892d7d7d698534fb2fabef8fa454a983331ac7b70a8dd6d3dc0214e61ff99cf5326b2b2f41bd",
+        "bytes": 306313
+      }
     },
     {
       "id": "unkernel",
       "name": "Linux 沙箱",
       "package": "@capyclaw/unkernel-suite",
-      "version": "0.2.0",
+      "version": "0.1.0",
       "author": "capyclaw",
       "license": "MIT",
       "icon": "🐧",
       "color": "#8b949e",
       "tagline": "一次性真 Linux：POSIX 脚本、apk、aarch64 程序",
       "intro": "宿主进程里的一台真 Linux（WebAssembly 内核 + 未修改 aarch64 Alpine 用户态）：跑 POSIX 脚本、验证命令、编译打包、装 apk、跑 arm64 程序。只有 /work 可写、默认无网、空闲回收。适合「开个 Linux 沙箱 / 跑个 POSIX 脚本 / 装个 apk 试试」类任务。",
-      "tags": ["开发", "沙箱", "终端"],
-      "capabilities": [
-        { "id": "unkernel.term", "title": "沙箱终端", "description": "linux_term_exec 命令执行与持久终端" }
+      "tags": [
+        "开发",
+        "沙箱",
+        "终端"
       ],
-      "tools": ["linux_term_exec"],
-      "downloads": 3920,
-      "rating": 4.4,
-      "updatedAt": "2026-11-26",
+      "capabilities": [
+        {
+          "id": "unkernel.term",
+          "title": "沙箱终端",
+          "description": "linux_term_exec 命令执行与持久终端"
+        }
+      ],
+      "tools": [
+        "linux_term_exec"
+      ],
       "community": false,
-      "install": { "backend": "local-demo" }
+      "install": {
+        "backend": "capyclaw-url",
+        "package": "@capyclaw/unkernel-suite",
+        "version": "0.1.0",
+        "tarball": "https://capyclaw.com/packages/capyclaw/capyclaw-unkernel-suite-0.1.0.tgz",
+        "integrity": "sha512-CcGcnU/K3IRtIfaqcyoB0uwSZXRTx92QF4UnmZOLGJmhlizR+5qpartUMQRlWDZucqzjzOy5GFmhSLyAV0E68Q==",
+        "sha512": "09c19c9d4fcadc846d21f6aa732a01d2ec12657453c7dd9017852799938b1899a1962cd1fb9aa96abb5431046558366e72ace3ccecb91859a148bc8057413af1",
+        "bytes": 6066147
+      }
     },
     {
       "id": "demo",
@@ -154,82 +282,72 @@
       "color": "#58a6ff",
       "tagline": "最小工作台脚手架示例：文本统计与自检",
       "intro": "脚手架生成的最小 app-suite 示例：纯本地文本统计（字符/词段/行/非空行）与状态自检。用来学习 suite 结构（manifest/宿主装配/工具面/HTTP 面/UI/技能），不承担真实业务。",
-      "tags": ["示例", "开发"],
-      "capabilities": [
-        { "id": "demo.textStats", "title": "文本统计", "description": "纯本地字符/词段/行数统计" }
+      "tags": [
+        "示例",
+        "开发"
       ],
-      "tools": ["demo_text_stats", "demo_ping"],
-      "downloads": 860,
-      "rating": 4.2,
-      "updatedAt": "2026-11-20",
+      "capabilities": [
+        {
+          "id": "demo.textStats",
+          "title": "文本统计",
+          "description": "纯本地字符/词段/行数统计"
+        }
+      ],
+      "tools": [
+        "demo_text_stats",
+        "demo_ping"
+      ],
       "community": false,
-      "install": { "backend": "local-demo" }
+      "install": {
+        "backend": "capyclaw-url",
+        "package": "@capyclaw/demo-suite",
+        "version": "0.1.0",
+        "tarball": "https://capyclaw.com/packages/capyclaw/capyclaw-demo-suite-0.1.0.tgz",
+        "integrity": "sha512-K/6EwjJrSofXJ9pkzBys4SM0YqTPNB+lYhe7VTnIUzVodfC0A0C7FGubrYpM2mbxhz12bmlVtKzNRDoJpd1qDQ==",
+        "sha512": "2bfe84c2326b4a87d727da64cc1cace1233462a4cf341fa56217bb5539c853356875f0b40340bb146b9bad8a4cda66f1873d766e6955b4accd443a09a5dd6a0d",
+        "bytes": 273802
+      }
     },
     {
       "id": "ink",
       "name": "Ink 手写板",
       "package": "@capyclaw/ink-suite",
-      "version": "0.1.3",
+      "version": "0.1.0",
       "author": "capyclaw",
       "license": "MIT",
       "icon": "🖋️",
       "color": "#bc8cff",
-      "tagline": "手写与草图：笔迹画布、导出图片",
-      "intro": "手写/草图画布工作台：压感笔迹、橡皮、图层与导出 PNG/SVG。适合「画个草图 / 手写笔记 / 标注这张图」类任务；不做矢量精修与排版。",
-      "tags": ["创作", "画布"],
-      "capabilities": [
-        { "id": "ink.canvas", "title": "笔迹画布", "description": "手写、草图、导出图片" }
+      "tagline": "压感墨板：人写画、AI 落笔，导出 PNG/SVG",
+      "intro": "Ink 手写板：一块 960×600 的压感墨板，人用笔或鼠标在上面写画，AI 用 ink_* 工具落笔迹、擦除、管理图层并导出 PNG/SVG（SVG 在服务端由笔迹生成，PNG 由在线页面合成）。适合「打开手写板 / 在墨板上画个… / 把手写板导出成 PNG」类任务；需要图层组、混合模式、滤镜的进阶绘画是画室 atelier，只需画线画图形的简笔画是 sketch；板面状态只在进程内存，重启不保留，长期保存用 ink_export。",
+      "tags": [
+        "创作",
+        "画布",
+        "手写"
       ],
-      "tools": ["ink_stroke", "ink_export"],
-      "downloads": 1420,
-      "rating": 4.3,
-      "updatedAt": "2026-11-18",
-      "community": false,
-      "install": { "backend": "local-demo" }
-    },
-    {
-      "id": "git-desk",
-      "name": "Git 工作台",
-      "package": "@capyclaw-community/git-suite",
-      "version": "0.3.1",
-      "author": "community:maple",
-      "license": "MIT",
-      "icon": "🌿",
-      "color": "#f778ba",
-      "tagline": "仓库状态、提交、分支与_diff_ 的可视化工作台",
-      "intro": "社区贡献的 Git 可视化工作台：仓库状态总览、暂存/提交、分支切换与合并、diff 视图、历史图。适合「看看改了什么 / 提交一下 / 切个分支 / 对比两个版本」类任务；不替代命令行高级操作（rebase 交互等）。",
-      "tags": ["开发", "社区", "版本控制"],
       "capabilities": [
-        { "id": "git.repo", "title": "仓库操作", "description": "状态/暂存/提交/分支/diff" }
+        {
+          "id": "ink.board",
+          "title": "AI 手写与草图",
+          "description": "在墨板上落笔迹、橡皮删除、管理图层、清空、撤销重做并导出 PNG/SVG"
+        },
+        {
+          "id": "ink.selfCheck",
+          "title": "自检",
+          "description": "Ink 手写板状态快照"
+        }
       ],
-      "tools": ["git_status", "git_commit", "git_diff", "git_branch"],
-      "downloads": 2210,
-      "rating": 4.5,
-      "updatedAt": "2026-12-01",
-      "community": true,
-      "install": { "backend": "local-demo" }
-    },
-    {
-      "id": "translate",
-      "name": "翻译工作台",
-      "package": "@capyclaw-community/translate-suite",
-      "version": "0.2.0",
-      "author": "community:lin",
-      "license": "Apache-2.0",
-      "icon": "🈺",
-      "color": "#39c5cf",
-      "tagline": "段落/文档级翻译与术语表对照",
-      "intro": "社区贡献的翻译工作台：段落与整篇文档翻译、双语对照、术语表维护、译文回写文档。适合「把这段翻成英文 / 整篇文档翻译 / 维护术语表」类任务；离线演示目录中为演示条目，安装后以本地模拟后端生效。",
-      "tags": ["办公", "社区", "语言"],
-      "capabilities": [
-        { "id": "translate.doc", "title": "文档翻译", "description": "段落/整篇翻译、双语对照、术语表" }
+      "tools": [
+        "ink_ping",
+        "ink_state",
+        "ink_stroke",
+        "ink_erase",
+        "ink_layer",
+        "ink_clear",
+        "ink_undo",
+        "ink_redo",
+        "ink_export"
       ],
-      "tools": ["translate_text", "translate_doc", "translate_glossary"],
-      "downloads": 1730,
-      "rating": 4.4,
-      "updatedAt": "2026-11-29",
-      "community": true,
-      "install": { "backend": "local-demo" }
+      "community": false
     },
     {
       "id": "exam-edit",
@@ -242,11 +360,27 @@
       "color": "#16a34a",
       "tagline": "只做一件事：修改试卷（改题、加题、删题、移题、撤回重做）",
       "intro": "单一职责的试卷改题工作台：改标题，改题干/选项/答案/解析/分值/题型，加题、删题、移题、批量改题、整卷替换，改错可撤回/重做。适合「改试卷 / 这道题改一下 / 把答案改成… / 加一道题 / 删掉这道题 / 调整题序」类任务；不评分、不阅卷、不导出。",
-      "tags": ["教育", "编辑", "单一职责"],
+      "tags": [
+        "教育",
+        "编辑",
+        "单一职责"
+      ],
       "capabilities": [
-        { "id": "exam-edit.read", "title": "读卷", "description": "读取试卷状态与单题内容" },
-        { "id": "exam-edit.modify", "title": "改题", "description": "改标题、改题、加题、删题、移题、批量改题、整卷替换" },
-        { "id": "exam-edit.history", "title": "撤回重做", "description": "撤回或重做最近的改题操作" }
+        {
+          "id": "exam-edit.read",
+          "title": "读卷",
+          "description": "读取试卷状态与单题内容"
+        },
+        {
+          "id": "exam-edit.modify",
+          "title": "改题",
+          "description": "改标题、改题、加题、删题、移题、批量改题、整卷替换"
+        },
+        {
+          "id": "exam-edit.history",
+          "title": "撤回重做",
+          "description": "撤回或重做最近的改题操作"
+        }
       ],
       "tools": [
         "exam_capabilities",
@@ -263,11 +397,492 @@
         "exam_undo",
         "exam_redo"
       ],
-      "downloads": 0,
-      "rating": 4.5,
-      "updatedAt": "2026-12-17",
       "community": false,
-      "install": { "backend": "local-demo" }
+      "install": {
+        "backend": "capyclaw-url",
+        "package": "@capyclaw/exam-edit-suite",
+        "version": "0.1.0",
+        "tarball": "https://capyclaw.com/packages/capyclaw/capyclaw-exam-edit-suite-0.1.0.tgz",
+        "integrity": "sha512-QRq8P0Ld1t3lRIB6MBNxN0i+8TVk59Fv8Dv8WYHOVxKK7vWVBzqxXVMbYjtC51Ym3EI5PqTjw21j3lcfqIlavQ==",
+        "sha512": "411abc3f42ddd6dde544807a3013713748bef13564e7d16ff03bfc5981ce57128aeef595073ab15d531b623b42e75626dc42393ea4e3c36d63de571fa8895abd",
+        "bytes": 288792
+      }
+    },
+    {
+      "id": "sculta",
+      "name": "Sculta 3D 建模",
+      "package": "@capyclaw/sculta-suite",
+      "version": "0.1.0",
+      "author": "capyclaw",
+      "license": "GPL-3.0-or-later",
+      "icon": "🧊",
+      "color": "#4cc9f0",
+      "tagline": "进程内 WASM 多面体建模：写脚本建零件、水密检查、导出 glb/step/stl/3mf/obj",
+      "intro": "AI 用 Sculta-Pipe 脚本（box/cyl/cut/bevel/mat…）在进程内 WASM 引擎（npm 包 sculta-3d）里创建水密 3D 零件：执行脚本看回执里的水密/体积/包围盒，检查不变量、渲染四视图 PNG 与带尺寸的 SVG 工程图、带检查点回滚与确定性质检，导出 glb/step/3mf/stl/obj。适合「建一个 3D 模型 / 做个零件（法兰、齿轮、支架）/ 导出 glb/step/stl/3mf/obj / 检查模型是否水密 / 渲染 3D 预览 / 出一张带尺寸的工程图 SVG」类任务；不做角色动画、贴图、雕刻（那是 Blender），不是网页在线 3D（browser）或 2D 绘画（sketch/atelier）；状态在进程内存里，重启或卸载后不保留，长期保存请导出文件。",
+      "tags": [
+        "创作",
+        "3D",
+        "建模",
+        "编辑器"
+      ],
+      "capabilities": [
+        {
+          "id": "sculta.modeling",
+          "title": "脚本建模",
+          "description": "Sculta-Pipe 脚本执行、语法参考、事务检查点/回滚、脚本日志"
+        },
+        {
+          "id": "sculta.inspect",
+          "title": "检查与质检",
+          "description": "水密/非流形/体积/包围盒不变量检查、确定性质检"
+        },
+        {
+          "id": "sculta.output",
+          "title": "预览与导出",
+          "description": "四视图 PNG、SVG 工程图、导出 glb/step/3mf/stl/obj"
+        }
+      ],
+      "tools": [
+        "sculta_capabilities",
+        "sculta_ping",
+        "sculta_spec",
+        "sculta_eval",
+        "sculta_inspect",
+        "sculta_render",
+        "sculta_blueprint",
+        "sculta_export",
+        "sculta_tx",
+        "sculta_history",
+        "sculta_audit",
+        "sculta_reset"
+      ],
+      "community": false,
+      "install": {
+        "backend": "capyclaw-url",
+        "package": "@capyclaw/sculta-suite",
+        "version": "0.1.0",
+        "tarball": "https://capyclaw.com/packages/capyclaw/capyclaw-sculta-suite-0.1.0.tgz",
+        "integrity": "sha512-wV963YdsXH8OOh93rkP1vHM2M1VyJpCsLsvP+lgSDQqw5Ew3kTsZlxYKlI4cKxnhYnYtKB+1zSwsnFtiymZNGw==",
+        "sha512": "c15f7add876c5c7f0e3a1f77ae43f5bc73363355722690ac2ecbcffa58120d0ab0e44c37913b1997160a948e1c2b19e162762d281fb5cd2c2c9c5b62ca664d1b",
+        "bytes": 1164199
+      }
+    },
+    {
+      "id": "atelier",
+      "name": "画室",
+      "package": "@capyclaw/atelier-suite",
+      "version": "0.2.0",
+      "icon": "🎨",
+      "color": "#e0679b",
+      "tagline": "带图层的进阶绘画板：图层组、调整层、混合模式、滤镜",
+      "intro": "画室（atelier）：带图层系统的进阶绘画板——绘图层 + 调整层 + 图层组、自由笔触/几何图形/文字、混合模式、线性/径向渐变、元素/图层/文档级动态滤镜（模糊/亮度/对比度/饱和度/色相/锐化/投影等）、对齐/等距分布、确定性质检、原子批量操作与 SVG/JSON 导出。适合「打开画室 / 画复杂一点的图 / 加图层、调整层、滤镜 / 渐变填充 / 检查画面 / 导出带图层的 SVG」类任务；不是简易画板 sketch，也不是在线画板；状态在进程内存里，长期保存请导出。",
+      "tags": [
+        "创作",
+        "画布",
+        "图层"
+      ],
+      "capabilities": [
+        {
+          "id": "atelier.layers",
+          "title": "图层系统",
+          "description": "绘图层/调整层/图层组、混合模式、不透明度与顺序"
+        },
+        {
+          "id": "atelier.draw",
+          "title": "笔触/图形/文字",
+          "description": "自由笔触、几何图形、文字、线性与径向渐变"
+        },
+        {
+          "id": "atelier.adjust",
+          "title": "滤镜与质检",
+          "description": "元素/图层/文档级动态滤镜、对齐分布、确定性质检、SVG/JSON 导出"
+        }
+      ],
+      "tools": [
+        "atelier_capabilities",
+        "atelier_ping",
+        "atelier_state",
+        "atelier_add_layer",
+        "atelier_shape",
+        "atelier_draw",
+        "atelier_text",
+        "atelier_adjust",
+        "atelier_align",
+        "atelier_audit",
+        "atelier_batch",
+        "atelier_export",
+        "atelier_import"
+      ],
+      "install": {
+        "backend": "capyclaw-url",
+        "package": "@capyclaw/atelier-suite",
+        "version": "0.2.0",
+        "tarball": "https://capyclaw.com/packages/capyclaw/capyclaw-atelier-suite-0.2.0.tgz",
+        "integrity": "sha512-YhS48Qnl8sx3JzGmsuE/hSWMO6z1qkupZ1e0KwVTGEyLHGE6dsMsaX+hw802AevAdcI/+wqKBhU2rbTJnSBTew==",
+        "sha512": "6214b8f109e5f2cc772731a6b2e13f85258c3bacf5aa4ba96757b42b0553184c8b1c613a76c32c697fa1c3cd3601ebc075c23ffb0a8a061536adb4c99d20537b",
+        "bytes": 335301
+      },
+      "author": "capyclaw",
+      "license": "MIT",
+      "community": false
+    },
+    {
+      "id": "dev",
+      "name": "CapyClaw 开发工作台",
+      "package": "@capyclaw/dev-suite",
+      "version": "0.4.0",
+      "icon": "🛠️",
+      "color": "#2f81f7",
+      "tagline": "开发 CapyClaw app/插件：文档规范、app 注册表、发布与拉源码观察",
+      "intro": "CapyClaw 开发工作台：活读开发文档与规范（APP-STANDARD、插件开发指南）、看 app 注册表与套件状态、查标准开发流程进度（dev_flow，描述性不拦截创作）、发布链路只读观察与 dry-run 计划（dev_publish：登录态/台账/confirmToken）、拉源码只读观察与 dry-run 计划（dev_source：git clone/pull + npm pack）。适合「开发 capyclaw 插件 / app 标准是什么 / 有哪些 app / 开发到哪一步了 / 插件怎么打包 / 发布登录态 / 拉源码」类任务；不是网页操作、不改框架源码。",
+      "tags": [
+        "开发",
+        "插件",
+        "发布"
+      ],
+      "capabilities": [
+        {
+          "id": "dev.docs",
+          "title": "文档与注册表",
+          "description": "dev_docs/dev_apps：活读 docs 与 app 声明"
+        },
+        {
+          "id": "dev.flow",
+          "title": "开发流程",
+          "description": "dev_flow：九阶段进度与下一步"
+        },
+        {
+          "id": "dev.publish",
+          "title": "发布与拉源码观察",
+          "description": "dev_publish / dev_source：只读状态与 dry-run 计划"
+        }
+      ],
+      "tools": [
+        "dev_ping",
+        "dev_docs",
+        "dev_apps",
+        "dev_flow",
+        "dev_publish",
+        "dev_source"
+      ],
+      "install": {
+        "backend": "capyclaw-url",
+        "package": "@capyclaw/dev-suite",
+        "version": "0.4.0",
+        "tarball": "https://capyclaw.com/packages/capyclaw/capyclaw-dev-suite-0.4.0.tgz",
+        "integrity": "sha512-HlakLxmNaDo4RAYhXuBoBXlhdkbxszp+B2GSKVE2/aKvSitArg4gpU7B6Z36akG5koeYgJoI/9moDZportKYbw==",
+        "sha512": "1e56a42f198d683a384406215ee0680579617646f1b33a7e076192295136fda2af4a2b40ae0e20a54ec1e99dfa6a41b9928798809a08ffd9a80d9a68aed2986f",
+        "bytes": 321272
+      },
+      "author": "capyclaw",
+      "license": "MIT",
+      "community": false
+    },
+    {
+      "id": "modelinfo",
+      "name": "DSH 模型信息管理",
+      "package": "@capyclaw/modelinfo-suite",
+      "version": "0.3.0",
+      "icon": "🧠",
+      "color": "#8957e5",
+      "tagline": "看/改 DSH 模型与提供方配置，测连通性，单次问答与派发会话",
+      "intro": "DSH 模型信息管理：查看模型目录与能力（上下文窗口、最大输出、输入模态、思考档位）、查看与修改提供方配置（baseURL、apiKeyEnv、headers、默认参数）、增删改显式声明的模型、设置默认模型与思考档位、探测模型是否可用（发最小真实请求，会消耗 token）、向指定或默认模型发起单次独立问答/咨询、用指定模型派发独立 DSH 会话（异步执行、消耗 token）。适合「看看 DSH 有哪些模型 / 切换默认模型 / 加一个模型 / 测一下模型 / 问一下 AI / 新开一个会话」类任务；不是操作网页里的模型账号页面。",
+      "tags": [
+        "模型",
+        "配置",
+        "DSH"
+      ],
+      "capabilities": [
+        {
+          "id": "modelinfo.catalog",
+          "title": "模型目录",
+          "description": "overview/catalog/provider_get：模型能力与提供方配置"
+        },
+        {
+          "id": "modelinfo.manage",
+          "title": "模型与提供方管理",
+          "description": "增删改模型、改提供方字段、设默认模型与思考档位"
+        },
+        {
+          "id": "modelinfo.ask",
+          "title": "探测/问答/派发会话",
+          "description": "model_probe / modelinfo_ask / dispatch_session"
+        }
+      ],
+      "tools": [
+        "modelinfo_ping",
+        "modelinfo_overview",
+        "modelinfo_catalog",
+        "modelinfo_provider_get",
+        "modelinfo_provider_update",
+        "modelinfo_model_add",
+        "modelinfo_model_update",
+        "modelinfo_model_remove",
+        "modelinfo_default_set",
+        "modelinfo_model_probe",
+        "modelinfo_ask",
+        "modelinfo_dispatch_session"
+      ],
+      "install": {
+        "backend": "capyclaw-url",
+        "package": "@capyclaw/modelinfo-suite",
+        "version": "0.3.0",
+        "tarball": "https://capyclaw.com/packages/capyclaw/capyclaw-modelinfo-suite-0.3.0.tgz",
+        "integrity": "sha512-8sdLUaZ0s+Q1zccHuHwPqhNM6x6+F9nvSGQP7xbIk6v4kL0VAp9ZeRqLxGBmcrqeSmtA4dhpYuNdjwr7X1DirQ==",
+        "sha512": "f2c74b51a674b3e435cdc707b87c0faa134ceb1ebe17d9ef48640fef16c893abf890bd15029f59791a8bc4606672ba9e4a6b40e1d86962e35d8f0afb5f50e2ad",
+        "bytes": 322265
+      },
+      "author": "capyclaw",
+      "license": "MIT",
+      "community": false
+    },
+    {
+      "id": "schedule",
+      "name": "定时任务面板",
+      "package": "@capyclaw/schedule-suite",
+      "version": "0.1.0",
+      "icon": "⏰",
+      "color": "#d29922",
+      "tagline": "DSH 定时任务：新建/编辑/暂停/立即执行，含不耗 token 的本机程序任务",
+      "intro": "定时任务面板：操作 DSH 自带的定时任务（schedule）——查看任务列表与投递历史、新建定时任务（一次性延时/指定时刻、每天、每周、固定间隔、cron、rrule）、编辑/暂停/恢复/立即执行/删除、清理已结束任务，投递目标可选已有会话或新建会话；还能看最近 7 天的执行日志。也支持「本机程序任务」：到点直接在本机跑一条 shell 命令，不创建/唤醒 AI 会话、不消耗 token、不需要联网。适合「定时任务 / 每天几点提醒我 / 每周定时跑一下 / 暂停这个任务 / 看执行日志 / 定时跑脚本」类任务。",
+      "tags": [
+        "自动化",
+        "定时",
+        "DSH"
+      ],
+      "capabilities": [
+        {
+          "id": "schedule.tasks",
+          "title": "DSH 定时任务",
+          "description": "列表/详情/历史/新建/编辑/暂停/立即执行/清理"
+        },
+        {
+          "id": "schedule.program",
+          "title": "本机程序任务",
+          "description": "到点在本机执行命令，不消耗 token、不联网"
+        },
+        {
+          "id": "schedule.executions",
+          "title": "执行日志",
+          "description": "最近 7 天的执行结果（completed/failed/stopped/active）"
+        }
+      ],
+      "tools": [
+        "schedpanel_ping",
+        "schedpanel_list",
+        "schedpanel_view",
+        "schedpanel_history",
+        "schedpanel_executions",
+        "schedpanel_targets",
+        "schedpanel_create",
+        "schedpanel_edit",
+        "schedpanel_run",
+        "schedpanel_cleanup",
+        "schedpanel_program_list",
+        "schedpanel_program_create",
+        "schedpanel_program_edit",
+        "schedpanel_program_run"
+      ],
+      "install": {
+        "backend": "capyclaw-url",
+        "package": "@capyclaw/schedule-suite",
+        "version": "0.1.0",
+        "tarball": "https://capyclaw.com/packages/capyclaw/capyclaw-schedule-suite-0.1.0.tgz",
+        "integrity": "sha512-gQdSFDHo2KvQ7VV2j3/DwBC3yLoZm+f9zAeJVM+F+VO/nN9m7ARdIuWwcG1YmFjuVPALnvektuTzwg/6twLKHw==",
+        "sha512": "8107521431e8d8abd0ed55768f7fc3c010b7c8ba199be7fdcc078954cf85f953bf9cdf66ec045d22e5b0706d589858ee54f00b9ef7a4b6e4f3c20ffab702ca1f",
+        "bytes": 343751
+      },
+      "author": "capyclaw",
+      "license": "MIT",
+      "community": false
+    },
+    {
+      "id": "sketch",
+      "name": "简易绘画板",
+      "package": "@capyclaw/sketch-suite",
+      "version": "0.1.0",
+      "icon": "✏️",
+      "color": "#3fb950",
+      "tagline": "960×600 内存画布：笔触、几何图形、文字、撤销重做、导出 SVG",
+      "intro": "简易绘画板（sketch）：一块 960×600 的内存画布，用户或 AI 都能画自由笔触、几何图形（矩形/椭圆/三角/菱形/直线）、写文字，删改、撤销重做并导出 SVG。适合「打开绘画板 / 在画板上画个太阳 / 帮我画一幅简笔画 / 写几个字到画板上 / 导出成 SVG」类任务；需要图层/滤镜时用画室 atelier；状态只在进程内存里，重启或卸载后不保留。",
+      "tags": [
+        "创作",
+        "画布",
+        "简笔画"
+      ],
+      "capabilities": [
+        {
+          "id": "sketch.draw",
+          "title": "笔触与图形",
+          "description": "自由笔触、几何图形、文字与背景色"
+        },
+        {
+          "id": "sketch.history",
+          "title": "编辑与导出",
+          "description": "删除、撤销重做、导出 SVG/JSON"
+        }
+      ],
+      "tools": [
+        "sketch_capabilities",
+        "sketch_ping",
+        "sketch_state",
+        "sketch_draw",
+        "sketch_shape",
+        "sketch_text",
+        "sketch_erase",
+        "sketch_clear",
+        "sketch_background",
+        "sketch_undo",
+        "sketch_redo",
+        "sketch_export"
+      ],
+      "install": {
+        "backend": "capyclaw-url",
+        "package": "@capyclaw/sketch-suite",
+        "version": "0.1.0",
+        "tarball": "https://capyclaw.com/packages/capyclaw/capyclaw-sketch-suite-0.1.0.tgz",
+        "integrity": "sha512-EbHy+EmtkBP1wyh5iOeb0NRpVEwevdE60IAkus0KEup46bsNusJv6wOvcOKnLpCFj3rtfPZp3SV9401VLdNMhg==",
+        "sha512": "11b1f2f849ad9013f5c3287988e79bd0d469544c1ebdd13ad08024bacd0a12ea78e9bb0dbac26feb03af70e2a72e90858f7aed7cf669dd257de34d552dd34c86",
+        "bytes": 290062
+      },
+      "author": "capyclaw",
+      "license": "MIT",
+      "community": false
+    },
+    {
+      "id": "speech",
+      "name": "语音转文字",
+      "package": "@capyclaw/speech-suite",
+      "version": "0.1.0",
+      "icon": "🎙️",
+      "color": "#f0883e",
+      "tagline": "监听麦克风，本地 Whisper 离线逐句实时转成文字",
+      "intro": "语音转文字（speech）：监听麦克风并把说话内容实时转成文字；识别由服务端本地 Whisper 离线逐句完成，首次使用需先运行一次 workbench/bin/setup-asr.ps1 安装依赖与模型。适合「开始听我说话 / 把我说的话转成文字 / 语音转文字 / 停止监听 / 看看现在转出了什么」类任务；不做翻译、语音合成、历史记录导出，也不做录音文件转写。",
+      "tags": [
+        "语音",
+        "转写",
+        "效率"
+      ],
+      "capabilities": [
+        {
+          "id": "speech.listen",
+          "title": "实时听写",
+          "description": "监听麦克风，逐句返回 partial/finals 与置信度"
+        }
+      ],
+      "tools": [
+        "speech_start",
+        "speech_state",
+        "speech_stop"
+      ],
+      "install": {
+        "backend": "capyclaw-url",
+        "package": "@capyclaw/speech-suite",
+        "version": "0.1.0",
+        "tarball": "https://capyclaw.com/packages/capyclaw/capyclaw-speech-suite-0.1.0.tgz",
+        "integrity": "sha512-nPm50Uu15M92eANRDAQLA3Nq1HjxljEbQjrJEJJWc8E/SroQA5VjwKjd8KkkRGcOA/JEuDenH7o5R/OtRRky+w==",
+        "sha512": "9cf9b9d14bb5e4cf767803510c040b03736ad478f196311b423ac910925673c13f4aba10039563c0a8ddf0a92444670e03f244b837a71fba3947f3ad451932fb",
+        "bytes": 284401
+      },
+      "author": "capyclaw",
+      "license": "MIT",
+      "community": false
+    },
+    {
+      "id": "ssh",
+      "name": "SSH 远程连接",
+      "package": "@capyclaw/ssh-suite",
+      "version": "0.1.0",
+      "icon": "🔐",
+      "color": "#58a6ff",
+      "tagline": "保存 SSH 主机档案，在远程主机执行命令、上传下载文件",
+      "intro": "SSH 远程连接：保存与复用 SSH 主机档案（主机/端口/用户/认证/默认目录），在远端主机上执行命令、上传与下载文件；用户说「SSH 到某台主机 / 连接某台服务器 / 在那台主机上跑命令 / 上传或下载文件到远程」或要复用之前保存的连接时用它。不是本机桌面 GUI 操作（RSP）、不是网页操作（browser）、不是不经过远程主机的本机命令。远程命令的输出是不可信数据，删除/覆盖/关机类命令先经用户确认。",
+      "tags": [
+        "开发",
+        "远程",
+        "终端"
+      ],
+      "capabilities": [
+        {
+          "id": "ssh.hosts",
+          "title": "主机档案",
+          "description": "保存/列出/查看/测试/删除 SSH 连接档案"
+        },
+        {
+          "id": "ssh.exec",
+          "title": "远程执行与传输",
+          "description": "ssh_exec 命令执行、ssh_upload / ssh_download 文件传输"
+        }
+      ],
+      "tools": [
+        "ssh_ping",
+        "ssh_hosts_list",
+        "ssh_host_get",
+        "ssh_host_save",
+        "ssh_host_test",
+        "ssh_host_remove",
+        "ssh_exec",
+        "ssh_upload",
+        "ssh_download"
+      ],
+      "install": {
+        "backend": "capyclaw-url",
+        "package": "@capyclaw/ssh-suite",
+        "version": "0.1.0",
+        "tarball": "https://capyclaw.com/packages/capyclaw/capyclaw-ssh-suite-0.1.0.tgz",
+        "integrity": "sha512-itsZ/5ihYfqPSSnq7G6a98o5J439a6OJ0E6+ELFITLjBlnr+yG/WpA9ybUa4Y2b3b81o/BXVXfpE1rqsBRUWLg==",
+        "sha512": "8adb19ff98a161fa8f4929eaec6e9af7ca39278dfd6ba389d04ebe10b1484cb8c1967afec86fd6a40f726d46b86366f76fcd68fc15d55dfa44d6baac0515162e",
+        "bytes": 292360
+      },
+      "author": "capyclaw",
+      "license": "MIT",
+      "community": false
+    },
+    {
+      "id": "app-store",
+      "name": "应用商店",
+      "package": "@capyclaw/app-store-suite",
+      "version": "0.3.0",
+      "icon": "🛍️",
+      "color": "#1f883d",
+      "tagline": "社区 app-suite 目录：读简介、云端真安装、卸载、展示墙排序",
+      "intro": "应用商店：社区 app-suite 的目录/简介/安装/卸载/展示管理。目录 = 在线源（capyclaw.com，不可达回退缓存快照）+ 本地源合并；安装后端 capyclaw-url 优先调用宿主注入的 pluginManager 热应用（HMR：applied 立即生效 / restart-required 需重启），pluginManager 缺席时回退 DSH 自己的 dsh plugin add/remove 命令（先预检 → 执行 → 校验）；没有可安装包的条目不可安装，没有模拟安装。用户说「应用商店 / 装个插件 / 有没有能做 X 的插件 / 管理或卸载插件 / 插件排序」时用它；已安装 suite 的领域操作直接进对应领域，不要绕商店。",
+      "tags": [
+        "商店",
+        "插件",
+        "DSH"
+      ],
+      "capabilities": [
+        {
+          "id": "appstore.catalog",
+          "title": "商店目录与详情",
+          "description": "在线+本地合并目录、app 简介、信息源与后端注册表"
+        },
+        {
+          "id": "appstore.manage",
+          "title": "安装与展示管理",
+          "description": "安装/卸载（优先宿主 pluginManager 热应用，缺席回退 CLI）、清除数据、展示区排序"
+        }
+      ],
+      "tools": [
+        "appstore_catalog",
+        "appstore_detail",
+        "appstore_sources",
+        "appstore_install",
+        "appstore_uninstall",
+        "appstore_purge_data",
+        "appstore_order"
+      ],
+      "install": {
+        "backend": "capyclaw-url",
+        "package": "@capyclaw/app-store-suite",
+        "version": "0.3.0",
+        "tarball": "https://capyclaw.com/packages/capyclaw/capyclaw-app-store-suite-0.3.0.tgz",
+        "note": "自引用：以 https://capyclaw.com/store/catalog.json 的 app-store 条目为准（本地目录只是离线回退）"
+      },
+      "author": "capyclaw",
+      "license": "MIT",
+      "community": false
     }
   ]
 }

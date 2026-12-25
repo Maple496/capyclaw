@@ -2,7 +2,7 @@
  * App 清单契约：一个 app（可安装套件）的机器可读描述。
  *
  * 同一份字段定义服务两个形态，避免「作者写一份、安装侧猜一份」：
- *   - 工作区声明 `layers/l3-suites/<id>/capyclaw.app.json`：作者写，构建/注册表读；
+ *   - 工作区声明 `<appId>/capyclaw.app.json`：作者写，构建/注册表读；
  *   - 随包清单 `<suite>/capyclaw.app.json`：assemble 生成，安装侧（市场/宿主）读。
  *
  * 两者的差别只有少量「工作区才有」的字段：

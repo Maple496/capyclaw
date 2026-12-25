@@ -1,6 +1,6 @@
 # 由 tooling/build/assemble-framework.mjs 生成，不要手改：
 # 行的唯一来源是每个成员包自己的 cordis.patch.yml，本文件只是汇总。
-# 改成员或换行请改 package.json 的 dsh.framework.members / 成员包本身，然后重跑 npm run assemble:framework。
+# 改成员/底座行请改 package.json 的 dsh.framework.members|baseRows 或成员包本身，然后重跑 npm run assemble:framework。
 
 - insert:
     - id: capyclaw-foundation
@@ -16,8 +16,6 @@
       config: {"discover":"suites"}
     - id: editor-host
       name: "@capyclaw/editor-host"
-    - id: capyclaw-core
-      name: "@capyclaw/core"
     - id: window-kit
       name: "@capyclaw/window-kit"
     - id: gateway

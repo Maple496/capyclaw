@@ -26,6 +26,61 @@ import { detectDshCapabilities } from './caps.mjs'
 export const HOST_VERSION = '1.0.0'
 
 export function createDshHost(ctx) {
+  /* os.sessions 的原始列表短缓存：工作区/运行态 reconciler 与标题查询在同一拍内共用
+     一次 listSessions（DSH 全量列表会克隆全部会话头，1500+ 会话时重复扫很贵）。
+     列表 1.5s、标题 15s：标题只读会话头找名字，跟随 reconciler 每 5s 的刷新即可。 */
+  let listCache = null
+  const listSource = () => {
+    const query = getService(ctx, 'sessionQuery')
+    if (query && typeof query.listSessions === 'function') return query
+    const sessions = getService(ctx, 'sessions')
+    if (sessions && typeof sessions.list === 'function') return sessions
+    return null
+  }
+  const readRecords = (maxAgeMs) => {
+    const now = Date.now()
+    if (listCache && listCache.records && now - listCache.at < maxAgeMs) return Promise.resolve(listCache.records)
+    if (listCache && listCache.inflight) return listCache.inflight
+    const source = listSource()
+    if (!source) {
+      const error = new Error('当前宿主没有 sessionQuery/sessions 服务，无法列出会话')
+      error.code = 'SESSION_SERVICE_UNAVAILABLE'
+      return Promise.reject(error)
+    }
+    const previous = listCache
+    const job = Promise.resolve()
+      .then(() => (typeof source.listSessions === 'function' ? source.listSessions() : source.list()))
+      .then((records) => {
+        const items = Array.isArray(records) ? records : []
+        listCache = { records: items, at: Date.now(), inflight: null }
+        return items
+      }, (error) => {
+        if (listCache && listCache.inflight === job) listCache = null
+        throw error
+      })
+    listCache = {
+      records: previous ? previous.records : null,
+      at: previous ? previous.at : 0,
+      inflight: job,
+    }
+    return job
+  }
+  const agentOf = (id) => {
+    const agents = getService(ctx, 'agents')
+    if (!agents || typeof agents.get !== 'function' || typeof id !== 'string' || !id) return undefined
+    try {
+      const agent = agents.get(id)
+      return agent && typeof agent.status === 'string' ? agent.status : undefined
+    } catch { return undefined }
+  }
+  const workspaces = () => {
+    const registry = getService(ctx, 'workspaceRegistry')
+    if (!registry || typeof registry.list !== 'function') return null
+    try {
+      const list = registry.list()
+      return Array.isArray(list) ? list : []
+    } catch { return null }
+  }
   return {
     kind: 'dsh',
     version: HOST_VERSION,
@@ -51,39 +106,9 @@ export function createDshHost(ctx) {
      * workspaceRegistry）都可缺省：缺哪个方法就按声明的降级语义处理，不把 DSH 的
      * sessionController/settings/record 结构泄漏给应用插件（归一化在这里完成）。 */
     sessions: () => {
-      const listSource = () => {
-        const query = getService(ctx, 'sessionQuery')
-        if (query && typeof query.listSessions === 'function') return query
-        const sessions = getService(ctx, 'sessions')
-        if (sessions && typeof sessions.list === 'function') return sessions
-        return null
-      }
-      const agentOf = (id) => {
-        const agents = getService(ctx, 'agents')
-        if (!agents || typeof agents.get !== 'function' || typeof id !== 'string' || !id) return undefined
-        try {
-          const agent = agents.get(id)
-          return agent && typeof agent.status === 'string' ? agent.status : undefined
-        } catch { return undefined }
-      }
-      const workspaces = () => {
-        const registry = getService(ctx, 'workspaceRegistry')
-        if (!registry || typeof registry.list !== 'function') return null
-        try {
-          const list = registry.list()
-          return Array.isArray(list) ? list : []
-        } catch { return null }
-      }
       return {
         async listSessions() {
-          const source = listSource()
-          if (!source) {
-            const error = new Error('当前宿主没有 sessionQuery/sessions 服务，无法列出会话')
-            error.code = 'SESSION_SERVICE_UNAVAILABLE'
-            throw error
-          }
-          const records = await (typeof source.listSessions === 'function' ? source.listSessions() : source.list())
-          const items = Array.isArray(records) ? records : []
+          const items = await readRecords(1500)
           const normalized = []
           for (const record of items) {
             const header = record?.header ?? record
@@ -104,11 +129,9 @@ export function createDshHost(ctx) {
           const wanted = new Set(Array.isArray(ids) ? ids.filter((id) => typeof id === 'string' && id) : [])
           const projections = getService(ctx, 'sessionProjections')
           if (!wanted.size || !projections || typeof projections.getProjectionsFromCache !== 'function') return {}
-          const source = listSource()
-          if (!source) return {}
           let records
           try {
-            records = await (typeof source.listSessions === 'function' ? source.listSessions() : source.list())
+            records = await readRecords(15000)
           } catch { return {} }
           const out = {}
           const liveSessions = getService(ctx, 'sessions')

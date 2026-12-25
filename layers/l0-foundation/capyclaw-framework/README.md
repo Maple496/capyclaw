@@ -10,7 +10,9 @@ CapyClaw 的**环境框架**：装这一个包，基建服务、桌面外壳、�
 - 桌面外壳：`window-kit`、`session-keeper`、`session-tabs`、`caption-map`、`portal-hud` + `portal-hud-host`、`skin-clean`、`chat-slot`
 - 入口与服务：`gateway`、`delegation-channel`
 - 顶栏标签宿主与文件中心：`capyclaw-workbench`（tab-store 唯一真源 + `/capyclaw/session-tabs/{state,admit,close,move}` + running reconciler）、`capyclaw-file-center`（共享文件目录 + `/capyclaw/files` + `file_*` 工具）
-- 应用商店（内置）：`app-store-workbench`（目录/简介/安装/卸载/展示管理，`appstore_*` 工具 + `/capyclaw/store`；行带 `idleDefault:true`，是主区空态选择器）、`app-store-skill-store-guide`（`app-store-guide` 技能）
+- 应用商店（内置）：`app-store-workbench`（目录/简介/安装/卸载/展示管理，`appstore_*` 工具 + `/capyclaw/store`；行带 `idleDefault:true`，是主区空态选择器）、`app-store-skill-store-guide`（`app-store-guide` 技能）（0.1.16 起内置商店为在线目录版：拉取 https://capyclaw.com/api/client/dsh-market/index.json；界面为单一应用网格，卡片底部按钮按是否已安装显示「卸载」/「安装」。）
+
+> 0.1.17：应用商店的安装/卸载优先走宿主 `pluginManager` 热应用；回执 `application:'applied'`（HMR）即热生效、免重启。回执 `restart-required` 或宿主不支持 `pluginManager` 时，回退既有路径并给出重启提示。
 
 > 2026-12-09 起顶栏标签宿主与文件中心是本框架的成员，不再由 app 套件 `@capyclaw/capyclaw-suite` 携带：顶栏和文件中心是每个 profile 都要的环境能力，只装 `@capyclaw/framework` 时顶栏标签必须能用，不能因为「没装额外 app」显示「宿主标签服务未就绪」。
 

@@ -116,10 +116,10 @@ export function discoverSuites(startDir = process.env.DSH_SUITE_DISCOVERY_ROOT |
  *   1. 套件内嵌：`<profile>/node_modules/@capyclaw/<suite>/node_modules/@capyclaw/service-broker`
  *      （旧布局，套件自己带 broker）；
  *   2. profile 作用域直挂：`<profile>/node_modules/@capyclaw/service-broker`
- *      （@capyclaw/core 布局——core 声明六行基建，broker 由 core 提供，
+ *      （框架布局——@capyclaw/framework 的 baseRows 声明六行基建并内嵌 broker，
  *      此时套件里那份是各自的副本，realpath 与 self 不同）。
  *
- * 只认 1 会在 core 托管时把整份清单扫成 0 个套件，表现为「服务一个都不拉，
+ * 只认 1 会在框架托管时把整份清单扫成 0 个套件，表现为「服务一个都不拉，
  * 但旧进程还在跑」，极难排查。
  */
 function findOwningProfile() {

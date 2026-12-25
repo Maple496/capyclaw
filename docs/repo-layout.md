@@ -11,17 +11,14 @@ layers/
                         capyclaw-framework（bundle 包，dsh.framework.members）
   l1-drivers/           驱动层：每个包提供且只提供一个 ctx 服务
                         asset-service / editor-host / gateway / service-broker / service-host / tool-host
-  l2-libraries/         库层（被组合、自身不挂载）：capyclaw-core（公共基建唯一声明点）/
-                        host-shell / portal / suite-kit / window-kit
+  l2-libraries/         库层（被组合、自身不挂载）：portal（端口活动台账）/ suite-kit / window-kit
   l4-shell/             外壳层：workbench / session-keeper / session-tabs / file-center / caption-map /
-                        chat-slot / plugin-drop / portal-hud / portal-hud-host / skin-clean /
-                        delegation-channel
+                        chat-slot / portal-hud / portal-hud-host / skin-clean / delegation-channel /
+                        app-store-workbench / app-store-skill-store-guide
 
 tooling/
   build/                框架构建与拼装：assemble-framework、check-image-admission、base（底座登记）
-  tools/                打包/校验工具：plugin-release、plugin-validator
-  scripts/              运维脚本
-  templates/            插件模板
+  tools/                校验工具：plugin-validator
 
 scripts/                框架自检（scripts/checks）、发布（scripts/release）、探针（scripts/sandbox）
 meta/                   分层/契约/清单/版本表（architecture.json、plugin-contracts.json、
@@ -32,7 +29,8 @@ docs/                   框架文档
 
 **套件相关目录不在本仓**：`../capyclaw-app-suites/` 里有它自己的 `layers/l3-suites/`、
 `tooling/`、`artifacts/suites/`、`docs/` 与 `meta/`。两边是独立 git 仓，框架不引用套件仓
-（依赖方向是套件仓 → 框架）。
+（依赖方向是套件仓 → 框架）。这道边界由 `npm run check:decoupling` 静态守卫；需要确认
+改动后的框架产物仍能接上消费者时，用显式参数跑 `npm run verify:consumer -- --app-repo <套件仓>`。
 
 ## 二、依赖方向（唯一允许的方向）
 
@@ -57,12 +55,12 @@ npm run release:framework         # 装配 → 校验 → npm pack → 自包含
 npm run release:framework -- --publish --confirm   # 同步到 npm
 ```
 
-- 框架成员清单与拼装顺序由 `tooling/build/assemble-framework.mjs` 决定
-  （成员来自 `@capyclaw/framework` 的 `dsh.framework.members`）；`meta/capyclaw-registry.json`
+- 框架成员与底座行由 `tooling/build/assemble-framework.mjs` 决定
+  （成员来自 `dsh.framework.members`，六个底座服务行来自 `dsh.framework.baseRows`，两者都在
+  `@capyclaw/framework` 的 `package.json`）；`meta/capyclaw-registry.json`
   是生成清单（`npm run gen-registry`，不要手改）。
 - `npm run build` 是 `assemble:framework` 的别名。
-- 套件构建（`build:*` → `artifacts/plugin` → `assemble` → `artifacts/suites`）在
-  `../capyclaw-app-suites` 里，用该仓自己的 `package.json` 命令。
+- 套件构建在 `../capyclaw-app-suites` 里，用该仓自己的 `package.json` 命令。
 
 ## 四、新增代码放哪里
 

@@ -13,9 +13,8 @@
  *      由 editor-host 的 /claim 消费，「显示即连接」：新窗口强制抢占、旧窗口静默待命；
  *      TTL 10s、无 epoch，靠客户端每 HEARTBEAT_INTERVAL_MS 心跳续租。
  *   2. 所有权租约（owner）——@capyclaw/document-workbench/session 的 claimOwner/OWNER_TTL，
- *      deck/文档级所有权，带 epoch fencing（换人 +1、旧 owner 回执被丢弃）。PPT 的
- *      layers/l3-suites/ppt/src/server/store/lease.mjs 只是它的兼容再导出。此为套件领域件，
- *      不在本次改造范围，仅在此说清两层，避免误把在场租约当成所有权租约。
+ *      deck/文档级所有权，带 epoch fencing（换人 +1、旧 owner 回执被丢弃）。它是文档领域件；
+ *      这里只说明两层租约语义不同，避免误把在场租约当成所有权租约。
  * 两条租约线共用「心跳 3s、TTL 10s」的并发协议；TTL 的运行时真源仍是 lease.mjs 的
  * DEFAULT_TTL 与 document-workbench 的 OWNER_TTL（均已为 10s，未漂移，不在本次改动范围）。
  *

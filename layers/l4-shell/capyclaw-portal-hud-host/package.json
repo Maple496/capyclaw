@@ -10,7 +10,8 @@
   },
   "dependencies": {
     "@capyclaw/foundation": "^0.1.29",
-    "@capyclaw/plugin-kit": "^0.2.15"
+    "@capyclaw/plugin-kit": "^0.2.15",
+    "@capyclaw/portal": "^0.1.17"
   },
   "dsh": {
     "member": true,
